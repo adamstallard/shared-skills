@@ -20,10 +20,11 @@
       github-app skill's api command as gh api*)
 - [ ] 1.5 Every command, `api` included, refuses an abbreviated option
       (github-app spec: *github-app refuses an abbreviated option*)
-- [ ] 1.6 A relay identity's token cached in the keychain, and the
-      refusal on a host with no keychain tool (github-app spec: *A relay
-      identity's token is cached only in the keychain*; *A host with no
-      keychain tool refuses a relay identity*)
+- [ ] 1.6 A relay identity's token cached in the keychain, or minted
+      for each command on a host with no keychain tool (github-app spec:
+      *A relay identity's token is cached only in the keychain*; *A host
+      with no keychain tool mints a relay identity's token for each
+      command*)
 
 ## 2. Inquisitor
 

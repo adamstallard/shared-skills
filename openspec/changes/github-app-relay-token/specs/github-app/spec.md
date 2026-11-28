@@ -97,8 +97,7 @@ For a relay identity, github-app SHALL refuse `token`, `gh`, `run`,
 relay identity that acts only through `api`, and print no token;
 `wire` and `env` refuse because they set git up to call that helper. Its
 other commands, `api`, `check` and `unwire` among them, SHALL keep
-working, though on a host with no keychain tool only `forget` and
-`unwire` run (*A host with no keychain tool refuses a relay identity*).
+working.
 
 #### Scenario: Each token-handing command refuses a relay identity
 
@@ -160,22 +159,22 @@ github-app's `forget` SHALL also remove that keychain entry.
 - **WHEN** `forget` runs for a relay identity
 - **THEN** the keychain holds no cached token for it
 
-### Requirement: A host with no keychain tool refuses a relay identity
+### Requirement: A host with no keychain tool mints a relay identity's token for each command
 
 On a host with neither macOS `security` nor Linux `secret-tool`,
-github-app SHALL refuse every command but `forget` and `unwire` for a
-relay identity, naming both tools, since it has nowhere to cache that
-identity's token. When a keychain tool fails to store or read that
-token, the command that needed it SHALL exit non-zero with the tool's
-error.
+github-app SHALL cache no token for a relay identity, and mint a fresh
+one for each command that needs it, since it can mint whenever it holds
+the App's private key, which it reads from a file. When a keychain tool
+on the host errors, other than by finding no cached token, the command
+that needed the token SHALL exit non-zero with the tool's error, even
+after minting one.
 
-#### Scenario: A host with no keychain tool refuses a relay identity
+#### Scenario: A host with no keychain tool mints a relay identity's token for each command
 
 - **WHEN** neither `security` nor `secret-tool` is on the host, and `api`
-  runs for a relay identity
-- **THEN** it exits non-zero naming both tools, mints no token, and
-  writes none to a file
-- **AND** `forget` and `unwire` still run for it
+  runs twice for a relay identity
+- **THEN** each run mints its own token and succeeds, and no file in
+  github-app's state folder holds a token for the identity
 - **AND** when `secret-tool` is on the host but fails, as with no secret
   service running, `api` exits non-zero with `secret-tool`'s error, and writes no
   token to github-app's state folder
