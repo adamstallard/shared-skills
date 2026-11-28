@@ -208,9 +208,10 @@ state folder.
 
 #### Scenario: A failing keychain tool uses no token from the state folder
 
-- **WHEN** `security` is on the host but fails, as with a locked
-  keychain, github-app's state folder holds a token for a relay
-  identity, and `api` runs for that identity
+- **WHEN** `security find-generic-password` exits non-zero with a code
+  other than 44, its code for a missing entry, github-app's state folder
+  holds a token cached before the identity became a relay identity, and
+  `api` runs for that identity
 - **THEN** `api` makes its request with a token it minted for this
   command, not the one in the state folder
 
