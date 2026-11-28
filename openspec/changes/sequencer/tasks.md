@@ -137,12 +137,13 @@ remove the question from design.md.
       `sequencer: check code`
 - [ ] 5.3 `setup-ci [--model-step none|api-key|igor] [--trust-app <slug>]...
       [--force]`, where `igor` is task 5.2's third choice. It refuses an
-      existing file without `--force`. It pins the order's issue: with
-      `--force`, the one the old workflow pins while it is open and
-      labelled; else the one labelled issue a writer opened; else a new
-      one. It fills the template's `trusted-apps` setting from the
-      github-app identities whose tokens can read the repository and from
-      each `--trust-app`
+      existing file without `--force`. It pins the order's issue: the one
+      the default branch's workflow pins, while that issue is open and
+      labelled `sequencer`; else the only open labelled issue, when a
+      writer opened it; else a new one. It fills the template's `trusted-apps` setting from the
+      github-app identities whose tokens can read the repository, from
+      each `--trust-app` and from the list in the default branch's
+      workflow
 - [ ] 5.4 Run the workflow in this repository
 
 ## 6. Docs

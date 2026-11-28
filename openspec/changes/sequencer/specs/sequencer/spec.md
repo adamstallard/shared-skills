@@ -593,8 +593,8 @@ of each App that the github-app skill holds an identity for on the
 machine and whose installation token can read the repository. It SHALL
 take the slug from the `<slug>[bot]` name in `<identity>.bot.json`.
 Each `--trust-app <slug>`, which may be repeated, SHALL add that slug.
-With `--force`, the whole list SHALL replace the old workflow's, keeping
-none of its slugs.
+It SHALL also keep each slug the default branch's workflow lists, so
+only a hand edit of the workflow removes an App.
 
 #### Scenario: setup-ci lists the App of a github-app identity
 
@@ -620,12 +620,13 @@ none of its slugs.
 - **THEN** the workflow it writes has an empty `trusted-apps` setting, and
   the script trusts no App
 
-#### Scenario: --force lists this machine's Apps in place of the old list
+#### Scenario: setup-ci keeps the Apps the default branch's workflow lists
 
-- **WHEN** the workflow lists `relay-app` in `trusted-apps`, and
+- **WHEN** the default branch's workflow lists `octo-igor`, which no
+  identity on the machine holds, in `trusted-apps`, and
   `setup-ci --force` runs on a machine whose only identity that can read
   the repository is `agent`, named `octo-agent[bot]`
-- **THEN** the workflow lists `octo-agent`, and not `relay-app`
+- **THEN** the workflow it writes lists `octo-igor` and `octo-agent`
 
 ### Requirement: Other callers follow the fallbacks the workflow wrote
 
@@ -1208,17 +1209,18 @@ trusts that App.
 
 ### Requirement: setup-ci pins the order's issue
 
-With `--force`, `setup-ci` SHALL write into the workflow's
-`SEQUENCER_ORDER_ISSUE` entry the issue the old workflow pins, while that
-issue is open and labelled `sequencer`. Failing that, it SHALL pin the one
-open issue labelled `sequencer` when a writer opened it, and otherwise, as
-when none, two or a non-writer's is open, create the order's issue,
-labelled and holding the order's markers and `# Order` heading, before
-writing the workflow.
+`setup-ci` SHALL write into the workflow's `SEQUENCER_ORDER_ISSUE` entry
+the issue the default branch's workflow pins, while that issue is open
+and labelled `sequencer`. Failing that, it SHALL pin the only open issue
+labelled `sequencer` when a writer opened it. Otherwise, as when none is
+open, more than one is, or a non-writer opened the one that is, it SHALL
+create the order's issue, labelled and holding the order's markers and
+`# Order` heading, before writing the workflow.
 
 #### Scenario: --force keeps the pinned issue
 
-- **WHEN** the workflow pins #200, which is open and labelled `sequencer`,
+- **WHEN** the default branch's workflow pins #200, which is open and
+  labelled `sequencer`,
   `github-actions[bot]` has opened #210 with the same label, and
   `setup-ci --force` runs
 - **THEN** the workflow it writes still holds `SEQUENCER_ORDER_ISSUE: 200`,
