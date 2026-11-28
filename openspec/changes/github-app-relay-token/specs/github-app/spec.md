@@ -83,8 +83,8 @@ working.
 installation token and never the App's own key, in its own process, so
 the token reaches no other program. It SHALL follow no redirect, exiting
 non-zero and naming the redirect's location instead. It SHALL print the
-response body, and on an HTTP error print the `message` of GitHub's error
-response and exit non-zero.
+response body on success, and on an HTTP error, instead, the HTTP status
+and GitHub's error `message`, exiting non-zero.
 
 #### Scenario: A relay posts, edits and deletes a comment through api
 
@@ -109,7 +109,8 @@ response and exit non-zero.
 - **WHEN** an agent runs, as the relay identity, `api -X POST
   app/installations/7/access_tokens`
 - **THEN** the request carries the installation token, GitHub refuses it,
-  and `api` prints GitHub's message and exits non-zero
+  and `api` prints the HTTP status and GitHub's message and exits
+  non-zero
 
 ### Requirement: The api command accepts only gh api's method, field and input options
 

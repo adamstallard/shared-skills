@@ -26,40 +26,39 @@ skill*).
 #### Scenario: An api write in any other form is unreadable
 
 - **WHEN** a hook asks about `python3 /abs/github_app.py api
-  repos/o/r/issues/5/comments -f body='User says: yes'`, about `python3
-  /abs/github_app.py api -X DELETE repos/o/r/issues/comments/9`, and
-  about `cd x && python3 /abs/github_app.py api
-  repos/o/r/issues/5/comments -X POST --input c.json`, where `c.json`
-  exists
+  repos/o/r/issues/5/comments -f body='User says: yes'`, and about `cd x
+  && python3 /abs/github_app.py api repos/o/r/issues/5/comments -X POST
+  --input c.json`, where `c.json` exists, so a missing file is not what
+  blocks it
 - **THEN** the reader reports each command as unreadable, as it does the
-  same line with `gh api`: the first two are no canonical `gh api` post,
-  and the third chains a post to another command (*The reader reads a
+  same line with `gh api`: the first is no canonical `gh api` post, and
+  the second chains a post to another command (*The reader reads a
   post only in a canonical form*)
 
 ### Requirement: A simple command holding an api word counts as naming gh
 
-An **api word** SHALL be an `api` after a word ending in
-`github_app.py`, or after a word that is not literal (*A literal word is
-one the shell does not expand*) in a simple command run by `python`,
-`python3` or a path ending in either, with no word between the two but
-an `--identity` option and its value. A simple command holding one SHALL
-count as holding the word `gh`, so the rules that clear a command for
-naming no `gh` never clear it.
+An **api word** SHALL be an `api` that follows, with nothing between
+them but an `--identity` option and its value, either:
+
+- a word ending in `github_app.py`; or
+- a word that is not literal (*A literal word is one the shell does not
+  expand*), in a simple command whose command is `python`, `python3` or
+  a path ending in either, with any options before the word.
+
+A simple command holding an api word SHALL count as naming `gh`, so no
+rule that passes a command naming no `gh` applies to it.
 
 #### Scenario: An api call outside the github-app skill's form is unreadable
 
-- **WHEN** a hook asks about `sh -c 'python3 /abs/github_app.py api
-  repos/o/r/issues/5/comments -X POST --input c.json'`, about `python3
-  "$G" api repos/o/r/issues/5/comments -X POST --input c.json` where the
-  command assigns `G` nowhere, about `python -u "$G" api repos/o/r/issues/5/comments -X POST --input
-  c.json`, also assigning `G` nowhere, and about
-  `/abs/github_app.py --identity
+- **WHEN** a hook asks about `python3 -u "$G" api
+  repos/o/r/issues/5/comments -X POST --input c.json` where the command
+  assigns `G` nowhere, and about `/abs/github_app.py --identity
   maya-relay api repos/o/r/issues/5/comments -X POST --input c.json`,
-  where `c.json` exists
+  where `c.json` exists, so a missing file is not what blocks either
 - **THEN** the reader reports each command as unreadable, so the post
   hooks block it: none is the form *The reader reads posts sent through
-  the github-app skill* finds, the first being run by `sh`, the second
-  and third naming no script, and the fourth run without `python3`
+  the github-app skill* finds, the first naming no script, since `$G` is
+  assigned nowhere, and the second run without `python3`
 
 ## MODIFIED Requirements
 

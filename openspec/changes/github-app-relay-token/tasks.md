@@ -20,19 +20,33 @@
 
 - [ ] 2.1 The shared post reader reads `api` calls (gh-post spec: *The
       reader reads the github-app skill's api command as gh api*)
-- [ ] 2.2 The answer service makes every GitHub request as the relay
+- [ ] 2.2 The answer service makes these GitHub requests as the relay
       through `api`:
       - its relay posts, edits and deletes, a post's or edit's text on
         standard input (answer-service spec: *A relay post is posted by
         a host command, unvetted*);
       - setup's read of the repositories the relay installation can
-        reach, `installation/repositories` (answer-service spec: *A
-        posting check reads what each surface grants*)
+        reach, `installation/repositories`, paged with `per_page` and
+        `page` in the endpoint, since `api` refuses `--paginate`
+        (answer-service spec: *A posting check reads what each surface
+        grants*)
 - [ ] 2.3 The inquisitor's README drops its warning that a relay's
       token can be printed, for both relays (answer-service spec: the
       removed *The README warns that a relay's token can be printed*)
 
-## 3. Tests
+## 3. prose
 
-- [ ] 3.1 Each test names the scenario it checks with an
+- [ ] 3.1 Make prose's `_may_post`, in
+      `.agents/skills/prose/scripts/prose.py`, count a command holding an
+      api word (gh-post spec: *A simple command holding an api word
+      counts as naming gh*) as one that may post, as it does
+      `discord_bot.py`, with a test. `_may_post` judges a call when the
+      shared post reader is missing, and without this it would let an
+      `api` call through, since such a call holds no `gh` word. Say in
+      prose's SKILL.md that `_may_post` counts `api` calls, since prose
+      has no spec
+
+## 4. Tests
+
+- [ ] 4.1 Each test names the scenario it checks with an
       `@scenario <capability>: <Scenario name>` tag (spec-trace skill)
