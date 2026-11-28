@@ -59,11 +59,9 @@ a word that:
 ### Requirement: A simple command holding an api word counts as naming gh
 
 A simple command holding an api word SHALL count as holding a word that
-is `gh` wherever a rule tests for one. So no rule that passes a line as
-sending no post, for holding no `gh` word, passes the line holding it:
-the reader reads that line as a github-app call or reports it
-unreadable, and a form the reader does not read, such as a module call,
-is blocked.
+is `gh` wherever a rule of this spec tests for one, so no rule that lets
+through a command naming no `gh` applies to it: the reader reads it as a
+github-app call or reports it unreadable.
 
 #### Scenario: An api call outside the github-app skill's form is unreadable
 
@@ -76,7 +74,7 @@ is blocked.
   exists, so a missing file is not what blocks any of them
 - **THEN** the reader reports each command as unreadable, so the post
   hooks block it: none is the form *The reader reads posts sent through
-  the github-app skill* finds, the first naming no script, since `$G` is
+  the github-app skill* finds, the first because `$G` is
   assigned nowhere, the second run directly by its path, without
   `python3`, and the third naming a module
 

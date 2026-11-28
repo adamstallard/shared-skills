@@ -240,11 +240,9 @@ the App's private key, which it reads from a file.
 When the keychain tool fails reading a relay identity's token, or
 storing one github-app minted, github-app SHALL make the request with the
 one token it mints for that command, cache it nowhere, and print on
-standard error a warning that the keychain tool failed. It SHALL NOT
-make the request with any other token, such as one in github-app's
-state folder. Each run of a keychain tool still going 10 seconds after
-github-app started it SHALL count as failing, and github-app SHALL kill
-it.
+standard error a warning that the keychain tool failed. Each run of a
+keychain tool still going 10 seconds after github-app started it SHALL
+count as failing, and github-app SHALL kill it.
 
 #### Scenario: A failing secret-tool falls back to minting a token for each command
 
@@ -253,15 +251,6 @@ it.
 - **THEN** each run mints its own token, makes its request, and prints
   on standard error a warning that `secret-tool` failed, and no file in
   github-app's state folder holds a token for the identity
-
-#### Scenario: A failing keychain tool uses no token from the state folder
-
-- **WHEN** `security find-generic-password` exits non-zero with a code
-  other than 44, its code for a missing entry, github-app's state folder
-  holds a token cached before the identity became a relay identity, and
-  `api` runs for that identity
-- **THEN** `api` makes its request with a token it minted for this
-  command, not the one in the state folder
 
 #### Scenario: A keychain tool waiting on a locked keychain falls back after 10 seconds
 
