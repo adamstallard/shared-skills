@@ -1618,6 +1618,24 @@ edges file from any caller as it does from a dispatched run.
   another run in the concurrency group
 - **THEN** the run publishes its edges
 
+### Requirement: A Sequencer Igor dispatches again when GitHub cancels its run
+
+A Sequencer Igor SHALL check whether GitHub cancelled the run that each
+of its dispatches started, since GitHub cancels a run waiting in the
+workflow's concurrency group when a newer run joins the group. Where
+GitHub cancelled it, the Igor SHALL check that run's pairs again at its
+next model step and dispatch the new edges file. Until then those pairs
+stay unchecked, as *The order says plainly what it did not check* says.
+
+#### Scenario: A cancelled dispatch is sent again
+
+- **WHEN** a Sequencer Igor dispatches an edges file that checks the pair
+  of #82's and #90's changes, and GitHub cancels that run while it waits,
+  because someone's comment on an issue started a newer run
+- **THEN** the order's issue lists that pair as unchecked, and at its next
+  model step the Igor checks the pair again and dispatches the new edges
+  file
+
 ### Requirement: The workflow runs no code from a pull request
 
 The workflow SHALL run only the script, from the shared-skills commit that
