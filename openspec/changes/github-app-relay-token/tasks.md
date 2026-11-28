@@ -31,7 +31,14 @@
       bookworm with libsecret-tools 0.20.5, `secret-tool lookup` exits 1
       with nothing on standard error for a missing entry under a running
       gnome-keyring, and with no secret service running exits 1, printing
-      `Cannot autolaunch D-Bus without X11 $DISPLAY`
+      `Cannot autolaunch D-Bus without X11 $DISPLAY`. On macOS 26.6.2,
+      with a throwaway keychain locked, `security find-generic-password
+      -w` for an entry the keychain held and `security
+      add-generic-password -U` each showed macOS's unlock prompt and were
+      still waiting when killed at 20 seconds, and
+      `find-generic-password` for a missing entry exited 44 in 0.01
+      seconds; github-app's 10-second limit on a keychain tool rests on
+      these
 - [ ] 1.7 `store-credentials` and `check` warn when another stored
       identity holds the relay's App ID (github-app spec:
       *store-credentials and check warn when the relay's App backs

@@ -242,7 +242,9 @@ storing one github-app minted, github-app SHALL make the request with the
 one token it mints for that command, cache it nowhere, and print on
 standard error a warning that the keychain tool failed. It SHALL NOT
 make the request with any other token, such as one in github-app's
-state folder.
+state folder. Each run of a keychain tool still going 10 seconds after
+github-app started it SHALL count as failing, and github-app SHALL kill
+it.
 
 #### Scenario: A failing secret-tool falls back to minting a token for each command
 
@@ -260,6 +262,19 @@ state folder.
   `api` runs for that identity
 - **THEN** `api` makes its request with a token it minted for this
   command, not the one in the state folder
+
+#### Scenario: A keychain tool waiting on a locked keychain falls back after 10 seconds
+
+- **WHEN** the keychain is locked, so `security find-generic-password`
+  shows macOS's unlock prompt and waits, and `api` runs for a relay
+  identity
+- **THEN** 10 seconds after starting `security`, github-app kills it,
+  makes the request with a token it minted for this command, and prints
+  on standard error a warning that `security` failed
+- **AND** when instead the lookup finds no token at once, and `security
+  add-generic-password`, storing the token github-app minted, waits the
+  same way, github-app kills it after 10 seconds, makes the request, and
+  warns the same
 
 #### Scenario: A missing cached token is no failure
 
