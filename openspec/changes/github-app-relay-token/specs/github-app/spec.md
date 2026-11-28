@@ -189,30 +189,42 @@ the App's private key, which it reads from a file.
 - **THEN** each run mints its own token and succeeds, and no file in
   github-app's state folder holds a token for the identity
 
-### Requirement: A failing keychain tool stops a relay identity's command
+### Requirement: A failing keychain tool falls back to minting a relay identity's token for each command
 
 When the keychain tool fails reading a relay identity's token, or
-storing one minted after the read found none, the command SHALL exit
-non-zero with the tool's error and SHALL NOT make the GitHub request it
-was run for, so a broken keychain is reported, not worked around.
+storing one github-app minted, github-app SHALL make the request with the
+one token it mints for that command, cache it nowhere, and print on
+standard error a warning that the keychain tool failed. It SHALL NOT
+make the request with any other token, such as one in github-app's
+state folder.
 
-#### Scenario: A failing secret-tool stops the command
+#### Scenario: A failing secret-tool falls back to minting a token for each command
 
 - **WHEN** `secret-tool` is on the host but fails, as with no secret
-  service running, and `api` runs for a relay identity
-- **THEN** `api` exits non-zero with `secret-tool`'s error, sends no
-  request to its endpoint, and writes no token to github-app's state
-  folder
+  service running, and `api` runs twice for a relay identity
+- **THEN** each run mints its own token, makes its request, and prints
+  on standard error a warning that `secret-tool` failed, and no file in
+  github-app's state folder holds a token for the identity
+
+#### Scenario: A failing keychain tool uses no token from the state folder
+
+- **WHEN** `security` is on the host but fails, as with a locked
+  keychain, github-app's state folder holds a token for a relay
+  identity, and `api` runs for that identity
+- **THEN** `api` makes its request with a token it minted for this
+  command, not the one in the state folder
 
 #### Scenario: A missing cached token is no failure
 
-- **WHEN** `security find-generic-password` exits 44, or `secret-tool
-  lookup` exits 1 with nothing on standard error, as each does when the
-  keychain holds no token for the identity, and `api` runs for a relay identity
+- **WHEN** `api` runs for a relay identity, and `security
+  find-generic-password` exits 44, or `secret-tool lookup` exits 1 with
+  nothing on standard error, as each does when the keychain holds no
+  token for the identity
 - **THEN** `api` mints a token, stores it in the keychain, and makes its
   request
-- **AND** any other non-zero exit of either tool is a failure, which
-  stops the command
+- **AND** any other failing lookup, such as `secret-tool lookup`
+  exiting 1 with an error message, is a failure, and `api` falls back
+  as the requirement above says
 
 ### Requirement: The api command makes a GitHub request with the installation token and prints only the response
 
