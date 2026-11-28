@@ -71,7 +71,9 @@ remove the question from design.md.
       bot opened as opened by a writer, as *Only the Apps the workflow
       trusts count as writers* says, and list the rest as not counted
 - [ ] 2.10 List links to outside items, as *A link to an outside item is
-      listed as not counted* says
+      listed as not counted* says, leaving out each private blocker in
+      another repository, as *A private blocker in another repository is
+      never listed* says
 - [ ] 2.11 Tie issues to pull requests: place each issue with its pull
       requests, list each pull request tied to no issue, and name in a
       pull request's block each issue GitHub will not close

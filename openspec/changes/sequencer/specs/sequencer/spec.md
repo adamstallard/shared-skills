@@ -66,9 +66,10 @@ These terms hold throughout this spec:
   holds the item or comment in question, or, within the limits of *Only
   the Apps the workflow trusts count as writers*, a trusted App's bot
   account.
-- **A statement of a read not made** is one of the sentences that *A token
-  that cannot read permissions counts writers by association* and
-  *Relations the token cannot read are named* write in the order's issue.
+- **A statement of a read not made** is a sentence in the order's issue
+  that says a read was not made: `Permissions were not read: writers are
+  counted by author association.` or `"Blocked by" relations were not
+  read.`
 - **A change's hash** is a hash of every file under the change's
   directory, read from the default branch or pull request head the change
   is read from.
@@ -673,8 +674,8 @@ Where the script's token cannot read "blocked by" relations, the script
 SHALL order by the other links alone, and the order's issue SHALL say
 `"Blocked by" relations were not read.` Otherwise, the order's issue SHALL
 name each item whose count of blockers, GitHub's `totalBlockedBy`, exceeds
-the blockers the token could read, as in `Items with "blocked by" relations
-the token could not read: #15, #22.`
+the blockers the order's issue lists for it, as in `Items with "blocked by" relations
+not listed: #15, #22.`
 
 #### Scenario: A token that cannot read relations orders by lines
 
@@ -688,7 +689,24 @@ the token could not read: #15, #22.`
 - **WHEN** the script's token can read "blocked by" relations, and GitHub
   counts two blockers for #15 but lists only #11
 - **THEN** #15 comes after #11, and the order's issue says
-  `Items with "blocked by" relations the token could not read: #15.`
+  `Items with "blocked by" relations not listed: #15.`
+
+### Requirement: A private blocker in another repository is never listed
+
+The order's issue SHALL NOT name a blocker in a repository other than this
+one whose visibility GitHub gives as other than public, even where the
+script's token can read it, because the order's issue reaches every reader
+of this repository, including those who cannot read the other one.
+
+#### Scenario: A session's token reads a private blocker
+
+- **WHEN** the default branch holds the workflow, GitHub records #15 as
+  blocked by `octo/secret#4`, a private repository's issue, and counts
+  one blocker for #15, and a session
+  whose token can read `octo/secret` publishes
+- **THEN** the order's issue does not name `octo/secret#4` and says
+  `Items with "blocked by" relations not listed: #15.`, and the workflow
+  run that the session's edit triggers changes nothing
 
 ### Requirement: Only edges set by writers count
 
