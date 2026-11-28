@@ -141,3 +141,19 @@ it means to gh.
   repos/o/r/issues/5/comments -F body={owner}`
 - **THEN** each exits non-zero naming what it does not accept, and sends
   no request
+
+### Requirement: github-app refuses an abbreviated option
+
+github-app SHALL read every option, its own and `api`'s, only by its
+whole name, refusing a prefix such as `--iden` for `--identity` or
+`--inp` for `--input`, since the inquisitor's post hooks recognize an
+`api` call only by a whole `--identity`, and gh, whose forms `api` takes,
+refuses a prefix.
+
+#### Scenario: An abbreviated option is refused
+
+- **WHEN** an agent runs `github_app.py --iden=worker token`, where
+  `worker` is no relay identity, or `api repos/o/r/issues/5/comments -X
+  POST --inp c.json`
+- **THEN** each exits non-zero naming the option it does not know, prints
+  no token and sends no request
