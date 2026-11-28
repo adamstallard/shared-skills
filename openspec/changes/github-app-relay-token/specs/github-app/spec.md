@@ -56,21 +56,38 @@ each refusal and in `check`'s warnings.
   environment holds credentials for `maya-relay`: `GITHUB_APP_IDENTITY`
   names `maya-relay`, and `GITHUB_APP_ID` holds the relay App's ID
 
-### Requirement: An App ID that is not all digits makes its identity a relay identity
+### Requirement: An identity holding a client ID is a relay identity when its App is the relay's
 
-While a GitHub relay is named, github-app SHALL treat as a relay identity
-an identity whose credentials come from the environment with a
-`GITHUB_APP_ID` that is not all digits, since that value may be the
-relay App's client ID, which mints tokens that post as the relay's bot
-but never equals the relay's App ID.
+While a GitHub relay is named, on each command run for an identity
+whose App ID is not all digits, a client ID, github-app SHALL learn the
+numeric App ID behind it from `GET /app`, called with a JWT the identity
+signs. It SHALL treat the identity as a relay identity when that App ID
+is the relay's. When the call fails, it SHALL treat the identity as a
+relay identity too, saying why in each refusal and in `check`'s
+warnings.
 
-#### Scenario: A client ID in GITHUB_APP_ID makes the identity a relay identity
+#### Scenario: A client ID of the relay's App makes the identity a relay identity
 
-- **WHEN** `inquisitor.json` names `maya-relay` as the GitHub relay, and
-  `token` runs for `worker`, whose credentials come from the
-  environment with `Iv23liAbCdEf`, a client ID, in `GITHUB_APP_ID`
+- **WHEN** `inquisitor.json` names `maya-relay` as the GitHub relay,
+  whose stored App ID is `123`, and `token` runs for `worker`, whose
+  credentials come from the environment with `Iv23liAbCdEf`, a client
+  ID, in `GITHUB_APP_ID`, and `GET /app` answers with the App ID `123`
 - **THEN** `token` refuses, saying `worker` is a relay identity, and
   prints no token
+
+#### Scenario: A client ID of another App leaves the identity alone
+
+- **WHEN** `token` runs for `worker` as above, and `GET /app` answers
+  with the App ID `456`
+- **THEN** `token` prints `worker`'s token
+
+#### Scenario: A client ID whose App cannot be learned makes the identity a relay identity
+
+- **WHEN** `token` runs for `worker` as above, and `GET /app` fails,
+  with no network or with GitHub refusing `worker`'s key
+- **THEN** `token` refuses and prints no token, saying it could not
+  learn which App `worker`'s client ID belongs to, and why
+- **AND** `check`'s warnings for `worker` say the same
 
 ### Requirement: A malformed relay setting makes every identity a relay identity
 
