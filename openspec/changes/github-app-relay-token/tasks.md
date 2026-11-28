@@ -5,8 +5,8 @@
       (github-app spec: *Every identity of the answer service's GitHub
       relay App is a relay identity*; *The relay's App ID comes only from
       its stored credentials*; *An identity holding a client ID is a
-      relay identity when its App is the relay's*; *A malformed relay setting makes
-      every identity a relay identity*)
+      relay identity when its App is the relay's*; *A malformed relay
+      setting makes every identity a relay identity*)
 - [ ] 1.2 The refusals (github-app spec: *No github-app command hands a
       relay identity's token to a program*)
 - [ ] 1.3 The `api` command (github-app spec: *The api command makes a
@@ -32,6 +32,10 @@
       with nothing on standard error for a missing entry under a running
       gnome-keyring, and with no secret service running exits 1, printing
       `Cannot autolaunch D-Bus without X11 $DISPLAY`
+- [ ] 1.7 `store-credentials` and `check` warn when another stored
+      identity holds the relay's App ID (github-app spec:
+      *store-credentials and check warn when the relay's App backs
+      another stored identity*)
 
 ## 2. Inquisitor
 

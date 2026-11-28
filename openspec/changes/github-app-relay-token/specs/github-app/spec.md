@@ -89,6 +89,35 @@ warnings.
   learn which App `worker`'s client ID belongs to, and why
 - **AND** `check`'s warnings for `worker` say the same
 
+### Requirement: store-credentials and check warn when the relay's App backs another stored identity
+
+While a GitHub relay is named, and the stored credentials of an
+identity other than the relay hold the relay's App ID, `store-credentials`
+and `check`, run for the relay or for such an identity, SHALL put a
+warning in their output's `warnings`. The warning SHALL name every such
+identity and say the relay should have an App of its own, since each
+such identity is a relay identity and loses the commands that hand out
+its token.
+
+#### Scenario: Storing the relay's App under another identity warns
+
+- **WHEN** `inquisitor.json` names `maya-relay` as the GitHub relay,
+  whose stored App ID is `123`, and `store-credentials` stores `123` for
+  `maya-relay-acme`
+- **THEN** its warnings name `maya-relay-acme` and say `maya-relay`
+  should have an App of its own
+- **AND** `check`, run for `maya-relay` or for `maya-relay-acme`, warns
+  the same
+
+#### Scenario: An identity with its own App gets no such warning
+
+- **WHEN** `inquisitor.json` names `maya-relay` as the GitHub relay,
+  whose stored App ID is `123`, and no identity but `maya-relay` stores
+  `123`, and `store-credentials`, then `check`, runs for `worker`, which
+  stores `456`, and `check` runs for `maya-relay`
+- **THEN** none of them warns that the relay's App backs another
+  identity
+
 ### Requirement: A malformed relay setting makes every identity a relay identity
 
 While `inquisitor.json` exists but holds no JSON object, while
