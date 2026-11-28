@@ -33,8 +33,9 @@ report the file's text as a Linear message's body.
   `/dev/stdin` is no regular file, about `python3 /abs/linear_app.py post
   --issue ENG-5 --body-file a.md --body-file b.md`, about the same call
   with one `--body-file` naming a file that does not exist, and about
-  `python3 -m linear_app post --issue ENG-5 --body-file c.md`,
-  whose `linear_app` is a module name, not a path to the script
+  the module calls `python3 -m linear_app post --issue ENG-5 --body-file
+  c.md` and `python3 -mpkg.linear_app.__main__ edit --comment 9
+  --body-file c.md`
 - **THEN** the reader reports each command as unreadable
 
 #### Scenario: A Linear delete or check is no post
@@ -55,20 +56,11 @@ it is `linear_app` or `linear_app.__main__`, or ends in `.linear_app` or
 
 #### Scenario: A linear-app post outside the reader's form is unreadable
 
-- **WHEN** a hook asks about `sh -c 'python3 /abs/linear_app.py post
-  --issue ENG-5 --body-file c.md'`, and about `/abs/linear_app.py post
-  --issue ENG-5 --body-file c.md`, run without `python3`, a form *The
-  reader reads posts sent through the github-app skill* does not find
-- **THEN** the reader reports each command as unreadable, so the post
-  hooks block it
-
-#### Scenario: A linear-app module run in a script is unreadable
-
-- **WHEN** a hook asks about `sh -c 'python3 -m linear_app post --issue
-  ENG-5 --body-file c.md'`, and about `sh -c 'python3
-  -mpkg.linear_app.__main__ edit --comment 9 --body-file c.md'`
-- **THEN** the reader reports each command as unreadable, so the post
-  hooks block it
+- **WHEN** a hook asks about `/abs/linear_app.py post --issue ENG-5
+  --body-file c.md`, run without `python3`, a form *The reader reads
+  posts sent through the github-app skill* does not list
+- **THEN** the reader reports the command as unreadable, since it counts
+  as naming `gh`, so the post hooks block it
 
 ## MODIFIED Requirements
 
