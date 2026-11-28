@@ -1,0 +1,296 @@
+## Purpose
+
+The github-app skill lets an agent act on GitHub as its own GitHub App,
+minting installation tokens on demand, and keeps a relay identity's token
+away from every program that could print it.
+
+## ADDED Requirements
+
+### Requirement: Every identity of the answer service's GitHub relay App is a relay identity
+
+github-app SHALL treat as a relay identity the identity that
+`answer_service.github.relay` names in
+`~/.config/shared-skills/inquisitor.json`, and every other identity with
+the same App ID (answer-service spec: *The person runs the service, and a
+relay identity posts for them*).
+
+#### Scenario: The identity the configuration names is a relay identity
+
+- **WHEN** `inquisitor.json` holds `"answer_service": {"github": {"relay":
+  "maya-relay"}}`
+- **THEN** github-app treats `maya-relay` as a relay identity
+
+#### Scenario: The same App stored for another account is a relay identity too
+
+- **WHEN** `inquisitor.json` names `maya-relay` as the GitHub relay, and
+  the identity `maya-relay-acme` holds the same App ID with another
+  `owner`
+- **THEN** github-app treats `maya-relay-acme` as a relay identity as well
+- **AND** github-app also treats as a relay identity an identity whose credentials
+  come from the environment, with that App ID in `GITHUB_APP_ID`
+
+#### Scenario: Without a GitHub relay no identity is one
+
+- **WHEN** `inquisitor.json` is missing, or holds no
+  `answer_service.github.relay`
+- **THEN** github-app treats no identity as a relay identity
+
+### Requirement: The relay's App ID comes only from its stored credentials
+
+github-app SHALL read the GitHub relay's own App ID only from the
+`appId` that `store-credentials` stored for it, never from
+`GITHUB_APP_ID`, which any agent's environment can set, though another
+identity's App ID may come from there. When github-app cannot read that
+`appId`, it SHALL treat every identity as a relay identity, saying why in
+each refusal and in `check`'s warnings.
+
+#### Scenario: A relay whose App ID cannot be read makes every identity a relay identity
+
+- **WHEN** `inquisitor.json` names `maya-relay` as the GitHub relay,
+  `store-credentials` has stored no `appId` for `maya-relay`, and `token`
+  runs for `worker`
+- **THEN** it refuses, saying it cannot read `maya-relay`'s App ID and
+  to run `store-credentials` for `maya-relay`, and prints no token
+- **AND** `check`'s warnings for `worker` say the same
+- **AND** `token` for `worker` refuses the same way while the
+  environment holds credentials for `maya-relay`: `GITHUB_APP_IDENTITY`
+  names `maya-relay`, and `GITHUB_APP_ID` holds the relay App's ID
+
+### Requirement: An App ID that is not all digits makes its identity a relay identity
+
+While a GitHub relay is named, github-app SHALL treat as a relay identity
+an identity whose credentials come from the environment with a
+`GITHUB_APP_ID` that is not all digits, since that value may be the
+relay App's client ID, which mints tokens that post as the relay's bot
+but never equals the relay's App ID.
+
+#### Scenario: A client ID in GITHUB_APP_ID makes the identity a relay identity
+
+- **WHEN** `inquisitor.json` names `maya-relay` as the GitHub relay, and
+  `token` runs for `worker`, whose credentials come from the
+  environment with `Iv23liAbCdEf`, a client ID, in `GITHUB_APP_ID`
+- **THEN** `token` refuses, saying `worker` is a relay identity, and
+  prints no token
+
+### Requirement: A malformed relay setting makes every identity a relay identity
+
+While `inquisitor.json` exists but holds no JSON object, while
+`answer_service.github.relay` or a key on the way to it has the wrong
+type, or while that relay is not an identity name (letters, digits,
+`_`, `.` and `-` only), github-app SHALL treat every identity as a relay
+identity under every rule of this spec, since any might be the relay.
+github-app's refusals and `check`'s warnings SHALL say why, and how to
+fix the setting.
+
+#### Scenario: An unreadable configuration refuses token commands for every identity
+
+- **WHEN** `inquisitor.json` holds text that is not JSON, and an agent
+  runs `github_app.py --identity worker gh pr view 5`
+- **THEN** github-app refuses, naming `inquisitor.json`, and runs no gh
+
+#### Scenario: A malformed relay setting is named with its fix
+
+- **WHEN** `inquisitor.json` holds `{"answer_service": 5}`, or
+  `{"answer_service": {"github": "x"}}`, and `token`, then `check`, runs
+  for `worker`
+- **THEN** `token`'s refusal and `check`'s warnings each say that
+  `answer_service` must be a JSON object, or for the second file
+  `answer_service.github`, and how to fix the file
+
+#### Scenario: A relay named a/b makes every identity a relay identity
+
+- **WHEN** `inquisitor.json` names `a/b` as the GitHub relay, and `token`,
+  then `check`, runs for `worker`
+- **THEN** `token` refuses and prints no token, naming `a/b` and saying
+  that the relay must be an identity name, one given to
+  `store-credentials`
+- **AND** `check` runs, and its warnings hold the same explanation
+
+### Requirement: No github-app command hands a relay identity's token to a program
+
+For a relay identity, github-app SHALL refuse `token`, `gh`, `run`,
+`wire`, `env` and the credential helper's `get`, saying the identity is a
+relay identity that acts only through `api`, and print no token;
+`wire` and `env` refuse because they set git up to call that helper. Its
+other commands, `api`, `check` and `unwire` among them, SHALL keep
+working.
+
+#### Scenario: Each token-handing command refuses a relay identity
+
+- **WHEN** an agent runs, for the relay identity `maya-relay`, `token`,
+  `gh auth token`, `run -- git push`, `wire --project .`, `env`, or
+  `credential get` with `protocol=https` and `host=github.com` on
+  standard input
+- **THEN** each exits non-zero, saying `maya-relay` is a relay identity
+  that acts only through `api`, starts no program, writes no settings,
+  and prints no token
+
+#### Scenario: A project wired before its identity became a relay cannot push
+
+- **WHEN** a project was wired to `worker`, and `inquisitor.json` then
+  names `worker` as the GitHub relay, and an agent there runs `git push`
+- **THEN** git's call to the credential helper gets no token, and the
+  helper's message says `worker` is a relay identity
+- **AND** `unwire --project` still removes that project's wiring
+
+#### Scenario: A relay identity's check still runs
+
+- **WHEN** the answer service's setup runs `check` for the relay identity `maya-relay`
+- **THEN** it reports the App and installation as it does for any
+  identity, with no token in its output
+
+### Requirement: A relay identity's token is cached only in the keychain
+
+github-app SHALL cache a relay identity's token in the system keychain
+under the service `github-app` and the account `<identity>:token`,
+reusing the token until it is halfway through its life. It SHALL never
+cache that token in github-app's state folder, nor put it in the
+arguments of any program it starts. Whenever any command runs for the
+identity, github-app SHALL delete any token that folder holds for it.
+github-app's `forget` SHALL also remove that keychain entry.
+
+#### Scenario: A relay identity's token is cached in the keychain
+
+- **WHEN** `api` runs for a relay identity, and then `api` runs again
+  before the token is halfway through its life
+- **THEN** the keychain holds the token the first command minted, under
+  the service `github-app` and the account `<identity>:token`, the second
+  command reuses it without minting, and no file in github-app's state
+  folder holds it
+
+#### Scenario: A relay identity's token is on no command line
+
+- **WHEN** github-app caches a relay identity's token in the keychain
+- **THEN** no command github-app runs holds the token in its arguments
+
+#### Scenario: A token cached before the identity became a relay identity is deleted
+
+- **WHEN** github-app's state folder holds a cached token for an identity
+  that `inquisitor.json` then names as the GitHub relay, and any command
+  runs for it
+- **THEN** that folder holds no token for the identity
+
+#### Scenario: forget deletes a relay identity's cached token
+
+- **WHEN** `forget` runs for a relay identity
+- **THEN** the keychain holds no cached token for it
+
+### Requirement: A host with no keychain tool mints a relay identity's token for each command
+
+On a host with neither macOS `security` nor Linux `secret-tool`,
+github-app SHALL cache no token for a relay identity, and mint a fresh
+one for each command that needs it, since it can mint whenever it holds
+the App's private key, which it reads from a file.
+
+#### Scenario: A host with no keychain tool mints a relay identity's token for each command
+
+- **WHEN** neither `security` nor `secret-tool` is on the host, and `api`
+  runs twice for a relay identity
+- **THEN** each run mints its own token and succeeds, and no file in
+  github-app's state folder holds a token for the identity
+
+### Requirement: A failing keychain tool stops a relay identity's command
+
+When the keychain tool fails reading a relay identity's token, or
+storing one minted after the read found none, the command SHALL exit
+non-zero with the tool's error and SHALL NOT make the GitHub request it
+was run for, so a broken keychain is reported, not worked around.
+
+#### Scenario: A failing secret-tool stops the command
+
+- **WHEN** `secret-tool` is on the host but fails, as with no secret
+  service running, and `api` runs for a relay identity
+- **THEN** `api` exits non-zero with `secret-tool`'s error, sends no
+  request to its endpoint, and writes no token to github-app's state
+  folder
+
+#### Scenario: A missing cached token is no failure
+
+- **WHEN** `security find-generic-password` exits 44, or `secret-tool
+  lookup` exits 1 with nothing on standard error, as each does when the
+  keychain holds no token for the identity, and `api` runs for a relay identity
+- **THEN** `api` mints a token, stores it in the keychain, and makes its
+  request
+- **AND** any other non-zero exit of either tool is a failure, which
+  stops the command
+
+### Requirement: The api command makes a GitHub request with the installation token and prints only the response
+
+`github_app.py api <endpoint>` SHALL make a request to
+`https://api.github.com`, for any identity, with the identity's
+installation token and never the App's own key, in its own process, so
+the token reaches no program but a relay identity's keychain tool. It SHALL follow no redirect, exiting
+non-zero and naming the redirect's location instead. It SHALL print the
+response body on success, and on an HTTP error, instead, the HTTP status
+and GitHub's error `message`, exiting non-zero.
+
+#### Scenario: A relay posts, edits and deletes a comment through api
+
+- **WHEN** a program runs, as the relay identity `maya-relay`, `api -X
+  POST repos/o/r/issues/5/comments -F body=@-` with the post's text on standard
+  input, then `api -X PATCH repos/o/r/issues/comments/9 -F body=@-`, then
+  `api -X DELETE repos/o/r/issues/comments/9`
+- **THEN** the comment is posted, edited and deleted as the App's bot,
+  each response body is printed, and no program is started but the
+  keychain tool
+
+#### Scenario: api follows no redirect
+
+- **WHEN** an agent runs `api repos/o/r/tarball/main`, and GitHub answers
+  with a redirect to another host
+- **THEN** `api` exits non-zero naming the redirect's location, and sends
+  no request there, so the token reaches no other host
+
+#### Scenario: api cannot mint a token
+
+- **WHEN** an agent runs, as the relay identity, `api -X POST
+  app/installations/7/access_tokens`
+- **THEN** the request carries the installation token, GitHub refuses it,
+  and `api` prints the HTTP status and GitHub's message and exits
+  non-zero
+
+### Requirement: The api command accepts only gh api's method, field and input options
+
+`api` SHALL accept, of `gh api`'s options, only its method, field and
+input options, with gh's forms and meanings. It SHALL refuse a call
+whose endpoint names a host, or that holds, in the endpoint or in a `-F`
+value typed in the command and not read with `@`, a placeholder gh would
+fill (`{owner}`, `{repo}`, `{branch}`, `:owner`, `:repo`, `:branch`).
+`api` fills no placeholder, so these refusals keep each call meaning what
+it means to gh.
+
+#### Scenario: gh api's method, field and input options are accepted
+
+- **WHEN** an agent runs `api` with `-X`/`--method`, `-f`/`--raw-field`,
+  `-F`/`--field` or `--input`, in any form gh accepts
+- **THEN** `api` sends the request gh api would send, with `@-` and
+  `--input -` reading standard input
+- **AND** for the raw field `-f body={owner}`, and for `-F body=@c.md` where `c.md`
+  holds `{owner}`, it sends `{owner}` unfilled, as gh does
+
+#### Scenario: An option or endpoint api does not accept is refused
+
+- **WHEN** an agent runs `api -H 'Accept: text/plain' repos/o/r/issues/5`,
+  `api --paginate repos/o/r/issues`, `api http://localhost:8000/x`, `api
+  //evil.example/x`, `api
+  repos/{owner}/{repo}/issues/5/comments -f body=x`, `api
+  repos/:owner/:repo/issues/5/comments -f body=x`, or `api
+  repos/o/r/issues/5/comments -F body={owner}`
+- **THEN** each exits non-zero naming what it does not accept, and sends
+  no request
+
+### Requirement: github-app refuses an abbreviated option
+
+github-app SHALL read every option, its own and `api`'s, only by its
+whole name, refusing a prefix such as `--iden` for `--identity` or
+`--inp` for `--input`, since a prefix such as `--iden` between the
+script and `api` would hide an `api` post from the inquisitor's post
+hooks.
+
+#### Scenario: An abbreviated option is refused
+
+- **WHEN** an agent runs `github_app.py --iden=worker token`, where
+  `worker` is no relay identity, or `api repos/o/r/issues/5/comments -X
+  POST --inp c.json`
+- **THEN** each exits non-zero naming the option it does not know, prints
+  no token and sends no request
