@@ -1772,10 +1772,11 @@ environment variables or files, never inside a command line.
 ### Requirement: Data names an item by repository and number, and a change by repository and name
 
 `order --json` SHALL name each item, and each change's pull request, by
-its repository and its number together, so a later order spanning
-repositories can reuse it, and an edges file SHALL name each
-change by its repository and its name. Text the script publishes SHALL
-write an item as `#<number>`. `publish` SHALL refuse an edges file that
+that item's or pull request's repository and number together. An edges
+file SHALL name each change by the repository whose order holds it,
+as `<owner>/<repo>`, and its name, as a line of the order's issue's
+`legend:` list does. Text the script publishes SHALL write an item of
+the order as `#<number>`, since every such item is in this repository. `publish` SHALL refuse an edges file that
 names a change without its repository.
 
 #### Scenario: order --json names an item by repository and number
@@ -1788,7 +1789,8 @@ names a change without its repository.
 #### Scenario: An edges file naming a change without its repository is refused
 
 - **WHEN** an edges file's edge names its two changes as `claim-retries`
-  and `add-claims-table`, with no repository
+  and `add-claims-table`, with no repository, where `octo/app
+  claim-retries` would name the first
 - **THEN** `publish` publishes none of that file's edges, and says which
   edge it refused
 
