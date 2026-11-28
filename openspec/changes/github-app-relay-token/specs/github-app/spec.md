@@ -96,7 +96,8 @@ For a relay identity, github-app SHALL refuse `token`, `gh`, `run`,
 relay identity that acts only through `api`, and print no token;
 `wire` and `env` refuse because they set git up to call that helper. Its
 other commands, `api`, `check` and `unwire` among them, SHALL keep
-working.
+working, though on a host with no keychain tool only `forget` and
+`unwire` run (*A host with no keychain tool refuses a relay identity*).
 
 #### Scenario: Each token-handing command refuses a relay identity
 
@@ -121,6 +122,60 @@ working.
 - **WHEN** the answer service's setup runs `check` for the relay identity `maya-relay`
 - **THEN** it reports the App and installation as it does for any
   identity, with no token in its output
+
+### Requirement: A relay identity's token is cached only in the keychain
+
+github-app SHALL cache a relay identity's token in the system keychain
+under the service `github-app` and the account `<identity>:token`,
+reusing the token until it is halfway through its life. It SHALL never
+cache that token in github-app's state folder, nor put it in the
+arguments of any program it starts. Whenever any command runs for the
+identity, github-app SHALL delete any token that folder holds for it.
+github-app's `forget` SHALL also remove that keychain entry.
+
+#### Scenario: A relay identity's token is cached in the keychain
+
+- **WHEN** `api` runs for a relay identity, and then `api` runs again
+  before the token is halfway through its life
+- **THEN** the keychain holds the token the first command minted, under
+  the service `github-app` and the account `<identity>:token`, the second
+  command reuses it without minting, and no file in github-app's state
+  folder holds it
+
+#### Scenario: A relay identity's token is on no command line
+
+- **WHEN** github-app caches a relay identity's token in the keychain
+- **THEN** no command github-app runs holds the token in its arguments
+
+#### Scenario: A token cached before the identity became a relay identity is deleted
+
+- **WHEN** github-app's state folder holds a cached token for an identity
+  that `inquisitor.json` then names as the GitHub relay, and any command
+  runs for it
+- **THEN** that folder holds no token for the identity
+
+#### Scenario: forget deletes a relay identity's cached token
+
+- **WHEN** `forget` runs for a relay identity
+- **THEN** the keychain holds no cached token for it
+
+### Requirement: A host with no keychain tool refuses a relay identity
+
+On a host with neither macOS `security` nor Linux `secret-tool`,
+github-app SHALL refuse every command but `forget` and `unwire` for a
+relay identity, naming both tools, since it has nowhere to cache that
+identity's token.
+
+#### Scenario: A host with no keychain tool refuses a relay identity
+
+- **WHEN** neither `security` nor `secret-tool` is on the host, and `api`
+  runs for a relay identity
+- **THEN** it exits non-zero naming both tools, mints no token, and
+  writes none to a file
+- **AND** `forget` and `unwire` still run for it
+- **AND** while `inquisitor.json` holds text that is not JSON, every
+  identity is refused the same way, since every identity is then a relay
+  identity
 
 ### Requirement: The api command makes a GitHub request with the installation token and prints only the response
 

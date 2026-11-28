@@ -1,13 +1,5 @@
 # github-app: constraints, rejected alternatives and rationale
 
-## Constraints
-
-- **Constraint: A relay identity's token cache stays a file the person's agents can read, though linear-app keeps a relay identity's token in the keychain.**
-  Because: the private key beside the token cache mints tokens, and both belong to the person's operating-system account, which the person's agents run as, so making the cache unreadable alone would stop no forger.
-  Evidence: github-app keeps each identity's private key by default at `~/.config/github-app/<identity>.pem` and its cached token at `~/.local/state/github-app/<identity>.json`, both mode 0600, or reads the key from `GITHUB_APP_PRIVATE_KEY` in the environment, [github_app.py](../../../.agents/skills/github-app/scripts/github_app.py)
-  Holds while: a relay identity's key and token cache are files the person's user can read, or its key is in the environment of the person's agents.
-  Paths: .agents/skills/github-app/scripts/github_app.py
-
 ## Rationale
 
 - **Rationale: Every identity of the answer service's GitHub relay App is a relay identity.**
@@ -29,3 +21,7 @@
 - **Rationale: github-app refuses an abbreviated option.**
   The post hooks recognize a github-app call as an `api` call only when a whole `--identity` stands between the script's name and `api` (gh-post spec: *A simple command holding an api word counts as naming gh*), so if github-app took a prefix, `github_app.py --iden maya-relay api ...` would post as the relay while the hooks saw no post. `api` also takes only gh api's forms (*The api command accepts only gh api's method, field and input options*), and gh refuses an abbreviated option. Python's option parser accepts an unambiguous prefix of a long option unless it is built with `allow_abbrev=False`.
   Evidence: `allow_abbrev` defaults to `True`, letting long options be abbreviated to an unambiguous prefix, https://docs.python.org/3/library/argparse.html#allow-abbrev; gh 2.103.2 answered `gh api --meth GET rate_limit` and `gh api --inp - rate_limit` with `unknown flag` (measured 2026-11-28), https://cli.github.com/manual/gh_api
+
+- **Rationale: A relay identity's token is cached only in the keychain.**
+  github-app's state folder holds the token in a mode 0600 file, which keeps out other users but not the agents of the person who owns the relay: they run as that person and could `cat` the file by accident, printing a token ready to post with. In the keychain the token reaches only an agent that sets out to read the keychain. The relay's private key stays a file those agents can read, but a token can be minted from it only by a request signed with the key, which no agent makes by accident. An agent set on posting as the relay can still mint one; the keychain guards only against an honest mistake, the limit answer-service's decision record accepts for every such guard.
+  Evidence: `write_cache` writes the token as plain JSON in github-app's state folder, and the private key is kept by default at `~/.config/github-app/<identity>.pem`, both mode 0600, [github_app.py](../../../.agents/skills/github-app/scripts/github_app.py); creating an installation token needs a JWT signed with the App's private key, https://docs.github.com/en/rest/apps/apps#create-an-installation-access-token-for-an-app; linear-app, which already caches a relay identity's token in the keychain, reads an entry only by running `security find-generic-password` or `secret-tool lookup` named with its service and account, in `read_keychain`, [linear_app.py](../../../.agents/skills/linear-app/scripts/linear_app.py); the guards against a relay's token being printed stop only accidents, [answer-service's record](../answer-service/decisions.md)
