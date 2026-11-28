@@ -153,3 +153,20 @@ remove the question from design.md.
       of an issue's work, and that the agent proposes the workflow
       `setup-ci` wrote, with its `trusted-apps` setting, in a pull request
 - [ ] 6.2 The README's skills table
+
+## 7. Scenario coverage
+
+- [ ] 7.1 Every scenario but the expected gaps has a tagged test:
+      `spec_trace.py report --include-changes`, which marks a scenario no
+      test tags as `none`, marks only the expected gaps so. An expected
+      gap is a scenario only code in adamstallard/igor can make pass:
+      the Sequencer Igor's, which igor#231 tracks. It gets no test, not
+      even a skipped one, since a skipped test's tag would hide the gap.
+      The expected gaps:
+      - *A cancelled dispatch is sent again*
+      - *A long edges file goes in several dispatches*
+- [ ] 7.2 Once igor provides the Sequencer Igor, write a tagged test for
+      each expected gap and remove it from task 7.1's list. Archiving
+      this change waits for these tests, because it moves the scenarios
+      under `openspec/specs/`, where spec-trace's CI fails on an untagged
+      scenario
