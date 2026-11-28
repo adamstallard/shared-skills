@@ -83,8 +83,9 @@ These terms hold throughout this spec:
   of changes** is two changes, each belonging to a different open pull
   request a writer opened, so a change on the default branch, or one
   belonging to a pull request no writer opened, is in no pair; and **a code edge** is an edge the model step found.
-- **`order`** is the script's command that prints the order, and
-  **`publish`** the one that edits bodies.
+- **`order`** is the script's command that prints the order,
+  **`publish`** the one that edits bodies, and **`setup-ci`** the one that
+  writes the workflow and pins the order's issue.
 - **A change's key** is two lowercase letters or digits that stand for
   the change in the order's issue's record of checked pairs, kept while
   the change stays in that record's legend. A new key is `00` in an empty legend, and otherwise the one after the
@@ -1156,18 +1157,34 @@ closed issue, it SHALL publish nothing and say to run `setup-ci --force`.
 
 ### Requirement: setup-ci runs only as a writer
 
-Before creating or pinning the order's issue, `setup-ci` SHALL check that
-it runs as a writer: a person with write access, or an App that *The
-trusted Apps are read from the default branch's workflow* trusts, so no
-App before the workflow is on the default branch. Otherwise it SHALL exit
-non-zero, opening, pinning and writing no issue or workflow, and say that
-the account it runs as has no write access to the repository.
+`setup-ci` SHALL first check that it runs as a writer: a person with
+write access, or an App in the `trusted-apps` setting of the default
+branch's workflow, whatever the App's own access. Otherwise it SHALL exit
+non-zero, changing no issue or workflow. It SHALL tell a refused person
+that they lack write access, and a refused App that a person with write
+access must run `setup-ci`, since no workflow on the default branch
+trusts that App.
 
 #### Scenario: setup-ci refuses a user without write access
 
 - **WHEN** `zed`, a user without write access, runs `setup-ci`
 - **THEN** it opens no issue, writes no workflow, exits non-zero, and says
   that `zed` has no write access to the repository
+
+#### Scenario: An App cannot run setup-ci first
+
+- **WHEN** the default branch holds no `.github/workflows/sequencer.yml`,
+  and an agent runs `setup-ci` as `octo-agent[bot]`, whose App is
+  installed on the repository with write access
+- **THEN** it opens no issue, writes no workflow, exits non-zero, and says
+  that a person with write access must run `setup-ci`
+
+#### Scenario: A trusted App reruns setup-ci
+
+- **WHEN** the default branch's workflow lists `octo-agent` in
+  `trusted-apps`, and an agent runs `setup-ci --force` as
+  `octo-agent[bot]`
+- **THEN** it passes the writer check and writes the newer workflow
 
 ### Requirement: setup-ci pins the order's issue
 
