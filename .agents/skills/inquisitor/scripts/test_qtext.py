@@ -1262,8 +1262,7 @@ class Mentions(unittest.TestCase):
                                     "<!--\n@dave\n-->\nThen @erin."), ["erin"])
 
     def test_what_is_no_mention(self) -> None:
-        self.assertEqual(self.names("Mail a@alice.com, see x/@alice, ask @o/devs, @@alice, @bob-"),
-                         [])
+        self.assertEqual(self.names("Mail a@alice.com, see x/@alice, @@alice, @bob-"), [])
         # An HTML comment indented under a section's item, filling its own
         # line, is hidden like one at the line's start.
         self.assertEqual(self.names("Open questions:\n\n- Should we X?\n    <!-- @alice -->\n"), [])
@@ -1275,6 +1274,31 @@ class Mentions(unittest.TestCase):
         body = "Hi.\n\n<!-- <@1> -->\n\n    <@2>\n\n```\n<@3>\n```"
         self.assertEqual(self.names(body), [])
         self.assertEqual([m.name for m in mentions(body, discord=True)], ["1", "2"])
+
+    def test_teams_count(self) -> None:
+        self.assertEqual(self.names("Ask @o/devs or _@o/core-team_, not x/@o/devs."),
+                         ["o/devs", "o/core-team"])
+        self.assertEqual(self.names("See @o/devs/x and @o/my_team."), ["o/devs", "o/my_team"])
+
+    def test_discord_counts_quote_lines(self) -> None:
+        body = "> <@1> and @bob"
+        self.assertEqual(self.names(body), [])
+        self.assertEqual([m.name for m in mentions(body, discord=True)], ["1", "bob"])
+
+    def test_discord_fence_holding_backticks_hides_nothing(self) -> None:
+        for body in ("````\n```\n<@1>\n````", "```\nx ``` <@1>\n```", "```\n<@1>\n```x",
+                     "Run ``` then\n```\n<@1>\n```",
+                     "Run ``` then\n\nOpen questions:\n\n- ```sh\n  <@1>\n  ```",
+                     "- ````\n```\n<@1>\n```", "1. ````\n```\n<@1>\n```",
+                     "```\nfoo\n``````\nbar\n```\n<@1>\n```", "- ```a ```\n```\n<@1>\n```",
+                     "```\n```\n```\n<@1>\n```", "```sh\n\n```\n```\n<@1>\n```"):
+            with self.subTest(body=body):
+                self.assertEqual([m.name for m in mentions(body, discord=True)], ["1"])
+        for body in ("```\n<@1>\n```", "```sh\n<@1>\n```\n```\n<@2>\n```",
+                     "Open questions:\n\n- ```sh\n  <@1>\n  ```",
+                     "Open questions:\n\n1. ```sh\n   <@1>\n   ```"):
+            with self.subTest(body=body):
+                self.assertEqual(mentions(body, discord=True), [])
 
     def test_discord_shows_tilde_fences(self) -> None:
         body = "Hi.\n\n~~~\n<@1>\n~~~"

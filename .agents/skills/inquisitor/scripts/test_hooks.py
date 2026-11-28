@@ -349,9 +349,22 @@ class Post(Base):
                 self.assertEqual(self.deferred_item(f"Should retries back off? {mention}",
                                                     command), 2)
 
-    # @scenario inquisitor: A deferred question may be listed in a post
+    # Naming a team tags its members.
+    # @scenario inquisitor: A deferred question that tags a person is blocked
     def test_deferred_naming_a_team(self) -> None:
-        self.assertEqual(self.deferred_item("Should @o/devs own the retry policy?"), 0)
+        self.assertEqual(self.deferred_item("Should @o/devs own the retry policy?"), 2)
+
+    # Discord pings on quote lines, and ends a code block at the first ```
+    # after its opening one, even mid-line.
+    # @scenario inquisitor: A deferred question that tags a person is blocked
+    def test_deferred_discord_mention_in_a_quote_or_broken_fence(self) -> None:
+        command = "python3 /abs/discord_bot.py post --channel 1 --message-file m.md"
+        for item in ("Should we X?\n  > <@1> decides",
+                     "Should we X?\n  ````\n  ```\n  <@1>\n  ````",
+                     "Should we X?\n  ```\n  x ``` <@1>\n  ```"):
+            with self.subTest(item=item):
+                self.assertEqual(self.deferred_item(item, command), 2)
+                self.assertEqual(self.deferred_item(item), 0)
 
     # The mention reading leans toward finding: a mention in a code span, a
     # link or an inline HTML comment counts.
@@ -669,8 +682,11 @@ class Scripts(Base):
         self.assertEqual(result.returncode, 2)
         self.assertIn("python3 is missing", result.stderr)
         self.assertNotIn("post hook failed", result.stderr)
-        skills = (HERE.parent.parent / "manage-skills" / "scripts" / "skills.py").resolve()
-        self.assertIn(f"python3 {skills} disable-hook inquisitor", result.stderr)
+        # The inquisitor's other scripts, such as inquisitor.py, which vets
+        # questions, are Python too, so with the hook off the inquisitor
+        # still could not run: the message offers only installing python3.
+        self.assertIn("Install python3.", result.stderr)
+        self.assertNotIn("disable-hook", result.stderr)
 
     # @scenario inquisitor: A GitHub MCP post is checked
     def test_matchers(self) -> None:

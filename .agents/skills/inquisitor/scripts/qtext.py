@@ -941,11 +941,13 @@ def _item_question(item: _Item, number: int) -> FoundQuestion:
                          at=tuple(item.at))
 
 
-# A mention: `@login` not inside a word, an email or a path, and not a
-# team's `@org/team`; or Discord's user mention, `<@id>` or `<@!id>`.
-# A role's mention, `<@&id>`, is not matched.
-_MENTION = re.compile(r"(?<![A-Za-z0-9@/])@(" + LOGIN + r")(?![A-Za-z0-9-]|/[A-Za-z0-9])"
-                      r"|<@!?(\d+)>")
+# A mention: `@login` or a team's `@org/team`, not inside a word, an email
+# or a path; or Discord's user mention, `<@id>` or `<@!id>`. A role's
+# mention, `<@&id>`, is not matched: the answer-service spec counts a
+# Discord user's mention only (*A mention names a user outside code,
+# quotes and links*).
+_MENTION = re.compile(r"(?<![A-Za-z0-9@/])@(" + LOGIN + r"(?:/[A-Za-z0-9_-]*[A-Za-z0-9-])?)"
+                      r"(?![A-Za-z0-9-])|<@!?(\d+)>")
 
 
 # What hides a line from the hiding reading.
@@ -960,30 +962,86 @@ def _fenced(fence: str) -> _Hidden:
 
 @dataclass(frozen=True)
 class Mention:
-    """One mention in a post: name is the login, or a Discord user id;
-    line is the index of the post's line it is on."""
+    """One mention in a post: name is the login, a team's `org/team`, or a
+    Discord user id; line is the index of the post's line it is on."""
 
     name: str
     line: int
 
 
 def mentions(body: str, discord: bool = False) -> list[Mention]:
-    """The users a post mentions, in order. The reading leans toward
-    finding one: every `@login` and Discord user mention counts, in code
-    spans, links and inline HTML comments too, except on `>` lines and on
-    the lines the hiding reading hides: closed code fences, indented code
-    blocks and HTML comments filling whole lines (find_questions). With
-    discord, only backtick fences hide lines, since Discord shows HTML
-    comments, indented text and `~~~` blocks as written. The post hook and
-    the answer service both read mentions with this."""
+    """The users and teams a post mentions, in order. Where it is unsure
+    whether a mention notifies anyone, it counts it: the post hook blocks a
+    deferred question whose item mentions someone, and a missed mention
+    lets such a post through. So every `@login`, `@org/team` and Discord
+    user mention counts, in code spans, links and inline HTML comments too.
+    It skips the lines GitHub shows as code or hides: closed code fences,
+    indented code blocks and HTML comments filling whole lines. It skips
+    `>` lines too, since the spec reads a quote as someone else's words,
+    not a tag. The post hook and the answer service both read mentions
+    with this.
+
+    With discord, mentions on `>` lines count, since Discord pings them.
+    Only a backtick fence hides lines there, since Discord shows HTML
+    comments, indented text and `~~~` blocks as plain text. Backtick fences
+    hide nothing when Discord would pair their ``` differently from GitHub
+    (_discord_open_fences)."""
     lines = body.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     hidden: dict[int, _Hidden] = {}
     _read(lines, False, True, hidden)
-    shown = {i for i, what in hidden.items() if discord and what != "fence"}
+    shown: set[int] = set()
+    if discord:
+        shown = {i for i, what in hidden.items() if what != "fence"}
+        shown |= _discord_open_fences(lines, hidden)
     return [Mention(m.group(1) or m.group(2), i)
             for i, line in enumerate(lines)
-            if (i not in hidden or i in shown) and not _QUOTE.match(line)
+            if (i not in hidden or i in shown) and (discord or not _QUOTE.match(line))
             for m in _MENTION.finditer(line)]
+
+
+# A list item's marker line that opens a backtick fence.
+_MARKER_FENCE = re.compile(r"\s*(?:[-*+]|\d{1,9}[.)])\s+`{3,}[^`]*")
+
+
+def _discord_open_fences(lines: list[str], hidden: dict[int, _Hidden]) -> set[int]:
+    """The lines of the backtick fences Discord shows as text: all of them,
+    or none. Discord ends a code block at the first ``` after its opening
+    one, even mid-line. It does not end a block at a ``` when only blank
+    lines stand between it and the opening one; the next ``` ends it
+    instead. So a stray ```, or a fence holding only blank lines, makes
+    Discord pair every later ``` with a different one than GitHub does.
+    All fences show when a ``` stands anywhere but a fence's opening or
+    closing line, when one of those lines holds two, or when a fence holds
+    only blank lines.
+
+    A fence's lines are a run of consecutive lines hidden by "fence":
+    find_questions marks a fence's opening line and the lines inside it,
+    but not its closing line, so the closing line ends the run. The
+    opening line is the run's first line, or, for a fence opened on a list
+    item's marker line as in `- ```sh`, the line before the run. When the
+    run's first line itself starts with ```, it is the opening line even
+    after a marker line: there the marker line's fence never closed, so
+    it opened no fence."""
+    runs: list[list[int]] = []
+    for i in sorted(k for k, what in hidden.items() if what == "fence"):
+        if runs and runs[-1][-1] == i - 1:
+            runs[-1].append(i)
+        else:
+            runs.append([i])
+    shown = {i for run in runs for i in run}
+    edges: set[int] = set()
+    for run in runs:
+        first = run[0]
+        opener = (first - 1 if first and _MARKER_FENCE.fullmatch(lines[first - 1])
+                  and not lines[first].lstrip().startswith("```") else first)
+        edges |= {opener, run[-1] + 1}
+        inside = [lines[k] for k in run if k != opener]
+        if not any(line.strip() for line in inside) or any("```" in line for line in inside):
+            return shown
+    for i, line in enumerate(lines):
+        if line.count("```") != (1 if i in edges else 0):
+            return shown
+    return set()
 
 
 def find_questions(body: str, in_code: bool = False) -> list[FoundQuestion]:
