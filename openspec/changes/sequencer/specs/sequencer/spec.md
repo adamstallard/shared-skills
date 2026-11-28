@@ -511,7 +511,7 @@ script SHALL make no request to an outside item's repository.
 #### Scenario: A blocked-by relation to another repository's issue is listed
 
 - **WHEN** GitHub records the issue #14 as blocked by the issue
-  `octo/lib#7`
+  `octo/lib#7`, in a public repository
 - **THEN** #14's line says
   `not counted: blocked by octo/lib#7, in another repository`
 
@@ -674,9 +674,11 @@ whatever statements of reads not made the order's issue holds.
 Where the script's token cannot read "blocked by" relations, the script
 SHALL order by the other links alone, and the order's issue SHALL say
 `"Blocked by" relations were not read.` Otherwise, the order's issue SHALL
-name each item whose count of blockers, GitHub's `totalBlockedBy`, exceeds
-the blockers the order's issue lists for it, as in `Items with "blocked by" relations
-not listed: #15, #22.`
+name each item whose `totalBlockedBy`, GitHub's count of its open and
+closed blockers, exceeds the count of blockers it may name: those the
+token read, open and closed, but for private blockers in other
+repositories, as in
+`Items with "blocked by" relations not listed: #15, #22.`
 
 #### Scenario: A token that cannot read relations orders by lines
 
@@ -692,11 +694,20 @@ not listed: #15, #22.`
 - **THEN** #15 comes after #11, and the order's issue says
   `Items with "blocked by" relations not listed: #15.`
 
+#### Scenario: A listed closed blocker leaves its item unnamed
+
+- **WHEN** the script's token can read "blocked by" relations, and GitHub
+  counts one blocker for #16 and lists it, #9, which is closed
+- **THEN** #16 gains no edge from #9, as no closed item gives one, and the
+  order's issue does not name
+  #16 among the items with relations not listed
+
 ### Requirement: A private blocker in another repository is never listed
 
-The order's issue SHALL NOT name a blocker in a repository other than this
-one whose visibility GitHub gives as other than public, even where the
-script's token can read it, because the order's issue reaches every reader
+The order's issue SHALL NOT name the blocker of a "blocked by" relation,
+held in another repository, when GitHub gives that repository's visibility as other than public, even where the
+script's token can read it and *A link to an outside item is listed as not
+counted* would list it, because the order's issue reaches every reader
 of this repository, including those who cannot read the other one.
 
 #### Scenario: A session's token reads a private blocker
