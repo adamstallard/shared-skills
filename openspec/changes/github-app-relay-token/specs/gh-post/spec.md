@@ -63,20 +63,20 @@ naming no `gh` never clear it.
 
 ## MODIFIED Requirements
 
-### Requirement: A command that mentions no gh post verb sends no post
+### Requirement: A command mentions a gh post verb by one of a closed list of word sequences
 
-A command SHALL send no post when it **mentions** no **gh post verb**
-(its first scenario lists them), unless input within
-the line reaches a `gh` command (*Input to a no-post line reaches only
-data commands*). It mentions one when its text holds any of these, each word anywhere
-after the one before it:
+A command SHALL **mention** a gh post verb when its text holds any of:
 
 - `gh`, then `pr` or `issue`, then a post verb listed for that word;
+- `gh`, then `pr` or `issue`, then a word named by *A word after gh pr
+  or gh issue that may become a post verb mentions one*;
 - `gh`, then `api`, unless the line is a read (*A gh api call is a read
   only in a plain form*);
 - an **api word** (*A simple command holding an api word counts as
-  naming gh*), unless its call is a read;
-- a word ending in `discord_bot.py`, then `post` or `edit`.
+  naming gh*), unless its call, read as `gh api`, is a read;
+- a word naming discord-bot, then a discord-bot post word;
+- a word naming linear-app (*A simple command holding a linear-app post
+  word counts as naming gh*), then `post` or `edit`.
 
 #### Scenario: The gh post verbs are a closed list
 
@@ -84,30 +84,13 @@ after the one before it:
 - **THEN** its gh post verbs are `gh pr` with `create`, `new`, `edit`,
   `comment`, `review`, `revert`, `close` or `reopen`; `gh issue` with
   `create`, `new`, `edit`, `comment`, `close` or `reopen`; a `gh api`
-  call or a github-app `api` call that is not a read; and a discord-bot
-  `post` or `edit` call, though such a call holds no gh word
+  call or github-app `api` call, either one not a read; a discord-bot
+  `post`, `edit` or `thread` call; and a linear-app `post` or `edit`
+  call. A github-app, discord-bot or linear-app call counts with or
+  without a gh word
 - **AND** a command's words count whether quoted or not, and `gh`, `pr`,
   `issue`, `api` and each verb count only as whole
   words, with no letter, digit or `_` just before and no letter, digit,
   `_` or `-` just after, so `--comments` holds no `comment` and
   `--comment` holds one; and `api` counts only with no `/` or `.` just
   before or after it, so `gh repo view o/api` mentions no post verb
-
-#### Scenario: A gh command off the list passes unread
-
-- **WHEN** a hook asks about `gh release create v1.2 --notes 'Ready?'`,
-  `gh project item-create 1 --owner o --body 'Should retries back off?'`,
-  `gh agent-task create 'Should retries back off?'`, and `gh c 5 -b
-  'Should retries back off?'`, where `c` is a gh alias for `pr comment`
-- **THEN** the reader reports that each command sends no post, so both
-  hooks let it through unread
-
-#### Scenario: A gh api read piped into a script is no post
-
-- **WHEN** a hook asks about `gh api repos/o/r/pulls/5 | python3 -c
-  'import json, sys; print(json.load(sys.stdin)["title"])'`, or the same
-  pipe with `python3 /abs/github_app.py gh api repos/o/r/pulls/5` or
-  `python3 /abs/github_app.py api repos/o/r/pulls/5` as its first command
-- **THEN** the reader reports that each line sends no post, since a read
-  is no gh post verb, so the line mentions none and no rule for a
-  post-verb line applies

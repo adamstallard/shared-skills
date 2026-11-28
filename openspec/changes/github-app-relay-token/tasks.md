@@ -21,13 +21,16 @@
 - [ ] 2.1 The shared post reader reads `api` calls (gh-post spec: *The
       reader reads the github-app skill's api command as gh api*)
 - [ ] 2.2 The answer service makes every GitHub request as the relay
-      through `api`: its relay posts, edits and deletes, each passing its text on standard input from the service's own code,
-      which no post hook reads, and setup's read, through `api`, of which
-      subscribed repositories the relay installation can reach
-      (`installation/repositories`)
-- [ ] 2.3 The inquisitor's README drops its GitHub warning
-      (answer-service spec: *The README warns that a relay's token can be
-      printed*)
+      through `api`:
+      - its relay posts, edits and deletes, a post's or edit's text on
+        standard input (answer-service spec: *A relay post is posted by
+        a host command, unvetted*);
+      - setup's read of the repositories the relay installation can
+        reach, `installation/repositories` (answer-service spec: *A
+        posting check reads what each surface grants*)
+- [ ] 2.3 The inquisitor's README drops its warning that a relay's
+      token can be printed, for both relays (answer-service spec: the
+      removed *The README warns that a relay's token can be printed*)
 
 ## 3. Tests
 

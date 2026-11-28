@@ -2,7 +2,7 @@
 
 ## Constraints
 
-- **Constraint: github-app's refusals of a relay identity's token commands (*No github-app command hands a relay identity's token to a program*) guard against accidents, not against an agent that reads a relay identity's key file, token cache or `GITHUB_APP_PRIVATE_KEY` and posts with `curl`; the token cache stays readable to the person's agents.**
+- **Constraint: A relay identity's token cache stays a file the person's agents can read, though linear-app keeps a relay identity's token in the keychain.**
   Because: the private key beside the token cache mints tokens, and both belong to the person's operating-system account, which the person's agents run as, so making the cache unreadable alone would stop no forger.
   Evidence: github-app keeps each identity's private key by default at `~/.config/github-app/<identity>.pem` and its cached token at `~/.local/state/github-app/<identity>.json`, both mode 0600, or reads the key from `GITHUB_APP_PRIVATE_KEY` in the environment, [github_app.py](../../../.agents/skills/github-app/scripts/github_app.py)
   Holds while: a relay identity's key and token cache are files the person's user can read, or its key is in the environment of the person's agents.
