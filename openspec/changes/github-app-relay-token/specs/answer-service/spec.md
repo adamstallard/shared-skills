@@ -44,8 +44,8 @@ post none that matches.
   it, and the service deletes one of its own automatic GitHub posts
 - **THEN** the answer service posts, edits and deletes through
   github-app's `api` as the relay identity, passing the post's and the
-  edit's text on standard input, and the relay's token stays inside
-  github-app's process
+  edit's text on standard input, and the relay's token reaches no
+  program but github-app and its keychain tool
 
 #### Scenario: A Linear relay post goes through linear-app
 

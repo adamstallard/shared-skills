@@ -35,30 +35,44 @@ skill*).
   the second chains a post to another command (*The reader reads a
   post only in a canonical form*)
 
+### Requirement: An api word is an api after a word that may name github-app
+
+An **api word** SHALL be an `api` following, with only `--identity`
+options between, as `--identity <value>` or `--identity=<value>`,
+either:
+
+- a word naming github-app's script, by ending in `github_app.py`, or its
+  module, by being, after `-m`, `github_app`, `github_app.__main__`, or a
+  dotted name ending in `.github_app` or `.github_app.__main__`; or
+- a word the shell expands, standing as the script in a simple command
+  run by `python`, `python3`, `python3.<n>` or a path ending in one.
+
+#### Scenario: Each form of an api word is one
+
+- **WHEN** a hook asks about `python3 /abs/github_app.py --identity=a
+  --identity b api repos/o/r/pulls/5`, `python3 -m github_app api
+  repos/o/r/pulls/5`, and `python3.12 -u "$G" api repos/o/r/pulls/5`
+- **THEN** each holds an api word
+
 ### Requirement: A simple command holding an api word counts as naming gh
 
-An **api word** SHALL be an `api` that follows, with nothing between
-them but an `--identity` option and its value, either:
-
-- a word ending in `github_app.py`; or
-- a word that is not literal (*A literal word is one the shell does not
-  expand*), in a simple command whose command is `python`, `python3` or
-  a path ending in either, with any options before the word.
-
-A simple command holding an api word SHALL count as naming `gh`, so no
-rule that passes a command naming no `gh` applies to it.
+A simple command holding an api word SHALL count as naming `gh`, so the
+rules that let a command through for naming no `gh` do not apply to it.
 
 #### Scenario: An api call outside the github-app skill's form is unreadable
 
 - **WHEN** a hook asks about `python3 -u "$G" api
   repos/o/r/issues/5/comments -X POST --input c.json` where the command
-  assigns `G` nowhere, and about `/abs/github_app.py --identity
-  maya-relay api repos/o/r/issues/5/comments -X POST --input c.json`,
-  where `c.json` exists, so a missing file is not what blocks either
+  assigns `G` nowhere, about `/abs/github_app.py --identity
+  maya-relay api repos/o/r/issues/5/comments -X POST --input c.json`, and
+  about `python3 -m github_app --identity=a --identity=maya-relay api
+  repos/o/r/issues/5/comments -X POST --input c.json`, where `c.json`
+  exists, so a missing file is not what blocks any of them
 - **THEN** the reader reports each command as unreadable, so the post
   hooks block it: none is the form *The reader reads posts sent through
   the github-app skill* finds, the first naming no script, since `$G` is
-  assigned nowhere, and the second run without `python3`
+  assigned nowhere, the second run directly by its path, without
+  `python3`, and the third naming a module
 
 ## MODIFIED Requirements
 
@@ -71,8 +85,8 @@ A command SHALL **mention** a gh post verb when its text holds any of:
   or gh issue that may become a post verb mentions one*;
 - `gh`, then `api`, unless the line is a read (*A gh api call is a read
   only in a plain form*);
-- an **api word** (*A simple command holding an api word counts as
-  naming gh*), unless its call, read as `gh api`, is a read;
+- an **api word** (*An api word is an api after a word that may name
+  github-app*), unless its call, read as `gh api`, is a read;
 - a word naming discord-bot, then a discord-bot post word;
 - a word naming linear-app (*A simple command holding a linear-app post
   word counts as naming gh*), then `post` or `edit`.

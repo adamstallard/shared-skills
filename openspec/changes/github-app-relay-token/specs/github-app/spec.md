@@ -51,6 +51,7 @@ each refusal and in `check`'s warnings.
   runs for `worker`
 - **THEN** it refuses, saying it cannot read `maya-relay`'s App ID and
   to run `store-credentials` for `maya-relay`, and prints no token
+- **AND** `check`'s warnings for `worker` say the same
 - **AND** `token` for `worker` refuses the same way while the
   environment holds credentials for `maya-relay`: `GITHUB_APP_IDENTITY`
   names `maya-relay`, and `GITHUB_APP_ID` holds the relay App's ID
@@ -164,7 +165,9 @@ github-app's `forget` SHALL also remove that keychain entry.
 On a host with neither macOS `security` nor Linux `secret-tool`,
 github-app SHALL refuse every command but `forget` and `unwire` for a
 relay identity, naming both tools, since it has nowhere to cache that
-identity's token.
+identity's token. When a keychain tool fails to store or read that
+token, the command that needed it SHALL exit non-zero with the tool's
+error.
 
 #### Scenario: A host with no keychain tool refuses a relay identity
 
@@ -173,16 +176,16 @@ identity's token.
 - **THEN** it exits non-zero naming both tools, mints no token, and
   writes none to a file
 - **AND** `forget` and `unwire` still run for it
-- **AND** while `inquisitor.json` holds text that is not JSON, every
-  identity is refused the same way, since every identity is then a relay
-  identity
+- **AND** when `secret-tool` is on the host but fails, as with no secret
+  service running, `api` exits non-zero with `secret-tool`'s error, and writes no
+  token to github-app's state folder
 
 ### Requirement: The api command makes a GitHub request with the installation token and prints only the response
 
 `github_app.py api <endpoint>` SHALL make a request to
 `https://api.github.com`, for any identity, with the identity's
 installation token and never the App's own key, in its own process, so
-the token reaches no other program. It SHALL follow no redirect, exiting
+the token reaches no program but a relay identity's keychain tool. It SHALL follow no redirect, exiting
 non-zero and naming the redirect's location instead. It SHALL print the
 response body on success, and on an HTTP error, instead, the HTTP status
 and GitHub's error `message`, exiting non-zero.
@@ -196,7 +199,8 @@ and GitHub's error `message`, exiting non-zero.
   input, then `api -X PATCH repos/o/r/issues/comments/9 -F body=@-`, then
   `api -X DELETE repos/o/r/issues/comments/9`
 - **THEN** the comment is posted, edited and deleted as the App's bot,
-  each response body is printed, and no other process is started
+  each response body is printed, and no program is started but the
+  keychain tool
 
 #### Scenario: api follows no redirect
 
@@ -247,9 +251,9 @@ it means to gh.
 
 github-app SHALL read every option, its own and `api`'s, only by its
 whole name, refusing a prefix such as `--iden` for `--identity` or
-`--inp` for `--input`, since the inquisitor's post hooks recognize an
-`api` call only by a whole `--identity`, and gh, whose forms `api` takes,
-refuses a prefix.
+`--inp` for `--input`, since a prefix such as `--iden` between the
+script and `api` would hide an `api` post from the inquisitor's post
+hooks.
 
 #### Scenario: An abbreviated option is refused
 
