@@ -1,6 +1,8 @@
 # Sequencer
 
 Builds on: inquisitor (adamstallard/shared-skills#25)
+Builds on: linear-app-relay (adamstallard/shared-skills#123)
+Builds on: github-app-relay-token (adamstallard/shared-skills#122)
 
 ## Why
 

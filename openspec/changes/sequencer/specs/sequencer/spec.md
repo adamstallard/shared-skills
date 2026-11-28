@@ -94,11 +94,14 @@ These terms hold throughout this spec:
   `X,Y` gives the higher key first, and the rows of `code edges:` and
   `unchecked:` each sort by their first key, then their second, ascending.
 - **A Sequencer Igor** is an Igor in the Sequencer role.
-- **A relay identity** is the github-app identity that
-  `answer_service.github.relay` names in
-  `~/.config/shared-skills/inquisitor.json`, or any other identity
-  holding the same App, as that App stored for another account does. With
-  no such entry, no identity is one.
+- **A relay identity** is a github-app identity that github-app's spec
+  makes a relay, starting from the one that `answer_service.github.relay`
+  names in `~/.config/shared-skills/inquisitor.json`. Four requirements
+  there decide it: *Every identity of the answer service's GitHub relay
+  App is a relay identity*, *The relay's App ID comes only from its stored
+  credentials*, *An App ID that is not all digits makes its identity a
+  relay identity* and *A malformed relay setting makes every identity a
+  relay identity*.
 
 ## ADDED Requirements
 
@@ -651,11 +654,10 @@ removes an App.
 ### Requirement: setup-ci takes no App from a relay identity
 
 `setup-ci` SHALL take no App from a relay identity, and mint no token for
-one, because a relay posts for a person rather than as an agent doing
-work. It SHALL print the name of each relay identity it leaves out. While
-`inquisitor.json` exists but holds no JSON object setup-ci can parse, it
-SHALL take no App from the machine's identities, and print the file's
-name; `--trust-app` and the default branch's list still count.
+one. It SHALL print the name of each relay identity it leaves out, and, when
+github-app makes every identity a relay identity, github-app's reason.
+The slugs from `--trust-app` and from the default branch's list still go
+into `trusted-apps`.
 
 #### Scenario: setup-ci leaves out the relay's App
 
@@ -668,14 +670,17 @@ name; `--trust-app` and the default branch's list still count.
   in `trusted-apps`; `setup-ci` mints no token for `relay`, and prints
   that it left `relay` out as a relay identity
 
-#### Scenario: An unreadable inquisitor.json leaves out every identity
+#### Scenario: A malformed relay setting leaves out every identity
 
-- **WHEN** `inquisitor.json` holds text that is not JSON, the default
-  branch holds no `.github/workflows/sequencer.yml`, and `setup-ci
-  --trust-app octo-igor` runs
+- **WHEN** `inquisitor.json` names `a/b`, which is not an identity name,
+  as the GitHub relay, github-app's state directory holds
+  `agent.bot.json`, the default branch holds no
+  `.github/workflows/sequencer.yml`, and `setup-ci --trust-app octo-igor`
+  runs
 - **THEN** the workflow it writes lists only `octo-igor` in
-  `trusted-apps`, `setup-ci` mints no token, and it prints the name
-  `inquisitor.json`
+  `trusted-apps`, `setup-ci` mints no token, and it prints that it left
+  `agent` out as a relay identity, with github-app's reason, which names
+  `a/b`
 
 ### Requirement: Other callers follow the fallbacks the workflow wrote
 
