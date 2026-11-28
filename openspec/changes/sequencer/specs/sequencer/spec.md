@@ -21,7 +21,7 @@ These terms hold throughout this spec:
   **repository** is the `owner/repo` name of the repository that holds it.
 - One item is **opened earlier** than another when GitHub's creation time
   for it is earlier. Where the times are equal, the earlier is the one
-  whose repository's name sorts first, then the one with the lower number.
+  with the lower number.
 - **A time** in the order's text is a UTC minute, written as
   `2026-11-24 10:00 UTC`.
 - Two members of one cycle share a place; of them, **the later in the
@@ -51,7 +51,8 @@ These terms hold throughout this spec:
   references say it closes the issue, or a line in its body names the issue
   as `Part of #<number>` or after one of GitHub's closing keywords
   (`close`, `closes`, `closed`, `fix`, `fixes`, `fixed`, `resolve`,
-  `resolves`, `resolved`, in any case). Such a line follows every rule of a
+  `resolves`, `resolved`, each in any letter case, while `Part of` is
+  case-sensitive). Such a line follows every rule of a
   `Depends on` line, with its own words in place of `Depends on `, and a
   keyword repeated before a later reference, as in `Closes #10, closes
   #123`, adds that reference to the line's list.
@@ -145,6 +146,12 @@ them, but edges between the issue and them SHALL be dropped.
 
 - **WHEN** #64's base is the branch `spec/inquisitor`, so GitHub gives it
   no closing reference, and its body holds the line `Closes #43`
+- **THEN** #64 is tied to #43, and #43 shares #64's place
+
+#### Scenario: A closing keyword in capitals ties
+
+- **WHEN** #64's base is the branch `spec/inquisitor`, and its body holds
+  the line `CLOSES #43`
 - **THEN** #64 is tied to #43, and #43 shares #64's place
 
 #### Scenario: Naming an issue in prose ties no pull request to it
@@ -338,6 +345,15 @@ files and by its opening time, and given merge waits.
   holds a symlink, and the script reads none of its files and writes none
   to disk
 
+#### Scenario: A pull request whose change holds a symlink is still placed
+
+- **WHEN** #96, which a writer opened, holds its change's `tasks.md` as a
+  symlink, and its body holds the line `Depends on #90`; #90, which a
+  writer opened earlier, and #96 both change `src/claims.py`
+- **THEN** the order's issue lists #96's change as not checked, #96 comes
+  after #90 with the reason `after #90: depends on it`, and #96's block
+  names a merge wait on #90
+
 ### Requirement: A change the OpenSpec CLI refuses is listed as not checked
 
 Where the OpenSpec CLI runs on a change but refuses it, the script SHALL
@@ -442,6 +458,18 @@ full the line's own repository, in either letter case, SHALL read as
   the line `Depends on adamstallard/shared-skills#9`
 - **THEN** #12 comes after #9, with the reason `after #9: depends on it`
 
+#### Scenario: A repository name in other letter case orders like a short one
+
+- **WHEN** #12's body, in the repository adamstallard/shared-skills, holds
+  the line `Depends on AdamStallard/Shared-Skills#9`
+- **THEN** #12 comes after #9, with the reason `after #9: depends on it`
+
+#### Scenario: A lowercase depends on line is no link
+
+- **WHEN** #12's body holds the line `depends on #9`, and no other line
+  names #9
+- **THEN** it gives no edge
+
 #### Scenario: Text after the references is ignored
 
 - **WHEN** #12's body holds the line `Depends on #9 (the schema)`
@@ -526,8 +554,8 @@ association.`
 
 The script SHALL count as a writer the bot account `<slug>[bot]` of each
 App whose slug the workflow's `trusted-apps` setting lists, for the issues
-and pull requests that bot opens and the reviews it submits but never for
-its comments, and no other App's bot account.
+and pull requests that bot opens and the reviews it submits. It SHALL
+count no other App's bot account.
 
 #### Scenario: An App the workflow does not list is no writer
 
@@ -550,14 +578,20 @@ head, and with no such file SHALL trust no App.
   does not list
 - **THEN** #132 counts as opened by no writer
 
+#### Scenario: Without the workflow no App is trusted
+
+- **WHEN** the default branch holds no `.github/workflows/sequencer.yml`,
+  and `octo-agent[bot]` opens #133
+- **THEN** #133 counts as opened by no writer
+
 ### Requirement: setup-ci trusts the Apps of the github-app skill's identities
 
 `setup-ci` SHALL fill the workflow's `trusted-apps` setting with the slug
-of each App, among those the github-app skill holds an identity for on the
-machine, whose installation token can read the repository `setup-ci`
-writes the workflow for. It SHALL take
-the slug from the `<slug>[bot]` name in the identity's `<identity>.bot.json`, and
-leave the setting empty when no App qualifies.
+of each App that the github-app skill holds an identity for on the
+machine and whose installation token can read the repository. It SHALL
+take the slug from the `<slug>[bot]` name in `<identity>.bot.json`, and
+leave the setting empty when no App qualifies. With `--force`, this list
+SHALL replace the one in the workflow file it overwrites.
 
 #### Scenario: setup-ci lists the App of a github-app identity
 
@@ -567,6 +601,20 @@ leave the setting empty when no App qualifies.
   and `relay`'s cannot; and `setup-ci` runs
 - **THEN** the workflow it writes lists `octo-agent`, and not `relay-app`,
   in `trusted-apps`
+
+#### Scenario: setup-ci with no qualifying App trusts none
+
+- **WHEN** no github-app identity on the machine has an installation token
+  that can read the repository, and `setup-ci` runs
+- **THEN** the workflow it writes has an empty `trusted-apps` setting, and
+  the script trusts no App
+
+#### Scenario: --force lists this machine's Apps in place of the old list
+
+- **WHEN** the workflow lists `relay-app` in `trusted-apps`, and
+  `setup-ci --force` runs on a machine whose only identity that can read
+  the repository is `agent`, named `octo-agent[bot]`
+- **THEN** the workflow lists `octo-agent`, and not `relay-app`
 
 ### Requirement: Other callers follow the fallbacks the workflow wrote
 
@@ -659,6 +707,13 @@ opened the item setting it.
 - **THEN** #120 gains no edge after #9, the order holds neither issue, so
   neither body gets a block, and the order's issue lists `#120 after #9`
   as not counted, opened by `zed`
+
+#### Scenario: A blocked-by relation counts by who opened the blocked item
+
+- **WHEN** a writer opened #14, `zed`, without write access, opened #16,
+  and a writer recorded both as blocked by #11
+- **THEN** #14 comes after #11, #16 gains no edge after #11, and the
+  order's issue lists `#16 after #11` as not counted, opened by `zed`
 
 #### Scenario: A trusted App's issue sets an edge
 
@@ -809,8 +864,8 @@ end `chosen at <link to the comment>`, and the cycle's mark SHALL become
 
 - **WHEN** the workflow's `trusted-apps` setting lists `relay-app`, and
   `relay-app[bot]` posts `#85 first` on the order's issue
-- **THEN** the cycle stays ordered by rule, since trust never covers an
-  App's comments
+- **THEN** the cycle stays ordered by rule, since an override counts only
+  from a writer's own account
 
 ### Requirement: The model step orders changes whose code calls each other's code
 
@@ -1650,6 +1705,22 @@ stay unchecked, as *The order says plainly what it did not check* says.
 - **THEN** the order's issue lists that pair as unchecked, and at its next
   model step the Igor checks the pair again and dispatches the new edges
   file
+
+### Requirement: A Sequencer Igor splits an edges file too long for one dispatch
+
+A Sequencer Igor SHALL send an edges file longer than the 65,535
+characters GitHub accepts in a `workflow_dispatch` run's inputs as several
+dispatches, each a self-contained edges file within that limit holding the
+hashes of the changes its pairs name. It SHALL send each only after the
+run that the previous dispatch started has finished.
+
+#### Scenario: A long edges file goes in several dispatches
+
+- **WHEN** a Sequencer Igor's edges file holds 90,000 characters
+- **THEN** it sends it as two or more dispatches, each under 65,535
+  characters and holding the hashes of the changes its pairs name, and
+  sends each after the run that the previous dispatch started has
+  finished
 
 ### Requirement: The workflow runs no code from a pull request
 

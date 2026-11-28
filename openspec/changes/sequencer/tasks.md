@@ -10,12 +10,12 @@ remove the question from design.md.
 
 - [ ] 0.1 Whether a pull request can carry GitHub's "blocked by"
       relation
-- [ ] 0.2 The largest input a `workflow_dispatch` run accepts, against the
+- [x] 0.2 The largest input a `workflow_dispatch` run accepts, against the
       size of an edges file for a large repository
-- [ ] 0.4 Whether a pull request's timeline tells apart the two ways a
+- [ ] 0.3 Whether a pull request's timeline tells apart the two ways a
       review request ends: GitHub clearing it when the reviewer reviews,
       and a person removing it
-- [ ] 0.5 How a refused read of "blocked by" relations shows that GitHub refused it:
+- [ ] 0.4 How a refused read of "blocked by" relations shows that GitHub refused it:
       an error status, an empty answer, or a 404 like the one for a
       missing item; and whether a relation to an issue in another
       repository the token cannot see is refused or left out silently
