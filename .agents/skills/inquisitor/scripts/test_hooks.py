@@ -2,11 +2,14 @@
 through their shell scripts."""
 
 import contextlib
+import importlib
 import io
 import json
 import os
 import re
+import shlex
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -15,6 +18,7 @@ from typing import Any
 from unittest import mock
 
 import hooks
+import post_hook
 from common import verdicts_dir
 from qtext import (PERSON_REQUIRED_FORMAT, UNTAGGED_LINE, Question, find_questions, question_hash,
                    question_text)
@@ -441,6 +445,50 @@ class Post(Base):
         self.assertEqual(self.call(hooks.run_post, "not json")[0], 0)
         self.assertEqual(self.call(hooks.run_post, "[1]")[0], 0)
 
+    # The hook decides whether the call posts before it imports hooks, so a
+    # failing import of hooks blocks only a call that posts.
+    def test_a_crash_after_deciding_blocks_only_a_post(self) -> None:
+        with mock.patch.dict(sys.modules, {"hooks": None}):
+            self.assertEqual(self.call(post_hook.run, self.bash("gh pr view 7"))[0], 0)
+            code, err = self.call(post_hook.run, self.bash(
+                "gh issue comment 1 --body 'Should we X?'"))
+        self.assertEqual(code, 2)
+        self.assertIn("the hook failed (ModuleNotFoundError", err)
+
+    # A SystemExit after deciding blocks too, since the call posts.
+    def test_a_system_exit_after_deciding_blocks(self) -> None:
+        with mock.patch.object(hooks, "posts_problems", side_effect=SystemExit(1)):
+            code, _ = self.call(post_hook.run, self.bash(
+                "gh issue comment 1 --body 'Should we X?'"))
+        self.assertEqual(code, 2)
+
+    # post_hook imports hooks only after deciding, never when it loads.
+    def test_post_hook_loads_without_hooks(self) -> None:
+        saved = sys.modules.pop("post_hook")
+        try:
+            with mock.patch.dict(sys.modules, {"hooks": None}):
+                fresh = importlib.import_module("post_hook")
+                self.assertEqual(self.call(fresh.run, self.bash("gh pr view 7"))[0], 0)
+        finally:
+            sys.modules["post_hook"] = saved
+
+    def test_a_payload_that_is_no_json_object_posts_nothing(self) -> None:
+        for raw in ("not json", "[1]"):
+            with self.subTest(raw=raw):
+                self.assertIsInstance(post_hook.decide(raw), post_hook.post_reader.NoPost)
+
+    # A crash while deciding leaves nothing showing the call posts.
+    def test_a_crash_while_deciding_lets_the_call_through(self) -> None:
+        out = io.StringIO()
+        with mock.patch.object(post_hook.post_reader, "read_posts", side_effect=RuntimeError("x")), \
+                contextlib.redirect_stdout(out):
+            code, err = self.call(post_hook.run, self.bash(
+                "gh issue comment 1 --body 'Should we X?'"))
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(json.loads(out.getvalue()), {"systemMessage": (
+            "inquisitor: the post hook could not tell whether this call posts (RuntimeError), "
+            "so it was not checked.")})
+
     # @scenario inquisitor: A GitHub MCP post is checked
     def test_github_mcp(self) -> None:
         for name in ("mcp__github__add_issue_comment", "mcp__claude_ai_GitHub__add_issue_comment"):
@@ -614,12 +662,6 @@ class Post(Base):
         self.record(post_hash("Should retries back off?"), "ask")
         self.assertEqual(self.post("Should retries back off?\n\nprose ✓ 3f2a91\n")[0], 0)
 
-    def test_fails_closed(self) -> None:
-        with mock.patch("hooks.post_reader.read_posts", side_effect=RuntimeError("boom")):
-            code, err = self.call(hooks.run_post, self.bash("gh pr view 7"))
-        self.assertEqual(code, 2)
-        self.assertIn("boom", err)
-
 
 # -- the scripts and hook.json ---------------------------------------------------
 
@@ -671,29 +713,94 @@ class Scripts(Base):
             env={**os.environ, "XDG_STATE_HOME": str(self.state)})
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_post_script_fails_closed(self) -> None:
-        (self.dir / "python3").write_text("#!/bin/sh\nexit 1\n")
-        os.chmod(self.dir / "python3", 0o755)
-        result = self.script("check-post.sh", "{}", {"PATH": f"{self.dir}:/usr/bin:/bin"})
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("post hook failed", result.stderr)
+    def fake_python(self, version_ok: bool, status: int) -> str:
+        """A PATH whose python3 passes the `-c` version check or not, and
+        exits with status when run on anything else."""
+        bin_dir = Path(tempfile.mkdtemp(dir=self.dir))
+        (bin_dir / "python3").write_text(
+            f"#!/bin/sh\n[ \"$1\" = -c ] && exit {0 if version_ok else 1}\nexit {status}\n")
+        os.chmod(bin_dir / "python3", 0o755)
+        return f"{bin_dir}:/usr/bin:/bin"
+
+    # Python stopping before it can tell whether the call posts lets the
+    # call through with a warning. Only exit 3 blocks; Python's own exit 2
+    # does not.
+    def test_post_script_lets_a_python_crash_through(self) -> None:
+        result = self.script("check-post.sh", self.GH_POST, {"PATH": self.fake_python(True, 1)})
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(json.loads(result.stdout), {"systemMessage": (
+            "inquisitor: the post hook stopped (exit 1) before it could tell whether this call "
+            "posts, so it was not checked.")})
+        # Python exits 2 itself when it cannot open its script, so only 3
+        # blocks.
+        result = self.script("check-post.sh", self.GH_POST, {"PATH": self.fake_python(True, 2)})
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("stopped (exit 2)", result.stdout)
+        self.assertEqual(self.script("check-post.sh", self.GH_POST,
+                                     {"PATH": self.fake_python(True, 3)}).returncode, 2)
         self.assertEqual(self.script("check-post.sh", "not json").returncode, 0)
+
+    def test_post_script_without_post_hook_py(self) -> None:
+        lone = Path(tempfile.mkdtemp(dir=self.dir)) / "check-post.sh"
+        lone.write_text((HERE / "check-post.sh").read_text())
+        os.chmod(lone, 0o755)
+        result = subprocess.run([str(lone)], input=self.GH_POST, capture_output=True, text=True,
+                                check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("stopped (exit 2)", result.stdout)
+
+    def test_post_script_compares_the_version(self) -> None:
+        for version, warned in (("(3, 10, 14, 'final', 0)", True),
+                                ("(3, 11, 0, 'final', 0)", False)):
+            with self.subTest(version=version):
+                bin_dir = Path(tempfile.mkdtemp(dir=self.dir))
+                (bin_dir / "python3").write_text(
+                    f"#!/bin/sh\nif [ \"$1\" = -c ]; then exec {shlex.quote(sys.executable)} -c "
+                    f"\"import sys; sys.version_info = {version}; $2\"; fi\nexit 0\n")
+                os.chmod(bin_dir / "python3", 0o755)
+                result = self.script("check-post.sh", self.GH_POST,
+                                     {"PATH": f"{bin_dir}:/usr/bin:/bin"})
+                self.assertEqual(result.returncode, 0)
+                self.assertEqual(self.NEEDS_PYTHON in result.stdout, warned)
+
+    def test_post_script_without_its_folder(self) -> None:
+        # dirname is missing, so the folder lookup fails after the version
+        # check passes.
+        bin_dir = Path(tempfile.mkdtemp(dir=self.dir))
+        (bin_dir / "python3").write_text("#!/bin/sh\nexit 0\n")
+        os.chmod(bin_dir / "python3", 0o755)
+        result = self.script("check-post.sh", self.GH_POST, {"PATH": str(bin_dir)})
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("cannot find its folder", result.stdout)
+
+    # Python runs isolated, so a module on PYTHONPATH cannot stand in for one
+    # the hook imports.
+    def test_post_script_ignores_pythonpath(self) -> None:
+        planted = Path(tempfile.mkdtemp(dir=self.dir))
+        (planted / "json.py").write_text("import sys\nsys.exit(0)\n")
+        result = self.script("check-post.sh", self.GH_POST, {"PYTHONPATH": str(planted)})
+        self.assertEqual(result.returncode, 2, result.stdout)
+
+    GH_POST = json.dumps({"tool_name": "Bash", "tool_input": {
+        "command": "gh issue comment 1 --body 'Should we X?'"}})
+    NEEDS_PYTHON = ("inquisitor: python3 3.11 or newer is missing, so this post was not "
+                    "checked; the inquisitor needs python3 3.11 or newer: install it.")
 
     def test_post_script_without_python3(self) -> None:
         # The PATH has neither python3 nor dirname. Finding the script's own
-        # folder needs dirname and blocks when it fails, so an exit of 0
-        # shows the python3 check runs first.
+        # folder needs dirname, so a warning about python3 shows the python3
+        # check runs first.
         bin_dir = self.dir / "bin"
         bin_dir.mkdir()
-        payload = json.dumps({"tool_name": "Bash", "tool_input": {
-            "command": "gh issue comment 1 --body 'Should we X?'"}})
-        result = self.script("check-post.sh", payload, {"PATH": str(bin_dir)})
-        # Without python3 the call goes through, and the user is told the
-        # post was not checked and python3 is needed.
+        result = self.script("check-post.sh", self.GH_POST, {"PATH": str(bin_dir)})
         self.assertEqual(result.returncode, 0)
-        self.assertEqual(json.loads(result.stdout), {"systemMessage": (
-            "inquisitor: python3 is missing, so this post was not checked; "
-            "the inquisitor needs python3: install it.")})
+        self.assertEqual(json.loads(result.stdout), {"systemMessage": self.NEEDS_PYTHON})
+
+    # A python3 older than 3.11, such as macOS's stock 3.9, counts as missing.
+    def test_post_script_with_an_old_python3(self) -> None:
+        result = self.script("check-post.sh", self.GH_POST, {"PATH": self.fake_python(False, 0)})
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(json.loads(result.stdout), {"systemMessage": self.NEEDS_PYTHON})
 
     # @scenario inquisitor: A GitHub MCP post is checked
     def test_matchers(self) -> None:
