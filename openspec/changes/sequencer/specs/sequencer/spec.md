@@ -671,11 +671,10 @@ whatever statements of reads not made the order's issue holds.
 
 Where the script's token cannot read "blocked by" relations, the script
 SHALL order by the other links alone, and the order's issue SHALL say
-`"Blocked by" relations were not read.` Where it can read them but not
-those naming another repository's issue, the order's issue SHALL name each
-item whose relations to other repositories went unread, as in `"Blocked by"
-relations to other repositories were not read for #15, #22.`, in place of
-listing those relations.
+`"Blocked by" relations were not read.` Otherwise, the order's issue SHALL
+name each item whose count of blockers, GitHub's `totalBlockedBy`, exceeds
+the blockers the token could read, as in `Items with "blocked by" relations
+the token could not read: #15, #22.`
 
 #### Scenario: A token that cannot read relations orders by lines
 
@@ -684,12 +683,12 @@ listing those relations.
 - **THEN** #12 comes after #9, #14 gains no edge from #11, and the order's
   issue says `"Blocked by" relations were not read.`
 
-#### Scenario: A token that cannot read other repositories' relations says so
+#### Scenario: An item with a blocker the token cannot see is named
 
-- **WHEN** the script's token reads #14's relation to #11, and GitHub
-  refuses its read of #15's relations to other repositories' issues
-- **THEN** #14 comes after #11, and the order's issue says `"Blocked by" relations to other repositories were not read for
-  #15.`
+- **WHEN** the script's token can read "blocked by" relations, and GitHub
+  counts two blockers for #15 but lists only #11
+- **THEN** #15 comes after #11, and the order's issue says
+  `Items with "blocked by" relations the token could not read: #15.`
 
 ### Requirement: Only edges set by writers count
 

@@ -15,10 +15,10 @@ remove the question from design.md.
 - [ ] 0.3 Whether a pull request's timeline tells apart the two ways a
       review request ends: GitHub clearing it when the reviewer reviews,
       and a person removing it
-- [ ] 0.4 How a refused read of "blocked by" relations shows that GitHub refused it:
-      an error status, an empty answer, or a 404 like the one for a
-      missing item; and whether a relation to an issue in another
-      repository the token cannot see is refused or left out silently
+- [x] 0.4 How GitHub answers a "blocked by" read it refuses (a 404, as
+      for a missing item), and whether it refuses or leaves out a blocker
+      the token cannot see (it leaves it out, and only the issue's
+      `totalBlockedBy` counts it)
 
 ## 1. Reading the repository
 
