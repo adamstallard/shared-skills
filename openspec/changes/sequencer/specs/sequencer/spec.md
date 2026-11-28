@@ -1074,6 +1074,21 @@ closed issue, it SHALL publish nothing and say to run `setup-ci --force`.
   `SEQUENCER_ORDER_ISSUE` entry
 - **THEN** the script edits nothing and says to run `setup-ci --force`
 
+### Requirement: setup-ci runs only as a writer
+
+Before creating or pinning the order's issue, `setup-ci` SHALL check that
+it runs as a writer: a person with write access, or an App that *The
+trusted Apps are read from the default branch's workflow* trusts, so no
+App before the workflow is on the default branch. Otherwise it SHALL exit
+non-zero, opening, pinning and writing no issue or workflow, and say that
+the account it runs as has no write access to the repository.
+
+#### Scenario: setup-ci refuses a user without write access
+
+- **WHEN** `zed`, a user without write access, runs `setup-ci`
+- **THEN** it opens no issue, writes no workflow, exits non-zero, and says
+  that `zed` has no write access to the repository
+
 ### Requirement: setup-ci pins the order's issue
 
 `setup-ci` SHALL write into the workflow's `SEQUENCER_ORDER_ISSUE` entry
