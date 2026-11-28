@@ -6,7 +6,6 @@ import io
 import json
 import os
 import re
-import shutil
 import subprocess
 import tempfile
 import time
@@ -681,18 +680,20 @@ class Scripts(Base):
         self.assertEqual(self.script("check-post.sh", "not json").returncode, 0)
 
     def test_post_script_without_python3(self) -> None:
+        # The PATH has neither python3 nor dirname. Finding the script's own
+        # folder needs dirname and blocks when it fails, so an exit of 0
+        # shows the python3 check runs first.
         bin_dir = self.dir / "bin"
         bin_dir.mkdir()
-        (bin_dir / "dirname").symlink_to(shutil.which("dirname") or "/usr/bin/dirname")
-        result = self.script("check-post.sh", "{}", {"PATH": str(bin_dir)})
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("python3 is missing", result.stderr)
-        self.assertNotIn("post hook failed", result.stderr)
-        # The inquisitor's other scripts, such as inquisitor.py, which vets
-        # questions, are Python too, so with the hook off the inquisitor
-        # still could not run: the message offers only installing python3.
-        self.assertIn("Install python3.", result.stderr)
-        self.assertNotIn("disable-hook", result.stderr)
+        payload = json.dumps({"tool_name": "Bash", "tool_input": {
+            "command": "gh issue comment 1 --body 'Should we X?'"}})
+        result = self.script("check-post.sh", payload, {"PATH": str(bin_dir)})
+        # Without python3 the call goes through, and the user is told the
+        # post was not checked and python3 is needed.
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(json.loads(result.stdout), {"systemMessage": (
+            "inquisitor: python3 is missing, so this post was not checked; "
+            "the inquisitor needs python3: install it.")})
 
     # @scenario inquisitor: A GitHub MCP post is checked
     def test_matchers(self) -> None:

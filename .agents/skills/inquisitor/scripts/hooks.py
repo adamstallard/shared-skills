@@ -8,9 +8,11 @@ Each returns 0 to let the call through, or 2 to block it with its message
 on stderr, which Claude Code shows the model. The picker hook fails open:
 when it cannot read the call, the call goes through, and when it cannot
 read the verdict records, only a credential in a question blocks it.
-The post hook reads a payload that is not a JSON object as no call that
-may post, and lets it through. It fails closed on every call that may post: anything it cannot check
-blocks, since a published post cannot be taken back.
+The post hook treats a payload that is not a JSON object as a call that
+cannot post, and lets it through. It blocks any call that may post when
+it cannot check what the call posts, since a published post cannot be
+taken back. Without python3 neither hook runs, and check-post.sh lets
+every call through with a warning to the user.
 
 Standard library only.
 """
