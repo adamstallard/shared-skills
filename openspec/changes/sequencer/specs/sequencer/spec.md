@@ -1262,9 +1262,11 @@ markers, at the end of the body, keeping the text already there.
 
 The line after each `<!-- sequencer:begin -->` marker SHALL be a
 first-level heading: `# Order` in the order's issue, and `# Sequencer` in
-an item's block, so that the inquisitor spec's *Only four kinds of
-document are decision documents*, which takes an issue's text before its
-first heading as its decision block, never takes the script's text as one.
+an item's block. The inquisitor takes an issue's text before its first
+heading, or its "Decision" section, as a decision block (inquisitor spec:
+*Only four kinds of document are decision documents*). A first-level
+heading ends either, so the begin marker just above it is the only line
+of the script's text a decision block can hold, and it states nothing.
 
 #### Scenario: The order is never read as a decision
 
