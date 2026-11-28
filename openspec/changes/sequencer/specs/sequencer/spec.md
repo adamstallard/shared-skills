@@ -586,14 +586,15 @@ head, and with no such file SHALL trust no App.
   and `octo-agent[bot]` opens #133
 - **THEN** #133 counts as opened by no writer
 
-### Requirement: setup-ci trusts the Apps of the github-app skill's identities
+### Requirement: setup-ci trusts the machine's github-app Apps and each App it is told to
 
 `setup-ci` SHALL fill the workflow's `trusted-apps` setting with the slug
 of each App that the github-app skill holds an identity for on the
 machine and whose installation token can read the repository. It SHALL
-take the slug from the `<slug>[bot]` name in `<identity>.bot.json`, and
-leave the setting empty when no App qualifies. With `--force`, this list
-SHALL replace the one in the workflow file it overwrites.
+take the slug from the `<slug>[bot]` name in `<identity>.bot.json`.
+Each `--trust-app <slug>`, which may be repeated, SHALL add that slug.
+With `--force`, the whole list SHALL replace the old workflow's, keeping
+none of its slugs.
 
 #### Scenario: setup-ci lists the App of a github-app identity
 
@@ -603,6 +604,14 @@ SHALL replace the one in the workflow file it overwrites.
   and `relay`'s cannot; and `setup-ci` runs
 - **THEN** the workflow it writes lists `octo-agent`, and not `relay-app`,
   in `trusted-apps`
+
+#### Scenario: --trust-app trusts an App that is not on the machine
+
+- **WHEN** `setup-ci --trust-app octo-igor` runs on a machine where
+  `agent`, named `octo-agent[bot]`, is the only identity that can read
+  the repository
+- **THEN** the workflow it writes lists `octo-agent` and `octo-igor` in
+  `trusted-apps`
 
 #### Scenario: setup-ci with no qualifying App trusts none
 

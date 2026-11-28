@@ -135,13 +135,14 @@ remove the question from design.md.
       script parses and validates, called only in the runs
       *An API key's model step runs only on events that can change a pair* names; an Igor, through the label
       `sequencer: check code`
-- [ ] 5.3 `setup-ci [--model-step none|api-key|igor] [--force]`, refusing an
-      existing file without `--force`, pinning the order's issue: with
+- [ ] 5.3 `setup-ci [--model-step none|api-key|igor] [--trust-app <slug>]...
+      [--force]`, where `igor` is task 5.2's third choice. It refuses an
+      existing file without `--force`. It pins the order's issue: with
       `--force`, the one the old workflow pins while it is open and
       labelled; else the one labelled issue a writer opened; else a new
-      one,
-      and filling the template's
-      `trusted-apps` setting from the github-app skill's identities
+      one. It fills the template's `trusted-apps` setting from the
+      github-app identities whose tokens can read the repository and from
+      each `--trust-app`
 - [ ] 5.4 Run the workflow in this repository
 
 ## 6. Docs
