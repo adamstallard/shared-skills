@@ -1755,19 +1755,24 @@ the repository holds as the secret `ANTHROPIC_API_KEY`; or by an Igor.
 - **WHEN** `setup-ci` runs with no choice given
 - **THEN** the workflow it writes runs no model step
 
-### Requirement: An API key's model step runs only on events that can change a pair
+### Requirement: With an API key, every run checks the pairs still unchecked
 
-Where the repository chose its API key, the model step SHALL run only in
-a run triggered by the daily schedule, or by a pull request a writer
-opened being opened, reopened or pushed to, since each call is paid for with the
-repository's key.
+Where the repository chose its API key, each run that can publish an
+order SHALL make the model step's one call over all the pairs of changes
+still unchecked, whatever event started the run, because the run that
+would have checked them may have been cancelled: GitHub cancels a run
+waiting in the workflow's concurrency group when a newer run joins it. A
+run can publish no order when its order's issue is full or it cannot
+edit that issue.
 
-#### Scenario: A comment makes no API call
+#### Scenario: A comment's run checks the pair a cancelled push run left
 
-- **WHEN** a pair of changes is unchecked because the last call
-  failed, and someone comments on an issue
-- **THEN** the run that comment triggers makes no API call, and the pair
-  stays unchecked
+- **WHEN** the repository chose its API key, and a writer's push revises
+  #90's change, so the pair of #82's and #90's changes is unchecked
+- **AND** another run is in progress, so the push's run waits, and GitHub
+  cancels it when someone's comment on an issue starts a newer run
+- **THEN** the comment's run makes the model step's one API call, which
+  covers the pair of #82's and #90's changes
 
 ### Requirement: With an API key, the model step is one API call with no tools
 

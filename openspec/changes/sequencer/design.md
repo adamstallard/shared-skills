@@ -15,3 +15,11 @@
   yes, the rule must say how to find where a change was first added. If
   no, an older pull request that merges in a newer one's branch takes
   over the newer one's change.
+- **Should a failing model call be retried on every run?** Where the
+  repository chose its API key, every run that can publish an order calls
+  the model for the pairs of changes still unchecked. When the call for a
+  pair fails every time, as when the request is too large or the reply
+  never parses, each run that a comment, edit, label or review starts
+  makes another paid call. If yes, that cost is accepted. If no, the rule
+  must say when a pair whose call failed is tried again, such as once one
+  of its changes is revised.

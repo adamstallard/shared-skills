@@ -132,9 +132,9 @@ remove the question from design.md.
       writes into the template, and OpenSpec's CLI installed at a pinned
       version, 1.16.1 or later
 - [ ] 5.2 The three model-step choices: none; `ANTHROPIC_API_KEY` through
-      `publish --model api`, one API call with no tools whose reply the
-      script parses and validates, called only in the runs
-      *An API key's model step runs only on events that can change a pair* names; an Igor, through the label
+      `publish --model api`, one API call with no tools, made in every
+      run that can publish an order while a pair is unchecked, whose
+      reply the script parses and validates; an Igor, through the label
       `sequencer: check code`
 - [ ] 5.3 `setup-ci [--model-step none|api-key|igor] [--trust-app <slug>]...
       [--force]`, where `igor` is task 5.2's third choice. It refuses an
