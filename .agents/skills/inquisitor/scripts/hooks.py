@@ -1,16 +1,19 @@
-"""The picker hook, run by scripts/check-ask.sh, and the post hook, run by
-scripts/check-post.sh, each with Claude Code's PreToolUse payload on standard
-input (inquisitor spec: *A hook blocks a picker question that was not
-vetted*; *Questions in posts pass the same filters*; *The post hook vets
-what the shared post reader returns*).
+"""The picker hook, run by scripts/check-ask.sh, and the checks of the post
+hook. scripts/check-post.sh runs post_hook.py, the post hook's entry
+point, which calls these checks. Each hook gets Claude Code's PreToolUse
+payload on standard input (inquisitor spec:
+*A hook blocks a picker question that was not vetted*; *Questions in posts
+pass the same filters*; *The post hook vets what the shared post reader
+returns*).
 
-Each returns 0 to let the call through, or 2 to block it with its message
-on stderr, which Claude Code shows the model. The picker hook fails open:
-when it cannot read the call, the call goes through, and when it cannot
-read the verdict records, only a credential in a question blocks it.
-The post hook reads a payload that is not a JSON object as no call that
-may post, and lets it through. It fails closed on every call that may post: anything it cannot check
-blocks, since a published post cannot be taken back.
+Each hook returns 0 to let the call through, or 2 to block it with its
+message on stderr, which Claude Code shows the model. The picker hook
+fails open: when it cannot read the call, the call goes through, and when
+it cannot read the verdict records, only a credential in a question blocks
+it. The post hook blocks only a call that clearly posts: post_hook.py
+decides that before it imports this module. Once it has decided the call
+posts, a crash blocks the call, since a published post cannot be taken
+back.
 
 Standard library only.
 """
@@ -34,6 +37,9 @@ from service.relay import RESERVED_PREFIXES
 # three folders above scripts/.
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib" / "gh-shell"))
 import post_reader  # noqa: E402
+
+# post_hook.py sits beside this module; run_post calls it.
+import post_hook  # noqa: E402
 
 SCRIPT = Path(__file__).resolve().parent / "inquisitor.py"
 FIRST_CALL_PICKER = f"python3 -I {SCRIPT} vet --questions <file|->"
@@ -320,19 +326,9 @@ def _body_problems(posts: list[post_reader.Post]) -> list[str]:
     return problems
 
 
-def post_problems(raw: str) -> list[str]:
-    """Why the post hook blocks the call; empty to let it through."""
-    try:
-        payload = json.loads(raw)
-    except ValueError:
-        return []
-    if not isinstance(payload, dict):
-        return []
-    result = post_reader.read_posts(cast(dict[str, Any], payload), "claude")
-    if isinstance(result, post_reader.Unreadable):
-        return [result.why]
-    if isinstance(result, post_reader.NoPost):
-        return []
+def posts_problems(result: list[post_reader.Post]) -> list[str]:
+    """Why the post hook blocks a call that sends these posts; empty to let
+    it through."""
     problems: list[str] = []
     bodies: list[post_reader.Post] = []
     for post in result:
@@ -351,14 +347,7 @@ def post_problems(raw: str) -> list[str]:
 
 
 def run_post(payload: str) -> int:
-    """0 to let the post through, 2 to block it. Reads posts only through
-    the shared post reader (.agents/lib/gh-shell/post_reader.py). A payload
-    that is not a JSON object passes; on any other, an error blocks."""
-    try:
-        problems = post_problems(payload)
-    except Exception as e:  # noqa: BLE001 - the post hook fails closed
-        problems = [f"the hook failed ({type(e).__name__}: {e}), so the post cannot be checked"]
-    if not problems:
-        return 0
-    sys.stderr.write("inquisitor: blocked this post.\n" + "".join(f"  - {p}\n" for p in problems))
-    return 2
+    """0 to let the call through, 2 to block it, by post_hook.run. The
+    tests and `inquisitor.py hook-post` call this; check-post.sh runs
+    post_hook.py as a script instead."""
+    return post_hook.run(payload)
