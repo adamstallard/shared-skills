@@ -94,14 +94,16 @@ These terms hold throughout this spec:
   `X,Y` gives the higher key first, and the rows of `code edges:` and
   `unchecked:` each sort by their first key, then their second, ascending.
 - **A Sequencer Igor** is an Igor in the Sequencer role.
-- **A relay identity** is a github-app identity that github-app's spec
-  makes a relay, starting from the one that `answer_service.github.relay`
-  names in `~/.config/shared-skills/inquisitor.json`. Four requirements
-  there decide it: *Every identity of the answer service's GitHub relay
-  App is a relay identity*, *The relay's App ID comes only from its stored
-  credentials*, *An App ID that is not all digits makes its identity a
-  relay identity* and *A malformed relay setting makes every identity a
-  relay identity*.
+- **The relay** is the github-app identity that
+  `answer_service.github.relay` names in
+  `~/.config/shared-skills/inquisitor.json`. **A relay identity** is the
+  relay, or any other identity github-app treats as one, such as an
+  identity holding the same App. github-app's spec decides which, in four
+  requirements titled *Every identity of the answer service's GitHub
+  relay App is a relay identity*, *The relay's App ID comes only from its
+  stored credentials*, *An identity holding a client ID is a relay
+  identity when its App is the relay's* and *A malformed relay setting
+  makes every identity a relay identity*.
 
 ## ADDED Requirements
 
@@ -654,8 +656,8 @@ removes an App.
 ### Requirement: setup-ci takes no App from a relay identity
 
 `setup-ci` SHALL take no App from a relay identity, and mint no token for
-one. It SHALL print the name of each relay identity it leaves out, and, when
-github-app makes every identity a relay identity, github-app's reason.
+one. It SHALL print each relay identity it leaves out by its identity name,
+such as `relay`, with the reason github-app gives for it.
 The slugs from `--trust-app` and from the default branch's list still go
 into `trusted-apps`.
 
