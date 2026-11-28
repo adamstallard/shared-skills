@@ -140,10 +140,12 @@ remove the question from design.md.
       existing file without `--force`. It pins the order's issue: the one
       the default branch's workflow pins, while that issue is open and
       labelled `sequencer`; else the only open labelled issue, when a
-      writer opened it; else a new one. It fills the template's `trusted-apps` setting from the
-      github-app identities whose tokens can read the repository, from
-      each `--trust-app` and from the list in the default branch's
-      workflow
+      writer opened it; else a new one. It fills the template's
+      `trusted-apps` setting from three sources: the github-app identities whose tokens can read the
+      repository, each `--trust-app`, and the list in the default
+      branch's workflow. It leaves out and names each relay identity,
+      minting no token for it, as *setup-ci takes no App from a relay
+      identity* says
 - [ ] 5.4 Run the workflow in this repository
 
 ## 6. Docs

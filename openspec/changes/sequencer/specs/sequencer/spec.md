@@ -94,6 +94,11 @@ These terms hold throughout this spec:
   `X,Y` gives the higher key first, and the rows of `code edges:` and
   `unchecked:` each sort by their first key, then their second, ascending.
 - **A Sequencer Igor** is an Igor in the Sequencer role.
+- **A relay identity** is the github-app identity that
+  `answer_service.github.relay` names in
+  `~/.config/shared-skills/inquisitor.json`, or any other identity
+  holding the same App, as that App stored for another account does. With
+  no such entry, no identity is one.
 
 ## ADDED Requirements
 
@@ -588,21 +593,21 @@ head, and with no such file SHALL trust no App.
 
 ### Requirement: setup-ci trusts the machine's github-app Apps and each App it is told to
 
-`setup-ci` SHALL fill the workflow's `trusted-apps` setting with the slug
-of each App that the github-app skill holds an identity for on the
-machine and whose installation token can read the repository. It SHALL
-take the slug from the `<slug>[bot]` name in `<identity>.bot.json`.
-Each `--trust-app <slug>`, which may be repeated, SHALL add that slug.
-It SHALL also keep each slug the default branch's workflow lists, so
-only a hand edit of the workflow removes an App.
+`setup-ci` SHALL fill the workflow's `trusted-apps` setting with the
+slug, from the `<slug>[bot]` name in `<identity>.bot.json`, of each
+github-app identity on the machine that is no relay identity and whose
+installation token can read the repository setup-ci runs in. Each
+`--trust-app <slug>` SHALL add that slug. It SHALL also keep each slug
+the default branch's workflow lists, so only a hand edit of the workflow
+removes an App.
 
 #### Scenario: setup-ci lists the App of a github-app identity
 
 - **WHEN** github-app's state directory holds `agent.bot.json`, whose name
-  is `octo-agent[bot]`, and `relay.bot.json`, whose name is
-  `relay-app[bot]`; `agent`'s installation token can read the repository
-  and `relay`'s cannot; and `setup-ci` runs
-- **THEN** the workflow it writes lists `octo-agent`, and not `relay-app`,
+  is `octo-agent[bot]`, and `other.bot.json`, whose name is
+  `other-app[bot]`; `agent`'s installation token can read the repository
+  and `other`'s cannot; and `setup-ci` runs
+- **THEN** the workflow it writes lists `octo-agent`, and not `other-app`,
   in `trusted-apps`
 
 #### Scenario: --trust-app trusts an App that is not on the machine
@@ -615,8 +620,9 @@ only a hand edit of the workflow removes an App.
 
 #### Scenario: setup-ci with no qualifying App trusts none
 
-- **WHEN** no github-app identity on the machine has an installation token
-  that can read the repository, and `setup-ci` runs
+- **WHEN** the default branch holds no `.github/workflows/sequencer.yml`,
+  no github-app identity on the machine has an installation token that
+  can read the repository, and `setup-ci` runs with no `--trust-app`
 - **THEN** the workflow it writes has an empty `trusted-apps` setting, and
   the script trusts no App
 
@@ -627,6 +633,34 @@ only a hand edit of the workflow removes an App.
   `setup-ci --force` runs on a machine whose only identity that can read
   the repository is `agent`, named `octo-agent[bot]`
 - **THEN** the workflow it writes lists `octo-igor` and `octo-agent`
+
+### Requirement: setup-ci takes no App from a relay identity
+
+`setup-ci` SHALL take no App from a relay identity, and mint no token for
+one, because a relay posts for a person rather than as an agent doing
+work. It SHALL print the name of each relay identity it leaves out. While
+`inquisitor.json` exists but holds no JSON object setup-ci can parse, it
+SHALL take no App from the machine's identities, and print the file's
+name; `--trust-app` and the default branch's list still count.
+
+#### Scenario: setup-ci leaves out the relay's App
+
+- **WHEN** `inquisitor.json` names `relay` as the answer service's GitHub
+  relay, github-app's state directory holds `agent.bot.json`, whose name
+  is `octo-agent[bot]`, and `relay.bot.json`, whose name is
+  `relay-app[bot]`; `agent`'s installation token can read the
+  repository; and `setup-ci` runs
+- **THEN** the workflow it writes lists `octo-agent`, and not `relay-app`,
+  in `trusted-apps`; `setup-ci` mints no token for `relay`, and prints
+  that it left `relay` out as a relay identity
+
+#### Scenario: An unreadable inquisitor.json leaves out every identity
+
+- **WHEN** `inquisitor.json` holds text that is not JSON, the default
+  branch holds no `.github/workflows/sequencer.yml`, and `setup-ci` runs
+  with no `--trust-app`
+- **THEN** the workflow it writes has an empty `trusted-apps` setting,
+  `setup-ci` mints no token, and it prints the name `inquisitor.json`
 
 ### Requirement: Other callers follow the fallbacks the workflow wrote
 
@@ -901,8 +935,8 @@ end `chosen at <link to the comment>`, and the cycle's mark SHALL become
 
 #### Scenario: A comment an App posts overrides nothing
 
-- **WHEN** the workflow's `trusted-apps` setting lists `relay-app`, and
-  `relay-app[bot]` posts `#85 first` on the order's issue
+- **WHEN** the workflow's `trusted-apps` setting lists `octo-agent`, and
+  `octo-agent[bot]` posts `#85 first` on the order's issue
 - **THEN** the cycle stays ordered by rule, since an override counts only
   from a writer's own account
 
