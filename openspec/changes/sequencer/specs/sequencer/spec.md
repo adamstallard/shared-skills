@@ -161,6 +161,13 @@ them, but edges between the issue and them SHALL be dropped.
   the line `CLOSES #43`
 - **THEN** #64 is tied to #43, and #43 shares #64's place
 
+#### Scenario: A lower-case `part of` ties nothing
+
+- **WHEN** #108's body holds the line `part of #107`, and nothing else
+  links #107
+- **THEN** the order does not hold #107, since prose names issues as
+  `part of #107` too, and prose ties nothing
+
 #### Scenario: Naming an issue in prose ties no pull request to it
 
 - **WHEN** #108's body says `Implements the docs part of #107` and holds no
@@ -333,6 +340,13 @@ could change them.
 - **WHEN** a fork's pull request #95 changes `openspec/config.yaml`
 - **THEN** the script reads every change, #95's included, with the
   default branch's `openspec/config.yaml`
+
+#### Scenario: A fork's schemas are not used
+
+- **WHEN** a fork's pull request #95 adds a schema under
+  `openspec/schemas/`
+- **THEN** the script reads every change, #95's included, with the
+  default branch's `openspec/schemas/` and not #95's schema
 
 ### Requirement: A change holding anything but files and directories is not checked
 
@@ -657,10 +671,11 @@ name; `--trust-app` and the default branch's list still count.
 #### Scenario: An unreadable inquisitor.json leaves out every identity
 
 - **WHEN** `inquisitor.json` holds text that is not JSON, the default
-  branch holds no `.github/workflows/sequencer.yml`, and `setup-ci` runs
-  with no `--trust-app`
-- **THEN** the workflow it writes has an empty `trusted-apps` setting,
-  `setup-ci` mints no token, and it prints the name `inquisitor.json`
+  branch holds no `.github/workflows/sequencer.yml`, and `setup-ci
+  --trust-app octo-igor` runs
+- **THEN** the workflow it writes lists only `octo-igor` in
+  `trusted-apps`, `setup-ci` mints no token, and it prints the name
+  `inquisitor.json`
 
 ### Requirement: Other callers follow the fallbacks the workflow wrote
 
@@ -813,10 +828,10 @@ and never for a rebase.
 #### Scenario: Overlapping pull requests get a merge wait
 
 - **WHEN** #30 and #33 both change `src/claims.py`, #30 was opened
-  earlier, and no edge connects them
+  earlier, #33's base branch is `main`, and no edge connects them
 - **THEN** #33 stays after #30, where the order they were opened in placed it, and #33's
   block says `` merges after #30: both change `src/claims.py`; once #30
-  merges, merge the default branch into this one ``
+  merges, merge `main` into this one ``
 
 #### Scenario: An outside author's pull request sets no merge wait
 
@@ -1091,19 +1106,28 @@ code`, which asks for a model step.
 
 The order's issue SHALL say `Build dependencies between changes' code were
 not checked.` when some pair of changes exists and no model step has
-checked any, and
-name the unchecked pairs when it checked only some; it SHALL never present
-an unchecked pair as checked. Where no open change exists, its only
-statement about requirements SHALL be `Dependencies between requirements
-were not checked: no open OpenSpec change.`, whether the CLI is missing,
-too old or current.
+checked any. When the model step checked only some pairs, the order's
+issue SHALL say `Build
+dependencies between these pairs of changes' code were not checked:`,
+followed by one line per unchecked pair naming each change's pull
+request and name. It SHALL never present an unchecked pair as checked.
 
 #### Scenario: A partly checked order names the unchecked pairs
 
-- **WHEN** #82, #90 and #95 hold open changes, and the model step checked
+- **WHEN** #82, #90 and #95 hold the open changes `add-claims-table`,
+  `sequencer-ranks` and `claim-audit-log`, and the model step checked
   only the pair #82 and #90
-- **THEN** the order's issue names #82 and #95, and #90 and #95, as pairs
-  whose code dependencies were not checked
+- **THEN** the order's issue says `Build dependencies between these pairs
+  of changes' code were not checked:`, followed by the lines
+  ``- #82 `add-claims-table` and #95 `claim-audit-log` `` and
+  ``- #90 `sequencer-ranks` and #95 `claim-audit-log` ``
+
+### Requirement: Without an open change, the order says requirements were not checked
+
+Where no open change exists, the order's issue's only statement about
+requirements SHALL be `Dependencies between requirements were not
+checked: no open OpenSpec change.`, whether the CLI is missing, too old
+or current.
 
 #### Scenario: A repository without OpenSpec says requirements were not checked
 
@@ -1304,7 +1328,8 @@ edges and cycle marks that later runs read back.
 
 Where the order's issue holds no marker line, as when someone adds the label `sequencer` to an issue a writer
 opened, the script SHALL add the order, between
-markers, at the end of the body, keeping the text already there.
+markers, at the body's end, above a closing `prose ✓` footer line if the body
+has one, keeping the text already there.
 
 #### Scenario: A labelled issue gets the order below its text
 
@@ -1313,6 +1338,14 @@ markers, at the end of the body, keeping the text already there.
   other issue holds the label
 - **THEN** the script publishes the order in #120, between markers below
   `Sequencer order`
+
+#### Scenario: The order goes above a prose footer
+
+- **WHEN** a writer adds the label `sequencer` to their issue #120, whose
+  body ends with the line `prose ✓ 3f2a91`, and no other issue holds the
+  label
+- **THEN** the order sits just before that line, which stays the body's
+  last line
 
 ### Requirement: The script's text opens with a heading
 
@@ -1670,6 +1703,19 @@ day.
 - **THEN** a run starts, and the order's issue names #97 as `li`'s next
   review
 
+#### Scenario: An issue event starts a run
+
+- **WHEN** a writer opens issue #12 with the line `Depends on #9`
+- **THEN** a run starts, and the order holds #12 and #9
+- **AND** a run also starts when anyone edits, labels, closes, reopens or
+  comments on an issue
+
+#### Scenario: A day without events still gets a run
+
+- **WHEN** no event reaches the repository for a day
+- **THEN** the workflow's daily schedule starts a run, which recomputes
+  the order
+
 ### Requirement: The workflow's runs share one concurrency group
 
 All the workflow's runs SHALL share one concurrency group, so no two of
@@ -1888,8 +1934,8 @@ item's place, its edges with reasons, the explicit links to outside items,
 the cycles, the shared names for the model step, each open change's hash
 or, where the change holds an entry but a file or directory, why it has
 none, and each change's files where a writer opened its pull request.
-`publish` SHALL be the only command that edits,
-and SHALL edit bodies directly, in a session as in the workflow.
+`order` SHALL edit nothing, and `publish` SHALL edit bodies itself,
+dispatching no workflow, in a session as in the workflow.
 
 #### Scenario: A session publishes without the workflow
 
