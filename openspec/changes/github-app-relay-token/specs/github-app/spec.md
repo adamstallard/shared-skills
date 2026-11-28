@@ -56,21 +56,67 @@ each refusal and in `check`'s warnings.
   environment holds credentials for `maya-relay`: `GITHUB_APP_IDENTITY`
   names `maya-relay`, and `GITHUB_APP_ID` holds the relay App's ID
 
-### Requirement: An App ID that is not all digits makes its identity a relay identity
+### Requirement: An identity holding a client ID is a relay identity when its App is the relay's
 
-While a GitHub relay is named, github-app SHALL treat as a relay identity
-an identity whose credentials come from the environment with a
-`GITHUB_APP_ID` that is not all digits, since that value may be the
-relay App's client ID, which mints tokens that post as the relay's bot
-but never equals the relay's App ID.
+While a GitHub relay is named, on each command run for an identity
+whose App ID is not all digits, a client ID, github-app SHALL learn the
+numeric App ID behind it from `GET /app`, called with a JWT the identity
+signs. It SHALL treat the identity as a relay identity when that App ID
+is the relay's. When the call fails, it SHALL treat the identity as a
+relay identity too, saying why in each refusal and in `check`'s
+warnings.
 
-#### Scenario: A client ID in GITHUB_APP_ID makes the identity a relay identity
+#### Scenario: A client ID of the relay's App makes the identity a relay identity
 
-- **WHEN** `inquisitor.json` names `maya-relay` as the GitHub relay, and
-  `token` runs for `worker`, whose credentials come from the
-  environment with `Iv23liAbCdEf`, a client ID, in `GITHUB_APP_ID`
+- **WHEN** `inquisitor.json` names `maya-relay` as the GitHub relay,
+  whose stored App ID is `123`, and `token` runs for `worker`, whose
+  credentials come from the environment with `Iv23liAbCdEf`, a client
+  ID, in `GITHUB_APP_ID`, and `GET /app` answers with the App ID `123`
 - **THEN** `token` refuses, saying `worker` is a relay identity, and
   prints no token
+
+#### Scenario: A client ID of another App leaves the identity alone
+
+- **WHEN** `token` runs for `worker` as above, and `GET /app` answers
+  with the App ID `456`
+- **THEN** `token` prints `worker`'s token
+
+#### Scenario: A client ID whose App cannot be learned makes the identity a relay identity
+
+- **WHEN** `token` runs for `worker` as above, and `GET /app` fails,
+  with no network or with GitHub refusing `worker`'s key
+- **THEN** `token` refuses and prints no token, saying it could not
+  learn which App `worker`'s client ID belongs to, and why
+- **AND** `check`'s warnings for `worker` say the same
+
+### Requirement: store-credentials and check warn when the relay's App backs another stored identity
+
+While a GitHub relay is named, and the stored credentials of an
+identity other than the relay hold the relay's App ID, `store-credentials`
+and `check`, run for the relay or for such an identity, SHALL put a
+warning in their output's `warnings`. The warning SHALL name every such
+identity and say the relay should have an App of its own, since each
+such identity is a relay identity and loses the commands that hand out
+its token.
+
+#### Scenario: Storing the relay's App under another identity warns
+
+- **WHEN** `inquisitor.json` names `maya-relay` as the GitHub relay,
+  whose stored App ID is `123`, and `store-credentials` stores `123` for
+  `maya-relay-acme`
+- **THEN** its warnings name `maya-relay-acme` and say `maya-relay`
+  should have an App of its own
+- **AND** `check`, run for `maya-relay` or for `maya-relay-acme`, warns
+  the same
+
+#### Scenario: An identity with its own App gets no such warning
+
+- **WHEN** `inquisitor.json` names `maya-relay` as the GitHub relay,
+  whose stored App ID is `123`, and no identity but `maya-relay` stores
+  `123`, and `store-credentials`, then `check`, runs for `worker`, which
+  stores `456`, and `check` runs for `maya-relay`
+- **THEN** none of them warns that the relay's App backs another
+  identity
 
 ### Requirement: A malformed relay setting makes every identity a relay identity
 
@@ -196,7 +242,9 @@ storing one github-app minted, github-app SHALL make the request with the
 one token it mints for that command, cache it nowhere, and print on
 standard error a warning that the keychain tool failed. It SHALL NOT
 make the request with any other token, such as one in github-app's
-state folder.
+state folder. Each run of a keychain tool still going 10 seconds after
+github-app started it SHALL count as failing, and github-app SHALL kill
+it.
 
 #### Scenario: A failing secret-tool falls back to minting a token for each command
 
@@ -208,11 +256,25 @@ state folder.
 
 #### Scenario: A failing keychain tool uses no token from the state folder
 
-- **WHEN** `security` is on the host but fails, as with a locked
-  keychain, github-app's state folder holds a token for a relay
-  identity, and `api` runs for that identity
+- **WHEN** `security find-generic-password` exits non-zero with a code
+  other than 44, its code for a missing entry, github-app's state folder
+  holds a token cached before the identity became a relay identity, and
+  `api` runs for that identity
 - **THEN** `api` makes its request with a token it minted for this
   command, not the one in the state folder
+
+#### Scenario: A keychain tool waiting on a locked keychain falls back after 10 seconds
+
+- **WHEN** the keychain is locked, so `security find-generic-password`
+  shows macOS's unlock prompt and waits, and `api` runs for a relay
+  identity
+- **THEN** 10 seconds after starting `security`, github-app kills it,
+  makes the request with a token it minted for this command, and prints
+  on standard error a warning that `security` failed
+- **AND** when instead the lookup finds no token at once, and `security
+  add-generic-password`, storing the token github-app minted, waits the
+  same way, github-app kills it after 10 seconds, makes the request, and
+  warns the same
 
 #### Scenario: A missing cached token is no failure
 
