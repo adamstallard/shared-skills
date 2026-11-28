@@ -93,7 +93,7 @@ remove the question from design.md.
 - [ ] 3.3 Name each item whose body could not be edited or holds
       unmatched markers, leaving that body as it is
 - [ ] 3.4 Each reviewer's next review, with reviewers from
-      `.github/sequencer.json`, GitHub's requests or CODEOWNERS, and
+      `.github/sequencer.json` or GitHub's requests, and
       `order --reviewers` for a dry run
 - [ ] 3.5 A test that no command calls a merge, approve, close or reopen
       API
@@ -134,8 +134,10 @@ remove the question from design.md.
       *An API key's model step runs only on events that can change a pair* names; an Igor, through the label
       `sequencer: check code`
 - [ ] 5.3 `setup-ci [--model-step none|api-key|igor] [--force]`, refusing an
-      existing file without `--force`, pinning the order's issue, creating
-      it unless exactly one labelled issue is open and a writer opened it,
+      existing file without `--force`, pinning the order's issue: with
+      `--force`, the one the old workflow pins while it is open and
+      labelled; else the one labelled issue a writer opened; else a new
+      one,
       and filling the template's
       `trusted-apps` setting from the github-app skill's identities
 - [ ] 5.4 Run the workflow in this repository

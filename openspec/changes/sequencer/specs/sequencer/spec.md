@@ -1072,10 +1072,10 @@ read failed.
 The script SHALL keep the whole order in the body of the order's issue, an
 open issue labelled `sequencer`, and nothing of it in a comment. Where the
 default branch holds no `.github/workflows/sequencer.yml`, the order's
-issue SHALL be the one such issue, created when none is open. Two or more
-SHALL stop the publish. A single one SHALL be used only when a writer
-opened it; when a non-writer did, the script SHALL publish nothing and
-name the issue, its author and that its author is not a writer.
+issue SHALL be the one such issue, created by a writer when none is
+open. Two or more SHALL stop the publish. A single one SHALL be used only
+when a writer opened it; otherwise the script SHALL publish nothing and
+name the issue and its author.
 
 #### Scenario: The first publish creates the order's issue
 
@@ -1103,6 +1103,14 @@ name the issue, its author and that its author is not a writer.
 - **THEN** the script reads no override from its comments and no stored
   code edge from its body, edits nothing, and names the issue, its author
   and that its author is not a writer
+
+#### Scenario: No order issue is created that would be refused
+
+- **WHEN** a repository has no workflow file and no open issue labelled
+  `sequencer`, and the script runs in a session of `zed`, a user without
+  write access
+- **THEN** it opens no issue, publishes nothing, and says that a writer
+  must open the order's issue
 
 ### Requirement: The workflow pins the order's issue
 
@@ -1145,12 +1153,21 @@ the account it runs as has no write access to the repository.
 
 ### Requirement: setup-ci pins the order's issue
 
-`setup-ci` SHALL write into the workflow's `SEQUENCER_ORDER_ISSUE` entry
-the number of the one open issue labelled `sequencer`, when a writer
-opened it. Otherwise, as when none, two or a non-writer's is open, it
-SHALL create the order's issue, labelled and holding the order's markers
-and `# Order` heading, before writing the workflow; the issues already
-labelled then do not matter, since the pin makes the script ignore them.
+With `--force`, `setup-ci` SHALL write into the workflow's
+`SEQUENCER_ORDER_ISSUE` entry the issue the old workflow pins, while that
+issue is open and labelled `sequencer`. Failing that, it SHALL pin the one
+open issue labelled `sequencer` when a writer opened it, and otherwise, as
+when none, two or a non-writer's is open, create the order's issue,
+labelled and holding the order's markers and `# Order` heading, before
+writing the workflow.
+
+#### Scenario: --force keeps the pinned issue
+
+- **WHEN** the workflow pins #200, which is open and labelled `sequencer`,
+  `github-actions[bot]` has opened #210 with the same label, and
+  `setup-ci --force` runs
+- **THEN** the workflow it writes still holds `SEQUENCER_ORDER_ISSUE: 200`,
+  and it opens no issue
 
 #### Scenario: setup-ci creates and pins the order's issue
 
@@ -1159,20 +1176,6 @@ labelled then do not matter, since the pin makes the script ignore them.
 - **THEN** it opens #200, labelled `sequencer` and holding the order's
   markers and heading, and the workflow it writes holds
   `SEQUENCER_ORDER_ISSUE: 200`
-
-### Requirement: Only a writer creates the order's issue
-
-The script SHALL create the order's issue only as a writer: without the
-workflow, a run uses only an order's issue a writer opened, and with it,
-the order's issue is pinned and the workflow creates none.
-
-#### Scenario: No order issue is created that would be refused
-
-- **WHEN** a repository has no workflow file and no open issue labelled
-  `sequencer`, and the script runs in a session of `zed`, a user without
-  write access
-- **THEN** it opens no issue, publishes nothing, and says that a writer
-  must open the order's issue
 
 ### Requirement: An App in a session without the workflow is told to run setup-ci
 
@@ -1451,31 +1454,33 @@ its head, it SHALL await that reviewer or team again.
 
 #### Scenario: Any writer's review of the current head ends a team's wait
 
-- **WHEN** CODEOWNERS gives the team `@octo/docs` #96's files, and `li`, a
+- **WHEN** #96 requests the team `@octo/docs`, and `li`, a
   writer who is not #96's author, submits a review of #96's head commit
-- **THEN** #96 no longer awaits `@octo/docs`, and is not its next review
+- **THEN** #96 no longer awaits `@octo/docs`, and is not the team's next
+  review
 
 #### Scenario: A trusted App's review ends a team's wait
 
-- **WHEN** CODEOWNERS gives the team `@octo/docs` #96's files, the
+- **WHEN** #96 requests the team `@octo/docs`, the
   workflow's `trusted-apps` setting lists `octo-agent`, and
   `octo-agent[bot]` submits a review of #96's head commit
 - **THEN** #96 no longer awaits `@octo/docs`
 
-### Requirement: Reviewers come from the repository's config, else from GitHub's requests, else CODEOWNERS
+### Requirement: Reviewers come from the repository's config, else from GitHub's requests
 
 A non-draft pull request's reviewers SHALL be every login in the
 `reviewers` list of `.github/sequencer.json` on the default branch, other
-than its author's. With no such list, they SHALL include each reviewer whose
-request on it is open or ended with their review, and no one it never
-requested; when it has never requested a review, they SHALL be the owners
-that the default branch's CODEOWNERS gives its changed files. It SHALL await each of its reviewers. A team SHALL count as one
+than its author's. With no such list, its reviewers SHALL include each reviewer whose request
+on the pull request is still open or ended with that reviewer's review,
+and no one it never requested. It SHALL await each of its reviewers until
+*A pull request awaits a reviewer until they review its current head*
+ends the wait. A team SHALL count as one
 reviewer.
 
 #### Scenario: A team is one reviewer
 
-- **WHEN** `.github/sequencer.json` does not exist, #96 requests no
-  reviewer, and CODEOWNERS gives the team `@octo/docs` the files it changes
+- **WHEN** `.github/sequencer.json` does not exist, and #96 requests the
+  team `@octo/docs`
 - **THEN** #96 awaits `@octo/docs` as one reviewer, which gets one next
   review
 
@@ -1490,12 +1495,12 @@ reviewer.
 
 - **WHEN** `.github/sequencer.json` does not exist, #98 requested `li`,
   `li` reviewed it, and a push then gave #98 a new head commit
-- **THEN** #98 awaits `li` again, and CODEOWNERS is not consulted
+- **THEN** #98 awaits `li` again
 
 ### Requirement: Only a dry run takes a reviewer list
 
 `order --reviewers <login>,...` SHALL use that list in place of the
-configured reviewers, requested reviewers and CODEOWNERS, and `publish`
+configured and requested reviewers, and `publish`
 SHALL accept no reviewer list.
 
 #### Scenario: A dry run's reviewer list publishes nothing
@@ -1523,14 +1528,16 @@ issue; the order it publishes SHALL be a recommendation.
 ### Requirement: The setup command writes the CI workflow and never overwrites it
 
 `setup-ci` SHALL write the skill's workflow template to
-`.github/workflows/sequencer.yml`, refuse when that file exists, and replace
+`.github/workflows/sequencer.yml`, refuse, opening no issue, when that file
+exists, and replace
 it with the newer template when given `--force`.
 
 #### Scenario: An existing workflow is kept
 
 - **WHEN** `setup-ci` runs in a repository that already has
   `.github/workflows/sequencer.yml`
-- **THEN** it leaves the file unchanged, exits non-zero, and says to pass
+- **THEN** it leaves the file unchanged, opens no issue, exits non-zero,
+  and says to pass
   `--force` to replace it
 
 #### Scenario: --force replaces the workflow
