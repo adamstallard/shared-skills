@@ -164,10 +164,7 @@ github-app's `forget` SHALL also remove that keychain entry.
 On a host with neither macOS `security` nor Linux `secret-tool`,
 github-app SHALL cache no token for a relay identity, and mint a fresh
 one for each command that needs it, since it can mint whenever it holds
-the App's private key, which it reads from a file. When a keychain tool
-on the host errors, other than by finding no cached token, the command
-that needed the token SHALL exit non-zero with the tool's error, even
-after minting one.
+the App's private key, which it reads from a file.
 
 #### Scenario: A host with no keychain tool mints a relay identity's token for each command
 
@@ -175,9 +172,31 @@ after minting one.
   runs twice for a relay identity
 - **THEN** each run mints its own token and succeeds, and no file in
   github-app's state folder holds a token for the identity
-- **AND** when `secret-tool` is on the host but fails, as with no secret
-  service running, `api` exits non-zero with `secret-tool`'s error, and writes no
-  token to github-app's state folder
+
+### Requirement: A failing keychain tool stops a relay identity's command
+
+When the keychain tool fails reading a relay identity's token, or
+storing one minted after the read found none, the command SHALL exit
+non-zero with the tool's error and SHALL NOT make the GitHub request it
+was run for, so a broken keychain is reported, not worked around.
+
+#### Scenario: A failing secret-tool stops the command
+
+- **WHEN** `secret-tool` is on the host but fails, as with no secret
+  service running, and `api` runs for a relay identity
+- **THEN** `api` exits non-zero with `secret-tool`'s error, sends no
+  request to its endpoint, and writes no token to github-app's state
+  folder
+
+#### Scenario: A missing cached token is no failure
+
+- **WHEN** `security find-generic-password` exits 44, or `secret-tool
+  lookup` exits 1 with nothing on standard error, as each does when the
+  keychain holds no token for the identity, and `api` runs for a relay identity
+- **THEN** `api` mints a token, stores it in the keychain, and makes its
+  request
+- **AND** any other non-zero exit of either tool is a failure, which
+  stops the command
 
 ### Requirement: The api command makes a GitHub request with the installation token and prints only the response
 

@@ -24,7 +24,13 @@
       for each command on a host with no keychain tool (github-app spec:
       *A relay identity's token is cached only in the keychain*; *A host
       with no keychain tool mints a relay identity's token for each
-      command*)
+      command*; *A failing keychain tool stops a relay identity's
+      command*). Measured 2026-11-28: macOS `security
+      find-generic-password` exits 44 for a missing entry; in Debian
+      bookworm with libsecret-tools 0.20.5, `secret-tool lookup` exits 1
+      with nothing on standard error for a missing entry under a running
+      gnome-keyring, and with no secret service running exits 1, printing
+      `Cannot autolaunch D-Bus without X11 $DISPLAY`
 
 ## 2. Inquisitor
 
