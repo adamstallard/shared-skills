@@ -39,25 +39,31 @@ skill*).
 
 An **api word** SHALL be an `api` following, with only `--identity`
 options between, as `--identity <value>` or `--identity=<value>`,
-either:
+a word that:
 
-- a word naming github-app's script, by ending in `github_app.py`, or its
-  module, by being, after `-m`, `github_app`, `github_app.__main__`, or a
-  dotted name ending in `.github_app` or `.github_app.__main__`; or
-- a word the shell expands, standing as the script in a simple command
-  run by `python`, `python3`, `python3.<n>` or a path ending in one.
+- ends in `github_app.py`, github-app's script;
+- names github-app's module: with any leading `-m` dropped, is
+  `github_app` or `github_app.__main__`, or ends in `.github_app` or
+  `.github_app.__main__`; or
+- the shell expands, standing as the script in a simple command run by
+  `python`, `python3`, `python3.<n>` or a path ending in one.
 
 #### Scenario: Each form of an api word is one
 
 - **WHEN** a hook asks about `python3 /abs/github_app.py --identity=a
   --identity b api repos/o/r/pulls/5`, `python3 -m github_app api
+  repos/o/r/pulls/5`, `python3 -mpkg.github_app.__main__ api
   repos/o/r/pulls/5`, and `python3.12 -u "$G" api repos/o/r/pulls/5`
 - **THEN** each holds an api word
 
 ### Requirement: A simple command holding an api word counts as naming gh
 
-A simple command holding an api word SHALL count as naming `gh`, so the
-rules that let a command through for naming no `gh` do not apply to it.
+A simple command holding an api word SHALL count as holding a word that
+is `gh` wherever a rule tests for one. So no rule that passes a line as
+sending no post, for holding no `gh` word, passes the line holding it:
+the reader reads that line as a github-app call or reports it
+unreadable, and a form the reader does not read, such as a module call,
+is blocked.
 
 #### Scenario: An api call outside the github-app skill's form is unreadable
 
