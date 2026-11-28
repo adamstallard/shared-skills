@@ -1096,32 +1096,39 @@ the file's, none if it gives none.
 - **THEN** `publish` takes the edge between #82 and #90, and drops each
   pair the file gives that holds #95's or #77's change
 
-### Requirement: A full order's issue holds a note in place of the order
+### Requirement: A full order's issue keeps the last order, marked out of date
 
-Where the order's issue's body would pass 65,536 characters, the script SHALL replace the order under `# Order`, record
-included, with the note `The order's issue is full: <n> open items need
-more than GitHub's 65,536 characters. No order is published until some
-merge or close.`, keeping each cycle's members and its `since <time>`
-mark, whose time later overrides are judged by. It SHALL edit no other body, call no
-model, and remove the label `sequencer: check
-code`, which asks for a model step.
+Where the order's issue's body would pass 65,536 characters, the script
+SHALL leave the last published order in place, record included, and add
+the line `This order is out of date: the order's issue is full.` just
+below `# Order`. It SHALL edit no item's body, call no model, and remove
+the label `sequencer: check code` from the order's issue, since no order
+could use a model step.
 
-#### Scenario: Too many open items fill the order's issue
+#### Scenario: Too many open items leave the last order marked out of date
 
-- **WHEN** 320 open items would make the order's issue hold 70,000
-  characters, and #82 and #90 form a cycle ordered by override
-- **THEN** the order's issue, under `# Order`, holds `The order's issue is
-  full: 320 open items need more than GitHub's 65,536 characters. No order
-  is published until some merge or close.` and the cycle's members and
-  mark; no item's block changes; the label `sequencer: check code`
-  is removed; and the script makes no model call
+- **WHEN** 320 open items would make the order's issue's body hold 70,000
+  characters, and the last published order, with the out-of-date line,
+  fits
+- **THEN** the order's issue keeps the last published order, record
+  included, with the line `This order is out of date: the order's issue
+  is full.` just below `# Order`; no item's block changes; the label
+  `sequencer: check code` is removed; and the script makes no model call
 
-#### Scenario: A record dropped by a full order's issue starts over
+### Requirement: A full order's issue with no room for the out-of-date line is left as it is
 
-- **WHEN** the order's issue held the note that it is full, and a merge
-  lets the order fit again
-- **THEN** the next run gives every change a new key and a row
-  `<key> *`, and the order counts every pair as unchecked
+Where the last order with the out-of-date line would itself pass 65,536
+characters, the script SHALL edit no body, call no model, and remove the
+label `sequencer: check code` from the order's issue, and its output SHALL
+say that the order's issue is full.
+
+#### Scenario: A last order with no room for the line publishes nothing
+
+- **WHEN** the order's issue's body would pass 65,536 characters, and the
+  last published order with the out-of-date line would too
+- **THEN** the script edits no body, removes the label `sequencer: check
+  code` from the order's issue, makes no model call, and its output says
+  that the order's issue is full
 
 ### Requirement: The order says plainly what it did not check
 
@@ -1489,22 +1496,13 @@ change, and that text SHALL hold no date or time but each cycle's
 
 When an item leaves the order, by closing, merging or ceasing to be linked,
 the script SHALL remove its block, markers included, and leave the rest of
-its body as it was. An item that left the order while the order's issue held the note that it
-is full (*A full order's issue holds a note in place of the order*) keeps
-its block for good, since a publish removes only the blocks of the items
-the order it replaces names, and the note names none.
+its body as it was.
 
 #### Scenario: A merged pull request's block is removed
 
 - **WHEN** #82 merges
 - **THEN** the next publish removes #82's block, and the order does not
   hold #82
-
-#### Scenario: An item that left while the order's issue was full keeps its block
-
-- **WHEN** #82 merges while the order's issue holds the note that it is
-  full, and a later merge lets the order fit again
-- **THEN** no publish removes #82's block
 
 ### Requirement: A run that cannot edit the order's issue edits nothing
 

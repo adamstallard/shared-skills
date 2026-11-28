@@ -61,9 +61,9 @@ remove the question from design.md.
       the legend's current ones, and dropping the rest; refusing
       an edges file as *publish takes an edges file only when each
       change names the repository publish runs in* says; and the size
-      check, which, once the body would pass GitHub's limit, writes in
-      place of the order the note that the order's issue is full, keeping
-      only the cycles' lines
+      check, as *A full order's issue keeps the last order, marked out
+      of date* and *A full order's issue with no room for the
+      out-of-date line is left as it is* say
 - [ ] 2.7 The statements of what the order did not check, as *The order
       says plainly what it did not check* says
 - [ ] 2.8 A test that two runs on the same inputs give byte-identical text
