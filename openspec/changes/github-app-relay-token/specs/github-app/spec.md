@@ -56,6 +56,22 @@ each refusal and in `check`'s warnings.
   environment holds credentials for `maya-relay`: `GITHUB_APP_IDENTITY`
   names `maya-relay`, and `GITHUB_APP_ID` holds the relay App's ID
 
+### Requirement: An App ID that is not all digits makes its identity a relay identity
+
+While a GitHub relay is named, github-app SHALL treat as a relay identity
+an identity whose credentials come from the environment with a
+`GITHUB_APP_ID` that is not all digits, since that value may be the
+relay App's client ID, which mints tokens that post as the relay's bot
+but never equals the relay's App ID.
+
+#### Scenario: A client ID in GITHUB_APP_ID makes the identity a relay identity
+
+- **WHEN** `inquisitor.json` names `maya-relay` as the GitHub relay, and
+  `token` runs for `worker`, whose credentials come from the
+  environment with `Iv23liAbCdEf`, a client ID, in `GITHUB_APP_ID`
+- **THEN** `token` refuses, saying `worker` is a relay identity, and
+  prints no token
+
 ### Requirement: A malformed relay setting makes every identity a relay identity
 
 While `inquisitor.json` exists but holds no JSON object, while
@@ -210,10 +226,8 @@ and GitHub's error `message`, exiting non-zero.
 
 #### Scenario: A relay posts, edits and deletes a comment through api
 
-- **WHEN** the answer service's own code, which no post hook reads
-  (answer-service spec: *A relay post is posted by a host command,
-  unvetted*), runs, as the relay identity, `api
-  repos/o/r/issues/5/comments -F body=@-` with the post's text on standard
+- **WHEN** a program runs, as the relay identity `maya-relay`, `api -X
+  POST repos/o/r/issues/5/comments -F body=@-` with the post's text on standard
   input, then `api -X PATCH repos/o/r/issues/comments/9 -F body=@-`, then
   `api -X DELETE repos/o/r/issues/comments/9`
 - **THEN** the comment is posted, edited and deleted as the App's bot,

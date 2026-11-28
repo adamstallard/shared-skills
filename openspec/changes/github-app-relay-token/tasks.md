@@ -4,8 +4,9 @@
       and by App ID
       (github-app spec: *Every identity of the answer service's GitHub
       relay App is a relay identity*; *The relay's App ID comes only from
-      its stored credentials*; *A malformed relay setting makes every
-      identity a relay identity*)
+      its stored credentials*; *An App ID that is not all digits makes
+      its identity a relay identity*; *A malformed relay setting makes
+      every identity a relay identity*)
 - [ ] 1.2 The refusals (github-app spec: *No github-app command hands a
       relay identity's token to a program*)
 - [ ] 1.3 The `api` command (github-app spec: *The api command makes a
