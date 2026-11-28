@@ -317,6 +317,12 @@ class Post(Base):
             with self.subTest(item=item):
                 self.assertEqual(self.deferred_item(item), 2)
 
+    # A Discord role's mention notifies its members, as a team's does.
+    # @scenario inquisitor: A deferred question that tags a person is blocked
+    def test_deferred_discord_role_mention(self) -> None:
+        command = "python3 /abs/discord_bot.py post --channel 1 --message-file m.md"
+        self.assertEqual(self.deferred_item("Should we X? <@&789>", command), 2)
+
     # Discord shows HTML comments and indented text as written.
     # @scenario inquisitor: A deferred question that tags a person is blocked
     def test_deferred_discord_mention_in_a_comment_line(self) -> None:

@@ -1268,7 +1268,8 @@ class Mentions(unittest.TestCase):
         self.assertEqual(self.names("Open questions:\n\n- Should we X?\n    <!-- @alice -->\n"), [])
 
     def test_discord_user_mentions(self) -> None:
-        self.assertEqual(self.names("Ask <@123> or <@!456>, not <@&789>"), ["123", "456"])
+        self.assertEqual(self.names("Ask <@123>, <@!456> or <@&789>, not <@!&1>"),
+                         ["123", "456", "&789"])
 
     def test_discord_shows_comments_and_indented_text(self) -> None:
         body = "Hi.\n\n<!-- <@1> -->\n\n    <@2>\n\n```\n<@3>\n```"

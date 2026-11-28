@@ -942,12 +942,10 @@ def _item_question(item: _Item, number: int) -> FoundQuestion:
 
 
 # A mention: `@login` or a team's `@org/team`, not inside a word, an email
-# or a path; or Discord's user mention, `<@id>` or `<@!id>`. A role's
-# mention, `<@&id>`, is not matched: the answer-service spec counts a
-# Discord user's mention only (*A mention names a user outside code,
-# quotes and links*).
+# or a path; or Discord's user mention, `<@id>` or `<@!id>`, or role
+# mention, `<@&id>`, which notifies the role's members as a team's does.
 _MENTION = re.compile(r"(?<![A-Za-z0-9@/])@(" + LOGIN + r"(?:/[A-Za-z0-9_-]*[A-Za-z0-9-])?)"
-                      r"(?![A-Za-z0-9-])|<@!?(\d+)>")
+                      r"(?![A-Za-z0-9-])|<@(?:!(?=\d))?(&?\d+)>")
 
 
 # What hides a line from the hiding reading.
@@ -962,30 +960,32 @@ def _fenced(fence: str) -> _Hidden:
 
 @dataclass(frozen=True)
 class Mention:
-    """One mention in a post: name is the login, a team's `org/team`, or a
-    Discord user id; line is the index of the post's line it is on."""
+    """One mention in a post. name is what follows the `@`: a login, or a
+    team's `org/team`; for Discord, a user's id, or `&` and a role's id.
+    line is the index of the post's line the mention is on."""
 
     name: str
     line: int
 
 
 def mentions(body: str, discord: bool = False) -> list[Mention]:
-    """The users and teams a post mentions, in order. Where it is unsure
-    whether a mention notifies anyone, it counts it: the post hook blocks a
-    deferred question whose item mentions someone, and a missed mention
-    lets such a post through. So every `@login`, `@org/team` and Discord
-    user mention counts, in code spans, links and inline HTML comments too.
-    It skips the lines GitHub shows as code or hides: closed code fences,
-    indented code blocks and HTML comments filling whole lines. It skips
-    `>` lines too, since the spec reads a quote as someone else's words,
-    not a tag. The post hook and the answer service both read mentions
-    with this.
+    """The users, teams and Discord roles a post mentions, in order. The
+    post hook blocks a deferred question (one listed under a label such as
+    "Not in this change") whose list item mentions someone, so a missed
+    mention lets through a post that tags someone. So the reading leans
+    toward counting: a mention counts in code spans, links and inline HTML
+    comments too, though GitHub may not notify there. Only whole lines are
+    skipped: those GitHub shows as code or hides, meaning closed code
+    fences, indented code blocks and HTML comments filling whole lines.
+    `>` lines are skipped too, since the inquisitor spec reads a quote as
+    someone else's words, not a tag. The post hook and the answer service
+    both read mentions with this.
 
-    With discord, mentions on `>` lines count, since Discord pings them.
-    Only a backtick fence hides lines there, since Discord shows HTML
-    comments, indented text and `~~~` blocks as plain text. Backtick fences
-    hide nothing when Discord would pair their ``` differently from GitHub
-    (_discord_open_fences)."""
+    With discord, mentions on `>` lines count, since Discord pings them,
+    and only a backtick fence hides lines, since Discord shows HTML
+    comments, indented text and `~~~` blocks as plain text. When Discord
+    would pair any ``` in the post differently from GitHub, no backtick
+    fence in the post hides anything (_discord_open_fences)."""
     lines = body.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     hidden: dict[int, _Hidden] = {}
     _read(lines, False, True, hidden)
