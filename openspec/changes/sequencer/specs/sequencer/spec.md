@@ -678,16 +678,17 @@ opened the item setting it.
 Where two open pull requests change a file in common, the later of them in
 the order SHALL get a merge wait on the earlier, with a reason naming the
 files in common, when a writer opened the earlier. A merge wait SHALL move neither pull request in the order
-and count in no reviewer's ranking, so each later pull request rebases
-once, onto the one merged before it.
+and count in no reviewer's ranking. The later pull request's block SHALL
+ask for its base branch to be merged into it once the earlier merges,
+and never for a rebase.
 
 #### Scenario: Overlapping pull requests get a merge wait
 
 - **WHEN** #30 and #33 both change `src/claims.py`, #30 was opened
   earlier, and no edge connects them
 - **THEN** #33 stays after #30, where the order they were opened in placed it, and #33's
-  block says `` merges after #30: both change `src/claims.py`; rebase once
-  onto it ``
+  block says `` merges after #30: both change `src/claims.py`; once #30
+  merges, merge the default branch into this one ``
 
 #### Scenario: An outside author's pull request sets no merge wait
 
