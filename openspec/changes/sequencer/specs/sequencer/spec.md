@@ -1844,15 +1844,12 @@ environment variables or files, never inside a command line.
 - **THEN** the run hands the title to the script as data and runs nothing
   from it
 
-### Requirement: Data names an item by repository and number, and a change by repository and name
+### Requirement: order --json names an item by repository and number
 
 `order --json` SHALL name each item, and each change's pull request, by
-that item's or pull request's repository and number together. An edges
-file SHALL name each change by the repository whose order holds it,
-as `<owner>/<repo>`, and its name, as a line of the order's issue's
-`legend:` list does. Text the script publishes SHALL write an item of
-the order as `#<number>`, since every such item is in this repository. `publish` SHALL refuse an edges file that
-names a change without its repository.
+that item's or pull request's repository and number together. Text the
+script publishes SHALL write an item of the order as `#<number>`, since
+the order holds only items of the repository the script runs in.
 
 #### Scenario: order --json names an item by repository and number
 
@@ -1861,13 +1858,28 @@ names a change without its repository.
 - **THEN** the output names that item by the repository
   `adamstallard/shared-skills` and the number 82
 
+### Requirement: publish takes an edges file only when each change names the repository publish runs in
+
+`publish` SHALL take an edges file only when it names both changes of
+each edge as `<owner>/<repo> <name>`, with the repository `publish` runs
+in, and otherwise SHALL publish none of its edges. Each change carries
+its repository, as each item does in `order --json`, so that `publish`
+catches an edges file sent to the wrong repository.
+
 #### Scenario: An edges file naming a change without its repository is refused
 
-- **WHEN** an edges file's edge names its two changes as `claim-retries`
-  and `add-claims-table`, with no repository, where `octo/app
-  claim-retries` would name the first
+- **WHEN** `publish` runs in `octo/app` with an edges file whose edge
+  names its two changes as `claim-retries` and `add-claims-table`, with
+  no repository, where `octo/app claim-retries` would name the first
 - **THEN** `publish` publishes none of that file's edges, and says which
   edge it refused
+
+#### Scenario: An edges file for another repository is refused
+
+- **WHEN** `publish` runs in `octo/app` with an edges file whose edge
+  names `octo/lib claim-retries` and `octo/lib add-claims-table`
+- **THEN** it publishes none of that file's edges, and says which edge
+  names another repository
 
 ### Requirement: The script prints the order for callers without editing anything
 

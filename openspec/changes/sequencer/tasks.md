@@ -59,7 +59,8 @@ remove the question from design.md.
       `code edges:` and `unchecked:` lists, updated each run; taking the code
       edges of each pair in an edges file whose two changes' hashes match
       the legend's current ones, and dropping the rest; refusing
-      a file that names a change without its repository; and the size
+      an edges file as *publish takes an edges file only when each
+      change names the repository publish runs in* says; and the size
       check, which, once the body would pass GitHub's limit, writes in
       place of the order the note that the order's issue is full, keeping
       only the cycles' lines
