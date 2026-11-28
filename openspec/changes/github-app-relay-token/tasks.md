@@ -1,8 +1,11 @@
 ## 1. github-app
 
-- [ ] 1.1 Relay identities read from `inquisitor.json`, by name and App ID
+- [ ] 1.1 Finding relay identities: by the name in `inquisitor.json`,
+      and by App ID
       (github-app spec: *Every identity of the answer service's GitHub
-      relay App is a relay identity*)
+      relay App is a relay identity*; *The relay's App ID comes only from
+      its stored credentials*; *A malformed relay setting makes every
+      identity a relay identity*)
 - [ ] 1.2 The refusals (github-app spec: *No github-app command hands a
       relay identity's token to a program*)
 - [ ] 1.3 The `api` command (github-app spec: *The api command makes a
@@ -15,6 +18,8 @@
       one form of an `api` post the post hooks read, `api <endpoint> -X
       <method> --input <file>` (gh-post spec: *The reader reads the
       github-app skill's api command as gh api*)
+- [ ] 1.5 Every command, `api` included, refuses an abbreviated option
+      (github-app spec: *github-app refuses an abbreviated option*)
 
 ## 2. Inquisitor
 

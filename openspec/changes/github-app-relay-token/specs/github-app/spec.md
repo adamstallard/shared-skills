@@ -12,9 +12,7 @@ github-app SHALL treat as a relay identity the identity that
 `answer_service.github.relay` names in
 `~/.config/shared-skills/inquisitor.json`, and every other identity with
 the same App ID (answer-service spec: *The person runs the service, and a
-relay identity posts for them*). While that file exists but holds no JSON object
-github-app can read, github-app SHALL treat every identity as a relay
-identity, naming the file whenever it refuses a command for that reason.
+relay identity posts for them*).
 
 #### Scenario: The identity the configuration names is a relay identity
 
@@ -37,11 +35,59 @@ identity, naming the file whenever it refuses a command for that reason.
   `answer_service.github.relay`
 - **THEN** github-app treats no identity as a relay identity
 
+### Requirement: The relay's App ID comes only from its stored credentials
+
+github-app SHALL read the GitHub relay's own App ID only from the
+`appId` that `store-credentials` stored for it, never from
+`GITHUB_APP_ID`, which any agent's environment can set, though another
+identity's App ID may come from there. When github-app cannot read that
+`appId`, it SHALL treat every identity as a relay identity, saying why in
+each refusal and in `check`'s warnings.
+
+#### Scenario: A relay whose App ID cannot be read makes every identity a relay identity
+
+- **WHEN** `inquisitor.json` names `maya-relay` as the GitHub relay,
+  `store-credentials` has stored no `appId` for `maya-relay`, and `token`
+  runs for `worker`
+- **THEN** it refuses, saying it cannot read `maya-relay`'s App ID and
+  to run `store-credentials` for `maya-relay`, and prints no token
+- **AND** `token` for `worker` refuses the same way while the
+  environment holds credentials for `maya-relay`: `GITHUB_APP_IDENTITY`
+  names `maya-relay`, and `GITHUB_APP_ID` holds the relay App's ID
+
+### Requirement: A malformed relay setting makes every identity a relay identity
+
+While `inquisitor.json` exists but holds no JSON object, while
+`answer_service.github.relay` or a key on the way to it has the wrong
+type, or while that relay is not an identity name (letters, digits,
+`_`, `.` and `-` only), github-app SHALL treat every identity as a relay
+identity under every rule of this spec, since any might be the relay.
+github-app's refusals and `check`'s warnings SHALL say why, and how to
+fix the setting.
+
 #### Scenario: An unreadable configuration refuses token commands for every identity
 
 - **WHEN** `inquisitor.json` holds text that is not JSON, and an agent
   runs `github_app.py --identity worker gh pr view 5`
 - **THEN** github-app refuses, naming `inquisitor.json`, and runs no gh
+
+#### Scenario: A malformed relay setting is named with its fix
+
+- **WHEN** `inquisitor.json` holds `{"answer_service": 5}`, or
+  `{"answer_service": {"github": "x"}}`, and `token`, then `check`, runs
+  for `worker`
+- **THEN** `token`'s refusal and `check`'s warnings each say that
+  `answer_service` must be a JSON object, or for the second file
+  `answer_service.github`, and how to fix the file
+
+#### Scenario: A relay named a/b makes every identity a relay identity
+
+- **WHEN** `inquisitor.json` names `a/b` as the GitHub relay, and `token`,
+  then `check`, runs for `worker`
+- **THEN** `token` refuses and prints no token, naming `a/b` and saying
+  that the relay must be an identity name, one given to
+  `store-credentials`
+- **AND** `check` runs, and its warnings hold the same explanation
 
 ### Requirement: No github-app command hands a relay identity's token to a program
 
