@@ -136,9 +136,41 @@ class Labels(Base):
         unknown = bf(answer_file(2, repository="o/web", asked_from="o/web"))
         bot = bf(answer_file(3, by="relay[bot]"))
         hits = self.labels([lost, unknown, bot])
-        for f in (lost, unknown, bot):
-            self.assertEqual(hits[f.path].get("reason"), "unconfirmed")
+        for f in (lost, bot):
+            self.assertEqual((hits[f.path]["label"], hits[f.path].get("reason")), ("input", "unconfirmed"))
+        self.assertEqual((hits[unknown.path]["label"], hits[unknown.path].get("reason")),
+                         ("input", "permission unreadable"))
         self.assertNotIn(("o/api", "relay[bot]"), self.fake.calls)
+
+    def test_unreadable_permission_reason_only_when_it_decides(self) -> None:
+        # @scenario inquisitor: A permission that cannot be read is no write access
+        # A file that is input for another reason (here changed, or of authority input)
+        # keeps that reason, though its answerer's permission on o/web cannot be read: the
+        # fake reads a repository missing from its writers as unknown.
+        changed = bf(answer_file(1, repository="o/web", asked_from="o/web"), changed=True)
+        given = bf(answer_file(2, repository="o/web", asked_from="o/web", authority="input"))
+        hits = self.labels([changed, given])
+        self.assertEqual(hits[changed.path].get("reason"), "unconfirmed")
+        self.assertEqual(hits[given.path].get("reason"), "input")
+
+    def test_only_the_answer_file_names_an_unreadable_permission(self) -> None:
+        # @scenario inquisitor: A permission that cannot be read is no write access
+        # The fake reads o/web, missing from its writers, as unknown. The answer file whose
+        # answered_by's permission on o/web cannot be read is labelled so, and the file it names
+        # takes no answer from it and stays unanswered.
+        target = bf(question_file(1, repository="o/web", asked_from="o/web"))
+        a = bf(answer_file(2, repository="o/web", asked_from="o/web", answers=(name(1),)))
+        hits = self.labels([target, a])
+        self.assertEqual(hits[a.path].get("reason"), "permission unreadable")
+        self.assertEqual((hits[target.path].get("reason"), hits[target.path]["answer"]), ("unanswered", None))
+        # The named file also stays unanswered when its answer file is about o/api (the
+        # fixture's default), where the answerer can write, so the answer file counts: the named
+        # file tags no one, so lending it the answer needs write access to o/web, which cannot
+        # be read.
+        lender = bf(answer_file(3, answers=(name(1),)))
+        hits = self.labels([target, lender])
+        self.assertEqual(hits[lender.path]["label"], "decision")
+        self.assertEqual((hits[target.path].get("reason"), hits[target.path]["answer"]), ("unanswered", None))
 
     def test_write_access_is_to_the_repository_key(self) -> None:
         # @scenario inquisitor: A file about a repository other than the one it was asked from needs write access to it
@@ -226,11 +258,10 @@ class Offline(Base):
         # filter1 labels with Checks(offline=True) for a question with a
         # category, which must then reach nothing off the machine.
         f = bf(answer_file(1, recorded_in=f"openspec/changes/retry/design.md@{SHA}"))
-        with mock.patch.object(branches, "landed", return_value=True), \
-                mock.patch.object(branch_search, "gh_json", return_value=[{"merged_at": "x"}]):
-            hits = {h.hit["path"]: h.hit for h in label_branch([f], "o/api", False, Checks(offline=True),
-                                                               clone=Path("/nonexistent"))}
-        self.assertEqual((hits[f.path].get("reason"), hits[f.path]["landed"]), ("unconfirmed", False))
+        with mock.patch.object(branch_search, "gh_json", return_value=[{"merged_at": "x"}]):
+            hits = {h.hit["path"]: h.hit for h in label_branch([f], "o/api", False, Checks(offline=True))}
+        self.assertEqual((hits[f.path].get("reason"), hits[f.path]["landed"]),
+                         ("permission unreadable", False))
         self.assertEqual(self.fake.calls, [])
 
 
@@ -435,16 +466,11 @@ class Landed(Base):
                 return {"path": "openspec/changes/retry/design.md"}
             return None
 
-        with mock.patch.object(branches, "landed", return_value=True), \
-                mock.patch.object(branch_search, "_origin", return_value="o/api"):
-            hits = self.labels([pinned, own], clone=Path("/nonexistent"))
+        with mock.patch.object(branch_search, "gh_json", side_effect=gh):
+            hits = self.labels([pinned, own])
         self.assertIs(hits[pinned.path]["landed"], True)
         self.assertIsNone(hits[own.path]["landed"])
-        with mock.patch.object(branch_search, "gh_json", side_effect=gh), \
-                mock.patch.object(branch_search, "_origin", return_value=None):
-            self.assertIs(self.labels([pinned])[pinned.path]["landed"], True)
-        with mock.patch.object(branch_search, "gh_json", return_value=None), \
-                mock.patch.object(branch_search, "_origin", return_value=None):
+        with mock.patch.object(branch_search, "gh_json", return_value=None):
             self.assertIs(self.labels([pinned])[pinned.path]["landed"], False)
         compare = {"repos/o/api": {"default_branch": "main"},
                    f"repos/o/api/compare/{SHA}...main": {"status": "identical"}}
@@ -452,39 +478,27 @@ class Landed(Base):
         def compared(args: list[str]) -> Any:
             return compare.get(args[1])
 
-        with mock.patch.object(branch_search, "gh_json", side_effect=compared), \
-                mock.patch.object(branch_search, "_origin", return_value=None):
+        with mock.patch.object(branch_search, "gh_json", side_effect=compared):
             self.assertIs(self.labels([pinned])[pinned.path]["landed"], True)
         for pulls, contents in (([{"merged_at": "x"}], None), ([{"merged_at": None}], {"path": "p"})):
             def partial(args: list[str], pulls: Any = pulls, contents: Any = contents) -> Any:
                 joined = " ".join(args)
                 return pulls if joined.endswith("/pulls") else contents if "/contents/" in joined else None
-            with mock.patch.object(branch_search, "gh_json", side_effect=partial), \
-                    mock.patch.object(branch_search, "_origin", return_value=None):
+            with mock.patch.object(branch_search, "gh_json", side_effect=partial):
                 self.assertIs(self.labels([pinned])[pinned.path]["landed"], False)
-        with mock.patch.object(branches, "landed", return_value=False), \
-                mock.patch.object(branch_search, "gh_json", return_value=None), \
-                mock.patch.object(branch_search, "_origin", return_value="o/api"):
-            self.assertIs(self.labels([pinned], clone=Path("/nonexistent"))[pinned.path]["landed"], False)
-        with mock.patch.object(branches, "landed", return_value=None), \
-                mock.patch.object(branch_search, "gh_json", side_effect=compared), \
-                mock.patch.object(branch_search, "_origin", return_value="o/api"):
-            self.assertIs(self.labels([pinned], clone=Path("/nonexistent"))[pinned.path]["landed"], True)
         for hit in hits.values():
             self.assertIn(hit.get("reason", "input"),
-                          ("unconfirmed", "unanswered", "miss", "superseded", "unreadable", "input"))
+                          ("unconfirmed", "permission unreadable", "unanswered", "miss", "superseded",
+                           "unreadable", "input"))
 
 
 def run_command(fn: Any, args: Any, files: list[BF] | None, stdin: str = "") -> Any:
     """Run a command with the branch's files, returning its parsed JSON."""
     home = tempfile.mkdtemp()
     out = io.StringIO()
-    fetched = files is not None
     with mock.patch.dict(os.environ, {"HOME": home, "XDG_STATE_HOME": home}), \
-            mock.patch.object(branches, "fetch", return_value=fetched), \
             mock.patch.object(branches, "list_files", return_value=files), \
             mock.patch.object(branch_search, "is_lore_repository", return_value=False), \
-            mock.patch.object(branch_search, "checkout", return_value=Path(home)), \
             mock.patch("sys.stdin", io.StringIO(stdin)), redirect_stdout(out):
         code = fn(args)
     assert code == 0
@@ -511,6 +525,15 @@ class Commands(Base):
                           files, stdin="Should retries back off?")
         self.assertEqual(out, json.loads((FIXTURES / "json/branch-search.json").read_text()))
 
+    def test_branch_search_names_an_unreadable_permission(self) -> None:
+        # @scenario inquisitor: A permission that cannot be read is no write access
+        self.fake.writers = {}
+        files = [bf(answer_file(1))]
+        out = run_command(branch_search.run_branch_search, branch_search.BranchSearchArgs("o/api"),
+                          files, stdin="Should retries back off?")
+        self.assertEqual([(h["label"], h.get("reason")) for h in out["hits"]],
+                         [("input", "permission unreadable")])
+
     def test_unfetchable_branch_prints_nothing(self) -> None:
         # @scenario inquisitor: A branch the command cannot read is reported, not empty
         for fn, args in ((branch_search.run_branch_search, branch_search.BranchSearchArgs("o/api")),
@@ -521,19 +544,10 @@ class Commands(Base):
             with redirect_stdout(out), self.assertRaises(Refused):
                 run_command(fn, args, None)
             self.assertEqual(out.getvalue(), "")
-        f = bf(question_file(1))
-        self.assertIsNone(branch_search.read_branch("o/api", None, True))
-        self.assertIsNone(branch_search.read_branch("o/../x", Path("/x"), True))
-        args = branch_search.BranchSearchArgs("o/api")
-        with mock.patch.object(branch_search, "checkout", return_value=None), \
-                mock.patch.object(branches, "list_files", return_value=[f]), \
-                mock.patch("sys.stdin", io.StringIO("Q?")), self.assertRaises(Refused):
-            branch_search.run_branch_search(args)
-        with mock.patch.object(branch_search, "checkout", return_value=Path("/x")), \
-                mock.patch.object(branches, "fetch", return_value=False), \
-                mock.patch.object(branches, "list_files", return_value=[f]), \
-                mock.patch("sys.stdin", io.StringIO("Q?")), self.assertRaises(Refused):
-            branch_search.run_branch_search(args)
+        with mock.patch.object(branches, "list_files", return_value=[]) as listed:
+            self.assertIsNone(branch_search.read_branch("o/../x"))
+            self.assertEqual(branch_search.read_branch("o/api"), [])
+        listed.assert_called_once_with("o/api")
 
     def test_miss_check(self) -> None:
         # @scenario inquisitor: The miss check says only whether the reply is backed
