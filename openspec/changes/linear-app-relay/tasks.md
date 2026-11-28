@@ -34,7 +34,8 @@
       counts as naming gh*)
 - [ ] 2.2 The answer service posts, edits and deletes on Linear through
       linear-app's `post`, `edit` and `delete`, not its own request; this
-      replaces the Linear part of the inquisitor change's task 6.4. It
+      replaces the Linear part of the inquisitor change's task 6.4, the
+      service's own HTTP request carrying the token. It
       reads a refusal's cause from what linear-app passes on, and takes
       the Linear relay's user id from linear-app's `check`
       (answer-service spec as this change modifies it: *A relay post is
@@ -49,12 +50,13 @@
 
 ## 3. prose
 
-- [ ] 3.1 prose's posting hook,
-      `.agents/skills/prose/scripts/check-post.sh`, passes a tool call
-      whose command names `linear_app.py` on to the shared post reader, and a test
-      shows it, so prose's check for a signed footer
-      applies to every linear-app `post` and `edit` an agent runs as a
-      tool call; say so in prose's SKILL.md, since prose has no spec
+- [ ] 3.1 Make prose's `_may_post` count a command naming
+      `linear_app.py` as one that may post, as it does `discord_bot.py`,
+      with a test. `_may_post`, in `.agents/skills/prose/scripts/prose.py`,
+      judges a call when the shared post reader is missing, so this makes
+      prose's check for a signed footer apply to every linear-app `post`
+      and `edit` an agent runs as a tool call. Say so in prose's SKILL.md,
+      since prose has no spec
 
 ## 4. Tests
 

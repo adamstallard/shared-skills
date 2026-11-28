@@ -10,11 +10,12 @@ show as the app user's, never a person's.
 
 linear-app SHALL treat the identity that `answer_service.linear.relay`
 names in `~/.config/shared-skills/inquisitor.json` as a relay identity.
-While that file exists but holds no JSON object, or a key on the way to
-`answer_service.linear.relay` of the wrong type, linear-app SHALL treat every identity as a relay
-identity under every rule of this spec, and its refusals and `check`'s
-warnings SHALL name the file and the key, what the key must hold, and how
-to fix it.
+While that file exists but holds no JSON object, or while
+`answer_service.linear.relay` or a key on the way to it has the wrong
+type, linear-app SHALL treat every identity as a relay identity under
+every rule of this spec, since any might be the relay; its refusals and
+`check`'s warnings SHALL name the file and key, what the key must hold,
+and the fix.
 
 #### Scenario: The identity the configuration names is a relay identity
 
@@ -50,10 +51,10 @@ to fix it.
 ### Requirement: An invalid relay name refuses only token, headers and wire
 
 While `answer_service.linear.relay` is a string that is no identity name,
-made only of letters, digits, `_`, `.` and `-`, linear-app SHALL refuse
+a name being made only of letters, digits, `_`, `.` and `-`, linear-app SHALL refuse
 `token`, `headers` and `wire` for every identity, since it cannot tell
-which identity was meant, giving the form a name takes and saying the
-relay must name an identity given to `store-credentials`. Every other
+which identity was meant, giving a name's form and saying the relay
+must name an identity given to `store-credentials`. Every other
 command SHALL run, treating no identity as a relay identity, since none
 can hold that name, and print the same explanation as a warning.
 
@@ -93,7 +94,7 @@ a relay identity, saying why.
 For a relay identity, `token` and `headers` SHALL refuse, print nothing
 on standard output, and say on standard error that a relay identity
 posts only through `post`, `edit` and `delete`, since any agent can run
-them and, with the token, post a comment starting `User says: `, which
+`token` and, with the token, post a comment starting `User says: `, which
 the answer service reads as the person's answer, unseen by the
 inquisitor's post hook. Other identities' tokens they SHALL print, except
 under *An invalid relay name refuses only token, headers and wire*.
@@ -288,7 +289,7 @@ SHALL be replaced before `check` reports them.
 `--body-file` names, never from standard input, such as through `-` or
 `/dev/stdin`, which the inquisitor's post hook cannot see. They SHALL
 refuse an abbreviated option such as `--body`, and `--body-file` given
-more than once. They SHALL send the text to Linear only as a GraphQL variable,
+more than once, since the hook reads only one whole `--body-file`. They SHALL send the text to Linear only as a GraphQL variable,
 so no text can change the request.
 
 #### Scenario: Text on standard input or an abbreviated option is refused

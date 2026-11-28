@@ -77,8 +77,9 @@ among the relay App installation's repositories and the installation may
 write issues and pull requests; on
 Linear when linear-app's `check` for the relay reports `write` in its
 `grantedScopes` and lists each subscribed team in its `visibleTeams`
-(when that `check` says it could not read the teams, each team counts as
-on and setup shows it as not checked); and on Discord when discord-bot's `check --channel` reports
+(a `check` that could not read the teams is a posting check that could
+not run, under *Setup checks each relay identity before its channels are
+used*); and on Discord when discord-bot's `check --channel` reports
 `viewChannel`, `readMessageHistory`, `sendMessages` and
 `sendMessagesInThreads` all `true` for the channel.
 
@@ -100,7 +101,7 @@ on and setup shows it as not checked); and on Discord when discord-bot's `check 
 
 ### Requirement: The README warns that a relay's token can be printed
 
-While github-app hands a relay identity's token to a command that can
+For as long as github-app hands a relay identity's token to a command that can
 print it, the inquisitor's README SHALL say that any agent on the person's
 machine can print that token and post a comment starting `User says: `,
 which the answer service reads as the person's own answer, unseen by the

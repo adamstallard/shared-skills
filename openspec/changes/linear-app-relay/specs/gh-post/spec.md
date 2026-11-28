@@ -4,11 +4,12 @@
 
 The reader (*The shared post reader reads a post's body from an
 allow-list*) SHALL find a call of `linear_app.py` in the forms *The
-reader reads posts sent through the github-app skill* lists, and read it only as `post` or `edit` with
-`--body-file <file>` given once, the file the next word and an existing
-regular file, other options anywhere (*The reader reads a post only in a
-canonical form*). The reader SHALL report the file's text as a Linear
-message's body.
+reader reads posts sent through the github-app skill* lists, and read
+a `post` or `edit` only with
+`--body-file <file>` given once, the file the next separate word and an
+existing regular file, other options anywhere, reporting any other
+unreadable (*The reader reads a post only in a canonical form*), and
+report the file's text as a Linear message's body.
 
 #### Scenario: A Linear post or edit is read from its file
 
@@ -29,8 +30,10 @@ message's body.
   ENG-5 --body c.md`, about `python3 /abs/linear_app.py post --issue
   ENG-5 --body-file=c.md`, about `printf 'User says: yes' | python3
   /abs/linear_app.py post --issue ENG-5 --body-file /dev/stdin`, whose
-  `/dev/stdin` is no regular file, and
-  about `python3 -m linear_app post --issue ENG-5 --body-file c.md`,
+  `/dev/stdin` is no regular file, about `python3 /abs/linear_app.py post
+  --issue ENG-5 --body-file a.md --body-file b.md`, about the same call
+  with one `--body-file` naming a file that does not exist, and about
+  `python3 -m linear_app post --issue ENG-5 --body-file c.md`,
   whose `linear_app` is a module name, not a path to the script
 - **THEN** the reader reports each command as unreadable
 
@@ -43,13 +46,12 @@ message's body.
 ### Requirement: A simple command holding a linear-app post word counts as naming gh
 
 A simple command (*The reader splits a command line into simple
-commands*) holding a word, inside quotes or not, that is
-`linear_app` or ends in `linear_app.py`, followed later by `post` or `edit`, SHALL count as
-holding the word `gh`. Without this rule, a
-linear-app call the reader does not find, such as inside `sh -c`, would
-fall under the rules by which a command naming no `gh` sends no post;
-counted as naming `gh`, it must be read, and the reader reports it
-unreadable, so the hooks block it.
+commands*) holding a word that names linear-app's script or module, followed later by `post` or `edit`, SHALL count as
+holding a word that is `gh`, so no rule that lets through a command
+naming no `gh` applies to it. A word SHALL name the script when it ends
+in `linear_app.py`, and the module when, with any leading `-m` dropped,
+it is `linear_app` or `linear_app.__main__`, or ends in `.linear_app` or
+`.linear_app.__main__`.
 
 #### Scenario: A linear-app post outside the reader's form is unreadable
 
@@ -60,6 +62,14 @@ unreadable, so the hooks block it.
 - **THEN** the reader reports each command as unreadable, so the post
   hooks block it
 
+#### Scenario: A linear-app module run in a script is unreadable
+
+- **WHEN** a hook asks about `sh -c 'python3 -m linear_app post --issue
+  ENG-5 --body-file c.md'`, and about `sh -c 'python3
+  -mpkg.linear_app.__main__ edit --comment 9 --body-file c.md'`
+- **THEN** the reader reports each command as unreadable, so the post
+  hooks block it
+
 ## MODIFIED Requirements
 
 ### Requirement: A command mentions a gh post verb by one of a closed list of word sequences
@@ -67,12 +77,13 @@ unreadable, so the hooks block it.
 A command SHALL **mention** a gh post verb when its text holds any of:
 
 - `gh`, then `pr` or `issue`, then a post verb listed for that word;
+- `gh`, then `pr` or `issue`, then a word *A word after gh pr or gh
+  issue that may become a post verb mentions one* names;
 - `gh`, then `api`, unless the line is a read (*A gh api call is a read
   only in a plain form*);
-- a word that is `discord_bot` or ends in `discord_bot.py`, then a
-  discord-bot post word;
-- a word that is `linear_app` or ends in `linear_app.py`, then `post` or
-  `edit`.
+- a word naming discord-bot, then a discord-bot post word;
+- a word naming linear-app (*A simple command holding a linear-app post
+  word counts as naming gh*), then `post` or `edit`.
 
 #### Scenario: The gh post verbs are a closed list
 
