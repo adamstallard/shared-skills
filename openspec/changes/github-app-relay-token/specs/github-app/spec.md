@@ -12,7 +12,9 @@ github-app SHALL treat as a relay identity the identity that
 `answer_service.github.relay` names in
 `~/.config/shared-skills/inquisitor.json`, and every other identity with
 the same App ID (answer-service spec: *The person runs the service, and a
-relay identity posts for them*).
+relay identity posts for them*). Where the relay and its App ID can be
+read, *relay identity* means exactly those identities; the requirements
+below say when it widens.
 
 #### Scenario: The identity the configuration names is a relay identity
 
@@ -27,7 +29,7 @@ relay identity posts for them*).
   `owner`
 - **THEN** github-app treats `maya-relay-acme` as a relay identity as well
 - **AND** github-app also treats as a relay identity an identity whose credentials
-  come from the environment, with that App ID in `GITHUB_APP_ID`
+  come from the environment, with the relay's App ID in `GITHUB_APP_ID`
 
 #### Scenario: Without a GitHub relay no identity is one
 
@@ -136,7 +138,7 @@ name for `<identity>`.
   counts as a relay identity and can't run gh, github-app's run or git
   push; use a different App for agent work.`
 - **AND** `check`, run for `maya-relay` or for `maya-relay-acme`, warns
-  the same, and no warning names `maya-relay`
+  the same, and no warning of either run has `maya-relay` for `<identity>`
 
 #### Scenario: An identity with its own App gets no such warning
 
