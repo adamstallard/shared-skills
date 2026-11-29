@@ -145,13 +145,13 @@ name for `<identity>`.
 
 ### Requirement: A malformed relay setting makes every identity a relay identity
 
-While `inquisitor.json` exists but holds no JSON object, while
+While `inquisitor.json` exists but holds no JSON object,
 `answer_service.github.relay` or a key on the way to it has the wrong
-type, or while that relay is not an identity name (letters, digits,
-`_`, `.` and `-` only), github-app SHALL treat every identity as a relay
-identity under every rule of this spec, since any might be the relay.
-github-app's refusals and `check`'s warnings SHALL say why, and how to
-fix the setting.
+type, or that relay is not an identity name, github-app SHALL treat
+every identity as a relay identity under every rule of this spec,
+because it cannot trust the setting. So every command that refuses a
+relay identity refuses for every identity until the setting is fixed.
+Its refusals and `check`'s warnings SHALL say why, and how to fix it.
 
 #### Scenario: An unreadable configuration refuses token commands for every identity
 
@@ -172,9 +172,9 @@ fix the setting.
 
 - **WHEN** `inquisitor.json` names `a/b` as the GitHub relay, and `token`,
   then `check`, runs for `worker`
-- **THEN** `token` refuses and prints no token, naming `a/b` and saying
-  that the relay must be an identity name, one given to
-  `store-credentials`
+- **THEN** `token` refuses and prints no token, saying the relay name
+  `a/b` is invalid and that the relay must be an identity name, of
+  letters, digits, `_`, `.` and `-` only
 - **AND** `check` runs, and its warnings hold the same explanation
 
 ### Requirement: No github-app command hands a relay identity's token to a program
