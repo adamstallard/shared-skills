@@ -827,7 +827,7 @@ class RelayEnv(Env):
         self.write_body("User says: yes")
 
     def write_inquisitor(self, config, raw=None):
-        folder = os.path.join(self.tmp.name, ".config", "shared-skills")
+        folder = os.path.join(self.env["XDG_CONFIG_HOME"], "shared-skills")
         os.makedirs(folder, exist_ok=True)
         with open(os.path.join(folder, "inquisitor.json"), "w") as f:
             f.write(raw if raw is not None else json.dumps(config))
@@ -858,6 +858,28 @@ class RelayIdentities(RelayEnv):
     def test_the_named_identity_is_a_relay_identity(self):
         # @scenario linear-app: The identity the configuration names is a relay identity
         self.assertTrue(self.relay("answers-bot").relay)
+
+    def test_the_relay_setting_is_read_from_the_env_given(self):
+        # relay_status reads inquisitor.json from the env it is given, not
+        # from os.environ.
+        other = os.path.join(self.tmp.name, "other-config")
+        os.makedirs(other)
+        env = dict(os.environ, XDG_CONFIG_HOME=other)
+        self.assertFalse(la.relay_status("answers-bot", {}, env).relay)
+        os.environ["XDG_CONFIG_HOME"] = other
+        given = dict(self.env)
+        self.assertTrue(la.relay_status("answers-bot", {}, given).relay)
+
+    def test_changing_home_alone_does_not_hide_the_relay(self):
+        # @scenario linear-app: Changing HOME alone does not hide the relay
+        # RelayEnv's inquisitor.json is under XDG_CONFIG_HOME, which stays put.
+        empty = os.path.join(self.tmp.name, "empty-home")
+        os.makedirs(empty)
+        os.environ["HOME"] = empty
+        code, out, err = self.run_main(["--identity", "answers-bot", "token"])
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("post", err)
+        self.assertEqual(self.linear.mints, 0)
 
     def test_without_a_linear_relay_no_identity_is_one(self):
         # @scenario linear-app: Without a Linear relay no identity is one
@@ -907,8 +929,10 @@ class RelayIdentities(RelayEnv):
                 self.assertIn("must be a JSON object", warnings)
                 self.assertIn("make it an object, or remove it", warnings)
 
-    def test_a_relay_named_a_b_refuses_token_commands_and_warns_elsewhere(self):
-        # @scenario linear-app: A relay named a/b refuses token commands and warns elsewhere
+    def test_a_relay_named_a_b_refuses_token_commands(self):
+        # @scenario linear-app: A relay named a/b makes every identity a relay identity
+        # linear-app cannot tell which identity a relay named a/b meant, so it
+        # refuses the token commands for every identity.
         self.keychain[("linear-app", "a/b:client-id")] = "cid"
         self.write_inquisitor({"answer_service": {"linear": {"relay": "a/b"}}})
         os.environ["LINEAR_APP_IDENTITY"] = "worker"
@@ -921,11 +945,6 @@ class RelayIdentities(RelayEnv):
                 for part in ("'a/b'", "letters, digits, '_', '.' and '-'", "store-credentials"):
                     self.assertIn(part, text)
         self.assertEqual(self.linear.mints, 0)
-        code, out, _ = self.run_main(["--identity", "worker", "post", "--issue", "ENG-5", "--body-file", self.body])
-        result = json.loads(out)
-        self.assertEqual((code, result["id"]), (0, "c1"), out)
-        self.assertIn("'a/b'", " ".join(result["warnings"]))
-        self.assertEqual(self.linear.mints, 1)  # worker is no relay identity, so it mints from the environment
 
     def test_an_identity_holding_the_relays_client_id_is_a_relay_identity(self):
         # @scenario linear-app: Another identity with the relay's client ID is a relay identity

@@ -49,8 +49,7 @@ record, `openspec/specs/<capability>/decisions.md`, holds the reasoning
 with evidence. design.md holds only Open Questions, what is undecided or
 unmeasured. What this change
 needs from other changes is in their issue bodies: igor's in
-adamstallard/igor#247, github-app's in shared-skills #96, and linear-app's
-in shared-skills #112.
+adamstallard/igor#247 and github-app's in shared-skills #96.
 
 ## Capabilities
 
@@ -69,6 +68,9 @@ in shared-skills #112.
   runs on incoming questions, the misses it logs, where its state lives, the
   lock, and what the service's model may do while discussing a question with
   the person.
+- `linear-app`: a first spec for the existing linear-app skill, covering
+  its relay identities, whose tokens no command prints, and its `post`,
+  `edit` and `delete` commands.
 
 ### Modified Capabilities
 
@@ -79,8 +81,8 @@ None.
 - New: `.agents/skills/inquisitor/` with its scripts, hooks and tests, and
   the answer service's mod, built from the prototype tagged
   `answer-mod-approved-v0.2-9` on shared-skills, as task 6.1 says.
-- The answer service posts through the github-app and discord-bot skills,
-  and on Linear by the answer service's own HTTP request, with linear-app's token; discord-bot as
+- The answer service posts through the github-app, linear-app and
+  discord-bot skills; discord-bot as
   merged in shared-skills PR #1, with its
   `read` changed (task 6.0) to return whether a message's author is a bot
   and which message it replies to.
@@ -110,10 +112,11 @@ None.
   `G` in the same command as each use, or write the script's full path,
   since the shared post reader reads `$G` only when the same command sets
   it.
-- github-app and linear-app, in separate changes (shared-skills issues #96
-  and #112): each hands a relay identity's token to no command that can
-  print it. Until each lands, any agent on the person's machine can print
-  that skill's token, and the inquisitor's README says so.
+- linear-app never hands a relay identity's token to a command that can
+  print it, and gains `post`, `edit` and `delete`. github-app gets the
+  same guard in a separate change (shared-skills issue #96); until that
+  change lands, any agent on the person's machine can print
+  a GitHub relay's token, and the inquisitor's README says so.
 - bug-hunter: its Step 9 runs each recommendation through the inquisitor's
   filters before asking the person about it (task 5.7). Its regression test
   for a security weakness stays out of public places until the weakness's

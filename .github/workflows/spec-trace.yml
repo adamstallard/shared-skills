@@ -1,10 +1,5 @@
 name: spec-trace
-on:
-  push:
-    # The inquisitor skill pushes its question records to a `questions`
-    # branch with no openspec/, where this check would fail.
-    branches-ignore: [questions]
-  pull_request:
+on: [push, pull_request]
 jobs:
   spec-trace:
     runs-on: ubuntu-latest

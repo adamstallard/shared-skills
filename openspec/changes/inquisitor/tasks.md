@@ -16,8 +16,9 @@ Evidence in the decision record of each capability it bears on; task
 0.29's result goes in igor issue #247's body instead, since it is a fact
 about igor's host. In the same commit, write the requirements the result
 supports, and drop the task's Open Question unless the result leaves a
-choice to the repository's owner. Numbers 0.14, 0.22, 0.24, 0.26, 0.27,
-0.32, 0.36 and 0.42 have no task, so that the other tasks keep their numbers.
+choice to the repository's owner. No task, in this section or another,
+has the number 0.14, 0.22, 0.24, 0.26, 0.27, 0.32, 0.36, 0.42 or 5.9:
+each is left unused so that the other tasks keep their numbers.
 
 - [x] 0.1 A `PreToolUse` hook with matcher `AskUserQuestion` fires before the
       picker opens. Done 2026-11-26, Claude Code 2.1.332, in a throwaway
@@ -524,6 +525,11 @@ choice to the repository's owner. Numbers 0.14, 0.22, 0.24, 0.26, 0.27,
       clearly posts when it may send text*; *A gh api call clearly posts
       when it sends text*; *A command mentions a gh post verb by one of
       a closed list of word sequences*)
+- [ ] 1.11 The library reads linear-app's `post` and `edit` (gh-post
+      spec: *The reader reads linear-app's post and edit only from a body
+      file*; *A skill's script clearly posts by its subcommand*; *A
+      command mentions a gh post verb by one of a closed list of word
+      sequences*)
 
 ## 2. The script
 
@@ -554,7 +560,7 @@ choice to the repository's owner. Numbers 0.14, 0.22, 0.24, 0.26, 0.27,
         entries and `questions` branch. It reads each `questions`
         branch through GitHub's API, and each lore clone's default
         branch with `git show`, checking none out (inquisitor spec: *A
-        questions branch is read through GitHub's API*). Task 7.0 adds igor's scribe's
+        questions branch is read through GitHub's API*). Task 8.0 adds igor's scribe's
         decision records; until then the output names them as not
         searched.
       - It matches as plain text, lists answers before input and ranks
@@ -819,9 +825,9 @@ choice to the repository's owner. Numbers 0.14, 0.22, 0.24, 0.26, 0.27,
       test for each expected gap, and remove it from task 4.2's list;
       do the same for a gap whose rule waited on a measuring task, once
       that task is measured and the rule built.
-      The archive waits for this, because archiving moves the scenarios
-      under `openspec/specs/`, where spec-trace's CI fails on an untagged
-      scenario (task 7.0)
+      The archive (task 8.0) waits for this, because archiving moves the
+      scenarios under `openspec/specs/`, where spec-trace's CI fails on an
+      untagged scenario
 - [ ] 4.4 New Python passes `pyright --strict`, and the answer mod
       TypeScript's strictest settings; `.github/workflows/checks.yml` runs
       pyright, every test and spec-check's checks on pushes and pull requests
@@ -852,9 +858,10 @@ choice to the repository's owner. Numbers 0.14, 0.22, 0.24, 0.26, 0.27,
       advisory is published, reviewing misses, and lessons by scope
 - [ ] 5.2 `README.md`: what the skill is for, `inquisitor.json` and
       `.inquisitor/reviewers`, what to say to the agent, and troubleshooting a
-      blocked picker or post, and, while github-app or linear-app hands
-      a relay's token to a command that can print it, the warning that any
-      agent can print it and post `User says: ` (answer-service spec:
+      blocked picker or post, and, while github-app hands a relay's token
+      to a command that can print it, the warning that any agent can
+      print it and post `User says: `, with no such warning for Linear
+      (answer-service spec:
       *The README warns that a relay's token can be printed*). While
       task 0.38 is open, it says no comment counts as a
       handback; while task 0.16 is
@@ -867,17 +874,14 @@ choice to the repository's owner. Numbers 0.14, 0.22, 0.24, 0.26, 0.27,
 - [ ] 5.5 github-app's `SKILL.md`: every example that runs `python3 $G`
       sets `G` in the same command, or writes the script's full path, so
       the post hooks don't block it
-- [ ] 5.6 `README.md` says each of the following. Setup suggests a rule blocking
-      force pushes to a `questions` branch and its deletion, which only an
-      admin can set. Without it, anyone with write access can rewrite or
-      delete the branch; with it, a writer can still push a handled file
-      that hides a question from the person (the answer-service decision
+- [ ] 5.6 `README.md` says the following. Setup suggests a rule, which
+      only an admin can set, blocking force pushes to the repository's
+      `questions` branch and the branch's deletion. Without it, anyone with
+      write access can rewrite or delete the branch; with it, a writer can
+      still push a file marking a question handled, which hides that
+      question from the person (the answer-service decision
       record's *Rationale: Setup suggests a rule guarding each questions
-      branch*). spec-trace's workflow skips pushes to the `questions`
-      branch (task 5.9), since that branch holds none of the project's
-      files. A
-      repository owner must make any other workflow that checks those
-      files on push skip that branch too, or it fails there.
+      branch*).
 - [ ] 5.7 Change bug-hunter's SKILL.md so that Step 9 runs each
       recommendation in its report through the inquisitor skill's four
       filters before asking about it: a root cause, a finding too large
@@ -895,10 +899,14 @@ choice to the repository's owner. Numbers 0.14, 0.22, 0.24, 0.26, 0.27,
       public branch never describe the weakness before publication (*A
       weakness is not described in public text before its advisory is
       published*)
-- [x] 5.9 The workflow template in spec-trace's README skips pushes to
-      `questions`, and spec-trace's README and SKILL.md say why: shared-skills
-      PR #101's change, merged into this branch at 5da99a2; #101 was
-      closed unmerged, as this branch carries it
+- [ ] 5.10 Make prose's `_may_post` count a command naming
+      `linear_app.py` as one that may post, as it does `discord_bot.py`,
+      with a test. `_may_post`, in `.agents/skills/prose/scripts/prose.py`,
+      judges a call when the shared post reader is missing, and prose
+      blocks each call it counts with prose's reinstall message, so while
+      the reader is missing every linear-app call is blocked, as every
+      discord-bot call is. prose has no spec, so its SKILL.md says that
+      every linear-app call is blocked while the reader is missing
 
 ## 6. The answer service
 
@@ -1009,7 +1017,11 @@ choice to the repository's owner. Numbers 0.14, 0.22, 0.24, 0.26, 0.27,
         arrived
 - [ ] 6.2 The `answer_service` section of `inquisitor.json`, and setup:
       the person's GitHub login, without which it does not complete; the
-      candidates; each relay check; saving the file with the person's
+      candidates; each relay check, the Linear posting check reading the
+      scopes and teams from linear-app's `check` (answer-service spec:
+      *A posting check reads what each surface grants*), and the Linear
+      relay's user id kept from that `check` (*The service reads the
+      Linear relay's user id from linear-app's check*); saving the file with the person's
       own keys kept; a failed identity's surface or a failed channel left
       off and checked again at each opening; the Linear key stored in
       the keychain by a command the person runs, never through the prompt
@@ -1036,8 +1048,9 @@ choice to the repository's owner. Numbers 0.14, 0.22, 0.24, 0.26, 0.27,
 - [ ] 6.4 Relaying: posts with the four reserved prefixes through the
       relay identity's skill as commands the service runs itself, not the
       model's tool calls, on every surface; on Linear those commands are
-      linear-app's `post`, `edit` and `delete`, which the linear-app-relay
-      change's task 2.2 wires in; the `Re: ` line on GitHub
+      linear-app's `post`, `edit` and `delete`, a refusal's cause read
+      from what linear-app passes on (answer-service spec: *A relay post
+      is posted by a host command, unvetted*); the `Re: ` line on GitHub
       and Linear posts, post ids, editing in place, the thread read before
       a question is shown and before each post, the thread read after each
       automatic post and that post deleted when another relay post
@@ -1152,20 +1165,56 @@ choice to the repository's owner. Numbers 0.14, 0.22, 0.24, 0.26, 0.27,
       service handles an asker's reply that revises a question's options
       (answer-service spec: *An agent's question offers the options its
       numbered list gives*)
-## 7. Archive
+## 7. linear-app
 
-- [ ] 7.0 Archive only after igor PR #216 has merged, since filter 1's
-      search in an Igor worker depends on it, igor PR #202 has set the
-      path of the scribe's records, and task 4.3 has tagged every expected
-      gap, since spec-trace's CI fails on an untagged scenario once
-      archived. Make filter 1 search the scribe's records
+- [x] 7.1 Read the relay identity from `inquisitor.json`, and match every
+      identity holding its client ID (linear-app spec: *The answer
+      service's Linear relay is a relay identity*; *Every identity holding
+      the relay's client ID is a relay identity*)
+- [x] 7.2 Refuse `token`, `headers` and `wire` for a relay identity, and
+      warn in `check` of an MCP server wired to one (linear-app spec: *No
+      command prints a relay identity's token*; *A relay identity cannot
+      be wired to the Linear MCP server*)
+- [x] 7.3 Read a relay identity's credentials only from the keychain,
+      refusing on a host with no keychain tool; cache its token only in
+      the keychain; delete any token cached for it in linear-app's state
+      folder; and delete the keychain's copy in `forget` (linear-app spec:
+      *A relay identity's credentials come only from the keychain*; *A
+      relay identity's token is cached only in the keychain*)
+- [x] 7.4 Add `post`, `edit` and `delete`, passing on Linear's refusals
+      (linear-app spec: *post, edit and delete act as an identity without
+      printing its token*; *post, edit and delete pass on Linear's
+      refusal*; *A comment's text comes from a named file and reaches
+      Linear only as a GraphQL variable*)
+- [x] 7.5 Report the user id, scopes and visible teams in `check`
+      (linear-app spec: *check reports the identity's user id, scopes and
+      teams*)
+- [x] 7.6 Say in linear-app's SKILL.md and README what a relay identity
+      is, which commands it refuses, and that `post` and `edit` take
+      their text from `--body-file`
+- [ ] 7.7 Treat every identity as a relay identity whenever the relay
+      setting cannot be read, including when it names `a/b`, which is no
+      identity name, and say why in each refusal; say so in linear-app's
+      SKILL.md; cache a
+      relay identity's token with its expiry and granted scopes (linear-app
+      spec: *An unreadable relay setting makes every identity a relay
+      identity*; *A relay identity's token is cached only in the
+      keychain*)
+
+## 8. Archive
+
+- [ ] 8.0 Archive only once igor PR #216 has merged (filter 1's search
+      in an Igor worker depends on it), igor PR #202 has set the path of
+      the scribe's records, and task 4.3 has tagged every expected gap
+      (spec-trace's CI fails on an untagged scenario once archived). Make filter 1 search the scribe's records
       where igor PR #202 puts them, in the repository a question concerns
       and in the lore repository. Point the spec's
       links to igor PR #216's lore-firing spec at igor's
       `openspec/specs/lore-firing/spec.md` on main
-- [ ] 7.1 Archive with `openspec archive` and no flags. This pull request already
+- [ ] 8.1 Archive with `openspec archive` and no flags. This pull request already
       edits the decision records, `openspec/specs/inquisitor/decisions.md`,
-      `openspec/specs/answer-service/decisions.md` and
-      `openspec/specs/gh-post/decisions.md`, and archiving leaves them as
+      `openspec/specs/answer-service/decisions.md`,
+      `openspec/specs/gh-post/decisions.md` and
+      `openspec/specs/linear-app/decisions.md`, and archiving leaves them as
       they are. Write no `.agents/skills/inquisitor/DECISIONS.md`. Point
       each decision record's link to tasks.md at the archived tasks.md

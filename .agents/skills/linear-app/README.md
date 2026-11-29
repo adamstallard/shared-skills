@@ -145,7 +145,7 @@ issue back after claiming it.
 
 The [inquisitor](../inquisitor/)'s answer service posts your answers to
 agents' questions on Linear, each starting `User says: `, through the identity that `answer_service.linear.relay` names in
-`~/.config/shared-skills/inquisitor.json`. That identity, and any other
+`${XDG_CONFIG_HOME:-$HOME/.config}/shared-skills/inquisitor.json`. That identity, and any other
 holding its client ID, is a **relay identity**:
 
 - `token`, `headers` and `wire` refuse it, since any agent that could print
@@ -170,9 +170,12 @@ such as `a/b`, makes no identity a relay identity, but the commands
 linear-app cannot tell which one was meant. Either way each refusal, and
 every other command's warnings, say what is wrong and how to fix it.
 
-A known limit: linear-app reads `inquisitor.json` only under `HOME`, so a
-command run with `HOME` pointed at a folder without that file applies none
-of the relay rules above, even to the relay your own file names.
+A known limit: linear-app looks for `shared-skills/inquisitor.json` only
+under `${XDG_CONFIG_HOME:-$HOME/.config}`. A command run with
+`XDG_CONFIG_HOME` pointed at a folder that lacks it applies none of the
+relay rules above, even to the relay your usual `inquisitor.json` names, so
+`token` prints that relay's token when its credentials are in the keychain
+under linear-app's default entries.
 
 ---
 

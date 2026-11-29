@@ -46,15 +46,16 @@ HANDBACK_MARKER = "<!-- igor:handback -->"
 
 
 class Msg(TypedDict):
-    """One message as a reader gives it. id: the surface's id ("desc" for an
-    issue's or pull request's description). author: a GitHub login (an
-    App's ends `[bot]`), a Linear user id, or a Discord user id. name: who
-    it is shown as from. reply_to: the id of the message it replies to: a
-    Discord reply's target, a Linear comment's parent, or a GitHub review
-    comment's `in_reply_to_id`; None for a review thread's first comment.
-    mentions: the
-    users it mentions, in order, outside code, quotes and links (logins on
-    GitHub, user ids on Linear and Discord). bot: posted by a bot account.
+    """One message as a reader gives it. id: the message's id on its surface
+    ("desc" for an issue's or pull request's description). author: a GitHub
+    login (an App's ends `[bot]`), a Linear user id, or a Discord user id.
+    name: the display name it is shown from. reply_to: the id of the
+    message it replies to: a Discord reply's target, a Linear comment's
+    parent, or a GitHub review comment's `in_reply_to_id`; None when it
+    replies to nothing, such as a review thread's first comment.
+    mentions: whom it mentions, in order of first mention and each once
+    (logins and teams on GitHub, user ids on Linear and Discord), read as
+    the answer-service spec reads mentions. bot: posted by a bot account.
     crosspost: a Discord message flagged IS_CROSSPOST. kind: description,
     comment, review, review-comment or message. thread: the Discord thread a
     channel message started. place: the Discord channel or thread it was

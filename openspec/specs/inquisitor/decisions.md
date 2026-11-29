@@ -16,6 +16,10 @@
 
 ## Rationale
 
+- **Rationale: The inquisitor's configuration is found under the XDG config home.**
+  linear-app learns which identity is the Linear relay from `inquisitor.json`, and reads each identity's config, which names the keychain entries holding its credentials, under `XDG_CONFIG_HOME`. With `inquisitor.json` at a fixed `$HOME/.config/shared-skills/` instead, changing `HOME` alone hid the relay setting while the relay's config stayed in reach, so linear-app treated the relay as an ordinary identity, which lets its `token` command print the relay's token. Under one base, changing `HOME` alone hides neither file; changing `XDG_CONFIG_HOME` hides both, while the relay's credentials stay readable in the keychain under linear-app's default entries, the risk the answer-service record's first constraint accepts.
+  Evidence: on 2026-11-29, at commit dca2b72, `relay_status("answers-bot", ...)` run with `HOME` pointed at an empty folder and `XDG_CONFIG_HOME` at a folder whose `shared-skills/inquisitor.json` named `answers-bot` as the Linear relay returned `Relay(relay=False)`, https://github.com/adamstallard/shared-skills/commit/dca2b72957fd19960774dd25f1f2e4bff36cfb4e, [linear_app.py](../../../.agents/skills/linear-app/scripts/linear_app.py)
+
 - **Rationale: A question is pushed to the questions branch of what it concerns.**
   Committed with the work, a question's file would be invisible to other work until that work merged, and lost if the work were abandoned; a general question would ride in an unrelated pull request; and an answer service could not write the answer, since it cannot commit to another agent's work branch. A branch of its own, pushed with no pull request, has none of these costs, and needs no review, since a question's authority comes from who answered it.
   The script commits through GitHub's API and never moves HEAD, because prose's and bug-hunter's hooks report each commit that lands on HEAD without their trailers, and these machine records carry none.

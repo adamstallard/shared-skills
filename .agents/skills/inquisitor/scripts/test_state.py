@@ -91,7 +91,7 @@ class World:
         self.gh_answers: dict[str, surfaces.GhAnswer] = {}
         self.gh_asked: list[tuple[str, str | None]] = []
         patches: list[Any] = [
-            mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(self.home / "state"), "HOME": home}),
+            mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(self.home / "state"), "HOME": home, "XDG_CONFIG_HOME": ""}),
             mock.patch.object(state, "now", self.clock),
             mock.patch.object(github, "session_login", self.session_login),
             mock.patch.object(github, "write_access", self.write_access),

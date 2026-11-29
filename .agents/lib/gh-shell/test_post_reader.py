@@ -276,7 +276,7 @@ class NoPostLines(Reader):
         self.assert_unreadable("cd x && gh api -X POST repos/o/r/releases --input c.json",
                                "gh pr edit 5 --add-label $L --body x")
 
-    # @scenario gh-post: A gh post quoted as data is no post
+    # @scenario gh-post: Text that only names a post is no post
     def test_data_commands(self):
         # A command other than gh, python or a skill's script only holds the
         # text.
@@ -290,13 +290,15 @@ class NoPostLines(Reader):
         self.assert_no_post("xgh pr create -b hi", "echo gh pr xcreate",
                             "echo gh xpr create")
 
-    # A command run through another command is not read.
+    # A command run through another command is not read, so it sends no post.
+    # @scenario gh-post: A command run through another command passes unread
     def test_gh_as_an_argument(self):
         self.assert_no_post("echo gh pr create", "xargs gh pr comment 5 -b x",
                             "sudo gh pr comment 5 -b x", "bash -c 'gh pr comment 5 --body x'",
                             "echo 'gh pr comment 5 -b x' | sh", "time gh pr comment 5 --body x")
 
-    # @scenario gh-post: Code given to a data command passes unread
+    # Code handed to python3, git or sh is not read either, so it sends no post.
+    # @scenario gh-post: A command run through another command passes unread
     def test_code_given_to_a_data_command(self):
         self.assert_no_post("python3 -c 'import os; os.system(\"gh pr comment 5 -b x\")'",
                             "git -c 'alias.p=!gh pr comment 5 -b x' p",
@@ -304,7 +306,6 @@ class NoPostLines(Reader):
 
 
 class Input(Reader):
-    # @scenario gh-post: Input that reaches several commands needs data commands only
     def test_input_into_a_group(self):
         self.assert_unreadable("echo x | { cat; gh pr comment 5 --body-file -; }",
                                "cat b.md | while read l; do gh pr comment 5 --body \"$l\"; done")
@@ -317,14 +318,14 @@ class Input(Reader):
                             "echo 'gh pr comment 5 -b x' | while read l; do gh pr view; done",
                             "echo x | { cat; gh release view v1; }")
 
-    # @scenario gh-post: Input may reach one gh command that uses no post verb
+    # @scenario gh-post: A command that sends no body is no post
     def test_input_into_one_gh_command(self):
         self.assert_no_post("cat c.md | gh pr view 5 && gh pr edit 5 --add-label spec",
                             "cat c.md | gh pr edit 5 --add-label spec")
         self.assert_unreadable("cat c.md | gh pr edit 5 --body-file -")
 
-    # The scenario also has input into a gh api read send no post.
-    # @scenario gh-post: Input that reaches another gh command is unreadable
+    # Piped input into a gh command that sends a body is unreadable; into a
+    # gh command that only reads, it sends no post.
     def test_input_into_another_gh_command(self):
         self.assert_unreadable("cat c.md | gh pr comment 5 --body-file -",
                                "gh issue create --title t --body-file - < c.md")
@@ -717,7 +718,6 @@ class Pinned(Reader):
                                "gh pr comment 5 --body-file c.md && cd y")
 
     # The reader returns a result for a bare gh pr rather than raising.
-    # @scenario gh-post: Input may reach one gh command that uses no post verb
     def test_input_into_a_bare_gh_pr(self):
         self.assertIsInstance(self.read("echo x | gh pr"), (NoPost, Unreadable))
 
@@ -760,7 +760,6 @@ class Pinned(Reader):
     def test_an_unsplittable_gh_api_line(self):
         self.assert_unreadable('gh api repos/o/r/issues/5/comments -f body="$(cat c.md)"')
 
-    # @scenario gh-post: Input that reaches several commands needs data commands only
     def test_input_into_a_group_with_a_gh_read(self):
         self.assert_no_post("echo x | { cat; gh pr view 5; }")
 
@@ -913,7 +912,7 @@ class Round5(Reader):
             "recover", "comment", "editor", "web"})
         self.assertEqual(post_reader.TEXT_SHORT, set("bFtcfTew"))
 
-    # @scenario gh-post: Input may reach one gh command that uses no post verb
+    # @scenario gh-post: A command that sends no body is no post
     def test_input_into_a_gh_command_that_sends_no_text(self):
         self.assert_no_post("cat c.md | gh pr view 5", "cat c.md | gh issue view 5",
                             "cat c.md | gh pr merge 5")

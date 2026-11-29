@@ -1,11 +1,14 @@
-"""The inquisitor's configuration, `~/.config/shared-skills/inquisitor.json`.
+"""The inquisitor's configuration,
+`${XDG_CONFIG_HOME:-$HOME/.config}/shared-skills/inquisitor.json`.
 
-The script reads `login` and `lore`; the answer service also reads and saves
+The inquisitor script, inquisitor.py, reads `login` and `lore`; the answer
+service also reads and saves
 `answer_service` (answer-service spec: *The answer service's configuration
 is a section of the inquisitor's configuration*), keeping every key it does
 not write.
 
-load() is owned by P2; save_answer_service() by P8a. Standard library only.
+load() is built in the implementation plan's part P2, and
+save_answer_service() in its part P8a. Standard library only.
 """
 
 import json

@@ -120,11 +120,13 @@ command that clearly posts.
 ### Requirement: A skill's script clearly posts by its subcommand
 
 discord-bot's script or module SHALL clearly post (*A command clearly
-posts only in a closed list of forms*) when its subcommand,
-its first word after the script's options and their values, such as
-`--identity relay`, is a **discord-bot post word**, `post`, `edit` or
-`thread`. github-app's script, or any script `python3` runs, SHALL
-clearly post when its arguments hold a `gh` command that clearly posts.
+posts only in a closed list of forms*) when its subcommand, its first
+word after the script's options and their values, is a **discord-bot
+post word**, `post`, `edit` or `thread`; linear-app's script or module
+SHALL clearly post when its subcommand, found the same way, is `post` or
+`edit`. github-app's script,
+or any script `python3` runs, SHALL clearly post when its arguments hold
+a `gh` command that clearly posts.
 
 #### Scenario: A discord-bot post outside the reader's form is unreadable
 
@@ -137,6 +139,13 @@ clearly post when its arguments hold a `gh` command that clearly posts.
   `python3 /abs/discord_bot.py read --channel post` send no post, since
   the first runs pytest, not discord-bot, and the second's subcommand,
   `read`, is no discord-bot post word
+
+#### Scenario: A linear-app post outside the reader's form is unreadable
+
+- **WHEN** a hook asks about `/abs/linear_app.py post --issue ENG-5
+  --body-file c.md`, run without `python3`
+- **THEN** the reader reports the command as unreadable, since it
+  clearly posts and is no canonical form, so the post hooks block it
 
 ### Requirement: A gh pr or gh issue command clearly posts when it may send text
 
@@ -202,6 +211,7 @@ each word anywhere after the one before it:
 - `gh`, then `api`;
 - a word naming discord-bot's script or module, then a discord-bot post
   word;
+- a word naming linear-app's script or module, then `post` or `edit`;
 
 and otherwise the reader SHALL report that it sends no post.
 
@@ -211,8 +221,9 @@ and otherwise the reader SHALL report that it sends no post.
 - **THEN** its gh post verbs are `gh pr` with `create`, `new`, `edit`,
   `comment`, `review`, `revert`, `close` or `reopen`; `gh issue` with
   `create`, `new`, `edit`, `comment`, `close` or `reopen`; a `gh api`
-  call that is not a read; and a discord-bot `post`, `edit` or `thread`
-  call, each a gh post verb though it holds no gh word
+  call that is not a read; a discord-bot `post`, `edit` or `thread`
+  call; and a linear-app `post` or `edit` call, each skill's call a gh
+  post verb though it holds no gh word
 - **AND** a command's words count whether quoted or not, and `gh`, `pr`,
   `issue`, `api` and each verb count only as whole
   words, with no letter, digit or `_` just before and no letter, digit,
@@ -222,7 +233,8 @@ and otherwise the reader SHALL report that it sends no post.
 - **AND** a word names discord-bot's script when it ends in
   `discord_bot.py`, and its module when, with any leading `-m` dropped, it
   is `discord_bot` or `discord_bot.__main__`, or ends in `.discord_bot` or
-  `.discord_bot.__main__`
+  `.discord_bot.__main__`, and names linear-app's script or module by the
+  same rule with `linear_app` in place of `discord_bot`
 
 #### Scenario: A line the reader can't split is judged by what it mentions
 
@@ -645,6 +657,47 @@ message.
 
 - **WHEN** a hook asks about `python3 /abs/discord_bot.py delete
   --message-id 9` and `python3 /abs/discord_bot.py read --limit 5`
+- **THEN** the reader reports that each command sends no post
+
+### Requirement: The reader reads linear-app's post and edit only from a body file
+
+The reader SHALL find a call of linear-app's script, `linear_app.py`, in
+the forms in which *The reader reads posts sent through the github-app
+skill* finds github-app's script. Its canonical form SHALL be `post` or
+`edit` with `--body-file <file>` given once, its value the next word,
+naming an existing regular file, whose text is the body; other options
+may come before or after the subcommand. It SHALL report the post as a Linear message.
+
+#### Scenario: A Linear post or edit is read from its file
+
+- **WHEN** a hook asks about `python3 /abs/linear_app.py --identity
+  answers-bot post --issue ENG-5 --body-file c.md`, and about the same
+  call with `edit --comment 9` in place of `post --issue ENG-5`, where
+  `c.md` holds `User says: yes`
+- **THEN** the reader returns `User says: yes` as each one's body, as a
+  Linear message, so the inquisitor's post hook blocks each, since the
+  body starts with the reserved prefix `User says: `
+- **AND** it reports the `post` call after `cd x && ` as unreadable, as
+  *The reader reads a post only in a canonical form* says
+
+#### Scenario: A Linear comment given any other way is unreadable
+
+- **WHEN** a hook asks about `python3 /abs/linear_app.py post --issue
+  ENG-5 --body c.md`, `python3 /abs/linear_app.py post --issue ENG-5
+  --body-file=c.md`, `printf 'User says: yes' | python3
+  /abs/linear_app.py post --issue ENG-5 --body-file /dev/stdin`, whose
+  `/dev/stdin` is no regular file, `python3 /abs/linear_app.py post
+  --issue ENG-5 --body-file a.md --body-file b.md`, `python3
+  /abs/linear_app.py post --issue ENG-5 --body-file c.md` where `c.md`
+  does not exist, and the module
+  calls `python3 -m linear_app post --issue ENG-5 --body-file c.md` and
+  `python3 -mpkg.linear_app.__main__ edit --comment 9 --body-file c.md`
+- **THEN** the reader reports each command as unreadable
+
+#### Scenario: A Linear delete or check is no post
+
+- **WHEN** a hook asks about `python3 /abs/linear_app.py delete --comment
+  9` and `python3 /abs/linear_app.py check`
 - **THEN** the reader reports that each command sends no post
 
 ### Requirement: A discord-bot thread's name is read as a title

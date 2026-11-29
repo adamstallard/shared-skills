@@ -16,7 +16,7 @@ from common import Refused
 class Load(unittest.TestCase):
     def setUp(self) -> None:
         self.home = Path(tempfile.mkdtemp())
-        self.patch = mock.patch.dict(os.environ, {"HOME": str(self.home)})
+        self.patch = mock.patch.dict(os.environ, {"HOME": str(self.home), "XDG_CONFIG_HOME": ""})
         self.patch.start()
         self.path = self.home / ".config" / "shared-skills" / "inquisitor.json"
 
@@ -54,6 +54,28 @@ class Load(unittest.TestCase):
             self.assertEqual(config.origin_repository(clone), want, url)
         subprocess.run(["git", "-C", str(clone), "remote", "remove", "origin"], check=True)
         self.assertIsNone(config.origin_repository(clone))
+
+    def test_without_xdg_config_home_the_file_is_under_home(self) -> None:
+        # @scenario inquisitor: Without XDG_CONFIG_HOME the configuration is under HOME
+        # setUp sets XDG_CONFIG_HOME empty; removing it then covers the unset case.
+        self.write({"login": "alice"})
+        self.assertEqual(config.load().login, "alice")
+        with mock.patch.dict(os.environ):
+            del os.environ["XDG_CONFIG_HOME"]
+            self.assertEqual(config.load().login, "alice")
+
+    def test_xdg_config_home_places_the_file(self) -> None:
+        # @scenario inquisitor: XDG_CONFIG_HOME places the configuration
+        self.write({"login": "bob"})
+        xdg = self.home / "x"
+        (xdg / "shared-skills").mkdir(parents=True)
+        (xdg / "shared-skills" / "inquisitor.json").write_text(json.dumps({"login": "alice"}),
+                                                                encoding="utf-8")
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(xdg)}):
+            self.assertEqual(config.load().login, "alice")
+            config.save_answer_service({}, login="carol")
+        self.assertEqual(json.loads((xdg / "shared-skills" / "inquisitor.json").read_text())["login"], "carol")
+        self.assertEqual(json.loads(self.path.read_text())["login"], "bob")
 
     def test_missing_and_malformed(self) -> None:
         # @scenario answer-service: The answer service reads only its keys of the configuration

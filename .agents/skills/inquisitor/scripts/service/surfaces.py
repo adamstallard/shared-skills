@@ -183,19 +183,28 @@ def linear_url(url: str) -> str:
 
 
 def linear_mentions(body_data: Any) -> list[str]:
-    """The user ids a Linear comment's `bodyData` mentions, in order."""
+    """The user ids that a Linear comment's `bodyData` (an object or its JSON
+    string) mentions, in order of first mention and each once (answer-service
+    spec: *A Linear mention is a user mention node outside a blockquote*).
+    A user mention node is a node with a string `attrs.id` whose type holds
+    both "mention" and "user", ignoring case, such as
+    `suggestion_userMentions`, the type measured in real comments (task
+    0.16 in the inquisitor change's tasks.md). Nothing inside a blockquote
+    node counts. A blockquote is Linear's form of a `>` line, and the
+    inquisitor's post hook skips `>` lines when it reads a post's mentions,
+    so the hook and this function read a quote alike."""
     out: list[str] = []
 
     def walk(node: Any) -> None:
         if isinstance(node, dict):
             n = cast(dict[str, Any], node)
             kind = str(n.get("type", ""))
+            if kind.lower() == "blockquote":
+                return
             attrs = cast(dict[str, Any], n.get("attrs") or {})
             if "mention" in kind.lower() and "user" in kind.lower() and isinstance(attrs.get("id"), str):
                 if attrs["id"] not in out:
                     out.append(attrs["id"])
-            if kind == "codeBlock" or kind == "blockquote":
-                return
             for v in n.values():
                 walk(v)
         elif isinstance(node, list):
@@ -391,8 +400,8 @@ def post(relay: str, thread: state.Thread, text: str) -> Sent:
             return Sent(False, why=why, refusal=_refusal(why))
         return Sent(True, str(result.get("messageId")), str(result.get("url", "")), state.iso(state.now()),
                     warnings=tuple(str(w) for w in cast(list[Any], result.get("warnings") or [])))
-    return Sent(False, why="the Linear relay posts through linear-app's post command, which "
-                           "shared-skills PR #123 adds and this branch does not hold yet",
+    return Sent(False, why="the Linear relay does not post: calling linear-app's post command is "
+                           "task 6.4 of the inquisitor change",
                 refusal="failed")
 
 
@@ -416,7 +425,8 @@ def edit(relay: str, thread: state.Thread, post_id: str, text: str) -> Sent:
         if result is None:
             return Sent(False, why=why, refusal=_refusal(why))
         return Sent(True, post_id, warnings=tuple(str(w) for w in cast(list[Any], result.get("warnings") or [])))
-    return Sent(False, why="the Linear relay edits through linear-app's edit command (shared-skills PR #123)",
+    return Sent(False, why="the Linear relay does not edit: calling linear-app's edit command is "
+                           "task 6.4 of the inquisitor change",
                 refusal="failed")
 
 
@@ -431,7 +441,8 @@ def delete(relay: str, thread: state.Thread, post_id: str) -> Sent:
                                       ["--identity", relay, "delete", "--channel", thread.get("channel", ""),
                                        "--message-id", post_id])
         return Sent(result is not None, post_id, why=why)
-    return Sent(False, why="the Linear relay deletes through linear-app's delete command (shared-skills PR #123)")
+    return Sent(False, why="the Linear relay does not delete: calling linear-app's delete command is "
+                           "task 6.4 of the inquisitor change")
 
 
 def read_thread(thread: state.Thread, relay: str | None, linear_key: str | None) -> list[Msg] | str:
