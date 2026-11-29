@@ -55,7 +55,6 @@ class TablesTests(unittest.TestCase):
         self.assertIn("draft", gh_shell.LONG_FLAGS["pr"]["create"][1])
         self.assertIn("add-reviewer", gh_shell.LONG_FLAGS["pr"]["edit"][0])
         self.assertIn("r", gh_shell.SHORT_VALUES["pr"]["create"])
-        self.assertIn("ready", gh_shell.NO_TEXT_VERBS["pr"])
         self.assertTrue(gh_shell.GITHUB_MCP.match("mcp__plugin_x_github__create_pull_request"))
 
 

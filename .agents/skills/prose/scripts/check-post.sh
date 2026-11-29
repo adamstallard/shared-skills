@@ -16,4 +16,13 @@ allow() {
   exit 0
 }
 here=$(CDPATH= cd -P -- "$(dirname -- "$0")" 2>/dev/null && pwd -P) || allow "$@"
-exec python3 "$here/prose.py" hook-post "$@"
+payload=$(cat)
+# Python's answer when it gives one (exit 0 or 2). On any other exit, such
+# as with no python3, allow lets the call through: it exits 0, printing
+# Cursor's allow JSON where Cursor needs it.
+out=$(printf '%s' "$payload" | python3 "$here/prose.py" hook-post "$@")
+code=$?
+case $code in
+  0|2) [ -z "$out" ] || printf '%s\n' "$out"; exit $code ;;
+esac
+allow "$@"

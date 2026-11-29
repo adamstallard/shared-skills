@@ -44,7 +44,7 @@
       "events": {
         "claude": {
           "event": "PostToolUse",
-          "matcher": "^(Bash|mcp__github__.*|mcp__plugin_.*_github__.*)$"
+          "matcher": "^(Bash|mcp__github__.*|mcp__plugin_.*_github__.*|mcp__claude_ai_GitHub__.*)$"
         },
         "cursor": {
           "event": "postToolUse",
@@ -67,7 +67,7 @@
       "events": {
         "claude": {
           "event": "PreToolUse",
-          "matcher": "^(Write|Edit|MultiEdit|NotebookEdit|Bash|mcp__github__.*|mcp__plugin_.*_github__.*)$"
+          "matcher": "^(Write|Edit|MultiEdit|NotebookEdit|Bash|mcp__github__.*|mcp__plugin_.*_github__.*|mcp__claude_ai_GitHub__.*)$"
         }
       }
     }
