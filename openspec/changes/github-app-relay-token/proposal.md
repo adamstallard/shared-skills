@@ -1,7 +1,6 @@
 # github-app relay token
 
 Builds on: inquisitor (adamstallard/shared-skills#25)
-Builds on: linear-app-relay (adamstallard/shared-skills#123)
 
 ## Why
 
