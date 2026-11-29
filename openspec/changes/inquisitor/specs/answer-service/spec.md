@@ -664,10 +664,10 @@ and unrun checks.
 
 Setup's **posting check** SHALL pass on GitHub when the repository is
 among the relay App installation's repositories and the installation may
-write issues and pull requests; on
-Linear when the relay's token has the `write` scope and its app user can
-see the team; and on Discord when discord-bot's `check --channel` reports
-`viewChannel`, `readMessageHistory`, `sendMessages` and
+write issues and pull requests; on Linear when linear-app's `check` for
+the relay reports `write` in its `grantedScopes` and lists the team in
+its `visibleTeams`; and on Discord when discord-bot's `check --channel`
+reports `viewChannel`, `readMessageHistory`, `sendMessages` and
 `sendMessagesInThreads` all `true` for the channel.
 
 #### Scenario: A repository outside the App's installation is off
@@ -679,11 +679,16 @@ see the team; and on Discord when discord-bot's `check --channel` reports
 
 #### Scenario: A team or channel the relay cannot post in is off
 
-- **WHEN** the Linear relay's app user cannot see a subscribed team, or
-  discord-bot's `check --channel` reports `sendMessages` `false` for a
-  subscribed channel
+- **WHEN** linear-app's `check` for the Linear relay reports no `write`
+  in `grantedScopes`, or no subscribed team in `visibleTeams`, or
+  discord-bot's `check --channel` reports any of those four permissions
+  `false` for a subscribed channel
 - **THEN** setup shows the failure and its fix, and that team or channel
-  stays off
+  stays off; a missing `write` scope keeps every Linear team off
+- **AND** a `check` that passes but could not read the teams, or whose
+  `grantedScopes` is `null` because Linear's token response named no
+  scopes, is a posting check that could not run, not a failed one: setup
+  shows it as not checked, and the team stays on
 
 ### Requirement: Setup opens on an incomplete configuration
 
@@ -1766,10 +1771,10 @@ line naming a question, and SHALL ask the person to reword it.
 
 The answer service SHALL post by a host command, never the model's tool
 call: the relay's skill, run as an argument vector with no shell, the
-text on standard input or in a private file, or on Linear its own request
-(*The Linear relay's token stays in memory*). Neither prose's pass nor the inquisitor's filters SHALL apply to a relay
-post; it SHALL scan each for the inquisitor's *The credential patterns
-are a closed list of token shapes* and post none that matches.
+text on standard input or in a private file. Neither prose's pass nor
+the inquisitor's filters SHALL apply to a relay post; the service SHALL
+scan each for the token shapes the inquisitor's *The credential patterns
+are a closed list of token shapes* lists, and post none that matches.
 
 #### Scenario: A relay post carries no prose footer and is not vetted
 
@@ -1795,23 +1800,39 @@ are a closed list of token shapes* and post none that matches.
   string shaped like a GitHub access token
 - **THEN** nothing is posted or changed, and the person is told why
 
-### Requirement: The Linear relay's token stays in memory
+#### Scenario: A Linear relay post goes through linear-app
 
-On Linear, where linear-app has no post command, the answer service SHALL
-post, edit and delete by its own HTTP request. It SHALL pass each text
-only as a GraphQL variable, so no text can change the query. It SHALL hold
-the token linear-app's `token` command prints only in memory, never in a
-command's arguments, which any user of the machine can read.
+- **WHEN** the person relays an answer to a Linear question and later
+  edits it
+- **THEN** the answer service posts the answer with linear-app's `post`
+  and edits it with `edit`, each text in a private file named by
+  `--body-file`, and no request the service makes itself holds the
+  relay's token
+- **AND** the service records as `answer_link` the `url` that `post`
+  prints, with the issue's title slug removed and its `#comment-` anchor
+  kept: the Linear form the inquisitor's scenario *Where an answer_link
+  may be written* gives
 
-#### Scenario: A Linear relay post is the answer service's own request
+#### Scenario: An automatic Linear post is deleted through linear-app
 
-- **WHEN** the person relays an answer to a Linear question
-- **THEN** the answer service posts it with its own HTTP request, with
-  the token linear-app's `token` command printed to it, and no tool call
-  of the model posts it
-- **AND** no command the service runs holds the token in its arguments,
-  the answer's text goes into the request only as a GraphQL variable, and
-  the service edits and deletes its Linear posts the same way
+- **WHEN** the service deletes one of its own automatic Linear posts
+  (*An automatic post is deleted when another relay post came first*)
+- **THEN** it runs linear-app's `delete` for it, and no request the
+  service makes itself holds the relay's token
+
+### Requirement: The service reads the Linear relay's user id from linear-app's check
+
+The answer service SHALL take the Linear relay's user id, which it needs
+to find mentions of the relay and the relay's own posts, from the
+`userId` that linear-app's `check` reports when setup checks the relay.
+
+#### Scenario: The relay's user id comes from check
+
+- **WHEN** setup checks the Linear relay, and a later poll looks for
+  mentions of it
+- **THEN** setup keeps the `userId` linear-app's `check` reported, the
+  poll uses it without running `check` again, and the service holds no
+  token of the relay's
 
 ### Requirement: A failed relay post is reported to the person
 
@@ -3062,19 +3083,21 @@ instructions.
 
 ### Requirement: The README warns that a relay's token can be printed
 
-For each of github-app and linear-app that hands a relay identity's token
-to a command that can print it, the inquisitor's README SHALL say that any
-agent on the person's machine can print that token and post `User says: `
-unseen by the post hooks.
+While github-app hands a relay identity's token to a command that can
+print it, the inquisitor's README SHALL say that any agent on the
+person's machine can print that token and, with an HTTP request the post
+hooks cannot read, post a comment starting `User says: `, which the
+answer service reads as the person's answer. It SHALL give no such warning for Linear, since no
+linear-app command prints a relay identity's token (linear-app spec: *No
+command prints a relay identity's token*).
 
 #### Scenario: The README warns that a relay's token can be printed
 
-- **WHEN** a test reads the README while a github-app command, such as
-  `token`, and a linear-app command, such as `token` or `headers`, can
-  print a relay identity's token
-- **THEN** it says, for GitHub and for Linear, that any agent on the
-  person's machine can print that token and post `User says: ` unseen by
-  the post hooks
+- **WHEN** a test reads the README
+- **THEN** it says, for GitHub, that any agent on the person's machine can
+  print a relay identity's token and post a comment starting `User says: `
+  unseen by the post hooks
+- **AND** it gives no such warning for Linear
 
 ### Requirement: The person can decline to answer
 
