@@ -62,6 +62,11 @@ closed list of token shapes* lists, and post none that matches.
   and edits it with `edit`, each text in a private file named by
   `--body-file`, and no request the service makes itself holds the
   relay's token
+- **AND** the service removes the issue's title slug from the `url` that
+  `post` prints, keeping its `#comment-` anchor, and records as
+  `answer_link` the log file format's form
+  `https://linear.app/<workspace>/issue/<TEAM>-<n>#comment-<first 8 hex
+  digits of the comment's id>`
 
 #### Scenario: An automatic Linear post is deleted through linear-app
 

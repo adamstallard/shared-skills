@@ -121,7 +121,8 @@ command that clearly posts.
 
 ### Requirement: A skill's script clearly posts by its subcommand
 
-discord-bot's script or module SHALL clearly post when its subcommand,
+discord-bot's script or module SHALL clearly post (*A command clearly
+posts only in a closed list of forms*) when its subcommand,
 its first word after the script's options and their values, such as
 `--identity relay`, is a **discord-bot post word**, `post`, `edit` or
 `thread`. github-app's script, or any script `python3` runs, SHALL
@@ -132,11 +133,12 @@ clearly post when its arguments hold a `gh` command that clearly posts.
 - **WHEN** a hook asks about `/abs/discord_bot.py post --message-file
   m.md`, run without `python3`, and about `echo hi && python3 -m
   discord_bot post --message-file m.md`
-- **THEN** the reader reports each command as unreadable, so the post
-  hooks block it
+- **THEN** the reader reports each command as unreadable, since each
+  clearly posts and is no canonical form, so the post hooks block it
 - **AND** it reports that `python3 -m pytest discord_bot.py -k edit` and
   `python3 /abs/discord_bot.py read --channel post` send no post, since
-  neither subcommand is a discord-bot post word
+  the first runs pytest, not discord-bot, and the second's subcommand,
+  `read`, is no discord-bot post word
 
 ### Requirement: A gh pr or gh issue command clearly posts when it may send text
 
@@ -194,10 +196,9 @@ than `GET`. A call of `graphql` SHALL clearly post when it takes
 
 ### Requirement: A command mentions a gh post verb by one of a closed list of word sequences
 
-A line the reader cannot split (*A form the reader can't split exactly
-is unreadable*) SHALL be unreadable when its text **mentions** a post
-command, holding any of these word sequences, each word anywhere after the
-one before it:
+A line the reader cannot split SHALL be unreadable when its text
+**mentions** a gh post verb by holding one of these word sequences,
+each word anywhere after the one before it:
 
 - `gh`, then `pr` or `issue`, then a post verb listed for that word;
 - `gh`, then `api`;
@@ -213,7 +214,7 @@ and otherwise the reader SHALL report that it sends no post.
   `comment`, `review`, `revert`, `close` or `reopen`; `gh issue` with
   `create`, `new`, `edit`, `comment`, `close` or `reopen`; a `gh api`
   call that is not a read; and a discord-bot `post`, `edit` or `thread`
-  call, though such a call holds no gh word
+  call, each a gh post verb though it holds no gh word
 - **AND** a command's words count whether quoted or not, and `gh`, `pr`,
   `issue`, `api` and each verb count only as whole
   words, with no letter, digit or `_` just before and no letter, digit,
@@ -231,7 +232,7 @@ and otherwise the reader SHALL report that it sends no post.
   EOF)"`, whose heredoc holds the line `Teach the reader about gh pr
   comment`, and about ``echo `date`; gh api user``
 - **THEN** the reader reports each as unreadable, though the first only
-  names a post
+  mentions a post command and runs none
 - **AND** it reports that `git commit -F msg.txt`, ``echo `date`; gh pr
   view 5`` and `gh pr merge 5 --body "$(cat c)"` send no post
 

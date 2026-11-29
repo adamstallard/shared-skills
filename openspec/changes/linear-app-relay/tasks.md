@@ -25,17 +25,24 @@
 - [x] 1.6 Say in linear-app's SKILL.md and README what a relay identity
       is, which commands it refuses, and that `post` and `edit` take
       their text from `--body-file`
+- [ ] 1.7 Treat every identity as a relay identity, saying why,
+      whenever the relay setting cannot be read, a relay named `a/b`
+      included; cache a
+      relay identity's token with its expiry and granted scopes (linear-app
+      spec: *An unreadable relay setting makes every identity a relay
+      identity*; *A relay identity's token is cached only in the
+      keychain*)
 
 ## 2. Inquisitor
 
 - [ ] 2.1 The shared post reader reads linear-app's `post` and `edit`
       (gh-post spec: *The reader reads linear-app's post and edit only
-      from a body file*; *A simple command holding a linear-app post word
-      counts as naming gh*)
+      from a body file*; *A skill's script clearly posts by its subcommand*
+      and *A command mentions a gh post verb by one of a closed list
+      of word sequences*, as this change modifies them)
 - [ ] 2.2 The answer service posts, edits and deletes on Linear through
-      linear-app's `post`, `edit` and `delete`, not its own request; this
-      replaces the Linear part of the inquisitor change's task 6.4, the
-      service's own HTTP request carrying the token. It
+      linear-app's `post`, `edit` and `delete`, not an HTTP request of the
+      service's own. It
       reads a refusal's cause from what linear-app passes on, and takes
       the Linear relay's user id from linear-app's `check`
       (answer-service spec as this change modifies it: *A relay post is

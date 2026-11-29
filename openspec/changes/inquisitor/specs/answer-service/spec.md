@@ -2131,15 +2131,23 @@ outlives it.
 
 - **WHEN** the answer service saves its working state
 - **THEN** apart from a lore repository's default branch, which it
-  fetches into that repository's configured clone, it writes only to the state
-  folder: the questions set aside
-  for later, the asked times set by polls, the closed questions, each open question's discussion
-  record, each channel's poll position, each GitHub list's `ETag`, each setup check's last result, relay post ids, the question on screen unless it has a category, the
-  answers held as answered, not relayed, each owed answer-file,
-  handled-file, miss-file or citation-file push, its clone of each
-  subscribed repository's default branch, fetched only for filter 1, the input
-  files it passes to a relay identity's skill or to the `log` or `search`
-  command, and the lock
+  fetches into that repository's configured clone, it writes only to the
+  state folder, which holds:
+  - the questions set aside for later, the time a poll first found each
+    question, which dates it as asked, the closed questions, and each open
+    question's discussion record;
+  - each channel's poll position, each GitHub list's `ETag`, each setup
+    check's last result, and each relay identity's user id;
+  - relay post ids, the question on screen unless it has a category (*A
+    question with a category leaves no readable record on disk*), and the
+    pending answers, held as answered but not yet relayed;
+  - each answer-file, handled-file, miss-file or citation-file push still
+    owed after a failure;
+  - its clone of each subscribed repository's default branch, fetched only
+    for filter 1's search of recorded answers;
+  - the input files it passes to a relay identity's skill or to the
+    inquisitor script's `log` or `search` command, and the lock that keeps one answer service per
+    machine
 
 ### Requirement: Reopening shows the question last on screen
 

@@ -1037,9 +1037,10 @@ choice to the repository's owner. Numbers 0.14, 0.22, 0.24, 0.26, 0.27,
       repositories (answer-service spec: *The answer service's
       filter 1 reads only subscribed and lore repositories*)
 - [ ] 6.4 Relaying: posts with the four reserved prefixes through the
-      relay identity's skill as host commands, or on Linear the service's own
-      HTTP request, carrying the token linear-app's `token` command prints,
-      held only in memory and never in a command's arguments, the `Re: ` line on GitHub
+      relay identity's skill as commands the service runs itself, not the
+      model's tool calls, on every surface; on Linear those commands are
+      linear-app's `post`, `edit` and `delete`, which the linear-app-relay
+      change's task 2.2 wires in; the `Re: ` line on GitHub
       and Linear posts, post ids, editing in place, the thread read before
       a question is shown and before each post, the thread read after each
       automatic post and that post deleted when another relay post
