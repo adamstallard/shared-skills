@@ -2123,8 +2123,9 @@ In Claude Code, a `PreToolUse` hook on `AskUserQuestion`, the **picker
 hook**, SHALL block the call unless, for every question in it, the most
 recent verdict recorded against the question's text is `ask` and is less
 than 2 hours old. The block message SHALL name each question that failed
-and why, and give the command to run. The hook SHALL let the call through
-when it cannot read the call or its verdict records.
+and why, and give the command to run. It SHALL let through a call it
+cannot read or run on, and, when it cannot read its verdict records,
+each question but one holding a string the credential patterns match.
 
 #### Scenario: An unvetted question is blocked
 
@@ -2148,16 +2149,20 @@ when it cannot read the call or its verdict records.
   `ask`, other than in whitespace
 - **THEN** the hook blocks it as unvetted
 
-#### Scenario: A question the filters stopped is blocked
+#### Scenario: A picker question whose latest verdict is not ask is blocked
 
 - **WHEN** a question's most recent verdict is `answered`, `deferred`,
   `decided` or `not asked`, even after an earlier `ask`
-- **THEN** the hook blocks it, and names the verdict and its field
+- **THEN** the hook blocks it, and names the verdict and the field the
+  second call recorded with it
 
 #### Scenario: The picker hook fails open
 
-- **WHEN** the hook's input is not JSON, or its records cannot be read
+- **WHEN** the hook's input is not JSON, or `python3` is missing
 - **THEN** it lets the call through
+- **AND** when it cannot read its verdict records, it lets each question
+  through but one holding, in its text or its related-decision line, a
+  string the credential patterns match, which it blocks
 
 #### Scenario: A verdict recorded in another repository counts
 
@@ -2172,23 +2177,23 @@ when it cannot read the call or its verdict records.
 Installing the skill SHALL turn the picker hook and the post hook on, with
 no further setting, and neither hook SHALL spend a verdict record.
 
-#### Scenario: The hooks are on once installed, and spend no record
+#### Scenario: The hooks run once installed, and a verdict passes more than one call
 
 - **WHEN** the skill is installed with no further setting, and within the
   2 hours a verdict record lasts, an agent asks a vetted question through
   the picker twice and posts another vetted question in a GitHub comment
   twice
 - **THEN** each hook runs on both of its calls and lets both through, the
-  first call having used up no verdict record
+  first of each hook's two calls having used up no verdict record
 
 ### Requirement: Questions in posts pass the same filters
 
 A `PreToolUse` hook, the **post hook**, SHALL block a post holding a
 question with no verdict, or whose most recent verdict is not `ask`,
-`deferred` or `not asked`, or is over 2 hours old, or holding any question when it cannot read
+`deferred` or `not asked` (*Only a question the hiding reading misses
+may be not asked*), or is over 2 hours old, or holding any question when it cannot read
 its verdict records. A recent `deferred` verdict SHALL pass only an
-untagged item under a deferral label, which the answer service never
-shows; anywhere else, a new issue included, a question needs an `ask`
+untagged item under a deferral label; anywhere else, a new issue included, a question needs an `ask`
 verdict.
 
 #### Scenario: A post with an unvetted question is blocked
@@ -2197,7 +2202,7 @@ verdict.
   asks a question that no second call recorded as `ask`
 - **THEN** the hook blocks the command and names the question
 
-#### Scenario: A post with a question the filters stopped is blocked
+#### Scenario: A post question whose latest verdict is answered or decided is blocked
 
 - **WHEN** a post asks a question whose most recent verdict is `answered`
   or `decided`, even after an earlier `ask`
@@ -2210,7 +2215,7 @@ verdict.
 - **THEN** the hook blocks the command, since a published post cannot be
   taken back
 
-#### Scenario: A deferred question asked outside an open-questions section is blocked
+#### Scenario: A deferred question outside a deferral label's list is blocked
 
 - **WHEN** a post, such as a comment `gh issue comment 7 --body-file
   body.md` sends or a new issue `gh issue create --body-file body.md`
@@ -2408,7 +2413,8 @@ leading whitespace dropped.
 #### Scenario: A hook payload that is not JSON passes the post hook
 
 - **WHEN** the post hook's input is not JSON
-- **THEN** it lets the call through
+- **THEN** it lets the call through, with no warning, as a call that
+  sends no post
 
 #### Scenario: A GitHub MCP post is checked
 
@@ -2433,6 +2439,31 @@ leading whitespace dropped.
 - **WHEN** an agent runs `gh issue comment 7 --body "**User says:** yes"`,
   or with the body `" User says: yes"`
 - **THEN** the post hook blocks it
+
+### Requirement: The post hook lets a call through with a warning when it cannot tell whether the call posts
+
+The post hook SHALL decide, in `python3`, whether a call posts before it
+loads its other checks. When no `python3` of version 3.11 or newer runs,
+or the hook's code stops before deciding, it SHALL let the call through
+and warn the person that the call was not checked, because a hook blocks
+only a call that clearly posts. Once it has decided the call posts, a
+failure SHALL block the call.
+
+#### Scenario: Without python3 3.11 the post hook warns and lets the call through
+
+- **WHEN** an agent runs `gh issue comment 7 --body-file body.md` on a
+  machine where `python3` is missing or older than 3.11
+- **THEN** the hook lets the call through and shows the person
+  `inquisitor: python3 3.11 or newer is missing, so this post was not
+  checked; the inquisitor needs python3 3.11 or newer: install it.`
+
+#### Scenario: A failure blocks a call only once the hook knows it posts
+
+- **WHEN** the post hook's code stops with an error while deciding
+  whether `gh issue comment 7 --body-file body.md` posts
+- **THEN** the call goes through with a warning that it was not checked
+- **AND** when the code stops after deciding that the call posts, the
+  call is blocked
 
 ### Requirement: A title holding a question is refused
 
@@ -3006,8 +3037,8 @@ question is unlogged.
 When the person answering or declining confirms a warning that the
 record is more visible than its source, the script SHALL push the
 answered log file or miss file to that questions branch, with no
-`asked_in`, `answer_link` or `recorded_in` URL into the source, no miss's
-`asked_by`, no `Re: ` line in its answer, and as `asked_from` the
+`asked_in` or `answer_link` URL into the source, the pushed file's own
+path as `recorded_in`, no `asked_by` in a miss file, no `Re: ` line in its answer, and as `asked_from` the
 branch's repository. Whatever runs `log`, agent or answer service, SHALL
 pass its confirmation option only then.
 
@@ -3090,14 +3121,16 @@ confirms it.
   questions branch the session cannot push to, a collective's question
   no configured lore repository serves, any picker question in a session
   with no login configured, or one asked from a folder no git repository
-  holds
-- **THEN** it prints, for each in the same order, `Not recorded: about
+  holds, or from a clone with no `origin` or whose `origin` is no GitHub
+  URL the script recognises, such as an SSH host alias or another host
+- **THEN** it prints for each the first of these reasons that applies,
+  the last two cases sharing the last reason: `Not recorded: about
   your way of working`, `Not
   recorded: only a security advisory may hold it`, `Not recorded: it has a
   category`, `Not recorded: no push access to its
   questions branch`, `Not recorded: no team's lore repository serves it`,
   `Not recorded: no GitHub login configured` or `Not recorded: asked
-  outside any repository`, the first of these that applies
+  outside a GitHub repository this session can identify`
 
 ### Requirement: A question shown as not recorded is never logged
 
@@ -4265,7 +4298,7 @@ record only its hash, verdict, time and category.
   question the first call took with a category, recording nothing and
   keeping the token
 
-#### Scenario: A question holding a secret is recorded by hash only
+#### Scenario: A secret question's verdict record keeps its hash, not its text
 
 - **WHEN** the second call records the verdict `ask` for a question that
   the first call took with the category `secret`
@@ -4303,7 +4336,7 @@ record only its hash, verdict, time and category.
 - **WHEN** the first call gives a question the category `private`
 - **THEN** it refuses, and issues no token
 
-#### Scenario: The hook lets through a question recorded by hash only
+#### Scenario: The picker hook passes a question with a category whose record holds an ask
 
 - **WHEN** an agent calls the picker with a question whose latest record is
   an `ask` with the category `personal`, made within 2 hours
