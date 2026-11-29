@@ -447,6 +447,20 @@ each is left unused so that the other tasks keep their numbers.
       was dropped before it reached the model, as when a hook in Claude
       Code's settings refuses it, and how (answer-service spec: *A message
       awaits judgement until its turn ends*)
+- [x] 0.47 What `bodyData` Linear gives for a mention in markdown posted
+      through its API, in a quote, on an unquoted line right after a `>`
+      line, and in code (answer-service spec: *A Linear mention is a user
+      mention node outside a blockquote*). Measured 2026-11-29 as an app
+      user on a test issue, with each comment read back by GraphQL
+      `comment(id){body bodyData}`, then deleted, and each case posted
+      twice: with the mention as `@<displayName>`, and as the user's
+      profile URL. Both forms gave a node of type
+      `suggestion_userMentions` with `attrs.id`, the user's id, and
+      `attrs.label`; a `>` line gave a node of type `blockquote`, with the
+      mention node under its paragraph; `> quoted line` followed by a line
+      starting with the mention put the mention inside the blockquote; and
+      a mention in a fenced code block (a `code_block` node) or a code
+      span gave no mention node, only text
 
 ## 1. Shared post reader
 

@@ -1206,13 +1206,14 @@ relay post usually mentions no one.
 
 ### Requirement: A mention is read one way by the post hook and the answer service
 
-The post hook and the answer service SHALL read **mentions** one way.
-In a message's text, a mention is each `@login` or `@org/team` outside
-`>` lines and outside what the hiding reading of *Questions in a post are
-found by two readings* hides. A mention in a code span, link or inline
-HTML comment counts, since a tag the post hook missed would let out a
-deferred question it would block. On Discord, `>` lines count,
-only backtick fences hide, and each `<@id>`, `<@!id>` or `<@&id>` counts.
+The post hook and the answer service SHALL read **mentions** one way,
+save on Linear, below. In a message's text, a mention is each `@login`
+or `@org/team` on no `>` line and in nothing the hiding reading of
+*Questions in a post are found by two readings* hides. A mention in a
+code span, link or inline HTML comment counts, since the hook would
+rather block a post wrongly than miss a tag. On Discord, `>` lines
+count, only backtick fences hide, and each `<@id>`, `<@!id>` or `<@&id>`
+counts.
 
 #### Scenario: A GitHub mention counts outside quote lines and hidden text
 
@@ -1236,14 +1237,23 @@ only backtick fences hide, and each `<@id>`, `<@!id>` or `<@&id>` counts.
 - **AND** the answer service routes a Discord message only by its ids,
   since Discord notifies no one of a typed `@maya`
 
+#### Scenario: On Linear a mention right after a quote line counts for the post hook alone
+
+- **WHEN** an agent posts to Linear `> quoted line` and, on the next
+  line, `@maya next line`
+- **THEN** the post hook counts `maya` as mentioned
+- **AND** the answer service does not, since the comment's `bodyData`
+  holds that mention inside the blockquote node
+
 ### Requirement: A Linear mention is a user mention node outside a blockquote
 
 In place of the text rule, the answer service SHALL count as a Linear
 comment's mentions, in node order, the `attrs.id` of each node in its
 `bodyData` whose type holds both `mention` and `user`, such as
-`suggestion_userMentions`, except inside a blockquote node. A blockquote
-is Linear's form of the `>` line the post hook skips in the markdown it
-posts.
+`suggestion_userMentions`, except inside a node of type `blockquote`.
+Linear puts two kinds of line in a blockquote: a `>` line, which the post
+hook skips, and an unquoted line right after a `>` line, whose mention the
+post hook still counts.
 
 #### Scenario: A Linear mention follows the user, not the name
 
