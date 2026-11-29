@@ -84,7 +84,7 @@
   Evidence: on 2026-11-26, the 174 comments carrying a `performed_via_github_app` among the 300 newest issue comments of three public repositories all had `user.type` `Bot` and a login ending `[bot]`, and none of the 126 without one did, recorded in task 0.21, [tasks.md](../../changes/inquisitor/tasks.md)
   Evidence: GitHub documents that "Usernames for user accounts on GitHub can only contain alphanumeric characters and dashes", https://docs.github.com/en/enterprise-cloud@latest/admin/managing-iam/iam-configuration-reference/username-considerations-for-external-authentication
 
-- **Rationale: A mention names a user outside code, quotes and links.**
+- **Rationale: A mention is read one way by the post hook and the answer service.**
   This entry explains reading a Linear mention by user id. A Linear comment's `body` holds a mention only as `@<displayName>`, and a user can change their display name, so a mention read from `body` stops naming its user after a rename and can name whoever takes the name next. The mentioned user's id is only in `bodyData`.
   Evidence: the 2026-11-19 measurement recorded in task 0.16, [tasks.md](../../changes/inquisitor/tasks.md)
   Evidence: Linear's GraphQL schema lets `UserUpdateInput` set a user's `displayName`, https://github.com/linear/linear/blob/master/packages/sdk/src/schema.graphql

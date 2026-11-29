@@ -89,9 +89,9 @@ are those in its body. A bot account's Linear or Discord message holds
 open-questions sections and items as a post does (*A question in a post is a listed item
 or a sentence ending in a question mark*). *A question tags* a
 person when its tag line (*A tag line names the person a posted question
-tags*), list item or sentence mentions their login as `@login` outside
-code, quotes and links, as the `answer-service` spec's *A mention names a
-user outside code, quotes and links* counts a mention. An Igor's Linear
+tags*), list item or sentence mentions them, a team they are in or a
+Discord role they hold, as the `answer-service` spec's *A mention is read
+one way by the post hook and the answer service* reads a mention. An Igor's Linear
 handback puts a tag line under its questions too: a line holding only
 one mention.
 
@@ -2226,10 +2226,11 @@ verdict.
   hours, and the item tags no one
 - **THEN** the hook lets the post through
 
-#### Scenario: A deferred question that tags a person is blocked
+#### Scenario: A deferred question that tags a person, team or role is blocked
 
 - **WHEN** a post lists, under "Not in this change", a question whose most
-  recent verdict is `deferred`, and the item tags `@alice`
+  recent verdict is `deferred`, and the item tags `@alice`, the team
+  `@o/devs`, or, in a Discord message, the role `<@&789>`
 - **THEN** the hook blocks the post, and says the question needs an `ask`
   verdict
 
@@ -2310,7 +2311,8 @@ reading finds SHALL be marked so in the first call's output.
 
 - **WHEN** a post's only question marks are in a closed fenced code
   block, an indented code block, and an HTML comment whose `<!--` starts
-  a line and whose `-->` ends a line, the same or a later one
+  a line, after any indentation, and whose `-->` ends a line, the same or
+  a later one
 - **THEN** the first call takes each of those questions, marked as found
   by the plain reading alone, and the post hook vets each
 - **AND** a question in an inline code span, or in an HTML comment

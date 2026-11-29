@@ -1168,21 +1168,44 @@ relay post usually mentions no one.
   person's relay identity first and then `@maya`
 - **THEN** the person's answer service shows it, and Maya's does not
 
-### Requirement: A mention names a user outside code, quotes and links
+### Requirement: A mention is read one way by the post hook and the answer service
 
-A **mention** SHALL be of a user, as `@login` on GitHub, on Linear by the
-user id of a mention in the comment's `bodyData`, and on Discord by the
-user id it mentions, outside code spans, code blocks, quoted lines,
-link text and HTML comments; a team mention
-counts as none.
+The post hook and the answer service SHALL read **mentions** one way:
+each `@login` or `@org/team` outside `>` lines and outside what the
+inquisitor's hiding reading hides, and on Discord also each `<@id>`,
+`<@!id>` or `<@&id>`, with `>` lines counting and only backtick fences
+hiding; on Linear, each user id in `bodyData`. A mention in a code span, link or inline HTML comment SHALL
+count, because a missed tag would let out unasked a deferred question
+the post hook blocks.
 
-#### Scenario: A team mention or a mention in code is no mention
+#### Scenario: A GitHub mention counts outside quote lines and hidden text
 
-- **WHEN** a comment mentions the team `@o/devs`, and `@maya` only in a
-  code span, code block, quoted line, link or HTML comment
-- **THEN** it mentions no one
-- **AND** a Linear comment that mentions Maya still mentions her, by the
-  user id in its `bodyData`, after she changes her display name
+- **WHEN** a comment reads ``Ask @alice, `@bob`, [@carol](https://x/) <!--
+  @dave --> or @o/devs``, and another holds `@maya` only on a `>` line, in
+  a closed fence, in an indented code block, and in an HTML comment
+  filling its own lines
+- **THEN** the first mentions `alice`, `bob`, `carol`, `dave` and the team
+  `o/devs`, and the second mentions no one
+
+#### Scenario: A Discord mention counts on a quote line and in a broken fence
+
+- **WHEN** Discord messages read `> <@1>`, `<@&789>` and `<!-- <@2> -->`,
+  one holds `<@3>` inside a closed backtick fence, and one reads ``Run ```
+  then`` followed by a fence holding `<@4>`
+- **THEN** each mentions its id except the one holding `<@3>`
+- **AND** in the last, the fence hides nothing, since Discord pairs the
+  stray ``` with the fence's opening line where GitHub would not: a
+  backtick fence hides nothing in a Discord message whose ``` marks
+  Discord would pair otherwise than GitHub
+- **AND** the answer service routes a Discord message only by its ids,
+  since Discord notifies no one of a typed `@maya`
+
+#### Scenario: A Linear mention follows the user, not the name
+
+- **WHEN** a Linear comment mentions Maya, and she later changes her
+  display name
+- **THEN** the comment still mentions her, by the user id that the
+  comment's `bodyData` gives for the mention
 
 ### Requirement: A handback is an Igor's comment holding igor's marker
 
