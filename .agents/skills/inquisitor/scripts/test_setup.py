@@ -1,0 +1,320 @@
+"""Tests for service/setup.py and config.save_answer_service: the checks,
+the candidates, saving, guessing a channel's repositories and creating a
+lore repository, with GitHub and the relay skills faked."""
+
+import json
+import unittest
+from typing import Any, cast
+from unittest import mock
+
+import common
+import config
+from common import Refused
+from service import host, setup, state
+from test_state import CONFIG, World
+
+GH_CHECK = {"ok": True, "app": "answers", "permissions": {"issues": "write", "pull_requests": "write"},
+            "repositoryNames": ["o/api"]}
+DISCORD_CHECK = {"ok": True, "bot": "dbot", "messageContent": True, "memberSearch": False,
+                 "defaultChannel": {"id": "111", "name": "#eng"}}
+OPEN_PERMISSIONS = {"viewChannel": True, "readMessageHistory": True, "sendMessages": True,
+                    "sendMessagesInThreads": True}
+OPEN_CHANNEL: dict[str, Any] = {"ok": True, "defaultChannel": {"permissions": OPEN_PERMISSIONS}}
+GUARDED = json.dumps([{"type": "non_fast_forward"}, {"type": "deletion"}])
+
+
+# linear-app's check output, as its `cmd_check` prints it.
+LINEAR_CHECK = {"ok": True, "identity": "lbot", "user": "Answers Bot", "userId": "lin-relay",
+                "workspace": {"name": "O", "urlKey": "o"}, "scopes": "read,write", "canBeDelegate": False,
+                "tokenDaysLeft": 30}
+
+
+def world(tc: unittest.TestCase, cfg: dict[str, Any] | None = None) -> World:
+    w = World(tc, cfg)
+    w.skill_results = {
+        "github-app --identity answers check": (GH_CHECK, ""),
+        "linear-app --identity lbot check": (LINEAR_CHECK, ""),
+        "discord-bot --identity dbot check": (DISCORD_CHECK, ""),
+        "discord-bot --identity dbot check --channel 111": (OPEN_CHANNEL, ""),
+        "discord-bot --identity dbot check --channel 222": (OPEN_CHANNEL, ""),
+    }
+    w.gh = {"rules/branches/questions": (0, GUARDED, ""),
+            "collaborators/adam/permission": (0, json.dumps({"permission": "write"}), ""),
+            "user/repos": (0, "o/api\no/web\n", "")}
+    w.lock()
+    return w
+
+
+def checks(w: World) -> list[dict[str, Any]]:
+    out = cast(dict[str, Any], setup.status({"command": "setup.status", "session_id": "s1"}))
+    return cast(list[dict[str, Any]], out["checks"])
+
+
+def find(found: list[dict[str, Any]], surface: str, channel: str | None = None, name: str | None = None) -> dict[str, Any]:
+    return next(c for c in found if c["surface"] == surface and c.get("channel") == channel
+                and (name is None or name in c["name"]))
+
+
+class Checks(unittest.TestCase):
+    def test_refused_member_search_does_not_fail_setup(self) -> None:
+        # @scenario answer-service: Refused member search does not fail setup
+        w = world(self)
+        self.assertTrue(find(checks(w), "discord")["ok"])
+        self.assertTrue(setup.is_on(state.load(), "discord", "111"))
+
+    def test_message_content_keeps_discord_off(self) -> None:
+        # @scenario answer-service: A relay that cannot read message content keeps Discord off
+        for value, fix in ((False, "Message Content intent"), (None, "could not read")):
+            w = world(self)
+            w.skill_results["discord-bot --identity dbot check"] = (
+                {**DISCORD_CHECK, "messageContent": value, "memberSearch": True, "messageContentError": "could not read"}, "")
+            c = find(checks(w), "discord")
+            self.assertFalse(c["ok"])
+            self.assertIn(fix, c["fix"])
+            self.assertFalse(setup.is_on(state.load(), "discord", "111"))
+
+    def test_a_channel_the_relay_cannot_post_in_is_off_alone(self) -> None:
+        # @scenario answer-service: A channel the relay cannot post in is off alone
+        # @scenario answer-service: A team or channel the relay cannot post in is off
+        w = world(self)
+        closed = {"ok": True, "defaultChannel": {"permissions": {**OPEN_PERMISSIONS, "sendMessages": False}}}
+        w.skill_results["discord-bot --identity dbot check --channel 222"] = (closed, "")
+        c = find(checks(w), "discord", "222")
+        self.assertFalse(c["ok"])
+        self.assertIn("sendMessages", c["fix"])
+        store = state.load()
+        self.assertTrue(setup.is_on(store, "discord", "111"))
+        self.assertFalse(setup.is_on(store, "discord", "222"))
+
+    def test_a_failed_identity_check_turns_off_its_surface(self) -> None:
+        # @scenario answer-service: A failed identity check turns off its whole surface
+        w = world(self)
+        w.skill_results["github-app --identity answers check"] = (None, "no credentials")
+        self.assertFalse(find(checks(w), "github")["ok"])
+        store = state.load()
+        self.assertFalse(setup.is_on(store, "github", "o/api"))
+        self.assertFalse(setup.is_on(store, "github", "o/web"))
+
+    def test_a_repository_outside_the_installation_is_off(self) -> None:
+        # @scenario answer-service: A repository outside the App's installation is off
+        w = world(self)
+        c = find(checks(w), "github", "o/web", "relay can post")
+        self.assertFalse(c["ok"])
+        self.assertIn("install the answers App on o/web", c["fix"])
+        store = state.load()
+        self.assertTrue(setup.is_on(store, "github", "o/api"))
+        self.assertFalse(setup.is_on(store, "github", "o/web"))
+
+    def test_an_unreadable_posting_check_is_not_checked(self) -> None:
+        # @scenario answer-service: A posting check that cannot be read is shown as not checked
+        w = world(self)
+        c = find(checks(w), "linear", "ENG")
+        self.assertIsNone(c["ok"])
+        store = state.load()
+        self.assertTrue(setup.is_on(store, "linear", "ENG"))
+        setup.turn_off(store, "linear", "ENG", "Linear refused: permission")
+        self.assertFalse(setup.is_on(store, "linear", "ENG"))
+
+    def test_an_opening_reruns_a_failed_check(self) -> None:
+        # @scenario answer-service: An opening reruns a failed check
+        w = world(self)
+        store = state.load()
+        setup.turn_off(store, "discord", "111", "missing access")
+        state.save(store)
+        w.open()
+        self.assertTrue(setup.is_on(state.load(), "discord", "111"))
+
+
+class Branches(unittest.TestCase):
+    def branch(self, w: World) -> list[dict[str, Any]]:
+        return [c for c in checks(w) if c.get("channel") == "o/api" and "branch" in c["name"]]
+
+    def test_a_rule_refusing_direct_pushes_is_shown_with_its_fix(self) -> None:
+        # @scenario answer-service: A rule that refuses direct pushes is shown with its fix
+        w = world(self)
+        w.gh["rules/branches/questions"] = (0, json.dumps([{"type": "pull_request"}]), "")
+        push = self.branch(w)[0]
+        self.assertFalse(push["ok"])
+        self.assertIn("exempt the questions branch", push["fix"])
+
+    def test_an_unprotected_branch_passes(self) -> None:
+        # @scenario answer-service: An unprotected or missing questions branch passes
+        # @scenario answer-service: A person without admin access is told to ask an admin
+        w = world(self)
+        w.gh["rules/branches/questions"] = (0, "[]", "")
+        push, guard = self.branch(w)
+        self.assertTrue(push["ok"])
+        self.assertFalse(guard["ok"])
+        self.assertIn("blocking force pushes and deletion", guard["fix"])
+        self.assertIn("ask an admin", guard["fix"])
+
+    def test_unreadable_rules_are_not_checked_and_get_the_suggestion(self) -> None:
+        # @scenario answer-service: Unreadable branch rules leave the check not checked
+        # @scenario answer-service: Unreadable branch rules still get the suggestion
+        w = world(self)
+        w.gh["rules/branches/questions"] = (1, "", "HTTP 403")
+        push, guard = self.branch(w)
+        self.assertIsNone(push["ok"])
+        self.assertIn("could not tell whether a rule", guard["fix"])
+
+    def test_setup_sets_no_rule_and_a_guarded_branch_gets_no_suggestion(self) -> None:
+        # @scenario answer-service: Setup leaves branch rules as they are
+        # @scenario answer-service: A branch already guarded gets no suggestion
+        w = world(self)
+        w.gh["collaborators/adam/permission"] = (0, json.dumps({"permission": "admin"}), "")
+        calls: list[list[str]] = []
+        real = w.run_gh
+
+        def spy(args: list[str], env: dict[str, str] | None = None) -> tuple[int, str, str]:
+            calls.append(args)
+            return real(args, env)
+        with mock.patch("github.run_gh", spy):
+            push, guard = self.branch(w)
+        self.assertTrue(push["ok"] and guard["ok"])
+        self.assertNotIn("fix", guard)
+        self.assertFalse(any("-X" in a or "PUT" in a or "POST" in a for a in calls))
+
+
+class Saving(unittest.TestCase):
+    def test_a_save_keeps_other_keys_and_reads_only_its_own(self) -> None:
+        # @scenario answer-service: The answer service reads only its keys of the configuration
+        # @scenario answer-service: Each surface's object names its relay identity and channels
+        world(self, {**CONFIG, "other": {"x": 1}})
+        out = cast(dict[str, Any], setup.save({"command": "setup.save", "session_id": "s1", "login": "adam",
+                                               "config": CONFIG["answer_service"]}))
+        self.assertTrue(out["ok"])
+        saved = json.loads(common.config_path().read_text())
+        self.assertEqual(saved["other"], {"x": 1})
+        self.assertEqual(saved["answer_service"]["discord"]["user"], "900")
+        self.assertEqual(config.load().answer_service["github"].get("relay"), "answers")
+
+    def test_no_token_is_written(self) -> None:
+        # @scenario answer-service: No token is written into the configuration
+        world(self)
+        for section in ({"linear": {"relay": "lbot", "token": "lin_api_x"}},
+                        {"linear": {"relay": "lbot", "subscriptions": [{"id": "ENG", "key": "lin_api_x"}]}},
+                        {"github": {"relay": "answers", "user": "1"}}):
+            with self.assertRaises(Refused):
+                config.save_answer_service(cast(Any, section))
+        self.assertNotIn("lin_api_x", common.config_path().read_text())
+
+    def test_the_linear_key_command(self) -> None:
+        # @scenario answer-service: The person's Linear key never passes through the prompt
+        world(self)
+        with mock.patch.object(host.sys, "platform", "darwin"):
+            out = cast(dict[str, Any], setup.status({"command": "setup.status", "session_id": "s1"}))
+        self.assertEqual(out["linear_key_command"], "security add-generic-password -s inquisitor-linear -a adam -w")
+        with mock.patch.object(host.sys, "platform", "linux"):
+            self.assertEqual(host.keychain_command("adam"),
+                             "secret-tool store --label inquisitor-linear service inquisitor-linear account adam")
+
+    def test_setup_asks_for_the_login(self) -> None:
+        # @scenario answer-service: Setup asks for the GitHub login of a Discord-only person
+        world(self, {"answer_service": {"discord": CONFIG["answer_service"]["discord"]}})
+        out = cast(dict[str, Any], setup.status({"command": "setup.status", "session_id": "s1"}))
+        self.assertFalse(out["complete"])
+        self.assertIn("every answer file", out["checks"][0]["fix"])
+
+    def test_setup_offers_the_channels_and_runs_again(self) -> None:
+        # @scenario answer-service: Setup offers the person's channels
+        # @scenario answer-service: Setup runs again on request
+        world(self)
+        out = cast(dict[str, Any], setup.status({"command": "setup.status", "session_id": "s1"}))
+        ids = {(c["surface"], c["id"]): c["subscribed"] for c in out["candidates"]}
+        self.assertEqual(ids[("github", "o")], False)
+        self.assertEqual(ids[("github", "o/api")], True)
+        self.assertEqual(ids[("discord", "111")], True)
+        self.assertEqual(out["config"]["github"]["subscriptions"], ["o/api", "o/web"])
+
+
+class Guess(unittest.TestCase):
+    def test_a_guess_names_subscribed_repositories(self) -> None:
+        # @scenario answer-service: A guess naming repositories is saved with its evidence
+        # This test checks which repositories the guess names, not that the evidence is saved.
+        # @scenario answer-service: A channel whose history names no repository is asked about
+        w = world(self)
+        w.skill_results["discord-bot --identity dbot read --channel 111 --limit 100"] = (
+            {"ok": True, "messages": [{"content": "see https://github.com/o/web/pull/4"},
+                                      {"content": "o/api#12 broke, and x/y too"}]}, "")
+        out = cast(dict[str, Any], setup.guess_repos({"command": "setup.guess-repos", "session_id": "s1",
+                                                      "surface": "discord", "channel": "111"}))
+        self.assertEqual(out["repos"], ["o/api", "o/web"])
+        w.skill_results["discord-bot --identity dbot read --channel 111 --limit 100"] = (
+            {"ok": True, "messages": [{"content": "nothing here"}]}, "")
+        out = cast(dict[str, Any], setup.guess_repos({"command": "setup.guess-repos", "session_id": "s1",
+                                                      "surface": "discord", "channel": "111"}))
+        self.assertEqual(out["repos"], [])
+
+
+def lore_origin(clone: Any) -> str | None:
+    return "o/lore"
+
+
+class Lore(unittest.TestCase):
+    def test_setup_creates_the_repository_and_entry(self) -> None:
+        # @scenario answer-service: Setup creates the repository and its configuration entry
+        w = world(self)
+        made: list[list[str]] = []
+
+        def gh(args: list[str], env: dict[str, str] | None = None) -> tuple[int, str, str]:
+            made.append(args)
+            return 0, "", ""
+        path = str(w.home / "lore")
+        with mock.patch("github.run_gh", gh), mock.patch.object(config, "origin_repository", lore_origin):
+            out = setup.create_lore({"command": "setup.create-lore", "session_id": "s1", "repository": "o/lore",
+                                     "path": path, "serves": ["o"]})
+            self.assertTrue(out["ok"])
+            self.assertEqual(made[0], ["repo", "create", "o/lore", "--private"])
+            self.assertEqual(made[1][:3], ["repo", "clone", "o/lore"])
+            self.assertEqual(len(made), 2)
+            lore = config.load().lore
+        self.assertEqual((lore[0].path, lore[0].owners), (path, ("o",)))
+
+
+class Survivors(unittest.TestCase):
+    def test_the_github_relay_posts_as_its_bot_account(self) -> None:
+        w = world(self)
+        checks(w)
+        self.assertEqual(state.load().get("relay_accounts", {}).get("github"), "answers[bot]")
+
+    def test_a_branch_blocking_only_force_pushes_is_not_guarded(self) -> None:
+        w = world(self)
+        w.gh["rules/branches/questions"] = (0, json.dumps([{"type": "non_fast_forward"}]), "")
+        guard = [c for c in checks(w) if c.get("channel") == "o/api" and "branch" in c["name"]][1]
+        self.assertFalse(guard["ok"])
+
+    def test_a_discord_user_that_is_not_an_id_is_refused(self) -> None:
+        world(self)
+        with self.assertRaises(Refused):
+            config.save_answer_service(cast(Any, {"discord": {"relay": "dbot", "user": "maya"}}))
+
+
+class Found(unittest.TestCase):
+    def test_the_linear_relays_user_id_comes_from_its_check(self) -> None:
+        w = World(self)
+        w.lock()
+        w.skill_results["linear-app --identity lbot check"] = (LINEAR_CHECK, "")
+        store = state.load()
+        store["relay_accounts"] = {}
+        setup.run_checks(config.load(), store)
+        self.assertEqual(store.get("relay_accounts", {}).get("linear"), "lin-relay")
+
+    def test_an_unsubscribed_channels_check_is_dropped(self) -> None:
+        cfg: dict[str, Any] = {"login": "adam", "lore": [],
+                               "answer_service": {"github": {"relay": "answers", "subscriptions": ["o/api", "o/web"]}}}
+        w = World(self, cfg)
+        w.lock()
+        w.skill_results["github-app --identity answers check"] = (
+            {"ok": True, "app": "answers", "permissions": {"issues": "write", "pull_requests": "write"},
+             "repositoryNames": ["o/api"]}, "")
+        store = state.load()
+        setup.recheck(store)
+        state.save(store)
+        cfg["answer_service"]["github"]["subscriptions"] = ["o/api"]
+        w.config(cfg)
+        store = state.load()
+        self.assertEqual([n["text"] for n in setup.recheck(store) if "o/web" in n["text"]], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

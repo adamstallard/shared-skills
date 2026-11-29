@@ -1,0 +1,2330 @@
+"""Tests for service/sources.py: the poll's positions, ETags and rate-limit
+wait, merging a thread's questions, and the questions branches, with
+GitHub and the branches faked."""
+
+import datetime
+import unittest
+from typing import Any, cast
+
+import branches
+import config
+from service import sources, state, surfaces
+from test_state import CONFIG, ME, World, msg
+
+GH_ONLY = {**CONFIG, "answer_service": {"github": CONFIG["answer_service"]["github"]}}
+
+
+def poll() -> dict[str, Any]:
+    return cast(dict[str, Any], sources.poll({"command": "poll", "session_id": "s1"}))
+
+
+def log_file(question: str, asked_in: str | None = None, repository: str = "o/api") -> str:
+    lines = ["---", f'repository: "{repository}"', 'asked_from: "o/api"', 'asked: "2026-10-01"']
+    if asked_in:
+        lines.append(f'asked_in: "{asked_in}"')
+    return "\n".join(lines + ["---", "## Question", *question.split("\n")]) + "\n"
+
+
+class Positions(unittest.TestCase):
+    def test_a_new_channel_is_read_from_14_days_back_and_positions_saved(self) -> None:
+        # @scenario answer-service: A new channel is read from 14 days back
+        # @scenario answer-service: Opening catches up
+        w = World(self, GH_ONLY)
+        w.lock()
+        poll()
+        since = (w.now - datetime.timedelta(days=14)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.assertTrue(any(f"since={since}" in p for p, _ in w.gh_asked))
+        self.assertIn("github:o/api", state.load().get("positions", {}))
+
+    def test_an_unchanged_list_keeps_its_etag(self) -> None:
+        # @scenario answer-service: An unchanged list is read with its ETag
+        w = World(self, GH_ONLY)
+        w.lock()
+        w.gh_answers["issues?state=all"] = surfaces.GhAnswer(200, "\"e1\"", [])
+        poll()
+        w.gh_answers["issues?state=all"] = surfaces.GhAnswer(304, None, None)
+        w.gh_asked.clear()
+        poll()
+        self.assertTrue(any(etag == "\"e1\"" for p, etag in w.gh_asked if "issues?state=all" in p))
+        self.assertTrue(any(v == "\"e1\"" for v in state.load().get("etags", {}).values()))
+
+    def test_a_rate_limit_waits_for_the_reset(self) -> None:
+        # @scenario answer-service: A poll refused for the rate limit waits for the reset
+        w = World(self, GH_ONLY)
+        w.lock()
+        store = state.load()
+        store["positions"] = {"github:o/api": "2026-10-19T00:00:00Z"}
+        state.save(store)
+        w.gh_answers["issues/comments"] = surfaces.GhAnswer(403, None, None, "2026-10-20T10:20:00Z")
+        out = poll()
+        self.assertEqual(out["rate_limited_until"], "2026-10-20T10:20:00Z")
+        self.assertEqual([n["kind"] for n in out["notices"]], ["rate-limit"])
+        self.assertEqual(state.load().get("positions", {})["github:o/api"], "2026-10-19T00:00:00Z")
+        w.gh_asked.clear()
+        out = poll()
+        self.assertEqual(w.gh_asked, [])
+        self.assertEqual(out["notices"], [])
+        w.now += datetime.timedelta(minutes=21)
+        poll()
+        self.assertTrue(w.gh_asked)
+
+
+class Merging(unittest.TestCase):
+    def test_a_found_question_awaits_judgement_then_shows(self) -> None:
+        # @scenario answer-service: An agent's mention is a question
+        # @scenario answer-service: A message's asked time is its posting time
+        # @scenario answer-service: A review request, a review-thread reply and a comment on an old issue are found
+        w = World(self, GH_ONLY)
+        w.lock()
+        w.gh_answers["issues/comments"] = surfaces.GhAnswer(200, None, [
+            {"issue_url": "https://api.github.com/repos/o/api/issues/7", "updated_at": "2026-10-20T09:00:00Z"}])
+        q = msg("11", "api-bot[bot]", "@adam Should retries back off?", "2026-10-20T09:00:00Z", bot=True)
+        desc = msg("desc", "maya", "Fix retries", "2026-09-20T09:00:00Z", kind="description")
+        w.items[7] = surfaces.Item("github:o/api#7", "https://github.com/o/api/issues/7", [desc, q], [], [], {},
+                                   "o/api", 7)
+        out = poll()
+        self.assertEqual([j["message"] for j in out["judge"]], ["github:o/api#7:11"])
+        self.assertEqual(out["questions"], [])
+        rec = w.rec("github:o/api#7:11")
+        self.assertEqual((rec.get("asked_at"), rec.get("asker")), ("2026-10-20T09:00:00Z", "agent"))
+
+    def test_a_review_request_is_an_item_question(self) -> None:
+        # @scenario answer-service: An assigned issue or a review request is a question
+        # @scenario answer-service: A handed-back pull request is not also a review request
+        w = World(self, GH_ONLY)
+        w.lock()
+        w.gh_answers["issues?state=all"] = surfaces.GhAnswer(200, None, [
+            {"url": "https://api.github.com/repos/o/api/issues/8", "updated_at": "2026-10-20T09:00:00Z"}])
+        desc = msg("desc", "maya", "Adds caching.", "2026-10-20T08:00:00Z", kind="description",
+                   url="https://github.com/o/api/pull/8")
+        w.items[8] = surfaces.Item("github:o/api#8", "https://github.com/o/api/pull/8", [desc], [], ["adam"],
+                                   {"adam": "2026-10-20T08:30:00Z"}, "o/api", 8)
+        out = poll()
+        self.assertEqual([q["id"] for q in out["questions"]], ["github:o/api#8:request:2026-10-20T08:30:00Z"])
+        self.assertEqual(out["questions"][0]["asked_at"], state.iso(w.now))
+
+
+class QuestionsBranches(unittest.TestCase):
+    def test_a_tagging_log_file_is_a_question_of_its_own(self) -> None:
+        # @scenario answer-service: A questions-branch file that tags the person is a question
+        # @scenario answer-service: A log file with no asked_in is shown on its own
+        # @scenario answer-service: A review request, assignment or file is asked when first found
+        w = World(self, GH_ONLY)
+        w.lock()
+        path = "questions/2026-10-01-should-retries-back-off-abcdef.md"
+        w.branch_files["o/api"] = [branches.BranchFile(path, log_file("Should retries back off?\n@adam"), "c1")]
+        out = poll()
+        fid = f"file:o/api:{path}"
+        self.assertEqual([j["message"] for j in out["judge"]], [fid])
+        rec = w.rec(fid)
+        self.assertTrue(rec.get("no_thread"))
+        self.assertEqual(rec.get("asked_at"), state.iso(w.now))
+
+    def test_a_file_follows_the_message_it_links(self) -> None:
+        # @scenario answer-service: A questions-branch file follows the message it links
+        # @scenario answer-service: Each item's file follows only its own item
+        w = World(self, GH_ONLY)
+        w.lock()
+        url = "https://github.com/o/api/issues/7#issuecomment-11"
+        w.question("github:o/api#7:11")
+        from qtext import Question, question_hash, question_text
+        digest = question_hash(question_text(Question(kind="post", question="Should retries back off?\n@adam")))
+        store = state.load()
+        state.questions(store)["github:o/api#7:11"]["hashes"] = [digest]
+        state.save(store)
+        path = "questions/2026-10-01-should-retries-back-off-abcdef.md"
+        other = "questions/2026-10-01-other-bcdef0.md"
+        w.branch_files["o/api"] = [
+            branches.BranchFile(path, log_file("Should retries back off?\n@adam", url), "c1"),
+            branches.BranchFile(other, log_file("Should we cache?\n@adam", url), "c1")]
+        poll()
+        self.assertEqual([f["path"] for f in w.rec("github:o/api#7:11").get("files", [])], [path])
+        self.assertNotIn(f"file:o/api:{path}", state.questions(state.load()))
+
+    def test_a_handled_file_closes_only_the_file_it_names(self) -> None:
+        # @scenario answer-service: A handled file closes only the file it names
+        w = World(self, GH_ONLY)
+        w.lock()
+        a = "questions/2026-10-01-should-retries-back-off-abcdef.md"
+        b = "questions/2026-10-02-should-retries-back-off-bcdef0.md"
+        handled = "questions/2026-10-03-handled-cdef01.md"
+        w.branch_files["o/api"] = [
+            branches.BranchFile(a, log_file("Should retries back off?\n@adam"), "c1"),
+            branches.BranchFile(b, log_file("Should retries back off?\n@adam"), "c2"),
+            branches.BranchFile(handled, f'---\nhandled: "2026-10-03"\ncloses: "{a.rsplit("/", 1)[1]}"\n---\n', "c3")]
+        poll()
+        qs = state.questions(state.load())
+        self.assertNotIn(f"file:o/api:{a}", qs)
+        self.assertIn(f"file:o/api:{b}", qs)
+
+
+class Concerns(unittest.TestCase):
+    def test_concerns_lines_settle_only_inside_the_closed_set(self) -> None:
+        # @scenario answer-service: A collective's line names its lore repository
+        # A collective is the owners a configured lore repository serves.
+        # @scenario answer-service: A line naming a place outside the closed set settles nothing
+        # @scenario answer-service: Two sentence questions naming different repositories settle nothing
+        import config
+        from unittest import mock
+        w = World(self, {**CONFIG, "lore": [{"path": "/x/team-lore", "owners": ["o"]}]})
+        w.write.update({"o/team-lore": True, "o/web": True, "o/secret": True})
+        with mock.patch.object(config, "origin_repository", team_lore):
+            cfg = config.load()
+            self.assertEqual(sources.settle_concerns(("Concerns: lore o/team-lore",), cfg, "adam"), ("o/team-lore", True))
+            self.assertEqual(sources.settle_concerns(("Concerns: o/web",), cfg, "adam"), ("o/web", False))
+            for lines in (("Concerns: o/secret",), ("Concerns: lore o/other",), ("Concerns: o/web", "Concerns: o/api")):
+                self.assertIsNone(sources.settle_concerns(lines, cfg, "adam"))
+            w.write["o/web"] = None
+            self.assertIsNone(sources.settle_concerns(("Concerns: o/web",), cfg, "adam"))
+
+    def test_a_review_comments_thread_is_its_review_thread(self) -> None:
+        # @scenario answer-service: A review comment's thread is its review thread
+        m = msg("21", "maya", "@adam why?", kind="review-comment", reply_to="20")
+        item = surfaces.Item("github:o/api#7", "https://github.com/o/api/pull/7", [m], repository="o/api", number=7)
+        self.assertEqual(sources._thread_of(m, item, "github:o/api").get("review_root"), 20)  # pyright: ignore[reportPrivateUsage]
+
+
+def team_lore(clone: Any) -> str | None:
+    return "o/team-lore"
+
+
+class Login(unittest.TestCase):
+    def test_a_login_gh_does_not_confirm_turns_github_off(self) -> None:
+        # @scenario answer-service: A login gh does not confirm turns GitHub off
+        w = World(self, GH_ONLY)
+        w.lock()
+        w.login = None
+        out = poll()
+        self.assertEqual(w.gh_asked, [])
+        self.assertEqual(out["notices"][0]["kind"], "login")
+
+
+class Failures(unittest.TestCase):
+    """A read that fails leaves the channel's position where it was, so the
+    next poll reads what this one missed."""
+
+    def setUp(self) -> None:
+        self.w = World(self, GH_ONLY)
+        self.w.lock()
+        store = state.load()
+        store["positions"] = {"github:o/api": "2026-10-19T00:00:00Z", "discord:111": "2026-10-20T09:00:00Z"}
+        state.save(store)
+        self.w.gh_answers["issues/comments"] = surfaces.GhAnswer(200, None, [
+            {"issue_url": "https://api.github.com/repos/o/api/issues/9", "updated_at": "2026-10-20T09:59:00Z"}])
+
+    def test_a_failed_list_keeps_the_position(self) -> None:
+        self.w.gh_answers["issues?state=all"] = surfaces.GhAnswer(502, None, None)
+        self.w.items[9] = surfaces.Item("github:o/api#9", "https://github.com/o/api/issues/9",
+                                        [msg("desc", "maya", "x", "2026-10-01T00:00:00Z", kind="description")],
+                                        repository="o/api", number=9)
+        poll()
+        self.assertEqual(state.load().get("positions", {})["github:o/api"], "2026-10-19T00:00:00Z")
+
+    def test_a_failed_item_keeps_the_position(self) -> None:
+        from unittest import mock
+        with mock.patch.object(surfaces, "github_item", failed_item):
+            out = poll()
+        self.assertEqual(state.load().get("positions", {})["github:o/api"], "2026-10-19T00:00:00Z")
+        self.assertTrue(out["notices"])
+
+    def test_a_rate_limited_item_read_tells_the_person(self) -> None:
+        from unittest import mock
+        with mock.patch.object(surfaces, "github_item", limited_item):
+            out = poll()
+        self.assertEqual([n["kind"] for n in out["notices"]], ["rate-limit"])
+        self.assertEqual(state.load().get("positions", {})["github:o/api"], "2026-10-19T00:00:00Z")
+
+    def test_a_full_page_reads_the_next(self) -> None:
+        page = [{"issue_url": f"https://api.github.com/repos/o/api/issues/{n}",
+                 "updated_at": "2026-10-20T09:59:00Z"} for n in range(100)]
+        self.w.gh_answers["per_page=100&page=2"] = surfaces.GhAnswer(200, None, [])
+        self.w.gh_answers["issues/comments"] = surfaces.GhAnswer(200, None, page)
+        from unittest import mock
+        with mock.patch.object(surfaces, "github_item", failed_item):
+            poll()
+        self.assertTrue(any("page=2" in p for p, _ in self.w.gh_asked if "issues/comments" in p))
+
+    def test_a_failed_discord_read_keeps_the_position(self) -> None:
+        from unittest import mock
+        w = World(self)
+        w.lock()
+        store = state.load()
+        store["positions"] = {"discord:111": "2026-10-20T09:00:00Z"}
+        state.save(store)
+        with mock.patch.object(surfaces, "discord_read", discord_down), \
+                mock.patch.object(surfaces, "discord_threads", no_threads):
+            poll()
+        self.assertEqual(state.load().get("positions", {})["discord:111"], "2026-10-20T09:00:00Z")
+
+    def test_a_discord_message_in_the_polls_second_is_read_next_time(self) -> None:
+        from unittest import mock
+        w = World(self)
+        w.lock()
+        store = state.load()
+        store["positions"] = {"discord:111": "2026-10-20T10:00:00Z"}
+        state.save(store)
+        q = {"messageId": "12", "timestamp": "2026-10-20T10:00:00.500000+00:00", "author": "maya",
+             "authorId": "501", "bot": False, "content": "<@900> ship it?"}
+
+        def read(relay: str, cid: str, where: str | None = None) -> list[Any] | str:
+            return [surfaces._discord_msg(q, where or cid)] if cid == "111" else []  # pyright: ignore[reportPrivateUsage]
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_threads", no_threads):
+            out = poll()
+        self.assertIn("discord:12", [j["message"] for j in out["judge"]])
+
+    def test_a_threads_first_message_is_one_question(self) -> None:
+        # @scenario answer-service: A thread's first message is read through its placeholder
+        from unittest import mock
+        w = World(self)
+        w.lock()
+        q = {"messageId": "12", "timestamp": "2026-10-20T09:00:00.123000+00:00", "author": "maya",
+             "authorId": "501", "bot": False, "content": "<@900> ship it?", "threadId": "77"}
+
+        def read(relay: str, cid: str, where: str | None = None) -> list[Any] | str:
+            return [surfaces._discord_msg(q, where or cid)] if cid == "111" else []  # pyright: ignore[reportPrivateUsage]
+
+        def threads_of(relay: str, cid: str) -> list[str]:
+            return ["77"] if cid == "111" else []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_threads", threads_of):
+            out = poll()
+        self.assertEqual([j["message"] for j in out["judge"]], ["discord:12"])
+
+
+def failed_item(repository: str, number: int) -> surfaces.GhAnswer:
+    return surfaces.GhAnswer(502, None, None)
+
+
+def limited_item(repository: str, number: int) -> surfaces.GhAnswer:
+    return surfaces.GhAnswer(403, None, None, "2026-10-20T10:20:00Z")
+
+
+def discord_down(relay: str, cid: str, where: str | None = None) -> str:
+    return "timed out"
+
+
+def no_threads(relay: str, cid: str) -> list[str]:
+    return []
+
+
+class BranchStates(unittest.TestCase):
+    PATH = "questions/2026-10-01-should-retries-back-off-abcdef.md"
+
+    def answer(self, authority: str, by: str = "maya") -> branches.BranchFile:
+        name = self.PATH.rsplit("/", 1)[1]
+        text = (f'---\nrepository: "o/api"\nasked_from: "o/api"\nasked: "2026-10-02"\nanswered_by: "{by}"\n'
+                f'authority: "{authority}"\nrecorded_in: "docs/x.md"\nanswers: "{name}"\n---\n'
+                "## Question\nShould retries back off?\n## Answer\n> yes\n")
+        return branches.BranchFile("questions/2026-10-02-should-retries-back-off-bcdef0.md", text, "c2")
+
+    def test_an_answered_file_is_settled(self) -> None:
+        w = World(self, GH_ONLY)
+        w.lock()
+        w.branch_files["o/api"] = [branches.BranchFile(self.PATH, log_file("Should retries back off?\n@adam"), "c1")]
+        poll()
+        fid = f"file:o/api:{self.PATH}"
+        store = state.load()
+        state.questions(store)[fid]["status"] = "open"
+        store["judge"] = []
+        state.save(store)
+        w.branch_files["o/api"].append(self.answer("decision"))
+        poll()
+        self.assertEqual(w.rec(fid).get("status"), "answered")
+
+    def test_a_file_named_only_by_input_is_shown(self) -> None:
+        # @scenario answer-service: A log file named only by input answers is shown with the newest
+        # The log file is shown as a question, with its newest answer file beside it as input.
+        w = World(self, GH_ONLY)
+        w.lock()
+        w.branch_files["o/api"] = [branches.BranchFile(self.PATH, log_file("Should retries back off?\n@adam"), "c1"),
+                                   self.answer("input")]
+        out = poll()
+        self.assertEqual([j["message"] for j in out["judge"]], [f"file:o/api:{self.PATH}"])
+
+
+class Judging(unittest.TestCase):
+    def test_a_question_closed_while_judged_stays_closed(self) -> None:
+        from service import judge
+        w = World(self, GH_ONLY)
+        w.lock()
+        path = "questions/2026-10-01-should-retries-back-off-abcdef.md"
+        w.branch_files["o/api"] = [branches.BranchFile(path, log_file("Should retries back off?\n@adam"), "c1")]
+        poll()
+        fid = f"file:o/api:{path}"
+        judge.verdict(cast(Any, {"command": "verdict", "session_id": "s1", "message": fid, "turn": 1,
+                       "fields": {"question": "yes", "category": "none"}}))
+        judge.turn_end(cast(Any, {"command": "turn_end", "session_id": "s1", "message": fid, "turn": 1}))
+        w.branch_files["o/api"].append(branches.BranchFile(
+            "questions/2026-10-03-handled-cdef01.md",
+            f'---\nhandled: "2026-10-03"\ncloses: "{path.rsplit("/", 1)[1]}"\n---\n', "c3"))
+        poll()
+        judge.turn_end(cast(Any, {"command": "turn_end", "session_id": "s1", "message": fid, "turn": 2}))
+        self.assertEqual(w.rec(fid).get("status"), "closed")
+
+
+class CategoryReplies(unittest.TestCase):
+    def test_a_category_questions_replies_keep_no_text(self) -> None:
+        # @scenario answer-service: A question with a category leaves no readable record on disk
+        from service import judge
+        w = World(self, GH_ONLY)
+        w.lock()
+        qid = "github:o/api#7:11"
+        url = "https://github.com/o/api/issues/7#issuecomment-11"
+        desc = msg("desc", "maya", "Fix", "2026-09-20T09:00:00Z", kind="description")
+        q = msg("11", "api-bot[bot]", "@adam What is the db password?", "2026-10-20T09:00:00Z", bot=True)
+        w.items[7] = surfaces.Item("github:o/api#7", "https://github.com/o/api/issues/7", [desc, q],
+                                   repository="o/api", number=7)
+        w.gh_answers["issues/comments"] = surfaces.GhAnswer(200, None, [
+            {"issue_url": "https://api.github.com/repos/o/api/issues/7", "updated_at": "2026-10-20T09:00:00Z"}])
+        poll()
+        judge.verdict(cast(Any, {"command": "verdict", "session_id": "s1", "message": qid, "turn": 1,
+                       "fields": {"question": "yes", "category": "secret"}}))
+        judge.turn_end(cast(Any, {"command": "turn_end", "session_id": "s1", "message": qid, "turn": 1}))
+        judge.turn_end(cast(Any, {"command": "turn_end", "session_id": "s1", "message": qid, "turn": 2}))
+        ask = msg("12", "answers[bot]", f"User asks: which database?\n\nRe: {url}", "2026-10-20T09:03:00Z",
+                  bot=True, reply_to="11")
+        reply = msg("13", "api-bot[bot]", "the prod one, password swordfish", "2026-10-20T09:05:00Z",
+                    bot=True, reply_to="12")
+        w.items[7] = surfaces.Item("github:o/api#7", "https://github.com/o/api/issues/7", [desc, q, ask, reply],
+                                   repository="o/api", number=7)
+        w.gh_answers["issues/comments"] = surfaces.GhAnswer(200, None, [
+            {"issue_url": "https://api.github.com/repos/o/api/issues/7", "updated_at": "2026-10-20T09:05:00Z"}])
+        w.now = w.now.replace(minute=5)
+        poll()
+        self.assertNotIn("swordfish", (state.folder() / "state.json").read_text())
+
+
+class Found2(unittest.TestCase):
+    def test_a_named_file_leaves_its_thread_copy(self) -> None:
+        from qtext import Question, question_hash, question_text
+        w = World(self, GH_ONLY)
+        w.lock()
+        url = "https://github.com/o/api/issues/7#issuecomment-11"
+        w.question("github:o/api#7:11", url=url)
+        store = state.load()
+        digest = question_hash(question_text(Question(kind="post", question="Should retries back off?\n@adam")))
+        state.questions(store)["github:o/api#7:11"]["hashes"] = [digest]
+        state.save(store)
+        files = [branches.BranchFile(BranchStates.PATH, log_file("Should retries back off?\n@adam", url), "c1")]
+        w.branch_files["o/api"] = files
+        poll()
+        self.assertEqual(len(w.rec("github:o/api#7:11").get("files", [])), 1)
+        files.append(BranchStates().answer("decision"))
+        poll()
+        self.assertEqual(w.rec("github:o/api#7:11").get("files", []), [])
+
+    def test_a_failed_poll_returns_no_pending_answer(self) -> None:
+        w = World(self, GH_ONLY)
+        w.lock()
+        store = state.load()
+        store["positions"] = {"github:o/api": "2026-10-19T00:00:00Z"}
+        store["last_poll"] = {"github:o/api": "2026-10-19T00:00:00Z"}
+        state.save(store)
+        w.gh_answers["issues?state=all"] = surfaces.GhAnswer(502, None, None)
+        poll()
+        self.assertEqual(state.load().get("last_poll", {}).get("github:o/api"), "2026-10-19T00:00:00Z")
+
+
+class Found3(unittest.TestCase):
+    def test_the_persons_own_answer_file_keeps_the_copys_file(self) -> None:
+        from test_relay import FILE, URL, post, preview, ready
+        w = World(self, GH_ONLY)
+        ready(w, files=[{**FILE, "path": BranchStates.PATH}], concerns="o/api", settled=True)
+        post(preview(text="Yes, back off."))
+        w.branch_files["o/api"] = [branches.BranchFile(BranchStates.PATH,
+                                                       log_file("Should retries back off?\n@adam", URL), "c1"),
+                                   BranchStates().answer("decision", by="adam")]
+        poll()
+        self.assertEqual(len(w.rec().get("files", [])), 1)
+
+
+class StuckItems(unittest.TestCase):
+    def test_an_item_failing_three_polls_is_skipped_then_retried_hourly(self) -> None:
+        from unittest import mock
+        w = World(self, GH_ONLY)
+        w.lock()
+        store = state.load()
+        store["positions"] = {"github:o/api": "2026-10-19T00:00:00Z"}
+        state.save(store)
+        w.gh_answers["issues/comments"] = surfaces.GhAnswer(200, None, [
+            {"issue_url": "https://api.github.com/repos/o/api/issues/9", "updated_at": "2026-10-20T09:59:00Z"}])
+        texts: list[str] = []
+        with mock.patch.object(surfaces, "github_item", failed_item):
+            for _ in range(3):
+                texts += [n["text"] for n in poll()["notices"]]
+                if not any("every hour" in t for t in texts):
+                    self.assertEqual(state.load().get("positions", {})["github:o/api"], "2026-10-19T00:00:00Z")
+        self.assertEqual(state.load().get("positions", {})["github:o/api"], "2026-10-20T09:59:00Z")
+        self.assertTrue(any("o/api#9" in t and "every hour" in t for t in texts))
+        w.gh_answers["issues/comments"] = surfaces.GhAnswer(200, None, [])
+        asked: list[str] = []
+
+        def item(repository: str, number: int) -> surfaces.Item | surfaces.GhAnswer:
+            asked.append(f"{repository}#{number}")
+            return surfaces.Item("github:o/api#9", "https://github.com/o/api/issues/9",
+                                 [msg("desc", "maya", "x", "2026-10-01T00:00:00Z", kind="description"),
+                                  msg("11", "api-bot[bot]", "@adam Ship it?", "2026-10-20T09:00:00Z", bot=True)],
+                                 repository="o/api", number=9)
+        with mock.patch.object(surfaces, "github_item", item):
+            poll()
+            self.assertEqual(asked, [])
+            w.now += datetime.timedelta(hours=1)
+            out = poll()
+        self.assertEqual(asked, ["o/api#9", "o/web#9"])
+        self.assertIn("github:o/api#9:11", [j["message"] for j in out["judge"]])
+        self.assertEqual(state.load().get("stuck"), {})
+
+
+class Found4(unittest.TestCase):
+    def test_an_unreadable_thread_hides_no_channel_question(self) -> None:
+        from unittest import mock
+        w = World(self)
+        w.lock()
+        q = {"messageId": "12", "timestamp": "2026-10-20T09:00:00.123000+00:00", "author": "maya",
+             "authorId": "501", "bot": False, "content": "<@900> ship it?"}
+
+        def read(relay: str, cid: str, where: str | None = None) -> list[Any] | str:
+            if cid != "111":
+                return []
+            if where == "55":
+                return "403 Missing Access"
+            return [surfaces._discord_msg(q, cid)]  # pyright: ignore[reportPrivateUsage]
+
+        def threads_of(relay: str, cid: str) -> list[str]:
+            return ["55"] if cid == "111" else []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_threads", threads_of):
+            out = poll()
+        self.assertEqual([j["message"] for j in out["judge"]], ["discord:12"])
+
+    def stuck(self, w: World) -> None:
+        from unittest import mock
+        store = state.load()
+        store["positions"] = {"github:o/api": "2026-10-19T00:00:00Z"}
+        state.save(store)
+        w.gh_answers["issues/comments"] = surfaces.GhAnswer(200, None, [
+            {"issue_url": "https://api.github.com/repos/o/api/issues/9", "updated_at": "2026-10-20T09:59:00Z"}])
+        with mock.patch.object(surfaces, "github_item", failed_item):
+            for _ in range(3):
+                poll()
+
+    def test_a_stuck_item_that_is_gone_is_dropped(self) -> None:
+        from unittest import mock
+        w = World(self, GH_ONLY)
+        w.lock()
+        self.stuck(w)
+        w.gh_answers["issues/comments"] = surfaces.GhAnswer(200, None, [])
+        asked: list[str] = []
+
+        def gone(repository: str, number: int) -> surfaces.GhAnswer:
+            asked.append(f"{repository}#{number}")
+            return surfaces.GhAnswer(404, None, None)
+        with mock.patch.object(surfaces, "github_item", gone):
+            w.now += datetime.timedelta(hours=1)
+            for _ in range(3):
+                poll()
+                w.now += datetime.timedelta(minutes=1)
+        self.assertEqual(sorted(asked), ["o/api#9", "o/web#9"])
+        self.assertEqual(state.load().get("stuck"), {})
+
+    def test_a_pending_answer_on_a_stuck_item_stays_pending(self) -> None:
+        w = World(self, GH_ONLY)
+        w.lock()
+        qid = "github:o/api#9:11"
+        w.question(qid, status="pending",
+                   thread={"surface": "github", "channel": "o/api", "repository": "o/api", "number": 9, "message": "11"})
+        store = state.load()
+        store.setdefault("pending", {})[qid] = {"question": qid, "text": "yes", "why": "the thread could not be read",
+                                                "returns": "poll"}
+        state.save(store)
+        self.stuck(w)
+        self.assertEqual(w.rec(qid).get("status"), "pending")
+
+
+def _dm(mid: str, author: str, text: str, at: str, cid: str, thread: str | None = None) -> Any:
+    m: dict[str, Any] = {"messageId": mid, "timestamp": at, "author": author,
+                         "authorId": "501" if author == "maya" else author, "bot": False, "content": text}
+    if thread:
+        m["threadId"] = thread
+    return surfaces._discord_msg(m, cid)  # pyright: ignore[reportPrivateUsage]
+
+
+class Found5(unittest.TestCase):
+    def test_a_retried_item_survives_a_rate_limit_in_the_same_poll(self) -> None:
+        from unittest import mock
+        w = World(self, GH_ONLY)
+        w.lock()
+        store = state.load()
+        store["positions"] = {"github:o/api": "2026-10-20T09:00:00Z", "github:o/web": "2026-10-20T09:00:00Z"}
+        store["stuck"] = {"o/api#9": {"repository": "o/api", "number": 9, "failures": 3,
+                                      "retry_at": "2026-10-20T09:30:00Z"}}
+        state.save(store)
+        w.gh_answers["repos/o/api/issues/comments"] = surfaces.GhAnswer(200, None, [
+            {"issue_url": "https://api.github.com/repos/o/api/issues/10", "updated_at": "2026-10-20T09:59:00Z"}])
+
+        def item(repository: str, number: int) -> surfaces.Item | surfaces.GhAnswer:
+            if number == 9:
+                return surfaces.Item("github:o/api#9", "https://github.com/o/api/issues/9",
+                                     [msg("desc", "maya", "x", "2026-10-01T00:00:00Z", kind="description"),
+                                      msg("11", "api-bot[bot]", "@adam Ship it?", "2026-10-20T08:00:00Z", bot=True)],
+                                     repository="o/api", number=9)
+            return surfaces.GhAnswer(403, None, None, "2026-10-20T10:20:00Z")
+        with mock.patch.object(surfaces, "github_item", item):
+            poll()
+        self.assertIn("o/api#9", state.load().get("stuck", {}))
+
+    def test_an_unreadable_other_place_blocks_no_post(self) -> None:
+        from unittest import mock
+        from test_relay import post, preview
+        w = World(self)
+        w.lock()
+        w.question("discord:12", surface="discord", url="discord:111/12", re_url="discord:111/12",
+                   asked_at="2026-10-20T09:00:00.000000+00:00",
+                   thread={"surface": "discord", "channel": "111", "message": "12"},
+                   channel_key="discord:111", also_read=["55"])
+        q = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111")
+
+        def read(thread: state.Thread, relay_: str | None, key: str | None) -> list[Any] | str:
+            return "Unknown Channel" if thread.get("channel") == "55" else [q]
+        with mock.patch.object(surfaces, "read_thread", read):
+            self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "posted")
+        self.assertEqual(w.rec("discord:12").get("also_read"), [])
+
+    def test_only_discord_bots_gone_error_drops_a_place(self) -> None:
+        from unittest import mock
+        from test_relay import post, preview
+        w = World(self)
+        w.lock()
+        w.question("discord:12", surface="discord", url="discord:111/12", re_url="discord:111/12",
+                   asked_at="2026-10-20T09:00:00.000000+00:00",
+                   thread={"surface": "discord", "channel": "111", "message": "12"},
+                   channel_key="discord:111", also_read=["55"])
+        q = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111")
+
+        def read(thread: state.Thread, relay_: str | None, key: str | None) -> list[Any] | str:
+            return "404: message 404 not found upstream" if thread.get("channel") == "55" else [q]
+        with mock.patch.object(surfaces, "read_thread", read):
+            self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "failed")
+        self.assertEqual(w.rec("discord:12").get("also_read"), ["55"])
+
+    def test_a_thread_reply_holds_a_post_once(self) -> None:
+        from unittest import mock
+        from test_relay import post, preview
+        w = World(self)
+        w.lock()
+        q_ch = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")
+        q_th = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "55", thread="55")
+        r1 = _dm("13", "sam", "I think yes", "2026-10-20T09:01:00.000000+00:00", "55")
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any] | str:
+            return ([q_th, r1] if where == "55" else [q_ch]) if cid == "111" else []
+
+        def threads_of(relay_: str, cid: str) -> list[str]:
+            return ["55"] if cid == "111" else []
+
+        def rt(thread: state.Thread, relay_: str | None, key: str | None) -> list[Any] | str:
+            return [q_th, r1] if thread.get("channel") == "55" else [q_ch]
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_threads", threads_of), \
+                mock.patch.object(surfaces, "read_thread", rt):
+            poll()
+            store = state.load()
+            state.questions(store)["discord:12"]["status"] = "open"
+            store["judge"], store["screen"] = [], "discord:12"
+            state.save(store)
+            self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "held")
+            poll()
+            self.assertEqual([r["url"] for r in w.rec("discord:12").get("replies", [])], [r1["url"]])
+            store = state.load()
+            state.questions(store)["discord:12"]["status"] = "open"
+            store["screen"] = "discord:12"
+            state.save(store)
+            self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "posted")
+
+    def test_a_starter_first_read_in_its_thread_is_answered_in_its_thread(self) -> None:
+        from unittest import mock
+        w = World(self)
+        w.lock()
+        q_ch = _dm("12", "maya", "<@900> ship it?", "2026-10-19T09:00:00.000000+00:00", "111", thread="55")
+        q_th = _dm("12", "maya", "<@900> ship it?", "2026-10-19T09:00:00.000000+00:00", "55", thread="55")
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any] | str:
+            return ([q_th] if where == "55" else [q_ch]) if cid == "111" else []
+
+        def threads_of(relay_: str, cid: str) -> list[str]:
+            return ["55"] if cid == "111" else []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_threads", threads_of):
+            poll()
+        rec = state.questions(state.load())["discord:12"]
+        self.assertEqual((rec.get("thread", {}).get("channel"), rec.get("thread", {}).get("starter_channel"),
+                          rec.get("also_read")), ("55", "111", ["111"]))
+
+
+class DiscordThreads(unittest.TestCase):
+    Q = {"messageId": "77", "timestamp": "2026-10-20T09:00:00.123000+00:00", "author": "maya",
+         "authorId": "501", "bot": False, "content": "<@900> ship it?"}
+    ANSWER = {"messageId": "90", "timestamp": "2026-10-20T09:10:00.123000+00:00", "author": "dbot",
+              "authorId": "800", "bot": True, "content": "User says: yes\n\nRe: discord:111/77", "replyTo": "77"}
+    REPLY = {"messageId": "91", "timestamp": "2026-10-20T09:30:00.123000+00:00", "author": "bob",
+             "authorId": "502", "bot": False, "content": "let's discuss here"}
+
+    def run_polls(self, answered: bool) -> state.Store:
+        from unittest import mock
+        w = World(self)
+        self.w = w
+        w.lock()
+        store = state.load()
+        store.setdefault("relay_accounts", {})["discord"] = "800"
+        state.save(store)
+        threaded = {"on": False}
+        d = surfaces._discord_msg  # pyright: ignore[reportPrivateUsage]
+
+        def read(relay: str, cid: str, where: str | None = None) -> list[Any] | str:
+            if cid != "111":
+                return []
+            if where == "77":
+                return [d(dict(self.Q, threadId="77"), "77"), d(self.REPLY, "77")]
+            q = d(dict(self.Q, threadId="77") if threaded["on"] else self.Q, cid)
+            return [q, d(self.ANSWER, cid)] if answered else [q]
+
+        def threads_of(relay: str, cid: str) -> list[str]:
+            return ["77"] if cid == "111" and threaded["on"] else []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_threads", threads_of):
+            poll()
+            threaded["on"] = True
+            poll()
+        return state.load()
+
+    def test_a_question_first_read_in_both_places_is_answered_in_its_thread(self) -> None:
+        from unittest import mock
+        w = World(self)
+        w.lock()
+        d = surfaces._discord_msg  # pyright: ignore[reportPrivateUsage]
+
+        def read(relay: str, cid: str, where: str | None = None) -> list[Any] | str:
+            if cid != "111":
+                return []
+            return [d(dict(self.Q, threadId="77"), where or cid)]
+
+        def threads_of(relay: str, cid: str) -> list[str]:
+            return ["77"] if cid == "111" else []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_threads", threads_of):
+            poll()
+        rec = state.questions(state.load())["discord:77"]
+        self.assertEqual((rec.get("thread", {}).get("channel"), rec.get("url")), ("77", "discord:111/77"))
+
+    def test_replies_from_the_thread_attach_when_the_channel_copy_leads(self) -> None:
+        from service import threads as th
+        q_channel = msg("77", "maya", "<@900> ship it?", "2026-10-20T09:00:00Z", surface="discord")
+        q_thread = msg("77", "maya", "<@900> ship it?", "2026-10-20T09:00:00Z", surface="discord",
+                       url="discord:77/77")
+        reply = msg("92", "maya", "the blue one", "2026-10-20T09:40:00Z", surface="discord", url="discord:77/92")
+        f = th.Found("discord:77", th.asked(q_channel)[0], False, False, False, "me")
+        g = th.Found("discord:77", th.asked(q_thread)[0], False, False, False, "me", replies=[reply])
+        item = surfaces.Item("discord:111", "", [q_channel])
+        lead, _, place = sources._joined((f, item, "111"), (g, item, "77"))  # pyright: ignore[reportPrivateUsage]
+        self.assertEqual(([m["id"] for m in lead.replies], place, lead.asked.msg["url"]), (["92"], "111", q_channel["url"]))
+
+    def test_a_thread_started_later_is_the_same_question(self) -> None:
+        store = self.run_polls(answered=False)
+        qs = state.questions(store)
+        self.assertEqual(sorted(qs), ["discord:77"])
+        self.assertEqual((qs["discord:77"].get("thread", {}).get("channel"), qs["discord:77"].get("also_read")),
+                         ("77", ["111"]))
+
+    def test_a_reply_in_the_thread_holds_a_post_to_the_channel(self) -> None:
+        from test_relay import post, preview
+        self.run_polls(answered=False)
+        w2 = self.w
+        store = state.load()
+        store["screen"] = "discord:77"
+        state.save(store)
+        d = surfaces._discord_msg  # pyright: ignore[reportPrivateUsage]
+        w2.thread = [d(self.Q, "111")]
+        w2.threads_by_channel = {"77": [d(dict(self.Q, threadId="77"), "77"),
+                                        d(dict(self.REPLY, timestamp="2026-10-20T10:30:00.123000+00:00",
+                                               content="wait, not yet"), "77")]}
+        self.assertEqual(post(preview(qid="discord:77", text="Ship it."))["status"], "held")
+
+    def test_an_answered_question_stays_answered_when_a_thread_starts(self) -> None:
+        store = self.run_polls(answered=True)
+        self.assertEqual(state.questions(store)["discord:77"].get("status"), "answered")
+
+
+class StarterThreads(unittest.TestCase):
+    # Owner decision: once a Discord message has its own thread, the relay
+    # posts in the thread and reads replies there; the channel only when the
+    # relay cannot post in the thread.
+    def starter(self, w: World) -> None:
+        w.lock()
+        w.question("discord:12", surface="discord", url="discord:111/12", re_url="discord:111/12",
+                   asked_at="2026-10-20T09:00:00.000000+00:00",
+                   thread={"surface": "discord", "channel": "55", "starter_channel": "111", "message": "12"},
+                   channel_key="discord:111", also_read=["111"])
+        w.thread = [_dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")]
+
+    def test_a_refused_thread_post_goes_to_the_channel(self) -> None:
+        from test_relay import post, preview
+        w = World(self)
+        self.starter(w)
+        sent = [surfaces.Sent(False, why="Missing Access", refusal="permission"),
+                surfaces.Sent(True, "300", "discord:111/300", "2026-10-20T10:00:00Z")]
+
+        def posting(relay: str, thread: state.Thread, text: str) -> surfaces.Sent:
+            w.posts.append((relay, thread, text))
+            return sent.pop(0)
+        from unittest import mock
+        with mock.patch.object(surfaces, "post", posting):
+            self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "posted")
+        self.assertEqual([(t.get("channel"), t.get("message")) for _, t, _ in w.posts], [("55", "12"), ("111", "12")])
+        self.assertEqual(state.load().get("relay_posts", {})["discord:12"].get("channel"), "111")
+        self.assertNotIn("discord:111", state.load().get("checks", {}))
+
+    def test_an_archived_thread_sends_the_post_to_the_channel(self) -> None:
+        from unittest import mock
+        from test_relay import post, preview
+        w = World(self)
+        self.starter(w)
+        sent = [surfaces.Sent(False, why="Thread is archived", refusal="text"),
+                surfaces.Sent(True, "300", "discord:111/300", "2026-10-20T10:00:00Z")]
+
+        def posting(relay: str, thread: state.Thread, text: str) -> surfaces.Sent:
+            w.posts.append((relay, thread, text))
+            return sent.pop(0)
+        with mock.patch.object(surfaces, "post", posting):
+            self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "posted")
+        self.assertEqual([t.get("channel") for _, t, _ in w.posts], ["55", "111"])
+
+    def test_an_answer_in_the_thread_needs_no_fallback(self) -> None:
+        from test_relay import post, preview
+        w = World(self)
+        self.starter(w)
+        w.sent = surfaces.Sent(True, "300", "discord:55/300", "2026-10-20T10:00:00Z")
+        self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "posted")
+        self.assertEqual([t.get("channel") for _, t, _ in w.posts], ["55"])
+        self.assertEqual(state.load().get("relay_posts", {})["discord:12"].get("channel"), "55")
+
+    def test_a_post_in_a_starters_thread_replies_to_nothing(self) -> None:
+        from unittest import mock
+        calls: list[list[str]] = []
+
+        def skill_json(name: str, script: str, args: list[str], stdin: str | None = None) -> tuple[Any, str]:
+            calls.append(args)
+            return {"ok": True, "messageId": "300", "url": "u"}, ""
+        with mock.patch("service.host.skill_json", skill_json):
+            surfaces.post("dbot", {"surface": "discord", "channel": "55", "starter_channel": "111", "message": "12"}, "x")
+            surfaces.post("dbot", {"surface": "discord", "channel": "111", "message": "12"}, "x")
+        self.assertEqual(["--reply-to" in a for a in calls], [False, True])
+
+    def test_the_askers_answer_in_the_thread_attaches(self) -> None:
+        from unittest import mock
+        w = World(self)
+        w.lock()
+        store = state.load()
+        store.setdefault("relay_accounts", {})["discord"] = "800"
+        state.save(store)
+        d = surfaces._discord_msg  # pyright: ignore[reportPrivateUsage]
+        q_ch = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")
+        q_th = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "55", thread="55")
+        ask = d({"messageId": "20", "timestamp": "2026-10-20T09:05:00.000000+00:00", "author": "dbot",
+                 "authorId": "800", "bot": True, "content": "User asks: which branch?"}, "55")
+        # A reply to a relay post on Discord is a Discord reply to it.
+        answer = d({"messageId": "21", "timestamp": "2026-10-20T09:10:00.000000+00:00", "author": "maya",
+                    "authorId": "501", "bot": False, "content": "main", "replyTo": "20"}, "55")
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any] | str:
+            return ([q_th, ask, answer] if where == "55" else [q_ch]) if cid == "111" else []
+
+        def threads_of(relay_: str, cid: str) -> list[str]:
+            return ["55"] if cid == "111" else []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_threads", threads_of):
+            poll()
+        rec = w.rec("discord:12")
+        self.assertEqual([r["url"] for r in rec.get("replies", [])], [answer["url"]])
+        self.assertNotEqual(rec.get("status"), "waiting")
+
+
+class Found6(unittest.TestCase):
+    def starter(self, w: World, **extra: Any) -> None:
+        w.lock()
+        w.question("discord:12", surface="discord", url="discord:111/12", re_url="discord:111/12",
+                   asked_at="2026-10-20T09:00:00.000000+00:00",
+                   thread={"surface": "discord", "channel": "55", "starter_channel": "111", "message": "12"},
+                   channel_key="discord:111", also_read=["111"], **extra)
+
+    def test_a_passing_failure_to_read_a_starters_thread_posts_nothing(self) -> None:
+        from unittest import mock
+        from test_relay import post, preview
+        w = World(self)
+        self.starter(w)
+        q = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")
+
+        def read(thread: state.Thread, relay_: str | None, key: str | None) -> list[Any] | str:
+            return "rate limited by Discord; try again shortly" if thread.get("channel") == "55" else [q]
+        with mock.patch.object(surfaces, "read_thread", read):
+            self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "failed")
+        self.assertEqual(w.posts, [])
+
+    def test_an_edit_goes_where_its_post_is_after_a_thread_starts(self) -> None:
+        from unittest import mock
+        from test_relay import post, preview
+        w = World(self)
+        w.lock()
+        w.question("discord:12", surface="discord", url="discord:111/12", re_url="discord:111/12",
+                   asked_at="2026-10-20T09:00:00.000000+00:00",
+                   thread={"surface": "discord", "channel": "111", "message": "12"}, channel_key="discord:111")
+        w.sent = surfaces.Sent(True, "300", "discord:111/300", "2026-10-20T10:00:00Z")
+        q = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111")
+        w.thread = [q]
+        self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "posted")
+        d = surfaces._discord_msg  # pyright: ignore[reportPrivateUsage]
+        relay_msg = d({"messageId": "300", "timestamp": "2026-10-20T10:00:00.000000+00:00", "author": "dbot",
+                       "authorId": "800", "bot": True, "content": "User says: Yes\n\nRe: discord:111/12",
+                       "replyTo": "12"}, "111")
+        q_ch = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")
+        q_th = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "55", thread="55")
+        store = state.load()
+        store.setdefault("relay_accounts", {})["discord"] = "800"
+        state.save(store)
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any] | str:
+            return ([q_th] if where == "55" else [q_ch, relay_msg]) if cid == "111" else []
+
+        def threads_of(relay_: str, cid: str) -> list[str]:
+            return ["55"] if cid == "111" else []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_threads", threads_of):
+            poll()
+        edits: list[tuple[str | None, str]] = []
+
+        def editing(relay_: str, thread: state.Thread, post_id: str, text: str) -> surfaces.Sent:
+            edits.append((thread.get("channel"), post_id))
+            return surfaces.Sent(True, post_id, None)
+        w.thread = [q_ch, relay_msg]
+        store = state.load()
+        store["screen"] = "discord:12"
+        state.save(store)
+        with mock.patch.object(surfaces, "edit", editing):
+            post(preview("edit", qid="discord:12", text="No"))
+        self.assertEqual(edits, [("111", "300")])
+
+    def test_a_stuck_thread_off_the_channels_page_is_still_retried(self) -> None:
+        from unittest import mock
+        w = World(self)
+        self.starter(w, status="pending")
+        store = state.load()
+        store.setdefault("pending", {})["discord:12"] = cast(Any, {"question": "discord:12", "text": "Yes", "why": "x",
+                                                                   "returns": "poll"})
+        store["stuck"] = {"discord:111/55": {"repository": "discord:111", "number": 55, "failures": 3,
+                                             "retry_at": state.iso(w.now - datetime.timedelta(hours=2))}}
+        state.save(store)
+        q = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111")
+        q_th = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "55", thread="55")
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any] | str:
+            return ([q_th] if where == "55" else [q]) if cid == "111" else []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_threads", no_threads):
+            poll()
+        s = state.load()
+        self.assertNotIn("discord:111/55", s.get("stuck", {}))
+        self.assertEqual(s.get("pending", {})["discord:12"]["returns"], "never")
+
+    def test_a_poll_crossing_a_minute_returns_pending_answers(self) -> None:
+        from unittest import mock
+        w = World(self)
+        self.starter(w, status="pending")
+        store = state.load()
+        store.setdefault("pending", {})["discord:12"] = cast(Any, {"question": "discord:12", "text": "Yes", "why": "x",
+                                                                   "returns": "poll"})
+        state.save(store)
+        w.now = w.now.replace(second=59, microsecond=500000)
+        q = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")
+
+        def threads_of(relay_: str, cid: str) -> list[str]:
+            w.now += datetime.timedelta(seconds=2)
+            return ["55"] if cid == "111" else []
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any] | str:
+            return [q] if cid == "111" else []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_threads", threads_of):
+            poll()
+        self.assertEqual(state.load().get("pending", {})["discord:12"]["returns"], "never")
+
+    def test_a_waiting_starters_thread_is_read_off_the_channels_page(self) -> None:
+        from unittest import mock
+        w = World(self)
+        self.starter(w, status="waiting", asker_id="501")
+        store = state.load()
+        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store["discord_posts"] = {"20": {"question": "discord:12", "prefix": "User asks: ",
+                                         "at": "2026-10-20T09:05:00.000000+00:00", "place": "55",
+                                         "url": "discord:55/20", "text": "User asks: which branch?"}}
+        state.save(store)
+        d = surfaces._discord_msg  # pyright: ignore[reportPrivateUsage]
+        q_th = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "55", thread="55")
+        ask = d({"messageId": "20", "timestamp": "2026-10-20T09:05:00.000000+00:00", "author": "dbot",
+                 "authorId": "800", "bot": True, "content": "User asks: which branch?"}, "55")
+        answer = d({"messageId": "21", "timestamp": "2026-10-20T09:10:00.000000+00:00", "author": "maya",
+                    "authorId": "501", "bot": False, "content": "main", "replyTo": "20"}, "55")
+        read_places: list[str | None] = []
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any] | str:
+            read_places.append(where)
+            return ([q_th, ask, answer] if where == "55" else []) if cid == "111" else []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_threads", no_threads):
+            poll()
+        self.assertIn("55", read_places)
+        self.assertEqual([r["url"] for r in w.rec("discord:12").get("replies", [])], [answer["url"]])
+
+
+class Found7(unittest.TestCase):
+    def pending_starter(self, w: World) -> None:
+        w.lock()
+        w.question("discord:12", surface="discord", url="discord:111/12", re_url="discord:111/12",
+                   asked_at="2026-10-20T09:00:00.000000+00:00", status="pending",
+                   thread={"surface": "discord", "channel": "55", "starter_channel": "111", "message": "12"},
+                   channel_key="discord:111", also_read=["111"])
+        store = state.load()
+        store.setdefault("pending", {})["discord:12"] = cast(Any, {"question": "discord:12", "text": "Yes", "why": "x",
+                                                                   "returns": "poll"})
+        state.save(store)
+
+    def polled(self, w: World, error: str, thread: str | None) -> state.Store:
+        from unittest import mock
+        q = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread=thread)
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any] | str:
+            return (error if where == "55" else [q]) if cid == "111" else []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_threads", no_threads):
+            poll()
+        return state.load()
+
+    def test_a_deleted_home_thread_moves_the_question_to_its_channel(self) -> None:
+        w = World(self)
+        self.pending_starter(w)
+        s = self.polled(w, "thread 55 not found", None)
+        rec = state.questions(s)["discord:12"]
+        self.assertEqual((rec.get("thread", {}).get("channel"), rec.get("thread", {}).get("starter_channel")),
+                         ("111", None))
+        self.assertEqual((s.get("stuck", {}), s.get("pending", {})["discord:12"]["returns"]), ({}, "never"))
+
+    def test_a_thread_without_access_is_stuck_and_holds_no_starters_answer(self) -> None:
+        # Owner decision: a thread without access counts as stuck, like one whose
+        # reads keep failing; a message's own stuck thread does not hold its
+        # pending answer back.
+        w = World(self)
+        self.pending_starter(w)
+        for _ in range(2):
+            s = self.polled(w, "Missing Access", "55")
+            self.assertNotIn("discord:111", s.get("last_poll", {}))
+        s = self.polled(w, "Missing Access", "55")
+        self.assertIn("discord:111", s.get("last_poll", {}))
+        self.assertIsNotNone(s.get("stuck", {})["discord:111/55"]["retry_at"])
+        self.assertEqual(s.get("pending", {})["discord:12"]["returns"], "never")
+
+    def test_an_archived_thread_falls_back_on_discords_own_words(self) -> None:
+        from unittest import mock
+        from test_relay import post, preview
+        w = World(self)
+        w.lock()
+        w.question("discord:12", surface="discord", url="discord:111/12", re_url="discord:111/12",
+                   asked_at="2026-10-20T09:00:00.000000+00:00",
+                   thread={"surface": "discord", "channel": "55", "starter_channel": "111", "message": "12"},
+                   channel_key="discord:111", also_read=["111"])
+        w.thread = [_dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")]
+        sent = [surfaces.Sent(False, why="Operation cannot be performed on an archived thread", refusal="text"),
+                surfaces.Sent(True, "300", "discord:111/300", "2026-10-20T10:00:00Z")]
+
+        def posting(relay: str, thread: state.Thread, text: str) -> surfaces.Sent:
+            w.posts.append((relay, thread, text))
+            return sent.pop(0)
+        with mock.patch.object(surfaces, "post", posting):
+            self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "posted")
+        self.assertEqual([t.get("channel") for _, t, _ in w.posts], ["55", "111"])
+
+
+class PartialReads(unittest.TestCase):
+    # Owner decision: a question keeps its last known state whenever any of
+    # its places was not read; a question asked in a thread since deleted
+    # leaves the queue with a notice, and nothing is posted.
+    def answered_starter(self, w: World) -> None:
+        w.lock()
+        w.question("discord:12", surface="discord", url="discord:111/12", re_url="discord:111/12",
+                   asked_at="2026-10-20T09:00:00.000000+00:00", status="answered",
+                   thread={"surface": "discord", "channel": "55", "starter_channel": "111", "message": "12"},
+                   channel_key="discord:111", also_read=["111"])
+
+    def poll_with(self, error: str | None, listed: list[str], channel_msgs: list[Any],
+                  thread_msgs: list[Any] | None = None) -> dict[str, Any]:
+        from unittest import mock
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any] | str:
+            if cid != "111":
+                return []
+            if where is None:
+                return channel_msgs
+            return error if error is not None else (thread_msgs or [])
+
+        def threads_of(relay_: str, cid: str) -> list[str]:
+            return listed if cid == "111" else []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_threads", threads_of):
+            return poll()
+
+    def test_an_answered_starter_stays_answered_when_its_thread_fails(self) -> None:
+        w = World(self)
+        self.answered_starter(w)
+        q = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")
+        self.poll_with("Missing Access", ["55"], [q])
+        self.assertEqual(w.rec("discord:12").get("status"), "answered")
+
+    def test_an_answered_starter_stays_answered_when_its_thread_is_not_read(self) -> None:
+        w = World(self)
+        self.answered_starter(w)
+        q = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")
+        self.poll_with(None, [], [q])
+        self.assertEqual(w.rec("discord:12").get("status"), "answered")
+
+    def test_a_stuck_answered_starter_stays_answered(self) -> None:
+        w = World(self)
+        self.answered_starter(w)
+        q = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")
+        for _ in range(4):
+            self.poll_with("Missing Access", ["55"], [q])
+        self.assertEqual(w.rec("discord:12").get("status"), "answered")
+
+    def test_a_thread_without_access_is_told_after_three_polls(self) -> None:
+        w = World(self)
+        w.lock()
+        w.question("discord:30", surface="discord", url="discord:55/30", re_url="discord:55/30",
+                   asked_at="2026-10-20T09:00:00.000000+00:00", status="open",
+                   thread={"surface": "discord", "channel": "55", "message": "30"}, channel_key="discord:111")
+        outs = [self.poll_with("Missing Access", ["55"], []) for _ in range(3)]
+        self.assertTrue(any("3 polls in a row" in n["text"] for n in outs[2].get("notices", [])))
+
+    def test_a_question_in_a_deleted_thread_leaves_the_queue(self) -> None:
+        w = World(self)
+        w.lock()
+        w.question("discord:30", surface="discord", url="discord:55/30", re_url="discord:55/30",
+                   asked_at="2026-10-20T09:00:00.000000+00:00", status="pending",
+                   thread={"surface": "discord", "channel": "55", "message": "30"}, channel_key="discord:111")
+        store = state.load()
+        store.setdefault("pending", {})["discord:30"] = cast(Any, {"question": "discord:30", "text": "Yes", "why": "x",
+                                                                   "returns": "poll"})
+        state.save(store)
+        out = self.poll_with("thread 55 not found", ["55"], [])
+        s = state.load()
+        self.assertEqual(state.questions(s)["discord:30"].get("status"), "closed")
+        self.assertNotIn("discord:30", s.get("pending", {}))
+        self.assertTrue(any("thread was deleted" in n["text"] for n in out.get("notices", [])))
+        self.assertEqual(w.posts, [])
+
+    def test_a_new_starter_whose_thread_is_gone_is_homed_in_the_channel(self) -> None:
+        w = World(self)
+        w.lock()
+        q = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")
+        self.poll_with("thread 55 not found", ["55"], [q])
+        t = w.rec("discord:12").get("thread", {})
+        self.assertEqual((t.get("channel"), t.get("starter_channel")), ("111", None))
+
+
+class MutationGaps(unittest.TestCase):
+    def test_a_reply_only_in_the_channel_holds_a_starters_post(self) -> None:
+        from test_relay import post, preview
+        w = World(self)
+        w.lock()
+        w.question("discord:12", surface="discord", url="discord:111/12", re_url="discord:111/12",
+                   asked_at="2026-10-20T09:00:00.000000+00:00",
+                   thread={"surface": "discord", "channel": "55", "starter_channel": "111", "message": "12"},
+                   channel_key="discord:111", also_read=["111"])
+        q = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")
+        d = surfaces._discord_msg  # pyright: ignore[reportPrivateUsage]
+        reply = d({"messageId": "13", "timestamp": "2026-10-20T09:01:00.000000+00:00", "author": "sam",
+                   "authorId": "sam", "bot": False, "content": "wait, it breaks v2", "replyTo": "12"}, "111")
+        w.threads_by_channel = {"55": [q], "111": [q, reply]}
+        self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "held")
+
+    def stuck_channel(self, w: World, retry_at: str, extra: dict[str, Any] | None = None) -> list[str | None]:
+        from unittest import mock
+        w.lock()
+        w.question("discord:12", surface="discord", url="discord:111/12", re_url="discord:111/12",
+                   asked_at="2026-10-20T09:00:00.000000+00:00", status="open",
+                   thread={"surface": "discord", "channel": "111", "message": "12"}, channel_key="discord:111")
+        store = state.load()
+        store["stuck"] = {"discord:111/55": {"repository": "discord:111", "number": 55, "failures": 3,
+                                             "retry_at": retry_at}, **(extra or {})}
+        state.save(store)
+        reads: list[str | None] = []
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any] | str:
+            if cid == "111":
+                reads.append(where)
+            return []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_threads", no_threads):
+            poll()
+        return reads
+
+    def test_a_stuck_thread_due_exactly_now_is_retried(self) -> None:
+        w = World(self)
+        self.assertIn("55", self.stuck_channel(w, state.iso(w.now)))
+
+    def test_only_this_channels_due_threads_are_read(self) -> None:
+        w = World(self)
+        reads = self.stuck_channel(w, state.iso(w.now + datetime.timedelta(hours=1)), {
+            "o/zzz#7": {"repository": "o/zzz", "number": 7, "failures": 3, "retry_at": state.iso(w.now)},
+            "discord:111/66": {"repository": "discord:111", "number": 66, "failures": 1, "retry_at": None}})
+        self.assertEqual(reads, [None])
+
+    def test_the_channel_is_never_read_as_its_own_thread(self) -> None:
+        from unittest import mock
+        w = World(self)
+        w.lock()
+        w.question("discord:12", surface="discord", url="discord:111/12", re_url="discord:111/12",
+                   asked_at="2026-10-20T09:00:00.000000+00:00", status="open",
+                   thread={"surface": "discord", "channel": "55", "starter_channel": "111", "message": "12"},
+                   channel_key="discord:111", also_read=["111", ""])
+        reads: list[str | None] = []
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any] | str:
+            if cid == "111":
+                reads.append(where)
+            return []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_threads", no_threads):
+            poll()
+        self.assertEqual(reads, [None, "55"])
+
+    def test_a_new_starter_whose_thread_fails_is_recorded_from_the_channel(self) -> None:
+        # Owner decision: the record is the truth, so a question is recorded
+        # from the copy read; its thread's messages come when it is read.
+        from unittest import mock
+        w = World(self)
+        w.lock()
+        q = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any] | str:
+            return ("cannot reach Discord: timed out" if where == "55" else [q]) if cid == "111" else []
+
+        def threads_of(relay_: str, cid: str) -> list[str]:
+            return ["55"] if cid == "111" else []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_threads", threads_of):
+            poll()
+        t = w.rec("discord:12").get("thread", {})
+        self.assertEqual((t.get("channel"), t.get("starter_channel")), ("55", "111"))
+
+
+class Found8(unittest.TestCase):
+    def test_a_relay_post_in_a_messages_own_thread_answers_it(self) -> None:
+        # The relay posts in a message's own thread with no Re line and no
+        # reply, so the post names the thread's starter by where it is.
+        from unittest import mock
+        w = World(self)
+        w.lock()
+        w.question("discord:12", surface="discord", url="discord:111/12", re_url="discord:111/12",
+                   asked_at="2026-10-20T09:00:00.000000+00:00", status="answered",
+                   thread={"surface": "discord", "channel": "55", "starter_channel": "111", "message": "12"},
+                   channel_key="discord:111", also_read=["111"])
+        store = state.load()
+        store.setdefault("relay_accounts", {})["discord"] = "800"
+        state.save(store)
+        q_ch = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")
+        q_th = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "55", thread="55")
+        d = surfaces._discord_msg  # pyright: ignore[reportPrivateUsage]
+        answer = d({"messageId": "300", "timestamp": "2026-10-20T10:00:00.000000+00:00", "author": "dbot",
+                    "authorId": "800", "bot": True, "content": "User says: Yes"}, "55")
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any] | str:
+            return ([q_th, answer] if where == "55" else [q_ch]) if cid == "111" else []
+
+        def threads_of(relay_: str, cid: str) -> list[str]:
+            return ["55"] if cid == "111" else []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_threads", threads_of):
+            poll()
+        self.assertEqual(w.rec("discord:12").get("status"), "answered")
+
+    def test_a_post_in_a_long_thread_still_answers_its_starter(self) -> None:
+        # A thread read holds only its latest messages, so the starter's own
+        # copy can be gone from it while its relay post is still there.
+        from unittest import mock
+        w = World(self)
+        w.lock()
+        w.question("discord:12", surface="discord", url="discord:111/12", re_url="discord:111/12",
+                   asked_at="2026-10-20T09:00:00.000000+00:00", status="answered",
+                   thread={"surface": "discord", "channel": "55", "starter_channel": "111", "message": "12"},
+                   channel_key="discord:111", also_read=["111"])
+        store = state.load()
+        store.setdefault("relay_accounts", {})["discord"] = "800"
+        state.save(store)
+        q_ch = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")
+        d = surfaces._discord_msg  # pyright: ignore[reportPrivateUsage]
+        answer = d({"messageId": "300", "timestamp": "2026-10-20T10:00:00.000000+00:00", "author": "dbot",
+                    "authorId": "800", "bot": True, "content": "User says: Yes"}, "55")
+        chatter = [_dm(str(400 + i), "sam", "ok", f"2026-10-20T10:0{i + 1}:00.000000+00:00", "55") for i in range(3)]
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any] | str:
+            return ([answer, *chatter] if where == "55" else [q_ch]) if cid == "111" else []
+
+        def threads_of(relay_: str, cid: str) -> list[str]:
+            return ["55"] if cid == "111" else []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_threads", threads_of):
+            poll()
+        self.assertEqual(w.rec("discord:12").get("status"), "answered")
+
+
+class RecordModel(unittest.TestCase):
+    # Owner decision: for Discord the stored record is the truth. A poll adds
+    # only messages newer than the last one seen in each place; the service
+    # records its own relay posts when it makes them.
+    def starter(self, w: World, **extra: Any) -> None:
+        w.lock()
+        w.question("discord:12", surface="discord", url="discord:111/12", re_url="discord:111/12",
+                   asked_by="maya", asked_at="2026-10-20T09:00:00.000000+00:00",
+                   thread={"surface": "discord", "channel": "55", "starter_channel": "111", "message": "12"},
+                   channel_key="discord:111", also_read=["111"], **extra)
+        store = state.load()
+        store.setdefault("relay_accounts", {})["discord"] = "800"
+        state.save(store)
+
+    def polls(self, channel: list[Any], thread: list[Any], page: list[Any] | None = None) -> list[str]:
+        from unittest import mock
+        befores: list[str] = []
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any] | str:
+            return (thread if where == "55" else channel) if cid == "111" else []
+
+        def older(relay_: str, cid: str, where: str | None, before: str) -> list[Any] | str:
+            befores.append(before)
+            return page or []
+
+        def threads_of(relay_: str, cid: str) -> list[str]:
+            return ["55"] if cid == "111" else []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_page", older), \
+                mock.patch.object(surfaces, "discord_threads", threads_of):
+            poll()
+        return befores
+
+    def test_a_message_already_read_changes_nothing(self) -> None:
+        w = World(self)
+        w.lock()
+        q = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111")
+        self.polls([q], [])
+        self.assertEqual(state.load().get("discord_seen", {}).get("111"), "12")
+        store = state.load()
+        state.settle(store, "discord:12", "closed")
+        state.save(store)
+        self.polls([q], [])
+        self.assertEqual(w.rec("discord:12").get("status"), "closed")
+
+    def test_a_long_gap_is_read_back_to_the_last_message_seen(self) -> None:
+        w = World(self)
+        w.lock()
+        store = state.load()
+        store["discord_seen"] = {"111": "100"}
+        state.save(store)
+        latest = [_dm(str(200 + i), "sam", "ok", f"2026-10-20T10:{i // 60:02d}:{i % 60:02d}.000000+00:00", "111")
+                  for i in range(100)]
+        q = _dm("150", "maya", "<@900> ship it?", "2026-10-20T09:30:00.000000+00:00", "111")
+        old = _dm("90", "maya", "<@900> old one?", "2026-10-20T09:00:00.000000+00:00", "111")
+        befores = self.polls(latest, [], [old, q])
+        self.assertEqual(befores, ["200"])
+        self.assertIn("discord:150", state.questions(state.load()))
+        self.assertNotIn("discord:90", state.questions(state.load()))
+
+    def test_another_machines_post_is_recorded_and_edited_where_it_is(self) -> None:
+        w = World(self)
+        self.starter(w, status="open")
+        d = surfaces._discord_msg  # pyright: ignore[reportPrivateUsage]
+        answer = d({"messageId": "300", "timestamp": "2026-10-20T10:00:00.000000+00:00", "author": "dbot",
+                    "authorId": "800", "bot": True, "content": "User says: Yes"}, "55")
+        self.polls([], [answer])
+        store = state.load()
+        self.assertEqual(state.questions(store)["discord:12"].get("status"), "answered")
+        self.assertEqual(store.get("discord_posts", {})["300"]["place"], "55")
+        from service import relay
+        found = relay.find_post(store, state.questions(store)["discord:12"], config.load())
+        self.assertEqual((found or {}).get("channel"), "55")
+
+    def test_this_machines_post_is_recorded_when_made(self) -> None:
+        from test_relay import post, preview
+        w = World(self)
+        self.starter(w, status="open")
+        w.sent = surfaces.Sent(True, "300", "discord:55/300", "2026-10-20T10:00:00Z")
+        self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "posted")
+        kept = state.load().get("discord_posts", {})["300"]
+        self.assertEqual((kept["question"], kept["prefix"], kept["place"]), ("discord:12", "User says: ", "55"))
+
+    def test_a_plain_reply_a_poll_read_holds_the_next_post(self) -> None:
+        from test_relay import post, preview
+        w = World(self)
+        self.starter(w, status="open")
+        reply = _dm("13", "sam", "wait, it breaks v2", "2026-10-20T09:01:00.000000+00:00", "55")
+        self.polls([], [reply])
+        store = state.load()
+        store["screen"] = "discord:12"
+        state.save(store)
+        self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "held")
+        self.assertEqual([r["url"] for r in w.rec("discord:12").get("replies", [])], [reply["url"]])
+
+    def after_automatic(self, other_at: str) -> bool:
+        from service import relay
+        w = World(self)
+        self.starter(w, status="answered",
+                     answered_at="2026-10-20T09:20:00.000000+00:00",
+                     replies=[{"author": "maya", "text": "main", "at": "2026-10-20T09:20:00.000000+00:00",
+                               "url": "discord:55/21"}])
+        store = state.load()
+        store["discord_posts"] = {
+            "290": {"question": "discord:12", "prefix": "User says: ", "at": other_at, "place": "55",
+                    "url": "discord:55/290", "text": "User says: Yes"},
+            "300": {"question": "discord:12", "prefix": "Recorded answer: ", "at": "2026-10-20T10:00:00Z",
+                    "place": "55", "url": "discord:55/300", "text": "Recorded answer: yes"}}
+        rec = state.questions(store)["discord:12"]
+        deleted = relay._after_automatic(store, rec, config.load(),  # pyright: ignore[reportPrivateUsage]
+                                         surfaces.Sent(True, "300", "discord:55/300", "2026-10-20T10:00:00Z"),
+                                         rec.get("thread", {}))
+        return deleted
+
+    def test_a_post_older_than_the_askers_last_answer_deletes_nothing(self) -> None:
+        self.assertFalse(self.after_automatic("2026-10-20T09:10:00.000000+00:00"))
+
+    def test_a_post_after_the_askers_last_answer_deletes_the_automatic_post(self) -> None:
+        self.assertTrue(self.after_automatic("2026-10-20T09:30:00.000000+00:00"))
+
+
+class Found9(unittest.TestCase):
+    def patched(self, read: Any, threads_of: Any = no_threads, page: Any = None) -> list[Any]:
+        from unittest import mock
+
+        def no_page(relay_: str, cid: str, where: str | None, before: str) -> list[Any]:
+            return []
+        ps = [mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_threads", threads_of),
+              mock.patch.object(surfaces, "discord_page", page or no_page)]
+        for p in ps:
+            p.start()
+            self.addCleanup(p.stop)
+        return ps
+
+    def channel_question(self, w: World, **extra: Any) -> None:
+        w.lock()
+        w.question("discord:12", surface="discord", url="discord:111/12", re_url="discord:111/12",
+                   asked_by="maya", asked_at="2026-10-20T09:00:00.000000+00:00",
+                   thread={"surface": "discord", "channel": "111", "message": "12"},
+                   channel_key="discord:111", **extra)
+        store = state.load()
+        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store["discord_seen"] = {"111": "12"}
+        state.save(store)
+
+    def other_post(self, prefix: str) -> Any:
+        return surfaces._discord_msg(  # pyright: ignore[reportPrivateUsage]
+            {"messageId": "300", "timestamp": "2026-10-20T10:00:00.000000+00:00", "author": "dbot",
+             "authorId": "800", "bot": True, "content": f"{prefix}yes\n\nRe: discord:111/12", "replyTo": "12"}, "111")
+
+    def test_a_quiet_channel_is_read_from_fourteen_days_back_only(self) -> None:
+        w = World(self)
+        w.lock()
+        old = _dm("12", "maya", "<@900> ancient?", "2026-06-01T09:00:00.000000+00:00", "111")
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any]:
+            return [old] if cid == "111" else []
+        self.patched(read)
+        poll()
+        poll()
+        self.assertNotIn("discord:12", state.questions(state.load()))
+
+    def test_another_machines_recorded_answer_settles_the_question(self) -> None:
+        w = World(self)
+        self.channel_question(w, status="open")
+        post_msg = self.other_post("Recorded answer: ")
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any]:
+            return [post_msg] if cid == "111" else []
+        self.patched(read)
+        poll()
+        self.assertEqual(w.rec("discord:12").get("status"), "answered")
+
+    def test_a_recorded_answer_since_the_poll_stops_the_post(self) -> None:
+        from test_relay import post, preview
+        w = World(self)
+        self.channel_question(w, status="open")
+        w.thread = [_dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111"),
+                    self.other_post("Recorded answer: ")]
+        self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "held")
+        self.assertEqual(w.posts, [])
+
+    def test_a_question_answered_elsewhere_while_judged_is_answered(self) -> None:
+        w = World(self)
+        self.channel_question(w, status="judging")
+        store = state.load()
+        store["judge"] = [{"message": "discord:12", "turn": 1}]
+        state.save(store)
+        answer = self.other_post("User says: ")
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any]:
+            return [answer] if cid == "111" else []
+        self.patched(read)
+        poll()
+        # Its judging turn runs on; the answer is taken when judging ends.
+        store = state.load()
+        self.assertEqual(store.get("judge", []), [{"message": "discord:12", "turn": 1}])
+        from service import judge
+        rec = state.questions(store)["discord:12"]
+        self.assertEqual(judge._decide(store, config.load(), rec), [])  # pyright: ignore[reportPrivateUsage]
+        self.assertEqual(rec.get("status"), "answered")
+
+    def test_a_recorded_answer_stops_a_returned_pending_answer(self) -> None:
+        from test_relay import post, preview
+        w = World(self)
+        self.channel_question(w, status="open")
+        store = state.load()
+        store["discord_posts"] = {"300": {"question": "discord:12", "prefix": "User says: ",
+                                          "at": "2026-10-20T10:00:00.000000+00:00", "place": "111",
+                                          "url": "discord:111/300", "text": "User says: yes"}}
+        store["discord_seen"] = {"111": "300"}
+        state.save(store)
+        self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "held")
+        self.assertEqual(w.posts, [])
+
+    def test_a_messages_own_stuck_thread_holds_no_post_back(self) -> None:
+        from test_relay import post, preview
+        w = World(self)
+        w.lock()
+        w.question("discord:12", surface="discord", url="discord:111/12", re_url="discord:111/12",
+                   asked_by="maya", asked_at="2026-10-20T09:00:00.000000+00:00",
+                   thread={"surface": "discord", "channel": "55", "starter_channel": "111", "message": "12"},
+                   channel_key="discord:111", also_read=["111"])
+        store = state.load()
+        store["stuck"] = {"discord:111/55": {"repository": "discord:111", "number": 55, "failures": 3,
+                                             "retry_at": state.iso(w.now + datetime.timedelta(minutes=30))}}
+        state.save(store)
+        w.threads_by_channel = {"55": cast(Any, "cannot reach Discord: timed out"),
+                                "111": [_dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00",
+                                            "111", thread="55")]}
+        w.sent = surfaces.Sent(True, "301", "discord:111/301", "2026-10-20T10:01:00Z")
+        self.assertNotEqual(post(preview(qid="discord:12", text="Yes"))["status"], "failed")
+
+    def test_a_gap_too_long_to_read_is_told(self) -> None:
+        w = World(self)
+        w.lock()
+        store = state.load()
+        store["discord_seen"] = {"111": "100"}
+        state.save(store)
+
+        def page_of(top: int) -> list[Any]:
+            return [_dm(str(top - 99 + i), "sam", "ok", "2026-10-20T09:30:00.000000+00:00", "111") for i in range(100)]
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any]:
+            return page_of(2499) if cid == "111" else []
+
+        def older(relay_: str, cid: str, where: str | None, before: str) -> list[Any]:
+            return page_of(int(before) - 1) if int(before) - 1 > 100 else []
+        self.patched(read, page=older)
+        out = poll()
+        self.assertTrue(any("111" in n["text"] and "not read" in n["text"] for n in out.get("notices", [])))
+
+    def test_a_new_thread_is_read_from_fourteen_days_back_only(self) -> None:
+        w = World(self)
+        w.lock()
+        starter = _dm("500", "sam", "see thread", "2026-10-19T09:00:00.000000+00:00", "111", thread="55")
+        old = _dm("60", "maya", "<@900> from June?", "2026-06-01T09:00:00.000000+00:00", "55")
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any]:
+            return ([old] if where == "55" else [starter]) if cid == "111" else []
+
+        def threads_of(relay_: str, cid: str) -> list[str]:
+            return ["55"] if cid == "111" else []
+        self.patched(read, threads_of)
+        poll()
+        self.assertNotIn("discord:60", state.questions(state.load()))
+
+
+class RelayGaps(unittest.TestCase):
+    def channel_question(self, w: World, **extra: Any) -> None:
+        w.lock()
+        w.question("discord:12", surface="discord", url="discord:111/12", re_url="discord:111/12",
+                   asked_by="maya", asked_at="2026-10-20T09:00:00.000000+00:00",
+                   thread={"surface": "discord", "channel": "111", "message": "12"},
+                   channel_key="discord:111", **extra)
+        store = state.load()
+        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store["discord_seen"] = {"111": "12"}
+        state.save(store)
+
+    def relay_msg(self, mid: str, at: str, prefix: str = "User says: ") -> Any:
+        return surfaces._discord_msg(  # pyright: ignore[reportPrivateUsage]
+            {"messageId": mid, "timestamp": at, "author": "dbot", "authorId": "800", "bot": True,
+             "content": f"{prefix}yes\n\nRe: discord:111/12", "replyTo": "12"}, "111")
+
+    def test_a_full_page_is_read_back_before_a_post(self) -> None:
+        from unittest import mock
+        from test_relay import post, preview
+        w = World(self)
+        self.channel_question(w, status="open")
+        w.thread = [_dm(str(1000 + i), "sam", "ok", "2026-10-20T10:30:00.000000+00:00", "111") for i in range(100)]
+        older = self.relay_msg("500", "2026-10-20T10:00:00.000000+00:00")
+        asked: list[tuple[str | None, str]] = []
+
+        def page(relay_: str, cid: str, where: str | None, before: str) -> list[Any]:
+            asked.append((where, before))
+            return [older] if before == "1000" else []
+        def latest(relay_: str, cid: str, where: str | None = None) -> list[Any]:
+            return w.thread
+        with mock.patch.object(surfaces, "discord_read", latest), mock.patch.object(surfaces, "discord_page", page):
+            self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "held")
+        self.assertIn((None, "1000"), asked)
+
+    def test_another_machines_post_since_the_poll_deletes_the_automatic_post(self) -> None:
+        from service import relay
+        w = World(self)
+        self.channel_question(w, status="answered")
+        w.thread = [self.relay_msg("290", "2026-10-20T09:59:00.000000+00:00")]
+        store = state.load()
+        rec = state.questions(store)["discord:12"]
+        self.assertTrue(relay._after_automatic(  # pyright: ignore[reportPrivateUsage]
+            store, rec, config.load(), surfaces.Sent(True, "300", "discord:111/300", "2026-10-20T10:00:00Z"),
+            rec.get("thread", {})))
+
+    def after(self, other_at: str, other_id: str) -> bool:
+        from service import relay
+        w = World(self)
+        self.channel_question(w, status="answered",
+                              answered_at="2026-10-20T09:20:00.000000+00:00",
+                     replies=[{"author": "maya", "text": "main", "at": "2026-10-20T09:20:00.000000+00:00",
+                                        "url": "discord:111/21"}])
+        store = state.load()
+        store["discord_posts"] = {other_id: {"question": "discord:12", "prefix": "User says: ", "at": other_at,
+                                             "place": "111", "url": f"discord:111/{other_id}",
+                                             "text": "User says: Yes"}}
+        rec = state.questions(store)["discord:12"]
+        return relay._after_automatic(  # pyright: ignore[reportPrivateUsage]
+            store, rec, config.load(), surfaces.Sent(True, "300", "discord:111/300", "2026-10-20T10:00:00Z"),
+            rec.get("thread", {}))
+
+    def test_a_post_at_the_askers_answer_time_deletes_nothing(self) -> None:
+        self.assertFalse(self.after("2026-10-20T09:20:00.000000+00:00", "290"))
+
+    def test_a_post_at_the_same_time_counts_only_with_an_earlier_id(self) -> None:
+        self.assertFalse(self.after("2026-10-20T10:00:00Z", "310"))
+
+
+class SourceGaps(unittest.TestCase):
+    def channel_question(self, w: World, **extra: Any) -> None:
+        w.lock()
+        w.question("discord:12", surface="discord", url="discord:111/12", re_url="discord:111/12",
+                   asked_by="maya", asked_at="2026-10-20T09:00:00.000000+00:00", asker_id="501",
+                   thread={"surface": "discord", "channel": "111", "message": "12"},
+                   channel_key="discord:111", **extra)
+        store = state.load()
+        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store["discord_seen"] = {"111": "12"}
+        state.save(store)
+
+    def poll_channel(self, msgs: list[Any], page: Any = None) -> list[str]:
+        from unittest import mock
+        befores: list[str] = []
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any]:
+            return msgs if cid == "111" else []
+
+        def older(relay_: str, cid: str, where: str | None, before: str) -> list[Any]:
+            befores.append(before)
+            return page(before) if page else []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_page", older), \
+                mock.patch.object(surfaces, "discord_threads", no_threads):
+            poll()
+        return befores
+
+    def d(self, mid: str, author: str, aid: str, text: str, reply_to: str | None = None, bot: bool = False) -> Any:
+        m: dict[str, Any] = {"messageId": mid, "timestamp": f"2026-10-20T10:{int(mid) % 60:02d}:00.000000+00:00",
+                             "author": author, "authorId": aid, "bot": bot, "content": text}
+        if reply_to:
+            m["replyTo"] = reply_to
+        return surfaces._discord_msg(m, "111")  # pyright: ignore[reportPrivateUsage]
+
+    def test_a_read_stops_at_the_last_message_seen(self) -> None:
+        w = World(self)
+        w.lock()
+        store = state.load()
+        store["discord_seen"] = {"111": "100"}
+        state.save(store)
+        page = [self.d(str(100 + i), "sam", "sam", "ok") for i in range(100)]
+        def nothing(before: str) -> list[Any]:
+            return []
+        self.assertEqual(self.poll_channel(page, nothing), [])
+
+    def test_the_last_message_seen_is_not_taken_again(self) -> None:
+        w = World(self)
+        self.channel_question(w, status="open")
+        reply = self.d("13", "sam", "sam", "wait")
+        self.poll_channel([reply])
+        store = state.load()
+        state.questions(store)["discord:12"]["thread_replies"] = []
+        state.save(store)
+        self.poll_channel([reply])
+        self.assertEqual(w.rec("discord:12").get("thread_replies", []), [])
+
+    def test_another_machines_reply_without_a_re_line_settles_the_question(self) -> None:
+        w = World(self)
+        self.channel_question(w, status="open")
+        self.poll_channel([self.d("300", "dbot", "800", "User says: yes", reply_to="12", bot=True)])
+        self.assertEqual(w.rec("discord:12").get("status"), "answered")
+
+    def test_the_askers_answer_reopens_a_waiting_question(self) -> None:
+        w = World(self)
+        self.channel_question(w, status="waiting")
+        store = state.load()
+        store["discord_posts"] = {"20": {"mine": True, "question": "discord:12", "prefix": "User asks: ",
+                                         "at": "2026-10-20T09:05:00.000000+00:00", "place": "111",
+                                         "url": "discord:111/20", "text": "User asks: which branch?"}}
+        state.save(store)
+        self.poll_channel([self.d("21", "maya", "501", "main", reply_to="20")])
+        self.assertEqual(w.rec("discord:12").get("status"), "open")
+
+    def test_two_later_replies_both_hold_the_post(self) -> None:
+        w = World(self)
+        self.channel_question(w, status="open")
+        self.poll_channel([self.d("13", "sam", "sam", "wait", reply_to="12"), self.d("14", "bob", "bob", "and v3", reply_to="12")])
+        self.assertEqual(len(w.rec("discord:12").get("thread_replies", [])), 2)
+
+    def test_a_reply_to_a_recorded_relay_post_reaches_the_person(self) -> None:
+        w = World(self)
+        self.channel_question(w, status="answered")
+        store = state.load()
+        store["discord_posts"] = {"20": {"mine": True, "question": "discord:12", "prefix": "User says: ",
+                                         "at": "2026-10-20T09:05:00.000000+00:00", "place": "111",
+                                         "url": "discord:111/20", "text": "User says: yes"}}
+        state.save(store)
+        self.poll_channel([self.d("21", "sam", "sam", "Does that cover v2?", reply_to="20")])
+        self.assertIn("discord:21", state.questions(state.load()))
+
+
+class Found10(unittest.TestCase):
+    def test_a_thread_started_on_an_old_message_holds_and_takes_the_post(self) -> None:
+        from unittest import mock
+        from test_relay import post, preview
+        w = World(self)
+        w.lock()
+        w.question("discord:12", surface="discord", url="discord:111/12", re_url="discord:111/12",
+                   asked_by="maya", asked_at="2026-10-20T09:00:00.000000+00:00",
+                   thread={"surface": "discord", "channel": "111", "message": "12"}, channel_key="discord:111")
+        store = state.load()
+        store["discord_seen"] = {"111": "212"}
+        state.save(store)
+        q = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")
+        reply = _dm("300", "sam", "wait, it breaks v2", "2026-10-20T10:00:00.000000+00:00", "55")
+        w.threads_by_channel = {"111": [], "55": [q, reply]}
+
+        def page(relay_: str, cid: str, where: str | None, before: str) -> list[Any]:
+            return [q] if before == "13" and where is None else []
+        with mock.patch.object(surfaces, "discord_page", page):
+            self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "held")
+        t = w.rec("discord:12").get("thread", {})
+        self.assertEqual((t.get("channel"), t.get("starter_channel")), ("55", "111"))
+
+    def test_the_latest_answering_post_settles_the_question(self) -> None:
+        from service import relay
+        w = World(self)
+        w.lock()
+        w.question("discord:12", surface="discord", url="discord:111/12", re_url="discord:111/12",
+                   asked_by="maya", asked_at="2026-10-20T09:00:00.000000+00:00",
+                   thread={"surface": "discord", "channel": "111", "message": "12"}, channel_key="discord:111")
+        store = state.load()
+        store["discord_posts"] = {
+            "301": {"question": "discord:12", "prefix": "Inquisitor: ", "at": "2026-10-20T10:00:00.000000+00:00",
+                    "place": "111", "url": "discord:111/301", "text": "Inquisitor: see the guide"},
+            "300": {"question": "discord:12", "prefix": "User says: ", "at": "2026-10-20T10:05:00.000000+00:00",
+                    "place": "111", "url": "discord:111/300", "text": "User says: yes"}}
+        self.assertEqual(relay.latest_post(store, state.questions(store)["discord:12"]), "User says: ")
+
+
+class Found11(unittest.TestCase):
+    def channel_question(self, w: World, **extra: Any) -> None:
+        w.lock()
+        w.question("discord:12", surface="discord", url="discord:111/12", re_url="discord:111/12",
+                   asked_by="maya", asked_at="2026-10-20T09:00:00.000000+00:00",
+                   thread={"surface": "discord", "channel": "111", "message": "12"}, channel_key="discord:111", **extra)
+
+    def other(self, pid: str, prefix: str, at: str) -> state.DiscordPost:
+        return {"question": "discord:12", "prefix": prefix, "at": at, "place": "111", "url": f"discord:111/{pid}",
+                "text": prefix + "x"}
+
+    def test_a_clarifying_question_asked_while_judged_leaves_it_waiting(self) -> None:
+        from service import judge
+        w = World(self)
+        self.channel_question(w, status="judging")
+        store = state.load()
+        store["discord_posts"] = {"300": self.other("300", "User asks: ", "2026-10-20T10:00:00.000000+00:00")}
+        rec = state.questions(store)["discord:12"]
+        self.assertEqual(judge._decide(store, config.load(), rec), [])  # pyright: ignore[reportPrivateUsage]
+        self.assertEqual(rec.get("status"), "waiting")
+
+    def test_a_later_clarifying_question_wins_over_an_earlier_answer(self) -> None:
+        from service import relay
+        w = World(self)
+        self.channel_question(w, status="open")
+        store = state.load()
+        store["discord_posts"] = {"300": self.other("300", "User says: ", "2026-10-20T10:00:00.000000+00:00"),
+                                  "301": self.other("301", "User asks: ", "2026-10-20T10:05:00.000000+00:00")}
+        self.assertEqual(relay.latest_post(store, state.questions(store)["discord:12"]), "User asks: ")
+
+    def test_a_failed_look_at_the_questions_message_posts_nothing(self) -> None:
+        from unittest import mock
+        from test_relay import post, preview
+        w = World(self)
+        self.channel_question(w, status="open")
+
+        def page(relay_: str, cid: str, where: str | None, before: str) -> list[Any] | str:
+            return "cannot reach Discord: timed out"
+        with mock.patch.object(surfaces, "discord_page", page):
+            self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "failed")
+        self.assertEqual(w.posts, [])
+        self.assertEqual(state.load().get("pending", {})["discord:12"]["returns"], "poll")
+
+    def test_a_deleted_automatic_post_takes_the_latest_earlier_post(self) -> None:
+        from service import relay
+        w = World(self)
+        self.channel_question(w, status="answered")
+        store = state.load()
+        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store["discord_posts"] = {"290": self.other("290", "Inquisitor: ", "2026-10-20T09:58:00.000000+00:00"),
+                                  "295": self.other("295", "User says: ", "2026-10-20T09:59:00.000000+00:00")}
+        rec = state.questions(store)["discord:12"]
+        self.assertTrue(relay._after_automatic(  # pyright: ignore[reportPrivateUsage]
+            store, rec, config.load(), surfaces.Sent(True, "300", "discord:111/300", "2026-10-20T10:00:00Z"),
+            rec.get("thread", {})))
+        self.assertEqual(rec.get("status"), "answered")
+
+
+class ChannelReplies(SourceGaps):
+    # Owner decision: in a channel, a later message holds a post only if it
+    # replies to the question's message or to a relay post about it, or
+    # mentions the asker; in a thread, every message counts.
+    def held(self, msg: Any) -> list[str]:
+        w = World(self)
+        self.channel_question(w, status="open")
+        store = state.load()
+        store["discord_posts"] = {"20": {"mine": True, "question": "discord:12", "prefix": "User says: ",
+                                         "at": "2026-10-20T09:05:00.000000+00:00", "place": "111",
+                                         "url": "discord:111/20", "text": "User says: yes"}}
+        state.save(store)
+        self.poll_channel([msg])
+        return [r["url"] for r in w.rec("discord:12").get("thread_replies", [])]
+
+    def test_a_plain_later_channel_message_holds_nothing(self) -> None:
+        self.assertEqual(self.held(self.d("13", "sam", "sam", "lunch?")), [])
+
+    def test_a_channel_message_mentioning_the_asker_holds_the_post(self) -> None:
+        self.assertEqual(self.held(self.d("13", "sam", "sam", "<@501> wait")), ["discord:111/13"])
+
+    def test_a_reply_to_a_relay_post_about_it_holds_the_post(self) -> None:
+        self.assertEqual(self.held(self.d("13", "sam", "sam", "not quite", reply_to="20")), ["discord:111/13"])
+
+    def test_the_asker_answer_time_is_found_by_id(self) -> None:
+        from service import relay
+        w = World(self)
+        self.channel_question(w, status="waiting")
+        store = state.load()
+        state.questions(store)["discord:12"]["asked_by"] = "maya-old-nick"
+        store["discord_posts"] = {"20": {"mine": True, "question": "discord:12", "prefix": "User asks: ",
+                                         "at": "2026-10-20T09:05:00.000000+00:00", "place": "111",
+                                         "url": "discord:111/20", "text": "User asks: which branch?"}}
+        state.save(store)
+        self.poll_channel([self.d("21", "maya", "501", "main", reply_to="20")])
+        rec = w.rec("discord:12")
+        self.assertEqual(relay._answer_floor(rec), stamp_of("2026-10-20T10:21:00.000000+00:00"))  # pyright: ignore[reportPrivateUsage]
+
+    def test_a_pending_answer_settled_elsewhere_is_dropped(self) -> None:
+        from test_relay import post, preview
+        w = World(self)
+        self.channel_question(w, status="open")
+        store = state.load()
+        store["pending"] = {"discord:12": cast(Any, {"question": "discord:12", "text": "Yes", "why": "x",
+                                                     "returns": "never"})}
+        store["discord_posts"] = {"300": {"question": "discord:12", "prefix": "User says: ",
+                                          "at": "2026-10-20T10:00:00.000000+00:00", "place": "111",
+                                          "url": "discord:111/300", "text": "User says: yes"}}
+        state.save(store)
+        self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "held")
+        self.assertNotIn("discord:12", state.load().get("pending", {}))
+
+
+def stamp_of(at: str) -> datetime.datetime:
+    return sources.stamp(at)
+
+
+class Found12(SourceGaps):
+    def test_a_new_question_already_answered_by_its_asker_is_not_waiting(self) -> None:
+        from service import judge
+        w = World(self)
+        w.lock()
+        store = state.load()
+        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store["discord_seen"] = {"111": "11"}
+        state.save(store)
+        self.poll_channel([self.d("12", "maya", "501", "<@900> ship it?"),
+                           self.d("20", "dbot", "800", "User asks: which branch?", reply_to="12", bot=True),
+                           self.d("21", "maya", "501", "main", reply_to="20")])
+        store = state.load()
+        rec = state.questions(store)["discord:12"]
+        judge._decide(store, config.load(), rec)  # pyright: ignore[reportPrivateUsage]
+        self.assertNotEqual(rec.get("status"), "waiting")
+
+    def test_a_reply_to_an_old_clarifying_question_after_the_answer_is_a_new_question(self) -> None:
+        w = World(self)
+        self.channel_question(w, status="answered", answered_at="2026-10-20T10:05:00.000000+00:00")
+        store = state.load()
+        store["discord_posts"] = {
+            "20": {"question": "discord:12", "prefix": "User asks: ", "at": "2026-10-20T10:00:00.000000+00:00",
+                   "place": "111", "url": "discord:111/20", "text": "User asks: which branch?"},
+            "30": {"question": "discord:12", "prefix": "User says: ", "at": "2026-10-20T10:10:00.000000+00:00",
+                   "place": "111", "url": "discord:111/30", "text": "User says: yes"}}
+        state.save(store)
+        self.poll_channel([self.d("40", "maya", "501", "<@900> also, does staging need it?", reply_to="20")])
+        self.assertIn("discord:40", state.questions(state.load()))
+
+    def test_in_a_thread_every_later_message_holds_the_post(self) -> None:
+        from unittest import mock
+        w = World(self)
+        w.lock()
+        w.question("discord:12", surface="discord", url="discord:111/12", re_url="discord:111/12",
+                   asked_by="maya", asked_at="2026-10-20T09:00:00.000000+00:00", asker_id="501", status="open",
+                   thread={"surface": "discord", "channel": "55", "starter_channel": "111", "message": "12"},
+                   channel_key="discord:111", also_read=["111"])
+        store = state.load()
+        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store["discord_seen"] = {"111": "12", "55": "12"}
+        state.save(store)
+        a = _dm("13", "bob", "use v2?", "2026-10-20T10:13:00.000000+00:00", "55")
+        b = surfaces._discord_msg({"messageId": "14", "timestamp": "2026-10-20T10:14:00.000000+00:00",  # pyright: ignore[reportPrivateUsage]
+                                   "author": "sam", "authorId": "sam", "bot": False, "content": "no, v2 breaks it",
+                                   "replyTo": "13"}, "55")
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any]:
+            return ([a, b] if where == "55" else []) if cid == "111" else []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_threads", no_threads):
+            poll()
+        self.assertEqual([r["url"] for r in w.rec("discord:12").get("thread_replies", [])], [a["url"], b["url"]])
+
+
+class MutationGaps6(SourceGaps):
+    def other(self, pid: str, prefix: str, at: str, question: str = "discord:12", mine: bool = False) -> state.DiscordPost:
+        p: state.DiscordPost = {"question": question, "prefix": prefix, "at": at, "place": "111",
+                                "url": f"discord:111/{pid}", "text": prefix + "x"}
+        if mine:
+            p["mine"] = True
+        return p
+
+    def asks(self, w: World) -> None:
+        self.channel_question(w, status="waiting")
+        store = state.load()
+        store["discord_posts"] = {"20": self.other("20", "User asks: ", "2026-10-20T09:05:00.000000+00:00", mine=True)}
+        state.save(store)
+
+    def test_the_askers_answer_read_twice_is_shown_once(self) -> None:
+        w = World(self)
+        self.asks(w)
+        answer = self.d("21", "maya", "501", "main", reply_to="20")
+        self.poll_channel([answer])
+        store = state.load()
+        store["discord_seen"] = {"111": "12"}
+        state.save(store)
+        self.poll_channel([answer])
+        self.assertEqual([r["url"] for r in w.rec("discord:12").get("replies", [])], ["discord:111/21"])
+
+    def test_another_bots_reply_holds_the_post(self) -> None:
+        w = World(self)
+        self.channel_question(w, status="open")
+        self.poll_channel([self.d("13", "ci", "ci", "build failed", reply_to="12", bot=True)])
+        self.assertEqual([r["url"] for r in w.rec("discord:12").get("thread_replies", [])], ["discord:111/13"])
+
+    def test_only_another_machines_later_post_on_this_question_counts(self) -> None:
+        from service import relay
+        w = World(self)
+        self.channel_question(w, status="open", answered_at="2026-10-20T09:30:00.000000+00:00")
+        store = state.load()
+        store["discord_posts"] = {
+            "300": self.other("300", "User says: ", "2026-10-20T10:00:00.000000+00:00", mine=True),
+            "301": self.other("301", "User says: ", "2026-10-20T09:10:00.000000+00:00"),
+            "302": self.other("302", "User says: ", "2026-10-20T10:00:00.000000+00:00", question="discord:99"),
+            "303": self.other("303", "User says: ", "2026-10-20T09:30:00.000000+00:00")}
+        self.assertIsNone(relay.latest_post(store, state.questions(store)["discord:12"]))
+
+    def test_a_question_in_its_own_thread_needs_no_look_at_its_message(self) -> None:
+        from unittest import mock
+        from test_relay import post, preview
+        w = World(self)
+        w.lock()
+        w.question("discord:12", surface="discord", url="discord:111/12", re_url="discord:111/12",
+                   asked_by="maya", asked_at="2026-10-20T09:00:00.000000+00:00", status="open",
+                   thread={"surface": "discord", "channel": "55", "starter_channel": "111", "message": "12"},
+                   channel_key="discord:111", also_read=["111"])
+        w.sent = surfaces.Sent(True, "301", "discord:55/301", "2026-10-20T10:01:00Z")
+
+        def page(relay_: str, cid: str, where: str | None, before: str) -> list[Any] | str:
+            return "cannot reach Discord: timed out"
+        with mock.patch.object(surfaces, "discord_page", page):
+            self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "posted")
+
+    def test_a_failed_read_after_an_automatic_post_keeps_it(self) -> None:
+        from service import relay
+        w = World(self)
+        self.channel_question(w, status="answered")
+        w.fetch_fails = "cannot reach Discord: timed out"
+        store = state.load()
+        rec = state.questions(store)["discord:12"]
+        self.assertFalse(relay._after_automatic(  # pyright: ignore[reportPrivateUsage]
+            store, rec, config.load(), surfaces.Sent(True, "300", "discord:111/300", "2026-10-20T10:00:00Z"),
+            rec.get("thread", {})))
+
+    def test_a_thread_found_on_its_message_keeps_the_channel_as_a_place(self) -> None:
+        from unittest import mock
+        from test_relay import post, preview
+        w = World(self)
+        self.channel_question(w, status="open")
+        q = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")
+        w.threads_by_channel = {"111": [], "55": [q]}
+        w.sent = surfaces.Sent(True, "301", "discord:55/301", "2026-10-20T10:01:00Z")
+
+        def page(relay_: str, cid: str, where: str | None, before: str) -> list[Any]:
+            return [q] if before == "13" else []
+        with mock.patch.object(surfaces, "discord_page", page):
+            post(preview(qid="discord:12", text="Yes"))
+        self.assertEqual(w.rec("discord:12").get("also_read"), ["111"])
+
+    def test_a_post_held_as_settled_settles_the_question(self) -> None:
+        from test_relay import post, preview
+        w = World(self)
+        self.channel_question(w, status="open")
+        store = state.load()
+        store["discord_posts"] = {"300": self.other("300", "User says: ", "2026-10-20T10:00:00.000000+00:00")}
+        state.save(store)
+        post(preview(qid="discord:12", text="Yes"))
+        self.assertEqual(w.rec("discord:12").get("status"), "answered")
+
+    def test_a_deleted_automatic_post_is_no_longer_kept(self) -> None:
+        from service import relay
+        w = World(self)
+        self.channel_question(w, status="answered")
+        store = state.load()
+        store["discord_posts"] = {"295": self.other("295", "User says: ", "2026-10-20T09:59:00.000000+00:00")}
+        store["relay_posts"] = {"discord:12": {"question": "discord:12", "surface": "discord", "id": "300",
+                                               "url": "discord:111/300", "text": "Recorded answer: yes", "channel": "111"}}
+        rec = state.questions(store)["discord:12"]
+        relay._after_automatic(store, rec, config.load(),  # pyright: ignore[reportPrivateUsage]
+                               surfaces.Sent(True, "300", "discord:111/300", "2026-10-20T10:00:00Z"), rec.get("thread", {}))
+        self.assertNotIn("discord:12", store.get("relay_posts", {}))
+
+    def test_the_automatic_posts_own_time_decides_what_came_first(self) -> None:
+        from service import relay
+        w = World(self)
+        self.channel_question(w, status="answered")
+        d = surfaces._discord_msg  # pyright: ignore[reportPrivateUsage]
+        mine = d({"messageId": "300", "timestamp": "2026-10-20T10:00:00.000000+00:00", "author": "dbot",
+                  "authorId": "800", "bot": True, "content": "Recorded answer: yes\n\nRe: discord:111/12",
+                  "replyTo": "12"}, "111")
+        later = d({"messageId": "310", "timestamp": "2026-10-20T10:05:00.000000+00:00", "author": "dbot",
+                   "authorId": "800", "bot": True, "content": "User says: yes\n\nRe: discord:111/12",
+                   "replyTo": "12"}, "111")
+        w.thread = [later, mine]
+        store = state.load()
+        store["discord_posts"] = {"300": self.other("300", "Recorded answer: ", "2026-10-20T10:00:00.000000+00:00",
+                                                    mine=True)}
+        rec = state.questions(store)["discord:12"]
+        self.assertFalse(relay._after_automatic(  # pyright: ignore[reportPrivateUsage]
+            store, rec, config.load(), surfaces.Sent(True, "300", "discord:111/300", "2026-10-20T10:00:00Z"),
+            rec.get("thread", {})))
+
+
+class Found13(MutationGaps6):
+    def test_the_askers_answer_to_an_older_clarifying_question_still_requeues_it(self) -> None:
+        w = World(self)
+        self.channel_question(w, status="waiting", answered_at="2026-10-20T10:05:00.000000+00:00")
+        store = state.load()
+        store["discord_posts"] = {
+            "20": self.other("20", "User asks: ", "2026-10-20T10:00:00.000000+00:00", mine=True),
+            "30": self.other("30", "User asks: ", "2026-10-20T10:10:00.000000+00:00", mine=True)}
+        state.save(store)
+        self.poll_channel([self.d("35", "maya", "501", "eu-west", reply_to="20")])
+        rec = w.rec("discord:12")
+        self.assertEqual((rec.get("status"), [r["url"] for r in rec.get("replies", [])]),
+                         ("open", ["discord:111/35"]))
+
+
+class OneAsksRule(MutationGaps6):
+    # Owner decision: one rule, on every path: a reply to a `User asks: `
+    # post goes with its question unless a later relay post naming it
+    # answers or handles it.
+    def fresh(self) -> None:
+        w = World(self)
+        w.lock()
+        store = state.load()
+        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store["discord_seen"] = {"111": "11"}
+        state.save(store)
+
+    def test_a_new_questions_follow_up_after_the_answer_is_a_new_question(self) -> None:
+        self.fresh()
+        self.poll_channel([self.d("12", "maya", "501", "<@900> ship it?"),
+                           self.d("20", "dbot", "800", "User asks: which branch?", reply_to="12", bot=True),
+                           self.d("30", "dbot", "800", "User says: yes", reply_to="12", bot=True),
+                           self.d("40", "maya", "501", "<@900> also, does staging need it?", reply_to="20")])
+        qs = state.questions(state.load())
+        self.assertIn("discord:40", qs)
+        self.assertEqual((qs["discord:12"].get("replies"), qs["discord:12"].get("answered_at")), ([], None))
+
+    def test_a_new_questions_reply_before_the_answer_is_a_new_question(self) -> None:
+        self.fresh()
+        self.poll_channel([self.d("12", "maya", "501", "<@900> ship it?"),
+                           self.d("20", "dbot", "800", "User asks: which branch?", reply_to="12", bot=True),
+                           self.d("21", "maya", "501", "<@900> main, but does staging need it?", reply_to="20"),
+                           self.d("30", "dbot", "800", "User says: yes", reply_to="12", bot=True)])
+        self.assertIn("discord:21", state.questions(state.load()))
+
+    def test_an_asker_recorded_without_an_id_is_found_by_name(self) -> None:
+        # A question recorded with no asker id finds its asker by name.
+        w = World(self)
+        self.asks(w)
+        store = state.load()
+        state.questions(store)["discord:12"].pop("asker_id", None)
+        state.save(store)
+        self.poll_channel([self.d("21", "bob", "502", "<@900> what about docs?", reply_to="20")])
+        self.assertEqual(w.rec("discord:12").get("status"), "waiting")
+        self.poll_channel([self.d("22", "maya", "501", "main", reply_to="20")])
+        self.assertEqual(w.rec("discord:12").get("status"), "open")
+
+    def test_a_relay_post_read_with_its_new_question_is_recorded(self) -> None:
+        # The post is recorded, so the asker's later reply to it is the answer.
+        self.fresh()
+        self.poll_channel([self.d("12", "maya", "501", "<@900> ship it?"),
+                           self.d("20", "dbot", "800", "User asks: which branch?", reply_to="12", bot=True)])
+        self.assertEqual(state.load().get("discord_posts", {})["20"]["question"], "discord:12")
+        self.poll_channel([self.d("21", "maya", "501", "main", reply_to="20")])
+        rec = state.questions(state.load())["discord:12"]
+        self.assertEqual(([r["url"] for r in rec.get("replies", [])], rec.get("status")),
+                         (["discord:111/21"], "open"))
+
+    def test_an_answer_read_in_the_same_poll_counts_before_it_is_recorded(self) -> None:
+        w = World(self)
+        self.asks(w)
+        self.poll_channel([self.d("21", "maya", "501", "<@900> main, but does staging need it?", reply_to="20"),
+                           self.d("30", "dbot", "800", "User says: yes", reply_to="12", bot=True)])
+        self.assertIn("discord:21", state.questions(state.load()))
+        self.assertIsNone(w.rec("discord:12").get("answered_at"))
+
+
+class PairedInThread(MutationGaps6):
+    # Owner decision (2026-11-28): a reply goes with the latest relay post in its
+    # own thread about one of its author's questions; on Discord a reply link wins.
+    def in_thread(self, w: World) -> None:
+        self.channel_question(w, status="waiting")
+        store = state.load()
+        state.questions(store)["discord:12"]["thread"] = {"surface": "discord", "channel": "55", "starter_channel": "111",
+                                                           "message": "12"}
+        store["discord_posts"] = {"20": {**self.other("20", "User asks: ", "2026-10-20T09:05:00.000000+00:00", mine=True),
+                                         "place": "55"}}
+        store["discord_seen"] = {"111": "12", "55": "20"}
+        state.save(store)
+
+    def poll_thread(self, msgs: list[Any]) -> None:
+        from unittest import mock
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any]:
+            return msgs if where == "55" else []
+
+        def threads_of(relay_: str, cid: str) -> list[str]:
+            return ["55"] if cid == "111" else []
+
+        def page(relay_: str, cid: str, where: str | None, before: str) -> list[Any]:
+            return []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_page", page), \
+                mock.patch.object(surfaces, "discord_threads", threads_of):
+            poll()
+
+    def thread_msg(self, mid: str, text: str, reply_to: str | None = None) -> Any:
+        m: dict[str, Any] = {"messageId": mid, "timestamp": f"2026-10-20T10:{int(mid) % 60:02d}:00.000000+00:00",
+                             "author": "maya", "authorId": "501", "bot": False, "content": text}
+        if reply_to:
+            m["replyTo"] = reply_to
+        return surfaces._discord_msg(m, "55")  # pyright: ignore[reportPrivateUsage]
+
+    def test_the_askers_message_in_the_thread_answers_a_clarifying_question(self) -> None:
+        w = World(self)
+        self.in_thread(w)
+        self.poll_thread([self.thread_msg("21", "main")])
+        rec = w.rec("discord:12")
+        self.assertEqual((rec.get("status"), [r["url"] for r in rec.get("replies", [])]), ("open", ["discord:55/21"]))
+
+    def test_the_askers_message_pairs_with_the_post_to_them_not_a_later_one_to_another(self) -> None:
+        # In a thread, the asker's message pairs with the latest post about one
+        # of their questions, not a later post about someone else's.
+        w = World(self)
+        self.in_thread(w)
+        w.question("discord:13", surface="discord", url="discord:111/13", asked_by="bob", asker_id="502",
+                   channel_key="discord:111", status="answered")
+        store = state.load()
+        store.setdefault("discord_posts", {})["25"] = {
+            **self.other("25", "User says: ", "2026-10-20T09:06:00.000000+00:00", question="discord:13", mine=True),
+            "place": "55"}
+        store.setdefault("discord_seen", {})["55"] = "25"
+        state.save(store)
+        self.poll_thread([self.thread_msg("41", "main")])
+        self.assertEqual(w.rec("discord:12").get("status"), "open")
+
+    def test_a_reply_link_to_another_message_wins(self) -> None:
+        w = World(self)
+        self.in_thread(w)
+        self.poll_thread([self.thread_msg("21", "<@900> unrelated?", reply_to="19")])
+        self.assertEqual((w.rec("discord:12").get("status"), w.rec("discord:12").get("replies", [])), ("waiting", []))
+
+    def test_the_askers_follow_up_in_the_thread_after_the_answer_is_a_new_question(self) -> None:
+        w = World(self)
+        self.in_thread(w)
+        store = state.load()
+        store.setdefault("discord_posts", {})["30"] = {
+            **self.other("30", "User says: ", "2026-10-20T09:30:00.000000+00:00", mine=True), "place": "55"}
+        state.questions(store)["discord:12"]["status"] = "answered"
+        store.setdefault("discord_seen", {})["55"] = "30"
+        state.save(store)
+        self.poll_thread([self.thread_msg("41", "does staging need it too?")])
+        new = state.questions(state.load())["discord:41"]
+        # Asked inside the thread, not on a message that started one.
+        self.assertEqual((new.get("thread", {}).get("channel"), new.get("thread", {}).get("starter_channel"),
+                          new.get("also_read")), ("55", None, None))
+
+    def place_msg(self, mid: str, aid: str, text: str, place: str, reply_to: str | None = None,
+                  thread: str | None = None) -> Any:
+        m: dict[str, Any] = {"messageId": mid, "timestamp": f"2026-10-20T10:{int(mid) % 60:02d}:00.000000+00:00",
+                             "author": "dbot" if aid == "800" else "maya", "authorId": aid, "bot": aid == "800",
+                             "content": text}
+        if reply_to:
+            m["replyTo"] = reply_to
+        if thread:
+            m["threadId"] = thread
+        return surfaces._discord_msg(m, place)  # pyright: ignore[reportPrivateUsage]
+
+    def poll_places(self, chan: list[Any], th: list[Any]) -> None:
+        from unittest import mock
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any]:
+            return th if where == "55" else chan if cid == "111" else []
+
+        def page(relay_: str, cid: str, where: str | None, before: str) -> list[Any]:
+            return []
+
+        def threads_of(relay_: str, cid: str) -> list[str]:
+            return ["55"] if cid == "111" and th else []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_page", page), \
+                mock.patch.object(surfaces, "discord_threads", threads_of):
+            poll()
+
+    def test_an_answer_in_a_thread_started_this_poll_counts(self) -> None:
+        # Another machine's answer in a thread first read in this poll names the question.
+        w = World(self)
+        w.lock()
+        store = state.load()
+        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store["discord_seen"] = {"111": "11"}
+        state.save(store)
+        dm = self.place_msg
+        self.poll_places([dm("12", "501", "<@900> ship it?", "111"),
+                          dm("20", "800", "User asks: which branch?", "111", reply_to="12")], [])
+        self.poll_places([dm("12", "501", "<@900> ship it?", "111", thread="55"),
+                          dm("20", "800", "User asks: which branch?", "111", reply_to="12"),
+                          dm("21", "501", "main, but does staging need it?", "111", reply_to="20")],
+                         [dm("12", "501", "<@900> ship it?", "55", thread="55"), dm("30", "800", "User says: yes", "55")])
+        qs = state.questions(state.load())
+        self.assertIn("discord:21", qs)
+        self.assertEqual((qs["discord:12"].get("replies"), qs["discord:12"].get("answered_at")), ([], None))
+
+    def test_a_thread_started_between_the_channel_read_and_the_thread_list_is_its_home(self) -> None:
+        w = World(self)
+        w.lock()
+        store = state.load()
+        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store["discord_seen"] = {"111": "11"}
+        state.save(store)
+        dm = self.place_msg
+        self.poll_places([dm("12", "501", "<@900> ship it?", "111")],
+                         [dm("12", "501", "<@900> ship it?", "55", thread="55")])
+        t = w.rec("discord:12").get("thread", {})
+        self.assertEqual((t.get("channel"), t.get("starter_channel")), ("55", "111"))
+
+    def test_an_answer_in_the_starters_thread_counts_for_the_channel_copy(self) -> None:
+        w = World(self)
+        w.lock()
+        store = state.load()
+        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store["discord_seen"] = {"111": "11"}
+        state.save(store)
+
+        dm = self.place_msg
+        self.poll_places([dm("12", "501", "<@900> ship it?", "111", thread="55"),
+                          dm("20", "800", "User asks: which branch?", "111", reply_to="12"),
+                          dm("21", "501", "main, but does staging need it?", "111", reply_to="20")],
+                         [dm("12", "501", "<@900> ship it?", "55", thread="55"), dm("30", "800", "User says: yes", "55")])
+        qs = state.questions(state.load())
+        self.assertIn("discord:21", qs)
+        self.assertEqual((qs["discord:12"].get("replies"), qs["discord:12"].get("answered_at")), ([], None))
+
+    def test_a_new_starters_thread_pairs_the_askers_reply(self) -> None:
+        q = msg("1", "maya", "<@900> ship soon?", "2026-10-20T08:00:00Z", surface="discord")
+        q["thread"], q["place"] = "55", "55"
+        asks = msg("2", "dbot", "User asks: which env?", "2026-10-20T08:10:00Z", bot=True, surface="discord")
+        asks["place"] = "55"
+        r = msg("3", "maya", "staging", "2026-10-20T08:20:00Z", surface="discord", mentions=[])
+        r["place"] = "55"
+        cases: list[tuple[bool, list[tuple[str, list[str]]]]] = [(True, [("open", ["3"])]), (False, [("waiting", [])])]
+        for in_thread, want in cases:
+            found = sources.threads.read_thread("discord:55", [q, asks, r], ME, set(), False, "", in_thread)
+            self.assertEqual([(f.state, [x["id"] for x in f.replies]) for f in found], want, in_thread)
+
+
+class StuckThreads(unittest.TestCase):
+    def test_an_unreadable_thread_is_skipped_after_three_polls(self) -> None:
+        # Owner decision, for Discord threads: after 3 failed
+        # reads the thread is skipped with a notice, so its channel's poll
+        # position and last poll move past it, and it is tried hourly.
+        from unittest import mock
+        w = World(self)
+        w.lock()
+        q_ch = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")
+        q2 = _dm("14", "maya", "<@900> other?", "2026-10-20T09:02:00.000000+00:00", "111")
+        reads: list[str | None] = []
+
+        def read(relay: str, cid: str, where: str | None = None) -> list[Any] | str:
+            if cid != "111":
+                return []
+            reads.append(where)
+            return "cannot reach Discord: timed out" if where == "55" else [q_ch, q2]
+
+        def threads_of(relay: str, cid: str) -> list[str]:
+            return ["55"] if cid == "111" else []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_threads", threads_of):
+            outs = [poll() for _ in range(3)]
+            s = state.load()
+            self.assertIn("discord:111", s.get("last_poll", {}))
+            self.assertIn("discord:12", state.questions(s))
+            self.assertTrue(any("3 polls in a row" in n["text"] for n in outs[2].get("notices", [])))
+            reads.clear()
+            poll()
+            self.assertNotIn("55", reads)
+
+
+class ItemPages(unittest.TestCase):
+    def test_an_items_comments_are_read_past_the_first_page(self) -> None:
+        from unittest import mock
+        asked: list[str] = []
+        page = [{"id": n, "user": {"login": "bob", "type": "User"}, "body": "x", "created_at": "2026-10-20T09:00:00Z",
+                 "html_url": f"https://github.com/o/api/issues/7#issuecomment-{n}"} for n in range(100)]
+
+        def gh(path: str, etag: str | None = None) -> surfaces.GhAnswer:
+            asked.append(path)
+            if path == "repos/o/api/issues/7":
+                return surfaces.GhAnswer(200, None, {"html_url": "https://github.com/o/api/issues/7", "body": "",
+                                                     "user": {"login": "maya", "type": "User"},
+                                                     "created_at": "2026-10-01T00:00:00Z"})
+            if path.endswith("comments?per_page=100"):
+                return surfaces.GhAnswer(200, None, page)
+            return surfaces.GhAnswer(200, None, [])
+        with mock.patch.object(surfaces, "gh_get", gh):
+            item = surfaces.github_item("o/api", 7)
+        self.assertTrue(any("page=2" in p for p in asked))
+        self.assertIsInstance(item, surfaces.Item)
+
+
+if __name__ == "__main__":
+    unittest.main()

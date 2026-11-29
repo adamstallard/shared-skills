@@ -1,0 +1,804 @@
+"""Tests for service/relay.py: previews, posts, declines, pending answers
+and the records each post pushes, with surfaces and `log` faked."""
+
+import unittest
+from typing import Any, cast
+
+from service import relay, setup, state, surfaces
+from test_state import World, msg
+
+QID = "github:o/api#7:11"
+URL = "https://github.com/o/api/issues/7#issuecomment-11"
+FILE = {"branch": "o/api", "path": "questions/2026-10-01-retries-abcdef.md", "lore": False,
+        "repository": "o/api", "asked_from": "o/api", "asked_in": URL}
+
+
+def ready(w: World, **fields: Any) -> None:
+    w.lock()
+    w.question(QID, **fields)
+    w.thread = [msg("11", "api-bot[bot]", "@adam Should retries back off?", "2026-10-20T09:00:00Z", bot=True)]
+
+
+def preview(action: str = "answer", qid: str = QID, **fields: Any) -> dict[str, Any]:
+    request: dict[str, Any] = {"command": "preview", "session_id": "s1", "question": qid, "action": action, **fields}
+    return cast(dict[str, Any], relay.preview(cast(Any, request)))
+
+
+def post(pv: dict[str, Any]) -> dict[str, Any]:
+    return cast(dict[str, Any], relay.post({"command": "post", "session_id": "s1", "preview": pv["id"]}))
+
+
+def logged(w: World, kind: str) -> list[tuple[list[str], dict[str, Any]]]:
+    return [(a, p) for a, p in w.logs if p.get("kind") == kind]
+
+
+class Answers(unittest.TestCase):
+    def test_an_answer_is_posted_with_its_prefix(self) -> None:
+        # @scenario answer-service: An answer is posted with its prefix
+        # @scenario answer-service: A relay post names its question in its Re line
+        # @scenario answer-service: A relay post carries no prose footer and is not vetted
+        w = World(self)
+        ready(w)
+        pv = preview(text="Back off, capped at a minute.")
+        self.assertEqual(pv["post"], f"User says: Back off, capped at a minute.\n\nRe: {URL}")
+        out = post(pv)
+        self.assertEqual(out["status"], "posted")
+        self.assertEqual(w.posts[0][2], pv["post"])
+        self.assertEqual(state.load().get("relay_posts", {})[QID]["id"], "5001")
+        self.assertEqual(w.rec().get("status"), "answered")
+
+    def test_a_description_and_a_review_thread(self) -> None:
+        # @scenario answer-service: A question in a description is named by its item
+        # @scenario answer-service: A review-thread relay post names a later question in its Re line
+        w = World(self)
+        ready(w, re_url="https://github.com/o/api/pull/7")
+        self.assertTrue(preview(text="Yes")["post"].endswith("Re: https://github.com/o/api/pull/7"))
+        ready(w, thread={"surface": "github", "repository": "o/api", "number": 7, "review_root": 20, "message": "20"})
+        self.assertEqual(preview(text="Yes")["post"], "User says: Yes")
+        ready(w, thread={"surface": "github", "repository": "o/api", "number": 7, "review_root": 20, "message": "21"},
+              re_url="https://github.com/o/api/pull/7#discussion_r21")
+        self.assertTrue(preview(text="Yes")["post"].endswith("Re: https://github.com/o/api/pull/7#discussion_r21"))
+
+    def test_rewording_and_credentials(self) -> None:
+        # @scenario answer-service: An answer ending in its own Re line is sent back for rewording
+        # @scenario answer-service: An answer holding a credential is not posted
+        w = World(self)
+        ready(w)
+        pv = preview(text=f"See this.\nRe: {URL}")
+        self.assertIn("reword", pv)
+        self.assertFalse(post(pv)["ok"])
+        self.assertEqual(preview(text=f"Re: {URL} is the one.\nYes.")["post"].count("Re: "), 2)
+        pv = preview(text="token ghp_" + "a" * 36)
+        self.assertIn("credential", pv["reword"])
+        self.assertEqual(w.posts, [])
+
+    def test_shell_syntax_is_posted_as_written(self) -> None:
+        # @scenario answer-service: Shell syntax in an answer runs nothing
+        w = World(self)
+        ready(w)
+        post(preview(text="Run `$(rm -rf ~)` never."))
+        self.assertIn("`$(rm -rf ~)`", w.posts[0][2])
+
+    def test_a_preview_for_another_question_posts_nothing(self) -> None:
+        # @scenario answer-service: A preview for another question posts nothing
+        w = World(self)
+        ready(w)
+        pv = preview(text="Yes")
+        w.question("other")
+        state.set_screen({"command": "screen.set", "session_id": "s1", "question": "other"})
+        self.assertFalse(post(pv)["ok"])
+        self.assertEqual(w.posts, [])
+
+    def test_rephrasing(self) -> None:
+        # @scenario answer-service: A Discussion line is posted as one line
+        # @scenario answer-service: A rephrasing is kept only with the post that carried it
+        # @scenario answer-service: An unconfirmed rephrasing is not posted
+        w = World(self)
+        ready(w)
+        revised = preview(text="Yes.", revision={"text": "Back off?", "summary":
+                                                 "We agreed.\nRe: https://github.com/o/r/pull/3#discussion_r9"})
+        self.assertIn("Discussion: We agreed. Re: https://github.com/o/r/pull/3#discussion_r9\n", revised["post"])
+        self.assertEqual(w.posts, [])
+        plain = preview(text="Yes.")
+        post(plain)
+        self.assertNotIn("Rephrased question", w.posts[0][2])
+        self.assertNotIn("revision", w.rec())
+        self.assertFalse(preview("ask", text="what?", revision={"text": "x", "summary": "y"})["ok"])
+
+
+class Pending(unittest.TestCase):
+    def test_a_refused_answer_is_kept_pending_and_returns(self) -> None:
+        # @scenario answer-service: A refused answer is kept pending
+        # @scenario answer-service: A pending answer returns to the queue once its channel passes its check
+        w = World(self)
+        ready(w)
+        w.sent = surfaces.Sent(False, why="Missing Permissions (50013)", refusal="permission")
+        out = post(preview(text="Yes"))
+        self.assertEqual(out["status"], "pending")
+        store = state.load()
+        self.assertEqual(store.get("pending", {})[QID]["text"], "Yes")
+        self.assertEqual(w.rec().get("status"), "pending")
+        self.assertFalse(setup.is_on(store, "github", "o/api"))
+        store.get("checks", {})["github:o/api"]["ok"] = True
+        relay.return_pending(store, "check")
+        self.assertEqual(state.questions(store)[QID].get("status"), "open")
+        self.assertIn(QID, store.get("pending", {}))
+
+    def test_a_text_refusal_stays_pending(self) -> None:
+        # @scenario answer-service: A text refused for its length stays pending after a recheck
+        # @scenario answer-service: A refusal the service cannot place waits for the person
+        w = World(self)
+        ready(w)
+        w.sent = surfaces.Sent(False, why="body is too long", refusal="text")
+        post(preview(text="Yes"))
+        store = state.load()
+        relay.return_pending(store, "check")
+        self.assertEqual(state.questions(store)[QID].get("status"), "pending")
+        self.assertIn("too long", store.get("pending", {})[QID]["why"])
+
+    def test_an_edited_pending_answer_is_posted_as_edited(self) -> None:
+        # @scenario answer-service: An edited pending answer is posted as edited
+        w = World(self)
+        ready(w)
+        w.sent = surfaces.Sent(False, why="body is too long", refusal="text")
+        post(preview(text="A very long answer"))
+        w.sent = surfaces.Sent(True, "5002", URL + "2", "t")
+        out = post(preview(text="Short."))
+        self.assertEqual(out["status"], "posted")
+        self.assertTrue(w.posts[-1][2].startswith("User says: Short."))
+        self.assertNotIn(QID, state.load().get("pending", {}))
+        store = state.load()
+        setup.turn_off(store, "github", "o/api", "x")
+        state.questions(store)[QID]["status"] = "pending"
+        state.save(store)
+        self.assertFalse(preview(text="Again")["ok"])
+
+    def test_a_failed_fetch_holds_the_answer_until_a_good_poll(self) -> None:
+        # @scenario answer-service: A failed fetch stops the post
+        # @scenario answer-service: An answer held back by a failed fetch returns after a good poll
+        w = World(self)
+        ready(w)
+        w.fetch_fails = "GitHub answered 403"
+        out = post(preview(text="Yes"))
+        self.assertEqual(out["status"], "failed")
+        self.assertEqual(w.posts, [])
+        store = state.load()
+        self.assertEqual(store.get("pending", {})[QID]["returns"], "poll")
+        store.setdefault("last_poll", {})["github:o/api"] = state.iso(w.now)
+        relay.return_pending(store, "poll")
+        self.assertEqual(state.questions(store)[QID].get("status"), "open")
+
+    def test_a_new_reply_stops_the_post(self) -> None:
+        # @scenario answer-service: A new reply stops the post
+        # @scenario answer-service: An answer held back by a new message pushes no file
+        w = World(self)
+        ready(w, files=[FILE])
+        w.thread.append(msg("12", "api-bot[bot]", "Actually, also caching?", "2026-10-20T09:30:00Z", bot=True))
+        out = post(preview(text="Yes"))
+        self.assertEqual(out["status"], "held")
+        self.assertEqual(w.posts, [])
+        self.assertEqual(logged(w, "answer"), [])
+        self.assertEqual(w.rec().get("replies", [])[0]["text"], "Actually, also caching?")
+        self.assertEqual(w.rec().get("status"), "pending")
+
+    def test_an_answer_relayed_elsewhere_is_not_posted_twice(self) -> None:
+        # @scenario answer-service: An answer relayed elsewhere is not posted twice
+        w = World(self)
+        ready(w)
+        w.thread.append(msg("13", "answers[bot]", f"User says: yes\n\nRe: {URL}", "2026-10-20T09:40:00Z", bot=True))
+        out = post(preview(text="Yes"))
+        self.assertEqual(out["status"], "held")
+        self.assertEqual(w.posts, [])
+        self.assertEqual(w.rec().get("status"), "answered")
+
+
+class Records(unittest.TestCase):
+    def test_a_branch_question_is_logged_after_its_post(self) -> None:
+        # @scenario answer-service: A questions-branch question asked in a post is answered in both places
+        # @scenario answer-service: A relayed answer's file records the relay post as where it is recorded
+        # @scenario answer-service: A GitHub relay's answer is read from the comment
+        w = World(self)
+        ready(w, files=[FILE])
+        post(preview(text="Yes"))
+        args, payload = logged(w, "answer")[0]
+        self.assertEqual(payload["answer"]["answer_link"], w.sent.url)
+        self.assertEqual(payload["answer"]["recorded_in"], w.sent.url)
+        self.assertEqual(payload["answer"]["answers"], ["2026-10-01-retries-abcdef.md"])
+        self.assertNotIn("text", payload["answer"])
+        self.assertIn("--service", args)
+
+    def test_logged_at_once_while_the_channel_is_off(self) -> None:
+        # @scenario answer-service: An answer to a questions-branch question is logged at once
+        w = World(self)
+        ready(w, files=[FILE])
+        store = state.load()
+        setup.turn_off(store, "github", "o/api", "off")
+        state.save(store)
+        out = post(preview(text="Yes"))
+        self.assertEqual(out["status"], "pending")
+        payload = logged(w, "answer")[0][1]
+        self.assertNotIn("answer_link", payload["answer"])
+        self.assertTrue(state.load().get("pending", {})[QID].get("pushed"))
+
+    def test_no_thread_is_logged_and_retried(self) -> None:
+        # @scenario answer-service: A questions-branch question is answered by a new file
+        # @scenario answer-service: A failed push of an answer with no thread is retried
+        # @scenario answer-service: An unrelayed answer is logged as the person confirmed it
+        w = World(self)
+        ready(w, kind="file", no_thread=True, files=[{**FILE, "asked_in": None}], concerns="o/api", settled=True)
+        w.log_result = {"version": 1, "status": "failed", "path": None, "why": "network down"}
+        out = post(preview(text="Exactly this."))
+        self.assertEqual(out["status"], "posted")
+        self.assertEqual(w.posts, [])
+        self.assertEqual(len(state.load().get("owed", [])), 1)
+        self.assertEqual(logged(w, "answer")[0][1]["answer"]["text"], "Exactly this.")
+        self.assertNotIn(QID, state.load().get("pending", {}))
+
+    def test_one_answer_file_names_both_files(self) -> None:
+        # @scenario answer-service: One answer file names both files holding the question
+        w = World(self)
+        ready(w, files=[{**FILE, "branch": "o/lore", "lore": True, "repository": None},
+                        {**FILE, "branch": "o/lore", "lore": True, "repository": None,
+                         "path": "questions/2026-10-02-retries-bcdef0.md"}])
+        w.write["o/lore"] = True
+        post(preview(text="Yes"))
+        found = logged(w, "answer")
+        self.assertEqual(len(found), 1)
+        self.assertEqual(len(found[0][1]["answer"]["answers"]), 2)
+
+    def test_an_answer_no_file_holds_is_recorded_or_not(self) -> None:
+        # @scenario answer-service: An answer to a question no file holds is recorded too
+        # @scenario answer-service: An answer the service cannot place is relayed, not recorded
+        w = World(self)
+        ready(w, place="o/api")
+        post(preview(text="Yes"))
+        payload = logged(w, "answer")[0][1]
+        self.assertEqual(payload["branch"], {"repository": "o/api"})
+        self.assertNotIn("answers", payload["answer"])
+        w2 = World(self)
+        ready(w2, place="other")
+        pv = preview(text="Yes")
+        self.assertIn("not_recorded", pv["record"])
+        post(pv)
+        self.assertEqual(len(w2.posts), 1)
+        self.assertEqual(logged(w2, "answer"), [])
+
+    def test_an_owed_push_survives_a_crash(self) -> None:
+        # @scenario answer-service: An owed push survives a crash
+        # @scenario answer-service: A miss or citation owed when the service stopped is pushed later
+        # Only answer pushes are owed here. on_open drops a miss without a URL as it
+        # drops an answer, and holds a citation until the thread shows a relay post
+        # that settles it, which this test does not reach.
+        from service import record
+        w = World(self)
+        w.lock()
+        store = state.load()
+        with_url = record.owe(store, "answer", QID, {"kind": "answer", "answer": {}}, [], True)
+        record.attach_url(store, with_url["id"], URL)
+        record.owe(store, "answer", QID, {"kind": "answer", "answer": {}}, [], True)
+        notices = record.on_open(store)
+        self.assertEqual(notices, [])
+        self.assertEqual(len(w.logs), 1)
+        self.assertEqual(store.get("owed"), [])
+
+    def test_a_push_refused_for_good_is_not_retried(self) -> None:
+        # @scenario answer-service: A push the log command refuses for good is not retried
+        # @scenario answer-service: A failed handled-file push is retried
+        from service import record
+        w = World(self)
+        w.lock()
+        store = state.load()
+        record.owe(store, "handled", QID, {"kind": "handled"})
+        w.log_code = 1
+        notices = record.push_owed(store)
+        self.assertEqual(store.get("owed"), [])
+        self.assertIn("will not be retried", notices[0]["text"])
+        w.log_code = 0
+        w.log_result = {"version": 1, "status": "failed", "path": None, "why": "network down"}
+        record.owe(store, "handled", QID, {"kind": "handled"})
+        record.push_owed(store)
+        self.assertEqual(len(store.get("owed", [])), 1)
+
+
+class Previews(unittest.TestCase):
+    def test_the_preview_names_the_branch(self) -> None:
+        # @scenario answer-service: The preview names the branch and its visibility
+        w = World(self)
+        ready(w, place="o/api")
+        self.assertEqual(preview(text="Yes")["record"], {"place": "o/api", "visibility": "private"})
+
+    def test_the_preview_says_when_nothing_is_recorded(self) -> None:
+        # @scenario answer-service: The preview says when nothing will be recorded
+        # @scenario answer-service: An answer to a review request is recorded only on the item
+        w = World(self)
+        ready(w, kind="file", no_thread=True, has_category=True, files=[FILE])
+        pv = preview(text="Yes")
+        self.assertIn("category", pv["record"]["not_recorded"])
+        self.assertTrue(any("asker gets nothing" in x for x in pv["warnings"]))
+        ready(w, kind="item")
+        self.assertIn("only record", preview(text="Looks good")["record"]["not_recorded"])
+
+    def test_the_preview_warns_before_a_more_visible_record(self) -> None:
+        # @scenario answer-service: The preview warns before a record more visible than its thread
+        w = World(self)
+        ready(w, surface="discord", thread={"surface": "discord", "channel": "111", "message": "11"},
+              channel_key="discord:111", place="o/web")
+        pv = preview(text="Yes")
+        self.assertEqual(pv["record"]["visibility"], "public")
+        self.assertIn("more_visible_than", pv["record"])
+        self.assertEqual(w.posts, [])
+
+    def test_the_preview_says_an_answer_reaches_a_more_visible_run(self) -> None:
+        # @scenario answer-service: The preview says an answer also reaches a more visible item's run
+        w = World(self)
+        ready(w, kind="file", no_thread=True, concerns="o/api", settled=True,
+              files=[{**FILE, "asked_in": None, "asked_from": "o/web"}])
+        self.assertIn("o/web", preview(text="Yes")["reaches_run"])
+
+    def test_a_pick_moves_the_record(self) -> None:
+        # @scenario answer-service: The person moves a question to another place
+        w = World(self)
+        ready(w, surface="discord", thread={"surface": "discord", "channel": "111", "message": "11"},
+              channel_key="discord:111", place="other")
+        w.hits = [{"source": "decision-document", "label": "decision", "repository": "o/web",
+                   "where": "openspec/specs/x/decisions.md", "quote": "", "terms": 1}]
+        pv = preview(text="Yes", place="o/web")
+        self.assertEqual(pv["record"]["place"], "o/web")
+        self.assertTrue(any("recorded answer" in x for x in pv["warnings"]))
+
+
+class Declines(unittest.TestCase):
+    def test_declining_with_nothing_to_answer(self) -> None:
+        # @scenario answer-service: Declining with nothing to answer posts nothing
+        # @scenario answer-service: A decline with nothing posted is kept in the state folder
+        # @scenario answer-service: A message picked up by mistake logs no miss
+        w = World(self)
+        ready(w)
+        w.question("sibling")
+        state.set_screen({"command": "screen.set", "session_id": "s1", "question": QID})
+        pv = preview("decline", reason=1)
+        self.assertIsNone(pv["post"])
+        post(pv)
+        self.assertEqual(w.posts, [])
+        self.assertEqual(w.rec().get("status"), "closed")
+        self.assertTrue(w.rec().get("declined_nothing"))
+        self.assertEqual(w.rec("sibling").get("status"), "open")
+        self.assertEqual(logged(w, "miss"), [])
+
+    def test_the_inquisitors_reply_after_confirmation(self) -> None:
+        # @scenario answer-service: The inquisitor's reply is posted once the person confirms it
+        # @scenario answer-service: The person's filter 3 reply ends with the chosen line
+        # @scenario answer-service: A decline with no note logs the default said after its post
+        # @scenario answer-service: Agreeing to a suggested verdict declines with that filter
+        w = World(self)
+        ready(w, concerns="o/api", settled=True)
+        pv = preview("decline", reason=2, filter=4, note="a config flag, easy to flip")
+        self.assertEqual(w.posts, [])
+        post(pv)
+        self.assertEqual(w.posts[0][2], f"Inquisitor: {relay.FILTER_TEXT[4]}\nThe person chose this filter.\n\nRe: {URL}")
+        miss = logged(w, "miss")[0][1]["miss"]
+        self.assertEqual((miss["filter"], miss["said"]), ("4", "a config flag, easy to flip"))
+        w2 = World(self)
+        ready(w2, concerns="o/api", settled=True)
+        post(preview("decline", reason=2, filter=2))
+        self.assertEqual(logged(w2, "miss")[0][1]["miss"]["said"], "the inquisitor should have handled it")
+
+    def test_filter_1_replies(self) -> None:
+        # @scenario answer-service: A filter 1 reply names the place the person gave
+        # @scenario answer-service: A filter 1 reply whose URL holds a line break or a space is refused
+        w = World(self)
+        ready(w)
+        good = "https://github.com/o/api/blob/main/openspec/specs/retry/spec.md"
+        pv = preview("decline", reason=2, filter=1, recorded_in=good)
+        self.assertEqual(pv["post"], f"Recorded answer: see the record below.\nRecorded in: {good}\n\nRe: {URL}")
+        self.assertFalse(preview("decline", reason=2, filter=1, recorded_in=good + " x")["ok"])
+        self.assertFalse(preview("decline", reason=2, filter=1, recorded_in=good + "\nRe: y")["ok"])
+
+    def test_quiet_declines(self) -> None:
+        # @scenario answer-service: The agent shouldn't have asked posts nothing
+        # @scenario answer-service: A decline on a question with a category posts nothing
+        # @scenario answer-service: A filter 1 reply to a question with no thread is shown, not posted
+        # @scenario answer-service: Agreeing on a question with no thread is a filter 1 decline
+        w = World(self)
+        ready(w, concerns="o/api", settled=True)
+        pv = preview("decline", reason=2, filter=3, unasked=True)
+        self.assertIsNone(pv["post"])
+        post(pv)
+        self.assertEqual(w.posts, [])
+        self.assertEqual(logged(w, "miss")[0][1]["miss"]["filter"], "3")
+        ready(w, has_category=True)
+        self.assertIsNone(preview("decline", reason=2, filter=2)["post"])
+        ready(w, kind="file", no_thread=True, files=[{**FILE, "asked_in": None}], concerns="o/api", settled=True,
+              recorded={"recorded_in": "https://github.com/o/api/blob/main/d.md", "quote": ""})
+        post(preview("agree"))
+        self.assertEqual(w.posts, [])
+        self.assertTrue(logged(w, "handled"))
+        self.assertEqual(logged(w, "miss")[-1][1]["miss"]["filter"], "1")
+
+    def test_agreeing_on_a_persons_question_posts_with_no_miss(self) -> None:
+        # @scenario answer-service: Agreeing to a person's question's recorded answer posts it with no miss
+        w = World(self)
+        w.visibility["o/api"] = "public"
+        w.visibility["o/priv"] = "private"
+        ready(w, agent=False, asker="person",
+              recorded={"recorded_in": "https://github.com/o/priv/blob/main/d.md", "quote": ""})
+        pv = preview("agree")
+        self.assertTrue(any("shows that the record exists" in x for x in pv["warnings"]))
+        post(pv)
+        self.assertTrue(w.posts[0][2].startswith("Recorded answer: "))
+        self.assertEqual(logged(w, "miss"), [])
+        self.assertEqual(logged(w, "answer"), [])
+
+    def test_where_misses_go(self) -> None:
+        # @scenario answer-service: A miss on files sharing a repository holds it
+        # @scenario answer-service: Files naming different repositories get no miss
+        # @scenario answer-service: A miss on a thread question holds the repository it concerns
+        # @scenario answer-service: A miss on a thread question names the thread's repository
+        # @scenario answer-service: A decline's preview says an unsettled question's reply is input
+        w = World(self)
+        ready(w, concerns="o/api", settled=True, files=[FILE, {**FILE, "path": "questions/b.md"}])
+        post(preview("decline", reason=2, filter=3))
+        args, payload = logged(w, "miss")[0]
+        self.assertEqual(payload["repository"], "o/api")
+        self.assertEqual(args[args.index("--asked-from") + 1], "o/api")
+        ready(w, concerns="o/api", settled=True, files=[FILE, {**FILE, "path": "questions/b.md", "repository": "o/web"}])
+        pv = preview("decline", reason=2, filter=4)
+        self.assertIn("different repositories", pv["record"]["not_recorded"])
+        self.assertTrue(any("as input" in x for x in pv["warnings"]))
+        ready(w, place="o/api")
+        self.assertTrue(any("as input" in x for x in preview("decline", reason=2, filter=4)["warnings"]))
+
+    def test_no_miss_outside_the_places(self) -> None:
+        # @scenario answer-service: No miss goes outside the service's places or to a branch closed to the person
+        # @scenario answer-service: A question with a category gets no miss
+        # @scenario answer-service: A decline that posts nothing gets no hash-only miss
+        w = World(self)
+        for fields in ({"place": "other"}, {"place": "o/api", "has_category": True}):
+            ready(w, **fields)
+            self.assertIn("not_recorded", preview("decline", reason=2, filter=3)["record"])
+        w.write["o/api"] = False
+        ready(w, place="o/api")
+        self.assertIn("cannot push", preview("decline", reason=2, filter=3)["record"]["not_recorded"])
+        ready(w, surface="linear", thread={"surface": "linear", "issue": "ENG-1"}, channel_key="linear:ENG",
+              place="o/web")
+        pv = preview("decline", reason=2, filter=3, unasked=True)
+        self.assertIsNone(pv["post"])
+        self.assertTrue(any("more visible" in x for x in pv["warnings"]))
+        self.assertEqual(logged(w, "miss"), [])
+
+    def test_posting_a_warned_preview_confirms_the_miss(self) -> None:
+        # @scenario answer-service: A confirmed miss goes to the more visible branch
+        w = World(self)
+        ready(w, surface="linear", thread={"surface": "linear", "issue": "ENG-1"}, channel_key="linear:ENG",
+              url="https://linear.app/o/issue/ENG-1#comment-0a1b2c3d", place="o/web")
+        post(preview("decline", reason=2, filter=3, unasked=True))
+        args, payload = logged(w, "miss")[0]
+        self.assertIn("--confirm-visible", args)
+        self.assertEqual(payload["branch"], {"repository": "o/web"})
+        self.assertNotIn("asked_in", payload)
+
+    def test_a_person_required_question_declines_only_with_filter_1(self) -> None:
+        # @scenario answer-service: A question spec-trace requires reaches the person
+        # person_required=True: the question carries spec-trace's person-required line.
+        w = World(self)
+        ready(w, person_required=True)
+        self.assertFalse(preview("decline", reason=2, filter=4)["ok"])
+
+    def test_handled_files(self) -> None:
+        # @scenario answer-service: Two questions-branch files get two handled files
+        # @scenario answer-service: A failed post pushes no handled file
+        # @scenario answer-service: An answer to a question with a category pushes only a handled file
+        w = World(self)
+        ready(w, concerns="o/api", settled=True, files=[FILE, {**FILE, "path": "questions/b.md"}])
+        post(preview("decline", reason=1))
+        self.assertEqual(len(logged(w, "handled")), 2)
+        w2 = World(self)
+        ready(w2, concerns="o/api", settled=True, files=[FILE])
+        w2.sent = surfaces.Sent(False, why="boom", refusal="failed")
+        post(preview("decline", reason=2, filter=2))
+        self.assertEqual(logged(w2, "handled"), [])
+        w3 = World(self)
+        ready(w3, has_category=True, files=[FILE])
+        post(preview(text="Yes"))
+        self.assertEqual(len(logged(w3, "handled")), 1)
+        self.assertEqual(logged(w3, "answer"), [])
+
+
+class Asking(unittest.TestCase):
+    def test_a_clarifying_question_goes_to_the_askers_thread(self) -> None:
+        # @scenario answer-service: A clarifying question goes to the asker's thread
+        w = World(self)
+        ready(w, agent=False, asker="person", asked_by="maya")
+        post(preview("ask", text="What do you mean by soon?"))
+        self.assertTrue(w.posts[0][2].startswith("User asks: @maya What do you mean by soon?"))
+        self.assertEqual(w.rec().get("status"), "waiting")
+
+    def test_a_failed_question_to_the_asker_leaves_it_unanswered(self) -> None:
+        # @scenario answer-service: A failed question to the asker or automatic post leaves its question unanswered
+        w = World(self)
+        ready(w)
+        w.sent = surfaces.Sent(False, why="boom", refusal="failed")
+        out = post(preview("ask", text="Which?"))
+        self.assertEqual(out["status"], "failed")
+        self.assertEqual(w.rec().get("status"), "open")
+
+
+class Editing(unittest.TestCase):
+    def test_an_automatic_post_edited_becomes_the_persons_words(self) -> None:
+        # @scenario answer-service: An edited automatic post becomes the person's words
+        # @scenario answer-service: An answer is edited in place
+        # @scenario answer-service: An edit on another machine finds the post in the thread
+        w = World(self)
+        ready(w, status="answered")
+        w.thread.append(msg("13", "answers[bot]", f"Recorded answer: see the record below.\nRecorded in: u\n\nRe: {URL}",
+                            "2026-10-20T09:40:00Z", bot=True))
+        pv = preview("edit", text="Back off.")
+        self.assertEqual(pv["post"], f"User says: Back off.\n\nRe: {URL}")
+        post(pv)
+        self.assertEqual(w.edits, [("13", pv["post"])])
+        self.assertEqual(w.posts, [])
+
+    def test_editing_a_logged_answer_pushes_a_new_file(self) -> None:
+        # @scenario answer-service: Editing a logged answer pushes a new log file
+        w = World(self)
+        ready(w, files=[FILE])
+        post(preview(text="Yes"))
+        post(preview("edit", text="Yes, capped."))
+        found = logged(w, "answer")
+        self.assertEqual(len(found), 2)
+        self.assertEqual(found[1][1]["answer"]["answers"], ["2026-10-01-retries-abcdef.md"])
+
+
+class MoreRecords(unittest.TestCase):
+    def test_misses_off_github(self) -> None:
+        # @scenario answer-service: A miss on a Linear question holds the asking message's URL
+        # @scenario answer-service: A miss on an organization's Linear question names its lore repository
+        # @scenario answer-service: A miss copies the most private asked_from
+        # @scenario answer-service: A file's visibility stands in for a missing thread
+        # @scenario answer-service: A miss goes to the questions branch
+        from service import record
+        w = World(self)
+        w.write["o/lore"] = True
+        w.visibility.update({"o/lore": "private", "o/public-item": "public", "o/private-item": "private"})
+        linear: dict[str, Any] = {"id": "q", "surface": "linear", "url": "https://linear.app/o/issue/ENG-1#comment-0a1b2c3d",
+                                  "text": "Q?", "asked_by": "bot", "thread": {"surface": "linear", "issue": "ENG-1"}}
+        plan = record.miss_plan(cast(Any, {**linear, "concerns": "o/api"}), "adam", "3", "s", False, False)
+        assert not isinstance(plan, str)
+        self.assertEqual((plan[0]["repository"], plan[0]["asked_in"]), ("o/api", linear["url"]))
+        self.assertEqual(plan[1][plan[1].index("--asked-from") + 1], "o/api")
+        plan = record.miss_plan(cast(Any, {**linear, "concerns": "o/lore", "concerns_lore": True}), "adam", "3", "s",
+                                False, False)
+        assert not isinstance(plan, str)
+        self.assertEqual((plan[0]["branch"], plan[1][-1]), ({"lore": "o/lore"}, "o/lore"))
+        self.assertNotIn("repository", plan[0])
+        files = [{**FILE, "branch": "o/lore", "lore": True, "repository": None, "asked_from": "o/public-item"},
+                 {**FILE, "branch": "o/lore", "lore": True, "repository": None, "asked_from": "o/private-item"}]
+        rec = cast(Any, {**linear, "surface": "github", "thread": {"repository": "o/api"}, "concerns": "o/lore",
+                         "concerns_lore": True, "files": files})
+        self.assertEqual(record.asked_from(rec, "o/lore", False), "o/private-item")
+        w.visibility["o/lore"] = "public"
+        lonely = cast(Any, {"id": "f", "surface": "github", "no_thread": True, "text": "Q?", "concerns": "o/lore",
+                            "concerns_lore": True, "files": [files[1]]})
+        self.assertIn("more visible", cast(str, record.miss_plan(lonely, "adam", "3", "s", False, False)))
+
+    def test_agreeing_in_a_thread_pushes_no_answer_file(self) -> None:
+        # @scenario answer-service: Agreeing in a thread on a questions-branch question pushes no answer file
+        w = World(self)
+        ready(w, files=[FILE], recorded={"recorded_in": "https://github.com/o/api/blob/main/d.md", "quote": ""})
+        post(preview("agree"))
+        self.assertTrue(w.posts[0][2].startswith("Recorded answer: "))
+        self.assertEqual(len(logged(w, "handled")), 1)
+        self.assertEqual(logged(w, "answer"), [])
+
+    def test_an_edited_automatic_post_is_recorded(self) -> None:
+        # @scenario answer-service: An automatic post edited into the person's words is recorded
+        # @scenario answer-service: Editing an agreed recorded answer into the person's words pushes a log file
+        w = World(self)
+        ready(w, status="answered", place="o/api")
+        store = state.load()
+        store["relay_posts"] = {QID: {"question": QID, "surface": "github", "id": "13", "url": URL + "3",
+                                      "text": f"Recorded answer: see the record below.\nRecorded in: u\n\nRe: {URL}"}}
+        state.save(store)
+        post(preview("edit", text="Back off."))
+        payload = logged(w, "answer")[0][1]
+        self.assertEqual(payload["branch"], {"repository": "o/api"})
+        self.assertEqual(payload["question"], "Should retries back off?")
+
+
+class Survivors(unittest.TestCase):
+    def test_a_category_answer_is_not_kept_pending(self) -> None:
+        w = World(self)
+        ready(w, has_category=True)
+        store = state.load()
+        setup.turn_off(store, "github", "o/api", "off")
+        state.save(store)
+        post(preview(text="the password is hunter2"))
+        self.assertEqual(state.load().get("pending", {}), {})
+
+    def test_a_handling_relay_post_stops_the_answer(self) -> None:
+        w = World(self)
+        ready(w)
+        w.thread.append(msg("13", "answers[bot]", f"Inquisitor: {relay.FILTER_TEXT[2]}\n\nRe: {URL}",
+                            "2026-10-20T09:40:00Z", bot=True))
+        self.assertEqual(post(preview(text="Yes"))["status"], "held")
+        self.assertEqual(w.posts, [])
+        self.assertEqual(w.rec().get("status"), "handled")
+
+
+class Crash(Exception):
+    pass
+
+
+class Found(unittest.TestCase):
+    def test_a_handled_file_survives_a_crash_after_the_post(self) -> None:
+        from unittest import mock
+        from service import record
+        w = World(self)
+        ready(w, files=[FILE], concerns="o/api", settled=True)
+        pv = preview("decline", reason=2, filter=4)
+        real = surfaces.post
+
+        def boom(relay_: str, thread: state.Thread, text: str) -> surfaces.Sent:
+            real(relay_, thread, text)
+            w.thread.append(msg("5001", "answers[bot]", text, "2026-10-20T10:00:01Z", bot=True))
+            raise Crash()
+        with mock.patch.object(surfaces, "post", boom), self.assertRaises(Crash):
+            post(pv)
+        store = state.load()
+        record.on_open(store)
+        self.assertEqual(len(logged(w, "handled")), 1)
+
+    def test_a_handled_file_owed_before_a_post_that_never_went_out_is_dropped(self) -> None:
+        from unittest import mock
+        from service import record
+        w = World(self)
+        ready(w, files=[FILE], concerns="o/api", settled=True)
+        pv = preview("decline", reason=2, filter=4)
+
+        def boom(relay_: str, thread: state.Thread, text: str) -> surfaces.Sent:
+            raise Crash()
+        with mock.patch.object(surfaces, "post", boom), self.assertRaises(Crash):
+            post(pv)
+        store = state.load()
+        record.on_open(store)
+        self.assertEqual(logged(w, "handled"), [])
+        self.assertEqual(store.get("owed"), [])
+
+    def test_a_reply_in_the_questions_second_stops_the_post(self) -> None:
+        w = World(self)
+        ready(w)
+        w.thread.append(msg("12", "api-bot[bot]", "Also caching?", "2026-10-20T09:00:00Z", bot=True))
+        self.assertEqual(post(preview(text="Yes"))["status"], "held")
+        self.assertEqual(w.posts, [])
+
+    def test_the_picked_place_is_recorded(self) -> None:
+        w = World(self)
+        ready(w, agent=False, asker="person", place="other")
+        post(preview(text="Yes.", place="o/web"))
+        self.assertEqual([p["branch"] for _, p in logged(w, "answer")], [{"repository": "o/web"}])
+
+    def test_an_answer_cites_no_entry(self) -> None:
+        w = World(self)
+        ready(w, hit={"source": "lore-entry", "repository": "o/lore"},
+              recorded={"recorded_in": "https://github.com/o/lore/blob/main/entries/retry-1.md", "quote": ""})
+        post(preview(text="No, do not back off."))
+        self.assertEqual([a for a, _ in w.logs if a and a[0] == "cite"], [])
+
+    def test_a_category_answer_leaves_no_text_after_its_post(self) -> None:
+        w = World(self)
+        ready(w, has_category=True)
+        post(preview(text="the password is hunter2"))
+        self.assertNotIn("hunter2", (state.folder() / "state.json").read_text())
+
+    def test_asking_on_a_question_with_no_thread_is_refused(self) -> None:
+        w = World(self)
+        ready(w, kind="file", no_thread=True, files=[{**FILE, "asked_in": None}], concerns="o/api", settled=True)
+        self.assertFalse(preview("ask", text="What do you mean?")["ok"])
+        self.assertEqual(w.rec().get("status"), "open")
+
+    def test_agreeing_on_a_persons_thread_copy_closes_its_file(self) -> None:
+        w = World(self)
+        ready(w, agent=False, asker="person", files=[FILE],
+              recorded={"recorded_in": "https://github.com/o/api/blob/main/d.md", "quote": ""})
+        post(preview("agree"))
+        self.assertEqual(len(logged(w, "handled")), 1)
+
+    def test_an_edit_after_a_deleted_automatic_post_edits_the_survivor(self) -> None:
+        from test_judge import both, judging
+        w = World(self)
+        judging(w, concerns="o/api", settled=True)
+        q = w.thread[0]
+        first = msg("4000", "answers[bot]", f"Inquisitor: {relay.FILTER_TEXT[4]}\n\nRe: {URL}",
+                    "2026-10-20T10:00:00Z", bot=True)
+        mine = msg("5001", "answers[bot]", f"Inquisitor: {relay.FILTER_TEXT[4]}\n\nRe: {URL}",
+                   "2026-10-20T10:00:05Z", bot=True)
+        w.after = [q, first, mine]
+        both(filter_="4")
+        self.assertEqual(w.deletes, ["5001"])
+        w.thread = [q, first]
+        store = state.load()
+        store["screen"] = QID
+        state.save(store)
+        post(preview("edit", text="Actually, ask me."))
+        self.assertEqual([e for e, _ in w.edits], ["4000"])
+
+
+class Found2(unittest.TestCase):
+    def test_an_owner_subscriptions_repository_is_posted_to(self) -> None:
+        from test_state import CONFIG
+        w = World(self, {**CONFIG, "answer_service": {**CONFIG["answer_service"],
+                                                     "github": {"relay": "answers", "subscriptions": ["o"]}}})
+        ready(w)
+        self.assertEqual(post(preview(text="Back off."))["status"], "posted")
+
+    def test_an_old_review_is_no_new_reply(self) -> None:
+        w = World(self)
+        ready(w)
+        w.thread = [msg("desc", "maya", "A PR", "2026-10-19T08:00:00Z", kind="description"),
+                    msg("11", "api-bot[bot]", "@adam Should retries back off?", "2026-10-20T09:00:00Z", bot=True),
+                    msg("r1", "bob", "LGTM overall", "2026-10-19T12:00:00Z", kind="review",
+                        url="https://github.com/o/api/pull/7#pullrequestreview-1")]
+        self.assertEqual(post(preview(text="Back off."))["status"], "posted")
+
+    def test_a_category_ask_edited_stays_an_ask(self) -> None:
+        w = World(self)
+        ready(w, has_category=True)
+        post(preview("ask", text="Which service?"))
+        self.assertTrue(cast(str, preview("edit", text="Which service exactly?")["post"]).startswith("User asks: "))
+
+    def test_a_category_post_found_in_the_thread_leaves_no_text(self) -> None:
+        w = World(self)
+        ready(w, has_category=True, status="answered")
+        w.thread.append(msg("13", "answers[bot]", f"User says: the password is hunter2\n\nRe: {URL}",
+                            "2026-10-20T09:40:00Z", bot=True))
+        preview("edit", text="Never mind.")
+        self.assertNotIn("hunter2", (state.folder() / "state.json").read_text())
+
+    def test_an_edit_takes_no_place(self) -> None:
+        w = World(self)
+        ready(w, status="answered", place="other")
+        store = state.load()
+        store["relay_posts"] = {QID: {"question": QID, "surface": "github", "id": "13", "url": URL + "3",
+                                      "text": f"User says: yes\n\nRe: {URL}"}}
+        state.save(store)
+        self.assertFalse(preview("edit", text="Yes, capped.", place="o/web")["ok"])
+
+
+class Found3(unittest.TestCase):
+    def test_an_owners_failed_posting_check_keeps_its_repositories_off(self) -> None:
+        import config
+        from test_state import CONFIG
+        World(self, {**CONFIG, "answer_service": {**CONFIG["answer_service"],
+                                                  "github": {"relay": "answers", "subscriptions": ["o"]}}})
+        store = state.load()
+        store["checks"] = {"github:": {"surface": "github", "name": "id", "ok": True},
+                           "github:o": {"surface": "github", "name": "relay can post", "ok": False}}
+        self.assertFalse(setup.posts_to(store, config.load(), "github", "o/api"))
+
+    def test_a_repository_owner_in_another_case_matches_its_subscription(self) -> None:
+        import config
+        from test_state import CONFIG
+        World(self, {**CONFIG, "answer_service": {**CONFIG["answer_service"],
+                                                  "github": {"relay": "answers", "subscriptions": ["org"]}}})
+        store = state.load()
+        store["checks"] = {"github:": {"surface": "github", "name": "id", "ok": True}}
+        self.assertTrue(setup.posts_to(store, config.load(), "github", "Org/r"))
+
+    def test_an_owner_subscription_matches_any_case(self) -> None:
+        import config
+        from test_state import CONFIG
+        World(self, {**CONFIG, "answer_service": {**CONFIG["answer_service"],
+                                                  "github": {"relay": "answers", "subscriptions": ["O"]}}})
+        store = state.load()
+        store["checks"] = {"github:": {"surface": "github", "name": "id", "ok": True}}
+        self.assertTrue(setup.posts_to(store, config.load(), "github", "o/api"))
+
+    def test_a_category_answer_keeps_no_rephrasing(self) -> None:
+        w = World(self)
+        ready(w, has_category=True)
+        post(preview(text="Yes.", revision={"text": "Is the vault password rotated?", "summary": "s"}))
+        self.assertNotIn("vault", (state.folder() / "state.json").read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()

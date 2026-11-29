@@ -129,20 +129,17 @@ class PostVerbs(Reader):
         for noun, verbs in (("pr", post_reader.PR_VERBS), ("issue", post_reader.ISSUE_VERBS)):
             for verb in verbs:
                 with self.subTest(noun=noun, verb=verb):
-                    # Each mentions a post verb, and a pipe into sh is no
-                    # canonical form, so each is unreadable.
-                    self.assert_unreadable(f"echo x | gh {noun} {verb} 5 | sh",
-                                           f"gh {noun} {verb} 5 | sh")
-        self.assert_unreadable("gh api -X DELETE repos/o/r/x | sh",
-                               "python3 /abs/discord_bot.py post --message-file m.md | sh",
-                               "echo /abs/discord_bot.py edit | sh")
-        # Whole words only: --comments is not the word comment, --comment is.
-        self.assert_no_post("gh pr view 5 --comments | sh", "gh issue review 5 | sh",
-                            "gh pr view 5 | sh # comment-x", "gh prx comment | sh",
-                            "gh repo view o/api | sh", "gh api repos/o/r/pulls/5 | sh",
-                            "python3 /abs/discord_bot.py read | sh",
-                            "echo /abs/discord_bot.py posted | sh")
-        self.assert_unreadable("gh pr view 5 --comment | sh")
+                    # Each is a post verb given a word that may hold text.
+                    self.assert_unreadable(f"gh {noun} {verb} 5 $X")
+        self.assert_unreadable("gh api -X POST repos/o/r/x -f a=b $X",
+                               "python3 /abs/discord_bot.py post --message-file m.md $X")
+        # Words that only resemble a post: a longer word, a verb gh issue
+        # lacks, a read, or text after a comment.
+        self.assert_no_post("gh pr view 5 --comments $X", "gh issue review 5 $X",
+                            "gh pr view 5 $X # comment-x", "gh prx comment $X",
+                            "gh repo view o/api $X", "gh api repos/o/r/pulls/5 $X",
+                            "python3 /abs/discord_bot.py read $X",
+                            "echo /abs/discord_bot.py posted $X")
 
     # @scenario gh-post: A gh command off the list passes unread
     def test_gh_commands_off_the_list_send_no_post(self):
@@ -173,12 +170,6 @@ class Canonical(Reader):
         found = self.read("cd /x && gh pr comment 5 --body-file c.md")
         assert isinstance(found, Unreadable)
         self.assertIn("gh pr comment <number> --body-file <file>", found.why)
-
-    # @scenario gh-post: A gh post run through another shell is unreadable
-    def test_another_shell(self):
-        self.assert_unreadable("sh -c 'gh pr comment 5 --body-file c.md'",
-                               "bash -c 'gh issue create --body x'",
-                               "eval 'gh pr comment 5 --body x'")
 
     # @scenario gh-post: A command the reader can't read exactly is unreadable
     def test_a_command_it_cannot_read(self):
@@ -231,8 +222,9 @@ class Canonical(Reader):
             "gh pr comment 5 --body x --edit-last", "gh -R o/r pr comment 5 --body x",
             "gh pr -R o/r comment 5 --body x", "gh pr comment 5 --body", "gh pr new --body x",
             "gh pr comment 5 --body hi*", "gh pr create --title t --body x --draft=true",
-            "gh issue close 5 -c done", "gh pr create -t x -T tmpl.md",
-            "gh pr merge 5 --body 'will comment'")
+            "gh issue close 5 -c done", "gh pr create -t x -T tmpl.md")
+        # A merge commit's message is no post.
+        self.assert_no_post("gh pr merge 5 --body 'will comment'")
 
 
 class Splitting(Reader):
@@ -280,19 +272,17 @@ class NoPostLines(Reader):
             "gh pr edit 5 --add-assignee @me --add-reviewer bob --milestone v1",
             "gh pr ready", "gh issue close 5", "gh pr list", "gh pr review 5 --approve",
             "gh pr view 5 -c", "python3 /abs/github_app.py gh pr edit 5 --add-label spec")
-        self.assert_unreadable("cd x && gh api -X DELETE repos/o/r/issues/comments/9",
-                               "cd x && gh api -X POST repos/o/r/releases --input c.json",
+        self.assert_no_post("cd x && gh api -X DELETE repos/o/r/issues/comments/9")
+        self.assert_unreadable("cd x && gh api -X POST repos/o/r/releases --input c.json",
                                "gh pr edit 5 --add-label $L --body x")
 
     # @scenario gh-post: A gh post quoted as data is no post
     def test_data_commands(self):
+        # A command other than gh, python or a skill's script only holds the
+        # text.
         self.assert_no_post("echo 'run gh pr create next'",
-                            *[f"{name} 'gh pr create'" for name in sorted(
-                                post_reader.DATA_COMMANDS)])
-        self.assertEqual(post_reader.DATA_COMMANDS, {
-            "echo", "cat", "tee", "grep", "egrep", "fgrep", "rg", "git", "python", "python3",
-            "node", "jq", "head", "tail", "wc", "sort", "uniq", "cut", "tr", "ls", "cd", "true",
-            "false"})
+                            *[f"{name} 'gh pr create'" for name in (
+                                "echo", "cat", "grep", "rg", "git", "jq", "make", "wc")])
 
     # A word only ending in gh, pr or a verb is not that word.
     # @scenario gh-post: The gh post verbs are a closed list
@@ -300,9 +290,11 @@ class NoPostLines(Reader):
         self.assert_no_post("xgh pr create -b hi", "echo gh pr xcreate",
                             "echo gh xpr create")
 
-    # @scenario gh-post: gh named as another command's argument is unreadable
+    # A command run through another command is not read.
     def test_gh_as_an_argument(self):
-        self.assert_unreadable("xargs gh pr comment 5 -b x", "echo gh pr create")
+        self.assert_no_post("echo gh pr create", "xargs gh pr comment 5 -b x",
+                            "sudo gh pr comment 5 -b x", "bash -c 'gh pr comment 5 --body x'",
+                            "echo 'gh pr comment 5 -b x' | sh", "time gh pr comment 5 --body x")
 
     # @scenario gh-post: Code given to a data command passes unread
     def test_code_given_to_a_data_command(self):
@@ -312,36 +304,35 @@ class NoPostLines(Reader):
 
 
 class Input(Reader):
-    # @scenario gh-post: A gh post piped into a shell is unreadable
-    def test_input_into_a_shell(self):
-        self.assert_unreadable("echo 'gh pr comment 5 -b x' | sh",
-                               "echo 'gh pr comment 5 -b x' |& sh",
-                               "sh < c.md # gh pr create", "sh <> c.md # gh pr create",
-                               "sh <&0 # gh pr create",
-                               "sh <<'EOF'\ngh pr comment 5 -b x\nEOF",
-                               "sh <<< 'gh pr comment 5 -b x'")
-
     # @scenario gh-post: Input that reaches several commands needs data commands only
     def test_input_into_a_group(self):
-        self.assert_unreadable("echo 'gh pr comment 5 -b x' | { cat; gh pr view 5; }",
-                               "echo 'gh pr comment 5 -b x' | (cat; gh pr view 5)",
-                               "echo 'gh pr comment 5 -b x' | cat $(gh pr view 5)",
-                               "echo 'gh pr comment 5 -b x' | while read l; do gh pr view; done",
-                               "echo x | { cat; gh release view v1; }")
-        self.assert_no_post("echo 'gh pr comment 5 -b x' | { cat; wc -l; }")
+        self.assert_unreadable("echo x | { cat; gh pr comment 5 --body-file -; }",
+                               "cat b.md | while read l; do gh pr comment 5 --body \"$l\"; done")
+        # Input into a group that holds no command that clearly posts sends
+        # no post.
+        self.assert_no_post("echo 'gh pr comment 5 -b x' | { cat; wc -l; }",
+                            "echo 'gh pr comment 5 -b x' | { cat; gh pr view 5; }",
+                            "echo 'gh pr comment 5 -b x' | (cat; gh pr view 5)",
+                            "echo 'gh pr comment 5 -b x' | cat $(gh pr view 5)",
+                            "echo 'gh pr comment 5 -b x' | while read l; do gh pr view; done",
+                            "echo x | { cat; gh release view v1; }")
 
     # @scenario gh-post: Input may reach one gh command that uses no post verb
     def test_input_into_one_gh_command(self):
-        self.assert_no_post("cat c.md | gh pr view 5 && gh pr edit 5 --add-label spec")
-        self.assert_unreadable("cat c.md | gh pr edit 5 --add-label spec")
+        self.assert_no_post("cat c.md | gh pr view 5 && gh pr edit 5 --add-label spec",
+                            "cat c.md | gh pr edit 5 --add-label spec")
+        self.assert_unreadable("cat c.md | gh pr edit 5 --body-file -")
 
     # The scenario also has input into a gh api read send no post.
     # @scenario gh-post: Input that reaches another gh command is unreadable
     def test_input_into_another_gh_command(self):
-        self.assert_unreadable("cat notes.md | gh release create v1 --notes-file -",
-                               "gh release create v1 --notes-file - < notes.md")
+        self.assert_unreadable("cat c.md | gh pr comment 5 --body-file -",
+                               "gh issue create --title t --body-file - < c.md")
+        # gh release is not a surface the reader covers.
         self.assert_no_post("cat q.json | gh api repos/o/r/pulls/5",
-                            "cat q.json | gh pr view 5")
+                            "cat q.json | gh pr view 5",
+                            "cat notes.md | gh release create v1 --notes-file -",
+                            "gh release create v1 --notes-file - < notes.md")
 
 
 class GithubApp(Reader):
@@ -402,16 +393,18 @@ class GithubApp(Reader):
 
     # @scenario gh-post: A gh read through an unset G is no post
     def test_a_read_through_an_unset_variable(self):
-        self.assert_no_post('python3 "$G" gh pr view 12 --comments')
-        self.assert_unreadable('python3 "$G" gh api repos/o/r/pulls/5')
+        self.assert_no_post('python3 "$G" gh pr view 12 --comments',
+                            'python3 "$G" gh api repos/o/r/pulls/5')
+        self.assert_unreadable('python3 "$G" gh api -X POST repos/o/r/issues/5/comments '
+                               "-f body=hi")
 
     # @scenario gh-post: A gh api call through the github-app script is judged as a direct one
     def test_gh_api_through_the_script(self):
         self.assertEqual(self.bodies(
             "python3 /abs/github_app.py gh api repos/o/r/issues/5/comments -X POST "
             "--input c.json"), ["Done."])
-        self.assert_unreadable("python3 /abs/github_app.py --identity bot gh api -X DELETE "
-                               "repos/o/r/issues/comments/9")
+        self.assert_unreadable("python3 /abs/github_app.py --identity bot gh api -X PATCH "
+                               "repos/o/r/issues/comments/9 -f body=x")
 
 
 class Discord(Reader):
@@ -459,7 +452,7 @@ class Discord(Reader):
         self.assertEqual(self.read("python3 /abs/discord_bot.py thread --message-id 9 --name Retries"),
                          [Post("discord-bot thread --name", "Retries", "discord", title=True)])
         self.assertEqual(self.titles("python3 /abs/discord_bot.py --identity relay thread "
-                                     "--channel 1 --name Retries --identity relay"), ["Retries"])
+                                     "--channel 1 --name Retries"), ["Retries"])
         self.assert_unreadable(
             "python3 /abs/discord_bot.py thread --message-id 9 --name=Retries",
             "python3 /abs/discord_bot.py thread --message-id 9 --name a --name b",
@@ -468,12 +461,32 @@ class Discord(Reader):
             "python3 /abs/discord_bot.py thread --message-id 9 --message-id 8 --name a",
             "python3 /abs/discord_bot.py thread --message-id 9",
             "cd x && python3 /abs/discord_bot.py thread --message-id 9 --name Retries",
-            "python3 -m discord_bot thread --message-id 9 --name Retries")
+            "python3 -m discord_bot thread --message-id 9 --name Retries",
+            "python3 /abs/discord_bot.py thread --message-id 9 --identity relay --name Retries")
 
     # @scenario gh-post: A discord-bot post outside the reader's form is unreadable
     def test_outside_the_form(self):
-        self.assert_unreadable("sh -c 'python3 /abs/discord_bot.py post --message-file m.md'",
-                               "/abs/discord_bot.py post --message-file m.md")
+        self.assert_unreadable("/abs/discord_bot.py post --message-file m.md")
+
+    # A word names discord-bot's module when, with any leading -m dropped,
+    # it is discord_bot or discord_bot.__main__, or either after a dotted
+    # prefix; a word going on past those names nothing. A named module
+    # running a post subcommand is outside the reader's form, so unreadable.
+    # @scenario gh-post: A discord-bot post outside the reader's form is unreadable
+    def test_the_module_s_names(self):
+        self.assert_unreadable(
+            "python3 -m pkg.discord_bot post --message hi",
+            "python3 -m discord_bot.__main__ edit --message-id 1 --message x",
+            "python3 -m scripts.discord_bot.__main__ post --message x",
+            "python3 -mdiscord_bot post --message hi",
+            "python3 -m foo-bar.discord_bot post --message hi",
+            "python3 -m discord_bot\\\n  post --message hi")
+        self.assertTrue(post_reader._discord_words("python3 -m pkg.discord_bot.__main__ post"))
+        self.assertTrue(post_reader._discord_words("python3 -mdiscord_bot post"))
+        self.assertFalse(post_reader._discord_words('git commit -m "discord_bot: edit it"'))
+        self.assertFalse(post_reader._discord_words("python3 -m discord_bot_x post"))
+        self.assert_no_post('git commit -m "discord_bot: edit the thread code"',
+                            "python3 -m pkg.discord_bot read --channel x")
 
 
 class GhApiReads(Reader):
@@ -492,18 +505,22 @@ class GhApiReads(Reader):
     # @scenario gh-post: A gh api call in any other form is no read
     def test_other_forms(self):
         self.assert_unreadable(
-            "gh api search/issues -f q=x", "gh api repos/o/r/issues/5/comments $F",
-            'gh api -X "$M" repos/o/r/issues/5', "gh api graphql -f query='mutation { x }'",
-            "gh api graphql -F query=@q.graphql", "gh api -X get search/issues -f q=x",
+            "gh api search/issues -f q=x", 'gh api -X "$M" repos/o/r/issues/5 -f a=b',
+            "gh api graphql -f query='mutation { x }'", "gh api graphql -F query=@q.graphql",
+            "gh api repos/o/r --input q.json", "gh api repos/o/r -F a=b",
+            "gh api repos/o/r --field a=b", "gh api repos/o/r --raw-field a=b",
+            "gh api graphql -f query='{ a }' -f query='mutation { b }'")
+        # A call that sends no field and no --input, or that sets the method
+        # GET, clearly posts nothing, however unusual its form.
+        self.assert_no_post(
+            "gh api repos/o/r/issues/5/comments $F", "gh api -X get search/issues -f q=x",
             "gh api -XGET search/issues", "gh api --method GET search/issues",
             "gh api -X 'GET' search/issues", "gh api -H 'Accept: x' repos/o/r/pulls/5",
-            "gh api --header=x repos/o/r", "gh api repos/o/r --input q.json",
-            "gh api repos/o/r -F a=b", "gh api repos/o/r --field a=b",
-            "gh api repos/o/r --raw-field a=b", "gh api repos/o/r/pulls/$N",
-            "gh api --unknown x repos/o/r", "gh api repos/o/r repos/o/s",
+            "gh api --header=x repos/o/r", "gh api repos/o/r/pulls/$N",
+            "gh api --unknown x repos/o/r", "gh api repos/o/r repos/o/s", "gh api graphql",
+            'gh api -X "$M" repos/o/r/issues/5', "gh api -X DELETE repos/o/r/issues/comments/9",
             "gh api /graphql -f query='{ viewer { login } }'",
-            "gh api graphql -f query='{ a }' -f query='mutation { b }'",
-            "gh api graphql -f query='{ a }' -F x=1", "gh api graphql",
+            "gh api graphql -f query='{ a }' -F x=1",
             "cat a | xargs gh api repos/o/r/issues/5/comments")
 
 
@@ -548,7 +565,6 @@ class GhApiPosts(Reader):
             "gh api repositories/1/issues/5/comments -X POST --input c.json",
             "gh api repos/o/r/issues/5/comments -X POST --input c.json -f x=1",
             "gh api -X POST repos/o/r/releases --input c.json",
-            "gh api -X DELETE repos/o/r/issues/comments/9",
             "gh api repos/o/../issues/5/comments -X POST --input c.json",
             "gh api repos/o/r/ISSUES/5/comments -X POST --input c.json",
             "gh api repos/o/r/issues/5/comments -X post --input c.json",
@@ -574,14 +590,14 @@ class Regressions(Reader):
         self.assertEqual(self.bodies(
             'gh "api" -X POST repos/o/r/issues/5/comments --input c.json'), ["Done."])
 
-    # *A line whose simple commands send no text is no post* allows no gh
-    # command but gh pr and gh issue, so any other in a line that mentions a
-    # post verb is unreadable.
+    # A gh command other than gh pr, gh issue and gh api is outside what the
+    # reader covers, even one that posts through an alias, so it passes
+    # beside a post verb's words.
     # @scenario gh-post: A command that sends no body is no post
-    def test_another_gh_command_in_a_line_that_mentions_a_post_verb(self):
-        self.assert_unreadable("gh alias set c 'pr comment' && gh c 5 -b hi",
-                               "gh alias set --clobber c 'pr comment 5 --body hi' ; gh c",
-                               "gh release create v1 --notes 'see gh pr comment'")
+    def test_another_gh_command_beside_a_post_verb(self):
+        self.assert_no_post("gh alias set c 'pr comment' && gh c 5 -b hi",
+                            "gh alias set --clobber c 'pr comment 5 --body hi' ; gh c",
+                            "gh release create v1 --notes 'see gh pr comment'")
 
     # The scenario counts a word whether quoted or not.
     # @scenario gh-post: The gh post verbs are a closed list
@@ -597,8 +613,7 @@ class Regressions(Reader):
             with self.subTest(command=command):
                 self.assertEqual(self.bodies(command), ["hi"])
 
-    # The mention check the scenario defines must finish within a hook's
-    # time limit.
+    # A long line is read within a hook's time limit.
     # @scenario gh-post: The gh post verbs are a closed list
     def test_a_long_line_is_judged_quickly(self):
         import time
@@ -660,12 +675,11 @@ class Pinned(Reader):
 
     # @scenario gh-post: A form the reader can't split exactly is unreadable
     def test_an_unsplittable_gh_api_line(self):
-        self.assert_unreadable('gh api repos/o/r/issues/5/comments -f body="$(cat c.md)"',
-                               "sh <<'EOF'\ngh api repos/o/r/issues/5/comments -f body=hi\nEOF")
+        self.assert_unreadable('gh api repos/o/r/issues/5/comments -f body="$(cat c.md)"')
 
     # @scenario gh-post: Input that reaches several commands needs data commands only
-    def test_input_into_a_group_with_a_quiet_gh_command(self):
-        self.assert_unreadable("echo x | { cat; gh pr view 5; }")
+    def test_input_into_a_group_with_a_gh_read(self):
+        self.assert_no_post("echo x | { cat; gh pr view 5; }")
 
     # @scenario gh-post: A plain read is a read
     def test_a_read_whose_query_names_a_post_verb(self):
@@ -686,7 +700,9 @@ class Pinned(Reader):
 class Regressions2(Reader):
     # @scenario gh-post: A gh api call in any other form is no read
     def test_an_expansion_glued_to_api(self):
-        self.assert_unreadable(
+        # A word glued to api hides the call it makes; the reader guards
+        # against mistakes, not a disguise, so such a call passes.
+        self.assert_no_post(
             "E=' -X POST -f body=hello'; gh api$E repos/o/r/issues/5/comments",
             "gh api$E repos/o/r/issues/comments/9", "gh api${E} repos/o/r/pulls/5",
             'gh "api"$E repos/o/r/pulls/5',
@@ -696,11 +712,8 @@ class Regressions2(Reader):
     # @scenario gh-post: A form the reader can't split exactly is unreadable
     def test_a_word_split_by_ansi_c_quoting(self):
         self.assert_unreadable(
-            "gh pr co$'mment' 5 --body x", "g$'h' pr comment 5 --body x",
-            'g$"h" pr comment 5 --body x', "gh p$'r' comment 5 --body x",
-            "gh a$'pi' -X DELETE repos/o/r/issues/comments/9",
-            "python3 /abs/discord_bot.py po$'st' --message yes",
-            "python3 /abs/discord_bot$'.py' post --message yes")
+            "gh pr co$'mment' 5 --body x", "gh p$'r' comment 5 --body x",
+            "gh a$'pi' -X POST repos/o/r/issues/comments/9 -f body=x")
 
     # @scenario gh-post: A canonical gh post is read
     def test_a_quoted_gh(self):
@@ -709,8 +722,7 @@ class Regressions2(Reader):
 
 
 class Regressions3(Reader):
-    # The scenario makes unreadable only a line that mentions a post verb.
-    # These mention none, so they send no post.
+    # A gh read beside ANSI-C quoting sends no post.
     # @scenario gh-post: A form the reader can't split exactly is unreadable
     def test_ansi_c_quoting_beside_a_gh_read(self):
         self.assert_no_post("gh pr view 5 --json body --jq .body | tr $'\\n' ' '",
@@ -726,39 +738,6 @@ class Continuations(Reader):
         self.assertEqual(self.bodies("gh pr co\\\nmment 5 --body x"), ["x"])
         self.assert_unreadable("gh pr co\\\nmment 5 --body `cat c.md`")
 
-    # After each string's newline comes a post of its own, its verb split
-    # by quotes.
-    # @scenario gh-post: A backslash-newline and a comment are read as nothing
-    def test_a_newline_that_ends_a_line_still_splits_words(self):
-        self.assert_unreadable("echo x\\\\\ngh pr co\"\"mment 5 --body hi",
-                               "# reply to foo\\\ngh pr co\"\"mment 5 --body hi",
-                               "echo x\\\\\ngh pr co\"\"mment 5 --body `cat c.md`")
-
-
-    # A real continuation and a line end that does not continue, in one line.
-    # @scenario gh-post: A backslash-newline and a comment are read as nothing
-    def test_a_continuation_beside_a_line_end(self):
-        self.assert_unreadable("echo x\\\\\ng\\\nh pr comment 5 --body hi",
-                               "echo x\\\\\ngh pr co\\\nmment 5 --body hi",
-                               "#c\\\ng\\\nh pr comment 5 --body hi",
-                               "true #c\\\ng\\\nh pr comment 5 --body hi",
-                               "true;#c\\\ng\\\nh pr comment 5 --body hi",
-                               "(#c\\\ngh pr co\\\nmment 5 --body hi)")
-
-    # The same mix on a line gh_shell cannot split: $(…) in quotes, a
-    # comment holding a quote, a backtick.
-    # @scenario gh-post: A backslash-newline and a comment are read as nothing
-    def test_a_continuation_beside_a_line_end_on_an_unsplittable_line(self):
-        self.assert_unreadable('echo x\\\\\ng\\\nh pr comment 5 --body "$(cat b.md)"',
-                               "echo x\\\\\ngh pr co\\\nmment 5 --body hi # it's",
-                               '#c\\\necho x\\\\\ng\\\nh pr comment 5 --body hi',
-                               'echo x\\\\\ng\\\nh pr comment 5 --body hi; echo `date`',
-                               "echo x\\\\\ng\\\nh api -X POST repos/o/r/issues/1/comments -f body=hi # it's",
-                               "echo x\\\\\n'g'h pr comment 5 --body hi # it's",
-                               'echo x\\\\\n"g"h pr comment 5 --body hi # it\'s',
-                               "echo x\\\\\n$'g'h pr comment 5 --body hi # it's",
-                               "echo x\\\\\n#c\\\ng\\\nh pr comment 5 --body hi # it's")
-
     # An apostrophe in a heredoc body is no quote to the shell, so the line
     # after it must still join across its backslash-newline.
     # @scenario gh-post: A backslash-newline and a comment are read as nothing
@@ -766,50 +745,7 @@ class Continuations(Reader):
         self.assert_unreadable("cat <<EOF\nit's\nEOF\ng\\\nh pr comment 5 --body hi",
                                "cat <<'EOF'\nit's\nEOF\necho x\\\\\ng\\h pr comment 5 --body hi")
 
-    # An empty command substitution joins the letters on either side.
-    # @scenario gh-post: A backslash-newline and a comment are read as nothing
-    def test_an_empty_substitution_inside_a_word(self):
-        self.assert_unreadable("g``h pr comment 5 --body hi", "g$()h pr comment 5 --body hi",
-                               "gh pr co`#x`mment 5 --body hi",
-                               "gh ap$( )i -X POST repos/o/r/issues/1/comments -f body=hi",
-                               "python3 x/discord_bot.py po``st --channel 1 --message-file m",
-                               "gh pr view 5 && g$()h pr comment 5 --body hi",
-                               "g$(gh pr view 1 >/dev/null)h pr comment 5 --body hi",
-                               "g$()h api -X POST repos/o/r/issues/1/comments -f body=hi # gh api",
-                               "g$($(true))h pr comment 5 --body hi",
-                               "g$(: ')')h pr comment 5 --body hi",
-                               "g`echo \\`true\\``h pr comment 5 --body hi")
-
-    # A single-quoted backslash does not hide a later substitution.
-    # @scenario gh-post: A backslash-newline and a comment are read as nothing
-    def test_a_single_quoted_backslash_before_a_substitution(self):
-        self.assert_unreadable("echo 'a\\'; g$()h pr comment 5 --body x",
-                               "echo 'a\\'; gh pr co``mment 5 --body x",
-                               "echo 'a\\' && gh a$()pi repos/o/r/issues/1/comments -f body=x")
-
-    # A `)` in a heredoc, comment or case pattern need not close $(…).
-    # @scenario gh-post: A backslash-newline and a comment are read as nothing
-    def test_a_parenthesis_that_does_not_close_a_substitution(self):
-        self.assert_unreadable("gh pr co$(true <<'E'\n)\nE\n)mment 5 --body x",
-                               "gh pr co$(case a in a) ;; esac)mment 5 --body x",
-                               "gh pr co$(# )\n)mment 5 --body x")
-
-    # An apostrophe in a comment or heredoc, or an escaped one in $'…', is no
-    # quote to the shell.
-    # @scenario gh-post: A backslash-newline and a comment are read as nothing
-    def test_an_apostrophe_the_shell_does_not_pair(self):
-        self.assert_unreadable("echo # don't\ng$()h pr comment 1 --body x",
-                               "echo # it's\ng``h pr comment 1 --body x",
-                               "cat <<'E'\nit's\nE\ng$()h pr comment 1 --body x",
-                               "cat <<E\nit's\nE\ng$()h pr comment 1 --body x",
-                               "echo $'\\''; g$()h pr comment 1 --body x",
-                               "echo $'it\\'s'; g``h pr comment 1 --body x",
-                               "a=$'\\''\ng$()h pr comment 1 --body x",
-                               "g$(: $'\\')')h pr comment 1 --body x",
-                               "g$(: $'\\'')h pr comment 1 --body x")
-
-    # A substitution only inside quotes, or beside no letter, joins no
-    # letters, whatever it holds.
+    # A substitution that runs no post sends none, whatever it holds.
     # @scenario gh-post: The gh post verbs are a closed list
     def test_a_quoted_substitution_holding_a_heredoc(self):
         self.assert_no_post(
@@ -818,39 +754,22 @@ class Continuations(Reader):
             "echo \"$(git log -1 --format='%h # %s')\"",
             "x=$(git rev-parse HEAD#)")
 
-    # A substitution that prints nothing, in quotes beside letters, joins
-    # them, whatever the line holds before it. One beside a letter on a line
-    # that mentions no post verb is no post.
-    # @scenario gh-post: A backslash-newline and a comment are read as nothing
-    def test_a_quoted_substitution_beside_letters(self):
-        post = 'g"$(true)"h pr comment 1 --body hi'
-        self.assert_unreadable(*(lead + post for lead in (
-            "x=$(true)#; ", "cat <<<x\n", "cat <<E\"O\"F\nbody\nEOF\n",
-            "cat <<\\EOF\nbody\nEOF\n", "cat <<EOF\r\nbody\r\nEOF\r\n",
-            "(( y = 1<<3 ))\n", "x=\"$(cat <<EOF\ndon't\nEOF\n)\"\n",
-            "git commit -m \"$(cat <<'EOF'\nIt's fixed\nEOF\n)\"; ")),
-            'g"$(# )\n)"h pr comment 1 --body hi')
-        self.assert_no_post("echo 'a$(b # c)d'",
+    # A substitution that runs no post sends none, and a code span in a
+    # single-quoted body is text.
+    # @scenario gh-post: The gh post verbs are a closed list
+    def test_substitutions_on_lines_with_no_post(self):
+        self.assertEqual(self.bodies("gh pr comment 5 --body 'Use `foo` here.'"),
+                         ["Use `foo` here."])
+        self.assert_no_post("ver=v$(date +%s); gh release view $ver",
+                            "gh api user > /tmp/u-$(date +%s).json",
+                            "cd $(git rev-parse --show-toplevel)/sub && gh api user",
+                            "git commit -qm 'Teach the reader about gh pr comment and `foo`'",
+                            "git commit -m \"$(cat <<'EOF'\nFix the edge case\nEOF\n)\" && "
+                            "git push origin HEAD:refs/heads/$(git branch --show-current)",
+"echo 'a$(b # c)d'",
                             "git commit -m \"$(cat <<'EOF'\nSupport the 2)nd form\nEOF\n)\"",
                             "git tag v$(node -p \"require('./package.json').version\")",
                             "echo v$(echo '" + "(x) " * 100 + "')")
-
-    # A substitution that prints nothing, touching a word on one side only,
-    # still joins it to that side.
-    # @scenario gh-post: A backslash-newline and a comment are read as nothing
-    def test_an_empty_substitution_beside_a_word(self):
-        self.assert_unreadable("/abs/discord_bot.py $(true)post --message-file m.md",
-                               "python3 /abs/discord_bot.py$(true) post --message-file m.md")
-
-    # A quote the shell pairs differently from any rewrite of the line: an
-    # escaped quote in $'...', or a comment inside backticks.
-    # @scenario gh-post: A backslash-newline and a comment are read as nothing
-    def test_a_quote_the_shell_pairs_its_own_way(self):
-        self.assert_unreadable("echo $'it\\'s'; echo x\\\\\ng\\h pr comment 5 --body hi",
-                               "echo `#it's`; echo x\\\\\ng\\h pr comment 5 --body hi",
-                               "echo $'it\\'s'; echo x\\\\\ng\\h api -X POST "
-                               "repos/o/r/issues/1/comments -f body=hi")
-
 
 
 class Round5(Reader):
@@ -873,6 +792,26 @@ class Round5(Reader):
         self.assert_unreadable("gh pr new --body x", "gh issue new --body x",
                                "gh issue edit 5 -t x", "gh issue edit 5 --title=x")
 
+    # A tool whose server name holds github or linear, ignoring case, is
+    # read as GitHub's or Linear's; one holding both is unreadable, whether
+    # the name comes from the tool's name or, under Cursor, from
+    # mcp_server_name.
+    # @scenario gh-post: Any server name holding github or linear is read
+    def test_any_server_name_holding_github_or_linear(self):
+        for tool in ("mcp__GitHub__add_issue_comment", "mcp__plugin_x_github__add_issue_comment"):
+            with self.subTest(tool=tool):
+                self.assertEqual(self.payload(tool, {"body": "ok"}), [Post("body", "ok")])
+        for tool in ("mcp__linear-server__save_comment", "mcp__Linear__save_comment"):
+            with self.subTest(tool=tool):
+                self.assertEqual(self.payload(tool, {"body": "ok"}),
+                                 [Post("body", "ok", "linear")])
+        self.assertIsInstance(self.payload("mcp__github_linear__save_comment", {"body": "ok"}),
+                              Unreadable)
+        self.assertIsInstance(post_reader.read_posts(
+            {"tool_name": "save_comment", "mcp_server_name": "GitHub-Linear",
+             "tool_input": {"body": "ok"}}, "cursor"), Unreadable)
+        self.assertEqual(self.payload("mcp__other__github_linear", {"body": "ok"}), NoPost())
+
     # @scenario gh-post: An MCP comment field is read
     def test_the_claude_ai_github_prefix(self):
         self.assertEqual(self.payload("mcp__claude_ai_GitHub__add_issue_comment", {"body": "ok"}),
@@ -892,9 +831,10 @@ class Round5(Reader):
         self.assertEqual(post_reader.TEXT_SHORT, set("bFtcfTew"))
 
     # @scenario gh-post: Input may reach one gh command that uses no post verb
-    def test_input_into_a_verb_off_the_no_text_list(self):
-        self.assert_unreadable("cat c.md | gh pr merge 5")
-        self.assert_no_post("cat c.md | gh pr view 5", "cat c.md | gh issue view 5")
+    def test_input_into_a_gh_command_that_sends_no_text(self):
+        self.assert_no_post("cat c.md | gh pr view 5", "cat c.md | gh issue view 5",
+                            "cat c.md | gh pr merge 5")
+        self.assert_unreadable("cat c.md | gh pr comment 5 --body-file -")
 
     # A command run through a variable names no gh, so it passes unread.
     # @scenario gh-post: A gh command off the list passes unread
@@ -910,8 +850,8 @@ class Round5(Reader):
 
     # @scenario gh-post: A discord-bot post outside the reader's form is unreadable
     def test_discord_bot_as_a_word_counts_as_gh(self):
-        self.assert_unreadable("echo hi && python3 -m discord_bot post --message-file m.md",
-                               "true; cat discord_bot post")
+        self.assert_unreadable("echo hi && python3 -m discord_bot post --message-file m.md")
+        self.assert_no_post("true; cat discord_bot post")
         # The post word must be a word of its own in the same simple command;
         # a quoted string is one word.
         self.assert_no_post("echo 'python3 -m discord_bot post'", "ls discord_bot",
@@ -1018,3 +958,229 @@ class Titles(Reader):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ClearlyPosts(Reader):
+    # A command that clearly posts but is none of the canonical whole-line
+    # forms is unreadable, however it is written.
+    # @scenario gh-post: A gh post in any other form is unreadable
+    def test_a_command_that_clearly_posts(self):
+        self.assert_unreadable(
+            'GH_TOKEN=x gh pr comment 5 --body x',
+            'GH_HOST=h GH_REPO=o/r gh issue create --title t --body b',
+            'GH_TOKEN=x gh pr create --fill',
+            'cd x && GH_REPO=o/r gh pr comment 5 --body x',
+            '(GH_REPO=o/r gh pr comment 5 --body x)',
+            'if FOO=1 gh pr comment 5 --body x; then :; fi',
+            'echo $(GH_TOKEN=x gh pr comment 5 --body x)',
+            'GH_TOKEN=x gh api repos/o/r/issues/1/comments -f body=x',
+            "GH_TOKEN=x gh api graphql -f query='mutation{a}'",
+            'GH_TOKEN=x python3 ~/x/github_app.py gh pr comment 5 --body x --foo',
+            'GH_TOKEN=x python3 discord_bot.py post --channel 1 --message hi',
+            'DISCORD_X=1 python3 -m discord_bot post --channel 1 --message hi',
+            'python3 ~/x/github_app.py gh pr comment 5 --body "$(cat c.md)"',
+            'python3 ~/x/github_app.py gh pr comment 5 --body `cat c.md`',
+            "python3 ~/x/github_app.py gh pr comment 5 --body $'a\\nb'",
+            'python3 ~/x/github_app.py gh api repos/o/r/issues/1/comments -f body="$(cat c.md)"',
+            'python3 ~/x/github_app.py --identity a gh pr review 5 --approve -b "$(cat c.md)"',
+            'G=~/x/github_app.py; python3 "$G" gh pr comment 5 --body "$(cat c.md)"',
+            "python3 ~/x/github_app.py gh pr comment 5 --body x # it's fine",
+            'python3.12 discord_bot.py post --channel 1 --message hi',
+            'python3.12 ~/x/github_app.py gh pr comment 5 --body x --foo',
+            'gh pr -R o/r comment 5 --body x',
+            'gh pr comment 5 $FLAGS',
+            'gh $N comment 5 --body x',
+            'gh --body hi pr comment 5',
+            "gh pr comment 5 --body 'Hi' -R o/r --foo",
+            "gh --repo=o/r pr comment 5 --body x", "gh pr --repo=o/r comment 5 --body x",
+            "gh pr -Ro/r comment 5 --body x")
+
+    # A command that sends no text the reader covers passes, however it is
+    # written.
+    # @scenario gh-post: A command that sends no body is no post
+    def test_a_command_that_sends_no_text(self):
+        self.assert_no_post(
+            'gh pr merge 5 --body x',
+            'gh pr merge 5 -b x --squash',
+            'gh pr merge 5 -t s',
+            'gh pr merge $N --squash --body "$B"',
+            'gh label create pr -c red',
+            'gh run list -w pr -b main',
+            'gh pr close $N',
+            'gh pr reopen $N',
+            'gh pr review $N --approve',
+            'gh issue close $N --reason completed',
+            'gh pr edit $N --add-label x',
+            'gh pr edit $N --base main',
+            'gh pr edit $N --remove-milestone',
+            'gh api -XGET search/issues -f q=x',
+            'gh api --method=GET repos/o/r/issues -f state=open',
+            "gh api graphql -F owner=o -f query='query($owner:String!){a}'",
+            "gh api graphql --raw-field query='query{viewer{login}}'",
+            "timeout 10 gh api graphql -f query='query{viewer{login}}'",
+            'env gh api repos/o/r/pulls -X GET -f state=open',
+            "bash -c 'gh api repos/o/r/pulls -X GET -f state=open'",
+            'gh api repos/o/r/git/refs/heads/x -X DELETE',
+            'python3 -m pytest discord_bot.py -k edit',
+            'gh pr edit 5 --add-label $L')
+
+    # A post is unreadable after a leading assignment, through a skill's
+    # script run directly or by python, or with a substituted or expanded
+    # body or graphql query.
+    # @scenario gh-post: A gh post in any other form is unreadable
+    def test_a_skill_script_or_substitution_that_clearly_posts(self):
+        self.assert_unreadable(
+            'GH_TOKEN="$(python3 ~/x/github_app.py token)" gh pr comment 5 --body x',
+            'GH_TOKEN="$(python3 ~/x/github_app.py token)" gh pr comment 5 --body-file c.md',
+            'GH_TOKEN="$(gh auth token)" gh pr create --title x --body-file b.md',
+            'B="$(cat c.md)" gh pr comment 5 --body "$B"',
+            'X="$(pwd)" python3 ~/x/github_app.py gh pr comment 5 -b x',
+            'x="$(pwd)" python3 ~/x/discord_bot.py post --channel 1 --message hi',
+            'X="`pwd`" gh pr comment 5 -b x',
+            '~/x/github_app.py gh pr comment 5 -b "x"',
+            '~/x/github_app.py gh pr comment 5 --body-file c.md',
+            './github_app.py gh api repos/o/r/issues/5/comments -f body=x',
+            'python3 -X utf8 ~/x/discord_bot.py post --channel 1 --message hi',
+            'python3 -W ignore ~/x/discord_bot.py post --channel 1 --message hi',
+            'gh pr create --title t --body "$(cat <<\'X\'\nUses `gh api` reads\nX\n)"',
+            'gh api graphql -f query="$Q"',
+            'gh api graphql -F query=@q.graphql -F n=1')
+
+    # Text that only mentions a post: a search pattern, other commands'
+    # data, a script that is neither skill's, a graphql read.
+    # @scenario gh-post: A command that sends no body is no post
+    def test_text_that_only_mentions_a_post(self):
+        self.assert_no_post(
+            'find . -name \'*.py\' | xargs grep -n "gh pr comment"',
+            'find . -name "*.md" | xargs grep -l "gh pr comment -b"',
+            'xargs grep -l "gh pr edit -t" < files.txt',
+            'xargs -n1 echo < list.txt | grep "gh pr comment"',
+            'timeout 5 grep -r "gh pr comment -b" .',
+            "find . -name '*.md' -exec grep -l 'gh pr create --fill' {} +",
+            'ssh host \'grep -r "gh pr comment -b" /x\'',
+            'bash -c \'grep -r "gh pr comment -b" .\'',
+            'sh -c "rg \'gh issue create -t\'"',
+            'uv run pytest -k "gh pr comment -b"',
+            'bash scripts/release.sh --notes "use gh pr create -t"',
+            "bash -c 'echo gh pr comment 5 -b x'",
+            'gh api graphql -f query="query { repository(owner: \\"o\\", name: \\"r\\") { id } }"',
+            "gh api graphql -f query='query($n:Int!){a}' -F n=$N",
+            'gh api graphql -f owner="$OWNER" -f query=\'query{a}\'',
+            'bash notes.sh "gh pr comment 5 --body x"',
+            'D=~/x/tool.py; gh pr view 1; python3 "$D" post --message "$(cat m)"',
+            'gh api graphql -f query="query { search(query: \\"cost \\$5\\") { a } }"')
+
+    # An argument list or a substitution may hold a text option.
+    # @scenario gh-post: A gh post in any other form is unreadable
+    def test_an_argument_list_or_a_substitution_that_posts(self):
+        self.assert_unreadable(
+            'gh pr create "$@"',
+            'gh pr create $ARGS',
+            'gh pr create "${ARGS[@]}"',
+            'gh issue create "${ARGS[@]}"',
+            'gh pr new $FLAGS',
+            'gh pr create --draft "${ARGS[@]}"',
+            'gh pr comment "$@"',
+            'gh pr edit 5 "${ARGS[@]}"',
+            'gh pr comment 5 --body "$(cat c.md)"',
+            'gh pr edit 5 --remove-milestone $EXTRA',
+            'gh pr create "$(cat args)"')
+
+    # A post verb given only a variable target sends nothing, and so does
+    # gh text in a heredoc that no shell runs as commands.
+    # @scenario gh-post: A command that sends no body is no post
+    def test_variables_and_heredoc_text_that_send_nothing(self):
+        self.assert_no_post(
+            'cat > run.sh <<EOF\ncd $HOME\ngh pr comment 5 --body-file c.md\nEOF',
+            'python3 - <<EOF\nprint("gh pr view 5 | gh pr comment 5 --body $x")\nEOF',
+            'gh pr close $N',
+            'gh pr edit $N --add-label x',
+            'gh pr view "$@"',
+            'gh pr list $ARGS')
+
+    # A target may come after options; a line the splitter cannot read that
+    # mentions no post passes.
+    # @scenario gh-post: A command that sends no body is no post
+    def test_targets_after_options_send_nothing(self):
+        self.assert_no_post(
+            'gh pr edit -R o/r "$N" --add-label bug',
+            'gh pr close -R o/r "$N"',
+            'gh issue reopen -R "$REPO" "$N"',
+            'gh pr review --approve "$N"',
+            'gh pr edit --add-label bug "$N"',
+            'gh issue close --reason completed "$N"',
+            'gh pr close -d "$N"',
+            'echo "${x:-"<<EOF"}" "$(d)"\ngh pr view 1')
+
+    # A function's body on a line the splitter reads is read. An argument
+    # list, or a word that is not literal beyond the verb's target, may hold
+    # a text option wherever it stands.
+    # @scenario gh-post: A gh post in any other form is unreadable
+    def test_a_function_or_a_stray_word_that_posts(self):
+        self.assert_unreadable(
+            'function f { gh pr comment 5 --body "$B"; }; f',
+            'gh pr comment "${@}"', 'gh pr create --label "${@}"',
+            'gh pr edit "$X" 5', 'gh pr edit $OPTS 123',
+            'G=/x/github_app.py; "$G" gh pr comment 5 --body hi',
+            '"$G" --identity b gh api -X POST repos/o/r/issues/5/comments -f body=x',
+            'GH=/opt/homebrew/bin/gh; "$GH" pr comment 5 --body hi',
+            'gh pr comment $(gh pr view --json number -q .number) --body hi',
+            'gh pr create --base $(git branch --show-current) --title x --body-file c.md',
+            'gh api repos/o/r/issues/$(cat n)/comments -f body=hi',
+            'python3 /p/discord_bot.py --ident b edit --message-id 1 --message x; echo')
+        self.assert_no_post('(cd x; ls) && echo "$(d)"; gh pr view 1',
+                            '"$G" gh pr view 5', '"$GH" pr view 5',
+                            'python3 "$SCRIPT" edit config.yaml && gh pr view 5',
+                            'python3 "$X" gh pr list --search thread',
+                            'gh pr view $(git branch --show-current) --comments',
+                            'python3 /p/discord_bot.py read --channel post; echo')
+
+    def test_a_substitution_is_shown_in_the_block(self):
+        found = self.read('gh pr comment $(cat n) --body hi')
+        assert isinstance(found, Unreadable)
+        self.assertIn("`gh pr comment $(…) --body hi`", found.why)
+
+    # A line the splitter cannot read is unreadable when it mentions a post
+    # command, and passes when it mentions none.
+    # @scenario gh-post: A form the reader can't split exactly is unreadable
+    def test_a_line_the_splitter_cannot_read(self):
+        self.assert_unreadable(
+            "# it's\ngh pr comment 1 --body x",
+            "PR_URL=`gh pr create --title t --body 'no footer'`",
+            'url="$(gh pr create --title T --body "$(cat b)")"',
+            'gh pr close 5 $X; echo "$(d)"',
+            'url=`"/x/github_app.py" gh pr create --title t --body x`',
+            'GH_TOKEN=$(cat ~/.tok) gh pr comment 5 --body "$(cat c.md)"',
+            'GH_TOKEN="$(python3 /x/gh_token.py)"; gh pr comment 5 --body "$(cat c.md)"',
+            'GH_REPO=o/r ; gh pr comment 5 --body "$(cat c.md)"',
+            'TITLE="Don\'t merge" gh pr create --title "$TITLE" --body "$(cat c.md)"',
+            'URL=$( gh pr create --title T --body "$(cat c.md)" )',
+            'PR=$(gh pr create --head "$(git branch --show-current)" --body "$(cat c.md)")',
+            'X=`gh pr comment 5 -R "o/r)" --body x`; echo "$(d)"',
+            'python3 "$HOME/s/discord_bot.py" post --channel 1 --message "$(cat c.md)"',
+            'python3 \'/x/discord_bot.py\' post --channel 1 --message "$(cat c.md)"',
+            '"/x/github_app.py" gh pr comment 5 --body "$(cat c.md)"',
+            'GH_TOKEN=x \\\n  gh pr comment 5 --body "$(cat c.md)"',
+            'A=\'x y\' gh pr comment 5 --body "$(cat c.md)"',
+            'G=~/x/github_app.py; python3 "$G" gh pr comment 5 --body "$(cat c.md)"',
+            'gh pr comment 5 --body "$(cat c.md)"',
+            'gh pr create --title t --body "$(cat <<\'EOF\'\nhi\nEOF\n)"',
+            "# note it's\ngh pr comment 5 --body x",
+            'url=$(gh pr create --title T --body "$(cat b)")',
+            'GH_TOKEN="$(gh auth token)" gh pr create --title x --body-file b.md')
+        self.assert_no_post(
+            'v=$(gh pr view 5 --json url -q .url) "$(d)"',
+            "gh pr view 5 --json body -q .body # it's",
+            'gh pr merge 5 --body "$(cat c)"',
+            'gh pr view 5 --jq "$(cat q)"')
+
+    # A block names the command a pipe feeds.
+    # @scenario gh-post: A gh post in any other form is unreadable
+    def test_the_block_names_the_fed_command(self):
+        found = self.read("echo x | python3 -m discord_bot post --channel 1 --message-file -")
+        assert isinstance(found, Unreadable)
+        self.assertIn("`python3 -m discord_bot post --channel 1 --message-file -` posts",
+                      found.why)
+        found = self.read("echo x | gh pr comment 5 -F -")
+        assert isinstance(found, Unreadable)
+        self.assertIn("`gh` posts", found.why)

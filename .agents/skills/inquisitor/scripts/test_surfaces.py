@@ -1,0 +1,91 @@
+"""Tests for service/surfaces.py: reading GitHub answers, Linear URLs and
+mentions, and the relay posts' private files, with the host commands
+faked."""
+
+import os
+import stat
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+from unittest import mock
+
+import github
+from service import host, state, surfaces
+
+
+class Files(unittest.TestCase):
+    def setUp(self) -> None:
+        p = mock.patch.dict(os.environ, {"XDG_STATE_HOME": tempfile.mkdtemp()})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_a_relay_posts_file_is_private_and_deleted(self) -> None:
+        # @scenario answer-service: A post's text file is private
+        # @scenario answer-service: A relay post's file is gone once it is posted
+        # @scenario answer-service: A Discord relay post has no header and pings whom the person names
+        # @scenario answer-service: An unmatched Discord name is shown to the person
+        seen: list[tuple[int, int, str, list[str]]] = []
+        paths: list[Path] = []
+
+        def skill_json(name: str, script: str, args: list[str], stdin: str | None = None) -> tuple[dict[str, Any] | None, str]:
+            path = Path(args[args.index("--message-file") + 1])
+            paths.append(path)
+            seen.append((stat.S_IMODE(path.stat().st_mode), stat.S_IMODE(path.parent.stat().st_mode),
+                         path.read_text(), args))
+            if len(seen) > 1:
+                return None, "Discord refused: Missing Access (50001)"
+            return {"ok": True, "messageId": "9", "url": "u", "warnings": ["@maya matched no single member"]}, ""
+        thread: state.Thread = {"surface": "discord", "channel": "111", "message": "5"}
+        with mock.patch.object(host, "skill_json", skill_json):
+            ok = surfaces.post("dbot", thread, "User says: ask @maya, see #ops")
+            refused = surfaces.post("dbot", thread, "User says: the password is hunter2")
+        self.assertTrue(ok.ok)
+        self.assertEqual(ok.warnings, ("@maya matched no single member",))
+        self.assertEqual(refused.refusal, "permission")
+        self.assertEqual([(m, d) for m, d, _, _ in seen], [(0o600, 0o700)] * 2)
+        self.assertEqual(seen[0][2], "User says: ask @maya, see #ops")
+        self.assertFalse(any(a in seen[0][3] for a in ("--agent", "--session", "--project")))
+        self.assertIn("--reply-to", seen[0][3])
+        self.assertFalse(any(p.exists() for p in paths))
+
+    def test_the_linear_relay_waits_on_linear_app(self) -> None:
+        sent = surfaces.post("lbot", {"surface": "linear", "issue": "ENG-1"}, "User says: yes")
+        self.assertFalse(sent.ok)
+        self.assertIn("PR #123", sent.why)
+
+
+class GitHubReads(unittest.TestCase):
+    def test_an_etag_and_a_rate_limit_are_read(self) -> None:
+        # @scenario answer-service: An unchanged list is read with its ETag
+        asked: list[list[str]] = []
+
+        def gh(args: list[str], env: dict[str, str] | None = None) -> tuple[int, str, str]:
+            asked.append(args)
+            if "If-None-Match: \"e1\"" in args:
+                return 1, "HTTP/2.0 304 Not Modified\nEtag: \"e1\"\n\n", ""
+            return 1, ("HTTP/2.0 403 Forbidden\nX-Ratelimit-Remaining: 0\nX-Ratelimit-Reset: 1792490400\n\n"
+                       "{\"message\": \"API rate limit exceeded\"}"), ""
+        with mock.patch.object(github, "run_gh", gh):
+            unchanged = surfaces.gh_get("repos/o/api/issues", "\"e1\"")
+            limited = surfaces.gh_get("repos/o/api/issues")
+        self.assertEqual(unchanged.status, 304)
+        self.assertEqual(limited.status, 403)
+        self.assertEqual(limited.reset, "2026-10-20T10:00:00Z")
+        self.assertEqual(asked[0][:3], ["api", "-i", "repos/o/api/issues"])
+
+
+class LinearReads(unittest.TestCase):
+    def test_linear_urls_and_mentions(self) -> None:
+        # @scenario answer-service: A team mention or a mention in code is no mention
+        # On Linear: a mention inside a code block is no mention.
+        self.assertEqual(surfaces.linear_url("https://linear.app/o/issue/ENG-12/fix-retries#comment-0a1b2c3d"),
+                         "https://linear.app/o/issue/ENG-12#comment-0a1b2c3d")
+        data = {"type": "doc", "content": [{"type": "suggestion_userMentions", "attrs": {"id": "u-maya"}},
+                                           {"type": "codeBlock", "content": [
+                                               {"type": "suggestion_userMentions", "attrs": {"id": "u-bob"}}]}]}
+        self.assertEqual(surfaces.linear_mentions(data), ["u-maya"])
+
+
+if __name__ == "__main__":
+    unittest.main()

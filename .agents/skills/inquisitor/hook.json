@@ -18,7 +18,7 @@
       "events": {
         "claude": {
           "event": "PreToolUse",
-          "matcher": "^(Bash|mcp__github__.*|mcp__plugin_.*_github__.*|mcp__claude_ai_GitHub__.*|mcp__linear__.*|mcp__plugin_.*_linear__.*|mcp__claude_ai_Linear__.*)$"
+          "matcher": "^(Bash|mcp__(?:(?!__).)*[Gg][Ii][Tt][Hh][Uu][Bb](?:(?!__).)*__.*|mcp__(?:(?!__).)*[Ll][Ii][Nn][Ee][Aa][Rr](?:(?!__).)*__.*)$"
         }
       }
     }

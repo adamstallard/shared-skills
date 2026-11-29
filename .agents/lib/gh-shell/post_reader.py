@@ -3,16 +3,17 @@ issue or pull request, in a Discord message, or on Linear. It gives one of
 three answers: the posts, no post, or that the call is unreadable. Hooks call
 read_posts; the gh-post spec sets the rules.
 
-The reader is default-deny. It reads a body only from the command lines
+It reads a body only from the command lines
 CANONICAL_FORMS lists, each a single simple command whose words are all
 literal, run directly or through github-app's script, and from a GitHub
-or Linear MCP tool's text fields. Any other call that could post is unreadable, unless every
-command in its line provably sends no text.
+or Linear MCP tool's text fields. It guards against an agent's mistakes, not
+a disguised command: a command line is unreadable only when a command in it
+clearly posts and is no such form; anything else passes.
 
-It splits commands with gh_shell.py beside it. It tracks the variables that
-name github-app's script with gh_shell's app_assignments and app_command and
-handbacks.py's forget_scripts; it tracks those that name discord-bot's
-script in this module. Standard library only.
+It splits commands with gh_shell.py beside it, and tracks the variables
+that name github-app's script with helpers from gh_shell.py and handbacks.py.
+It tracks the variables that name discord-bot's script itself. Standard
+library only.
 """
 
 import json
@@ -23,9 +24,6 @@ from typing import Any, Literal, cast
 
 from gh_shell import (
     APP_SCRIPT,
-    CLOSERS,
-    DATA_COMMANDS,
-    NO_TEXT_VERBS,
     PYTHONS,
     RESERVED,
     VARIABLE,
@@ -111,16 +109,13 @@ def _not_canonical(where: str) -> Unreadable:
 
 def _fed_blocker(name: str) -> Unreadable:
     return _blocked(
-        f"`{name}` reads a pipe or an input redirection (<, <<, <<<), so what it runs or posts "
-        "cannot be checked. Only a data command (echo, cat, grep, head, python3 …), a gh pr or "
-        "gh issue subcommand that takes no body, such as gh pr view, or a gh api read may read "
-        "one.")
+        f"`{name}` posts and reads a pipe or an input redirection (<, <<, <<<), so what it "
+        "posts cannot be checked.")
 
 
 GROUPED = (
-    "a pipe or an input redirection feeds a group, loop or subshell, so what it runs or posts "
-    "cannot be checked unless every command in it is a data command (echo, cat, grep, head, "
-    "python3 …).")
+    "a pipe or an input redirection feeds a group, loop or subshell holding a command that "
+    "posts, so what it posts cannot be checked.")
 
 
 def _unassigned(name: str) -> Unreadable:
@@ -165,10 +160,18 @@ ISSUE_VERB = re.compile(_whole(*ISSUE_VERBS))
 API_WORD = re.compile(rf"(?<![\w/.]){_spelled('api')}(?![\w/.-])")
 DISCORD_SCRIPT = "discord_bot.py"
 DISCORD_MODULE = "discord_bot"
-# A word ending in discord_bot.py (DISCORD_SCRIPT), or the word discord_bot
-# itself, as `python3 -m discord_bot` names it.
-DISCORD_WORD = re.compile(rf"{_spelled(DISCORD_SCRIPT)}(?![\w-])"
-                          rf"|(?<![\w/.-]){_spelled(DISCORD_MODULE)}(?![\w./-])")
+# A word naming discord-bot's script or module, for the check that lets
+# through a line naming neither gh nor discord-bot (gh-post spec: *A simple
+# command holding a discord-bot post word counts as naming gh*). The script
+# is named by a word ending in discord_bot.py (DISCORD_SCRIPT). The module
+# is named by a word that, once any leading -m is dropped, is one of
+# discord_bot, discord_bot.__main__, or either after a dotted prefix. A
+# word that goes on past those endings, such as `discord_bot:` in a commit
+# message, names neither.
+DISCORD_WORD = re.compile(
+    rf"{_spelled(DISCORD_SCRIPT)}(?![\w-])"
+    rf"|(?<![\w/.-])(?:-m)?(?:[\w.-]+\.)?{_spelled(DISCORD_MODULE)}"
+    rf"(?:{_spelled('.__main__')})?(?=$|[\s'\";&|()<>`\\])")
 DISCORD_POSTS = ("post", "edit", "thread")
 POST_OR_EDIT = re.compile(_whole(*DISCORD_POSTS))
 
@@ -197,8 +200,10 @@ def _api_words(text: str) -> bool:
 
 
 def _discord_words(text: str) -> bool:
-    """A word ending in discord-bot's script, then anywhere later its post or
-    edit, which the gh-post spec counts as a gh post verb (*The gh post
+    """Whether text holds a word naming discord-bot's script or module
+    (DISCORD_WORD) and, anywhere after it in the text, even in another
+    command, the word post, edit or thread: discord-bot's subcommands that
+    post, which the gh-post spec lists with the gh post verbs (*The gh post
     verbs are a closed list*)."""
     return _in_order(text, DISCORD_WORD, POST_OR_EDIT)
 
@@ -208,110 +213,9 @@ def _names_gh(text: str) -> bool:
 
 
 def _mentions(text: str) -> bool:
-    """Whether text mentions a gh post verb other than a gh api call: gh pr
-    or gh issue with a post verb, or discord-bot's post or edit."""
+    """Whether text mentions a post command other than gh api: gh pr or
+    gh issue with a post verb, or discord-bot's post, edit or thread."""
     return _post_words(text) or _discord_words(text)
-
-
-def _substitutions(command: str) -> list[tuple[int, int]]:
-    """The spans of the line's outermost command substitutions, `…` and
-    $(…). The scan takes a backslash as the only escape and reads no quote,
-    comment or heredoc: a scan that misreads one loses track of what is
-    quoted, and a later substitution goes unseen. So a `)` or backtick in a
-    quote, comment, heredoc or case pattern may end a span early;
-    _joined_by_substitution tries each later end for such a span."""
-    spans: list[tuple[int, int]] = []
-    i, n = 0, len(command)
-    while i < n:
-        if command[i] == "\\":
-            i += 2
-        elif command[i] == "`" or command.startswith("$(", i):
-            end = _substitution_end(command, i)
-            spans.append((i, end))
-            i = end
-        else:
-            i += 1
-    return spans
-
-
-def _substitution_end(command: str, start: int) -> int:
-    """Where the substitution starting at start ends, counting parentheses
-    and reading backslashes alone."""
-    n = len(command)
-    closer = "`" if command[start] == "`" else ")"
-    depth, i = 0, start + 1
-    while i < n:
-        char = command[i]
-        if char == "\\":
-            i += 2
-            continue
-        if closer == "`":
-            if char == "`":
-                return i + 1
-        elif char == "(":
-            depth += 1
-        elif char == ")":
-            depth -= 1
-            if depth == 0:
-                return i + 1
-        i += 1
-    return n
-
-
-# A span holding a quote, a backtick, `#`, `<<` or `case` might end at a
-# later `)` or backtick than the one the scan found.
-UNSURE = re.compile(r"[`'\"#]|<<|\bcase\b")
-MOST_ENDS = 64
-
-
-def _joined_by_substitution(command: str) -> bool:
-    """Whether a command substitution joins a word's letters, as in g$()h,
-    g"$(true)"h or co`:`mment, and the line with each such substitution
-    dropped mentions a gh post verb or a gh api call. gh_shell splits a word
-    at its `$(`, so none of the simple commands it returns shows the joined
-    word, and only this check catches it.
-
-    A substitution joins letters when, past any quotes beside it, a letter,
-    digit or `_` touches it, so `--body '$(x)'` and `-m "$(cat <<'EOF' …)"`
-    join none. One holding a quote, a backtick, a comment, a heredoc or a
-    case pattern may end at any later `)` (or backtick), so each such end
-    with a letter after it is tried, as well as the end the scan found. Past
-    MOST_ENDS tries, the function returns True without checking for a
-    mention."""
-    n = len(command)
-
-    def letter_beside(at: int, step: int) -> bool:
-        while 0 <= at < n and command[at] in "'\"":
-            at += step
-        return 0 <= at < n and (command[at].isalnum() or command[at] == "_")
-
-    joined = [(start, end) for start, end in _substitutions(command)
-              if letter_beside(start - 1, -1) or letter_beside(end, 1)]
-    if not joined:
-        return False
-    sure = [span for span in joined if not UNSURE.search(command, span[0] + 1, span[1])]
-    tries: list[list[tuple[int, int]]] = [sure]
-    for start, end in joined:
-        if (start, end) in sure:
-            continue
-        closer = "`" if command[start] == "`" else ")"
-        ends = {end} | {k + 1 for k in range(start + 1, n)
-                        if command[k] == closer and letter_beside(k + 1, 1)}
-        tries.extend(sure + [(start, k)] for k in sorted(ends))
-        if len(tries) > MOST_ENDS:
-            return True
-    for spans in tries:
-        kept: list[str] = []
-        at = 0
-        for start, end in sorted(spans):
-            if end <= at:
-                continue
-            kept.append(command[at:max(start, at)])
-            at = end
-        text = "".join(kept) + command[at:]
-        if _mentions(text) or _api_words(text):
-            return True
-    return False
 
 
 def runs_only_prose(command: str) -> bool:
@@ -391,7 +295,7 @@ def _unsubstitute(command: str) -> str | None:
     commands are split like any others (gh-post spec: *The reader splits a
     command line into simple commands*); None when a `$(` is inside double
     quotes, or the line holds a backtick outside single quotes or any `<<`
-    (a heredoc or here-string), forms the reader reports as unreadable."""
+    (a heredoc or here-string), forms the reader only matches coarsely."""
     if "<<" in command:
         return None
     out: list[str] = []
@@ -432,6 +336,9 @@ class _Command:
     # The variable a `python3 "$G" gh …` names, when no command before it
     # assigned github-app's or discord-bot's script to it.
     unassigned: str | None = None
+    # Whether an earlier command in the line assigned discord-bot's script
+    # to that variable, before it was unset or reassigned.
+    was_discord: bool = False
     # A call of discord-bot's script: words then hold its subcommand and
     # that subcommand's arguments.
     discord: bool = False
@@ -497,10 +404,12 @@ def _resolve(commands: list[tuple[list[Word], bool]]) -> list[_Command]:
     *The reader reads posts sent through the github-app skill*)."""
     scripts: set[str] = set()
     discord: set[str] = set()
+    ever_discord: set[str] = set()
     resolved: list[_Command] = []
     for words, fed in commands:
         app_assignments(words, scripts)
         _discord_assignments(words, discord)
+        ever_discord |= discord
         if _only_script_assignments(words):
             continue
         lead = next((k for k, (_, src) in enumerate(words) if not ASSIGNMENT.match(src)),
@@ -520,16 +429,13 @@ def _resolve(commands: list[tuple[list[Word], bool]]) -> list[_Command]:
         rest = words[lead:]
         if len(rest) >= 3 and rest[0][0].rsplit("/", 1)[-1] in PYTHONS and not rest[1][0]:
             variable = VARIABLE.fullmatch(rest[1][1])
-            if variable and any(text in ("gh", "run", "post", "edit") for text, _ in rest[2:]):
-                command.unassigned = variable.group(1) or variable.group(2)
+            name = variable and (variable.group(1) or variable.group(2))
+            if name and any(text == "gh" or name in ever_discord and text in DISCORD_POSTS
+                            for text, _ in rest[2:]):
+                command.unassigned = name
+                command.was_discord = name in ever_discord
         resolved.append(command)
     return resolved
-
-
-def _strip_reserved(words: list[Word]) -> list[Word]:
-    while words and words[0][1] in RESERVED:
-        words = words[1:]
-    return words
 
 
 def _is_gh(words: list[Word]) -> bool:
@@ -608,26 +514,6 @@ def _gh_args(words: list[Word]) -> list[Word]:
     while args and (args[0][0] in ("-R", "--repo") or args[0][0].startswith(("--repo=", "-R"))):
         args = args[2:] if args[0][0] in ("-R", "--repo") else args[1:]
     return args
-
-
-def _gh_text(words: list[Word]) -> Literal["none", "text", "unreadable"]:
-    """Whether a gh command sends no text, may send text, or is unreadable,
-    for a line that mentions a gh post verb. Only gh pr and gh issue are
-    read: any other gh command, such as gh alias or gh release, is unreadable
-    (gh-post spec: *A line whose simple commands send no text is
-    no post*). A subcommand gh_shell's NO_TEXT_VERBS lists sends none, whatever its
-    arguments; any other sends none when every word is literal and none
-    carries text."""
-    args = _gh_args(words)
-    if not args or not literal(args[0][1]) or args[0][0] not in PR_ISSUE:
-        return "unreadable"
-    if len(args) < 2 or not literal(args[1][1]):
-        return "unreadable"
-    if args[1][0] in NO_TEXT_VERBS[args[0][0]]:
-        return "none"
-    if not all(literal(source) for _, source in words):
-        return "unreadable"
-    return "text" if _sends_text(args) else "none"
 
 
 def _read_gh(words: list[Word], cwd: str | None, app: bool) -> Result:
@@ -820,7 +706,7 @@ def _read_api(words: list[Word], cwd: str | None, app: bool) -> Result:
 # -- discord-bot -------------------------------------------------------------
 
 DISCORD_QUIET = {"delete", "read", "check", "invite-url", "store-token", "forget-token"}
-THREAD_OPTIONS = {"--identity", "--channel", "--message-id"}
+THREAD_OPTIONS = {"--channel", "--message-id"}
 
 
 def _read_discord(words: list[Word], cwd: str | None) -> Result:
@@ -852,12 +738,15 @@ def _read_discord(words: list[Word], cwd: str | None) -> Result:
 
 
 def _read_thread(texts: list[str]) -> Result:
-    """A whole-line discord-bot thread call's name, read as a Discord title
-    when the call gives --name once, its value the next word, and no other
-    option but --identity, --channel and --message-id, each at most once
-    (gh-post spec: *A discord-bot thread's name is read as a title*). Any
-    other word is unreadable: discord-bot accepts an option's abbreviation,
-    such as `--na` for --name, so an unknown word may be one."""
+    """For a discord-bot thread call that is the whole command line, texts
+    holding thread and the words after it: its --name value as a Discord
+    title, when --name comes once and every other option is --channel or
+    --message-id, each at most once, each value the next word and not
+    starting with -. Anything else makes the call unreadable, an --identity
+    after thread included, since it belongs before thread; discord-bot
+    accepts an abbreviated option, such as `--na` for --name, so an unknown
+    word may be one (gh-post spec: *A discord-bot thread's name is read as a
+    title*)."""
     names: list[str] = []
     seen: set[str] = set()
     i = 1
@@ -881,13 +770,61 @@ def _split(command: str) -> tuple[list[tuple[list[Word], bool]], bool] | None:
     """The line as gh_shell's _commands splits it: (simple commands,
     grouped), grouped being True when input may reach more than one simple
     command. A line that does not split is tried again with each unquoted
-    `$(` read as a subshell (_unsubstitute). None when the line holds a form
-    the reader cannot split exactly."""
+    `$(` read as a subshell (_unsubstitute). When the line splits and holds
+    an unquoted `$(`, the list also gets each command around a
+    substitution, whole, with the substitution as one word (_substituted).
+    None when the line holds a form the reader cannot split exactly."""
     read = _commands(command)
     if read is None and "$(" in command:
         unsubstituted = _unsubstitute(command)
         read = _commands(unsubstituted) if unsubstituted is not None else None
+    outer = _commands(_substituted(command)) if read is not None and "$(" in command else None
+    if read is not None and outer is not None:
+        read = (read[0] + outer[0], read[1])
     return read
+
+
+# The word _substituted puts in place of a substitution; a block message
+# shows it as `$(…)`.
+SUBSTITUTION = "$__substitution__"
+
+
+def _substituted(command: str) -> str:
+    """The line with each unquoted `$(…)` replaced by one variable word, so
+    the command around a substitution is judged whole, for _split."""
+    out: list[str] = []
+    quote: str | None = None
+    depth = 0
+    i = 0
+    while i < len(command):
+        char = command[i]
+        if quote == "'":
+            quote = None if char == "'" else quote
+        elif char == "\\":
+            if not depth:
+                out.append(command[i:i + 2])
+            i += 2
+            continue
+        elif char == "$" and command.startswith("$(", i) and quote is None:
+            if not depth:
+                out.append(SUBSTITUTION)
+            depth += 1
+            i += 2
+            continue
+        elif quote == '"':
+            quote = None if char == '"' else quote
+        elif char in "'\"":
+            quote = char
+        elif depth and char == "(":
+            depth += 1
+        elif depth and char == ")":
+            depth -= 1
+            i += 1
+            continue
+        if not depth:
+            out.append(char)
+        i += 1
+    return "".join(out)
 
 
 def _whole_command(command: str) -> _Command | None:
@@ -920,141 +857,266 @@ def _names(words: list[Word]) -> list[str]:
     return [text.lstrip("=").rsplit("/", 1)[-1] for text, _ in words]
 
 
-def _quiet_gh(words: list[Word]) -> bool:
-    """Whether input is allowed to reach a gh command: a gh pr or gh issue
-    subcommand in gh_shell's NO_TEXT_VERBS, or a gh api read (gh-post spec: *Input to a
-    no-post line reaches only data commands*)."""
-    if _is_api(words):
-        return _api_read(words)
-    args = _gh_args(words)
-    return len(args) >= 2 and literal(args[0][1]) and literal(args[1][1]) \
-        and args[1][0] in NO_TEXT_VERBS.get(args[0][0], ())
+PYTHON = re.compile(r"python[0-9.]*")
+# A word that expands to a list of arguments.
+ARGUMENT_LIST = re.compile(r"\$\{?[@*]|\[[@*]\]")
+# gh pr and gh issue options that take no value.
+NO_VALUE = {"--draft", "-d", "--remove-milestone", "--fill", "--fill-first", "--fill-verbose",
+            "--web", "-w", "--no-maintainer-edit", "--dry-run", "--approve",
+            "--request-changes", "--edit-last", "--delete-last", "--yes"}
+# The gh pr and gh issue verbs that post text.
+POST_VERBS = {"pr": set(PR_VERBS), "issue": set(ISSUE_VERBS)}
 
 
-def _input_check(resolved: list[_Command], grouped: bool) -> Unreadable | None:
-    """For a line that mentions no gh post verb: unreadable when input from
-    a pipe or redirection in the line reaches several commands one of which
-    names gh, or reaches a discord-bot
-    call or a gh command that is not quiet (_quiet_gh)."""
-    for command in resolved:
-        words = _strip_reserved(command.words)
-        if not words or not (command.fed or grouped):
-            continue
-        if "gh" not in _names(words) and not command.discord:
-            continue
-        if grouped:
-            return _blocked(GROUPED)
-        if command.discord or not _is_gh(words) or not _quiet_gh(words):
-            return _fed_blocker(words[0][0] or words[0][1])
+def _noun(args: list[Word]) -> int | None:
+    """Where a gh command's pr or issue stands: the first word that is not
+    an option or the value right after one; None when that word is anything
+    else."""
+    for k, (text, _) in enumerate(args):
+        if text in PR_ISSUE:
+            return k
+        if not text.startswith("-") and not (k and args[k - 1][0].startswith("-")):
+            return None
     return None
 
 
+def _gh_posts(words: list[Word]) -> bool:
+    """Whether a gh command clearly posts, which is when one of these
+    holds, a word being literal as literal() defines it:
+    - a gh pr or gh issue post verb has an option carrying text;
+    - such a verb has an argument list that is not literal ("$@",
+      "${a[@]}"), which may hold such an option;
+    - such a verb has more positional words than targets (create and new
+      take none, the other verbs one), and one of them is not literal;
+    - the noun or the verb is not literal, and an option carries text."""
+    args = _gh_args(words)
+    noun = _noun(args)
+    if noun is None:
+        return bool(args) and not literal(args[0][1]) and _sends_text(args)
+    at = noun + 1
+    while at < len(args) and args[at][0].startswith("-"):
+        # An option between the noun and the verb, such as -R o/r.
+        at += 1 if "=" in args[at][0] or len(args[at][0]) > 2 and args[at][0][1] != "-" else 2
+    if at >= len(args):
+        return False
+    verb, verb_source = args[at]
+    if not literal(verb_source):
+        return _sends_text(args)
+    if verb not in POST_VERBS[args[noun][0]]:
+        return False
+    if _sends_text(args):
+        return True
+    rest = args[at + 1:]
+    positional: list[str] = []
+    for k, (text, source) in enumerate(rest):
+        if not literal(source) and ARGUMENT_LIST.search(source):
+            return True
+        if not (text.startswith("-") or k and rest[k - 1][0].startswith("-")
+                and "=" not in rest[k - 1][0] and rest[k - 1][0] not in NO_VALUE):
+            positional.append(source)
+    targets = 0 if verb in ("create", "new") else 1
+    return len(positional) > targets and not all(literal(source) for source in positional)
+
+
+def _api_posts(words: list[Word]) -> bool:
+    """Whether a gh api call clearly posts. A graphql call posts when it
+    takes --input, or its query field holds a mutation, comes from a file
+    or expands. Any other call posts when it sends a field or takes --input,
+    with no method GET."""
+    if _api_read(words):
+        return False
+    texts = [text for text, _ in words[2:]]
+    sources = [source for _, source in words[2:]]
+    method: str | None = None
+    fields: list[tuple[str, str]] = []
+    sends = False
+    k = 0
+    while k < len(texts):
+        text = texts[k]
+        if text in ("-X", "--method", "-f", "-F", "--field", "--raw-field") and k + 1 < len(texts):
+            if text in ("-X", "--method"):
+                method = texts[k + 1]
+            else:
+                fields.append((texts[k + 1], sources[k + 1]))
+            k += 2
+            continue
+        if text.startswith("-X") and len(text) > 2:
+            method = text[2:]
+        elif text.startswith("--method="):
+            method = text.partition("=")[2]
+        elif text.startswith(("--field=", "--raw-field=")):
+            fields.append((text.partition("=")[2], sources[k]))
+        elif text[:2] in ("-f", "-F") and len(text) > 2:
+            fields.append((text[2:], sources[k]))
+        elif text == "--input" or text.startswith("--input="):
+            sends = True
+        k += 1
+    if "graphql" in texts or "/graphql" in texts:
+        return sends or any(MUTATION.search(value) or _expands(source)
+                            or value.partition("=")[2].startswith("@")
+                            for value, source in fields if value.partition("=")[0] == "query")
+    if method is not None and method.upper() == "GET":
+        return False
+    return sends or bool(fields)
+
+
+def _expands(source: str) -> bool:
+    """Whether a word as written holds a $ or backtick outside single
+    quotes and not escaped."""
+    unquoted = re.sub(r"\\.", "", re.sub(r"'[^']*'", "", source))
+    return "$" in unquoted or "`" in unquoted
+
+
+def _discord_posts(words: list[Word]) -> bool:
+    """Whether a discord-bot call's words, after the script, clearly post:
+    its subcommand, the first word after any options and their values, is
+    post, edit or thread."""
+    k = 0
+    while k < len(words) and words[k][0].startswith("-"):
+        k += 1 if "=" in words[k][0] else 2
+    return k < len(words) and words[k][0] in DISCORD_POSTS
+
+
+def _python_posts(words: list[Word]) -> bool:
+    """Whether a python command, or github-app's script run directly,
+    clearly posts (see _posts). It does when it runs discord-bot's script,
+    the command's first word after python's options and the values of -X
+    and -W, or its module, after -m or joined to it, with post, edit or
+    thread. Otherwise it does when the first word gh in the command starts
+    a gh command that posts, as when github-app's script runs one."""
+    k = 1
+    while k < len(words) and words[k][0].startswith("-") and not words[k][0].startswith("-m"):
+        k += 2 if words[k][0] in ("-X", "-W") else 1
+    if k < len(words) and words[k][0].startswith("-m"):
+        joined = words[k][0] != "-m"
+        if joined or k + 1 < len(words):
+            module = words[k][0][2:] if joined else words[k + 1][0]
+            if module.removesuffix(".__main__").split(".")[-1] == DISCORD_MODULE:
+                return _discord_posts(words[k + (1 if joined else 2):])
+    elif k < len(words) and words[k][0].endswith(DISCORD_SCRIPT):
+        return _discord_posts(words[k + 1:])
+    gh = next((j for j, name in enumerate(_names(words)) if name == "gh"), None)
+    return gh is not None and _starts_post(words[gh:])
+
+
+def _starts_post(words: list[Word]) -> bool:
+    """Whether the command these words start clearly posts: gh, gh api,
+    discord-bot's script, github-app's script, python running either, or a
+    variable run with either script's words or gh's arguments."""
+    name = _names(words[:1])[0]
+    if name == "gh":
+        return _api_posts(words) if len(words) > 1 and words[1][0] == "api" else _gh_posts(words)
+    if name.endswith(DISCORD_SCRIPT):
+        return _discord_posts(words[1:])
+    if PYTHON.fullmatch(name) or name.endswith(APP_SCRIPT):
+        return _python_posts(words)
+    if not literal(words[0][1]):
+        return _python_posts(words) or _starts_post([("gh", "gh")] + words[1:])
+    return False
+
+
+def _command_words(words: list[Word]) -> list[Word]:
+    """words past any leading reserved words, assignments and a function's
+    `function NAME`. time is kept: it runs the command after it, so a
+    command under time is not read."""
+    while words:
+        if words[0][1] in RESERVED - {"time"} or ASSIGNMENT.match(words[0][0]):
+            words = words[1:]
+        elif words[0][0] == "function":
+            words = words[2:]
+        else:
+            break
+    return words
+
+
+def _posts(command: _Command) -> bool:
+    """Whether a simple command clearly posts. A command run through
+    another command is not read."""
+    words = _command_words(command.words)
+    if not words:
+        return False
+    if command.discord:
+        return _discord_posts(words)
+    if command.unassigned:
+        return _python_posts(words) or command.was_discord and _discord_posts(words[2:])
+    return _starts_post(words)
+
+
+def _read_line(resolved: list[_Command], grouped: bool) -> Result:
+    """What a line other than one canonical command posts: unreadable when
+    a simple command in it clearly posts (_posts), since only a whole-line
+    canonical post is read; otherwise no post."""
+    for command in resolved:
+        if not _posts(command):
+            continue
+        words = _command_words(command.words)
+        source = " ".join(src for _, src in words).replace(SUBSTITUTION, "$(…)")
+        if command.unassigned:
+            return _unassigned(command.unassigned)
+        if command.fed:
+            return _fed_blocker(DISCORD_SCRIPT if command.discord else
+                                "gh" if _names(words)[0] == "gh" else source)
+        if grouped:
+            return _blocked(GROUPED)
+        return _not_canonical(f"`{DISCORD_SCRIPT} {source}`" if command.discord else f"`{source}`")
+    return NoPost()
+
+
+# The reader guards against an agent's honest mistakes: on a line it can
+# split, it makes unreadable only a command that clearly posts and is no
+# canonical whole-line post. A command run through another command is not
+# read. A line the splitter cannot read is matched coarsely: it is
+# unreadable when its text mentions a gh pr or gh issue post verb, a
+# discord-bot post or a gh api call anywhere, and passes otherwise. So such
+# a line that only names a post command, such as a heredoc commit message,
+# is unreadable (commit with -F <file> instead), and a post the match does
+# not recognise passes, since an honest agent writes a post plainly. Add no
+# checks for a deliberately disguised command; a hijacked agent bypasses
+# any line check with a script or curl.
 def read_command(command: str, cwd: str | None) -> Result:
-    """What a Bash command line posts (gh-post spec)."""
-    if not (_names_gh(command) or _discord_words(command) or "$(" in command
-            or "`" in command) or runs_only_prose(command):
+    """What a Bash command line posts (gh-post spec): the posts of a
+    whole-line canonical post; unreadable when a command in the line clearly
+    posts and is no canonical whole-line post, or when the line cannot be
+    split and mentions a post command or a gh api call; otherwise no post."""
+    if not (_names_gh(command) or _discord_words(command)) or runs_only_prose(command):
         return NoPost()
-    if _joined_by_substitution(command):
-        return _not_canonical("this command")
     split = _split(command)
     if split is None:
-        # A word spelled with escapes, such as co$'\x6d'ment, passes
-        # _mentions and _api_words unseen; the spec leaves it open. Blocking
-        # every line that names gh and holds $'…' would block ordinary reads
-        # such as `gh pr view 5 | tr $'\n' ' '`, which the spec says send no
-        # post.
         if _mentions(command) or _api_words(command):
             return _not_canonical("this command")
         return NoPost()
     commands, grouped = split
-    resolved = _resolve(commands)
-    if not _mentions(command):
-        # A gh api read is no gh post verb, so drop the reads and see whether
-        # a gh api call is still left. A line holding `<<` keeps its whole
-        # text, since the split commands leave heredoc bodies out.
-        kept = [c for c in resolved
-                if not (_is_api(_strip_reserved(c.words)) and _api_read(_strip_reserved(c.words)))]
-        rest = command if "<<" in command else " ".join(
-            source for c in kept for _, source in c.words)
-        if not _api_words(rest):
-            return _input_check(resolved, grouped) or NoPost()
     whole = _whole_command(command)
     if whole is not None:
         return _read_whole(whole, cwd)
-    return _read_line(resolved, grouped)
+    return _read_line(_resolve(commands), grouped)
 
 
 def _read_whole(whole: _Command, cwd: str | None) -> Result:
+    if not _posts(whole):
+        return NoPost()
     if whole.discord:
         return _read_discord(whole.words, cwd)
     if _is_api(whole.words):
-        if _api_read(whole.words):
-            return NoPost()
         return _read_api(whole.words, cwd, whole.app)
-    kind = _gh_text(whole.words)
-    if kind == "none":
-        return NoPost()
-    if kind == "unreadable":
+    if not all(literal(source) for _, source in whole.words):
         return _not_canonical(f"`{' '.join(source for _, source in whole.words)}`")
     return _read_gh(whole.words, cwd, whole.app)
-
-
-def _discord_post(words: list[Word]) -> bool:
-    """Whether a word that is discord_bot or ends in discord_bot.py comes
-    before a word post, edit or thread. Such a command counts as naming gh,
-    so the rules that let a command naming no gh pass never apply to it (gh-post
-    spec: *A simple command holding a discord-bot post word counts as naming
-    gh*)."""
-    texts = [text for text, _ in words]
-    return any((text == DISCORD_MODULE or text.endswith(DISCORD_SCRIPT))
-               and set(DISCORD_POSTS) & set(texts[k + 1:]) for k, text in enumerate(texts))
-
-
-def _read_line(resolved: list[_Command], grouped: bool) -> Result:
-    """What a line other than one canonical command posts: no post when
-    each simple command provably sends none; otherwise unreadable."""
-    for command in resolved:
-        words = _strip_reserved(command.words)
-        if not words or all(source in CLOSERS for _, source in words):
-            continue
-        source = " ".join(src for _, src in words)
-        if command.discord:
-            if command.fed:
-                return _fed_blocker(DISCORD_SCRIPT)
-            if words[0][0] not in DISCORD_QUIET:
-                return _not_canonical(f"`{DISCORD_SCRIPT} {source}`")
-            continue
-        names = _names(words)
-        if grouped and names[0] not in DATA_COMMANDS:
-            return _blocked(GROUPED)
-        if command.fed and names[0] not in DATA_COMMANDS and not (
-                _is_gh(words) and _quiet_gh(words)):
-            return _fed_blocker(names[0] or words[0][1])
-        if command.unassigned and ("gh" in names or set(DISCORD_POSTS) & set(names)):
-            return _unassigned(command.unassigned)
-        if names[0] in PYTHONS and DISCORD_SCRIPT in names or _discord_post(words):
-            return _not_canonical(f"`{source}`")
-        if "gh" not in names:
-            if (_names_gh(source) or _discord_words(source)) and names[0] not in DATA_COMMANDS:
-                return _not_canonical(f"`{words[0][1]}`")
-            continue
-        if not _is_gh(words):
-            return _not_canonical(f"`{source}`")
-        if _is_api(words):
-            if not _api_read(words):
-                return _not_canonical(f"`{source}`")
-            continue
-        if _gh_text(words) != "none":
-            return _not_canonical(f"`{source}`")
-    return NoPost()
 
 
 # -- a tool call -----------------------------------------------------------
 
 BODY_KEYS = {"body", "comment"}
-GITHUB_MCP = re.compile(r"^mcp__(?:github|plugin_.+_github|claude_ai_GitHub)__")
-LINEAR_MCP = re.compile(r"^mcp__(?:linear|plugin_.+_linear|claude_ai_Linear)__")
+# A GitHub or Linear MCP tool: its server name, the part of its name
+# between mcp__ and the next __, holds github or linear, ignoring case. A
+# server name holding both matches both, and read_posts makes that tool
+# unreadable (gh-post spec: *An MCP tool's server name tells GitHub's tools
+# from Linear's*). GITHUB_MCP copies gh_shell.py's and must match it.
+GITHUB_MCP = re.compile(r"^mcp__(?:(?!__).)*github(?:(?!__).)*__", re.I)
+LINEAR_MCP = re.compile(r"^mcp__(?:(?!__).)*linear(?:(?!__).)*__", re.I)
 LINEAR_WRITES = ("save_", "create_", "update_", "submit_")
+BOTH_SERVERS = ("This MCP tool's server name holds both github and linear, so "
+                "the hook cannot tell which service it posts to.")
 # The keys whose strings hold no text Linear shows (gh-post spec: *The
 # no-text list names keys that hold no text*).
 NO_TEXT_KEYS = frozenset((
@@ -1182,6 +1244,8 @@ def read_posts(payload: dict[str, Any], host: str) -> Result:
                 tool_input = json.loads(tool_input)
             except ValueError:
                 tool_input = {}
+        if "github" in server and "linear" in server:
+            return _blocked(BOTH_SERVERS)
         if "github" in server:
             return _mcp(tool_input)
         if "linear" in server:
@@ -1191,6 +1255,8 @@ def read_posts(payload: dict[str, Any], host: str) -> Result:
     tool = payload.get("tool_name")
     tool = tool if isinstance(tool, str) else ""
     tool_input = payload.get("tool_input") or {}
+    if GITHUB_MCP.match(tool) and LINEAR_MCP.match(tool):
+        return _blocked(BOTH_SERVERS)
     if GITHUB_MCP.match(tool):
         return _mcp(tool_input)
     if LINEAR_MCP.match(tool):

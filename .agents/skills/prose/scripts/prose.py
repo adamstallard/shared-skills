@@ -110,7 +110,7 @@ except ImportError:
     # Copies of gh_shell.py's GITHUB_MCP and GH_TEXT for _may_post, the only
     # user of GH_TEXT, which runs only here. Keep them in step with
     # gh_shell.py's.
-    GITHUB_MCP = re.compile(r"^mcp__(?:plugin_.+_)?github__")
+    GITHUB_MCP = re.compile(r"^mcp__(?:(?!__).)*github(?:(?!__).)*__", re.I)
     GH_TEXT = re.compile(r"\bgh(?![\w-])")
 # What counts as a hand-back for review, shared with spec-check's hand-back
 # hook. Without it, no call is read as a hand-back: a deferred footer is
