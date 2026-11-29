@@ -27,7 +27,7 @@
       their text from `--body-file`
 - [ ] 1.7 Treat every identity as a relay identity, saying why,
       whenever the relay setting cannot be read, a relay named `a/b`
-      included; cache a
+      included, and say so in linear-app's SKILL.md; cache a
       relay identity's token with its expiry and granted scopes (linear-app
       spec: *An unreadable relay setting makes every identity a relay
       identity*; *A relay identity's token is cached only in the
@@ -60,9 +60,10 @@
 - [ ] 3.1 Make prose's `_may_post` count a command naming
       `linear_app.py` as one that may post, as it does `discord_bot.py`,
       with a test. `_may_post`, in `.agents/skills/prose/scripts/prose.py`,
-      judges a call when the shared post reader is missing, so this makes
-      prose's check for a signed footer apply to every linear-app `post`
-      and `edit` an agent runs as a tool call. Say so in prose's SKILL.md,
+      judges a call when the shared post reader is missing, and prose
+      blocks each call it counts with prose's reinstall message, so while
+      the reader is missing every linear-app call is blocked, as every
+      discord-bot call is. Say so in prose's SKILL.md,
       since prose has no spec
 
 ## 4. Tests

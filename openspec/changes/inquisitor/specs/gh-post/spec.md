@@ -39,9 +39,7 @@ closed list of word sequences*) SHALL send no post.
 - **WHEN** a hook asks about `gh release create v1.2 --notes 'Ready?'`,
   `gh project item-create 1 --owner o --body 'Should retries back off?'`,
   `gh agent-task create 'Should retries back off?'`, `gh c 5 -b
-  'Should retries back off?'`, where `c` is a gh alias for `pr comment`,
-  and `$X pr comment 5 --body 'Should retries back off?'`, where `X`
-  holds `gh`
+  'Should retries back off?'`, where `c` is a gh alias for `pr comment`
 - **THEN** the reader reports that each command sends no post, so both
   hooks let it through unread
 
@@ -594,8 +592,8 @@ about which script runs, since any file named `github_app.py` passes.
 
 - **WHEN** a hook asks about `python3 "$G" gh pr view 12 --comments`, and
   the command assigns `G` nowhere
-- **THEN** the reader reports that the command sends no post, since it
-  mentions no gh post verb
+- **THEN** the reader reports that the command sends no post, since
+  `gh pr view` does not clearly post
 - **AND** it reports that `python3 "$G" gh api repos/o/r/pulls/5`, with
   `G` assigned nowhere, sends no post, since it sends no field or
   `--input`

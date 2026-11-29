@@ -27,8 +27,8 @@ names in `~/.config/shared-skills/inquisitor.json` as a relay identity.
 
 While `inquisitor.json` exists but holds no JSON object, while
 `answer_service.linear.relay` or a key on the way to it has the wrong
-type, or while the relay is not a name made only of letters, digits,
-`_`, `.` and `-`, linear-app SHALL treat every identity as a relay identity, because
+type, `null` included, or while the relay is not a name made only of
+letters, digits, `_`, `.` and `-`, the empty string included, linear-app SHALL treat every identity as a relay identity, because
 a setting it cannot read cannot be trusted to name the relay. Its
 refusals and `check`'s warnings SHALL name the file and key, what the key
 must hold, and the fix.
@@ -284,8 +284,8 @@ SHALL be replaced before `check` reports them.
 `post` and `edit` SHALL read the text only from the regular file
 `--body-file` names, never from standard input, such as through `-` or
 `/dev/stdin`, which the inquisitor's post hook cannot see. They SHALL
-refuse an abbreviated option such as `--body`, and `--body-file` given
-more than once, and SHALL send the text to Linear only as a GraphQL
+refuse an abbreviated option, such as `--body` for `--body-file` or
+`--iden` for `--identity`, and `--body-file` given more than once, and SHALL send the text to Linear only as a GraphQL
 variable.
 
 #### Scenario: Text on standard input or an abbreviated option is refused

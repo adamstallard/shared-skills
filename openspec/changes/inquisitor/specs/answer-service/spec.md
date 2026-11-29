@@ -1616,8 +1616,8 @@ waiting ones included, and stuck threads due a retry.
 When reading an item, such as a GitHub issue or a Discord thread, fails
 in three polls in a row, the answer service SHALL tell the person, move
 the poll position of the item's repository or channel past it, and try
-it again about every hour until a read succeeds, when it is polled as
-before.
+it again about every hour, as a stuck item, until a read succeeds; from
+then on, every poll reads it again.
 
 #### Scenario: A thread the relay cannot read is retried hourly
 

@@ -44,11 +44,10 @@ does if the measurement finds that the fact does not hold.
   0.44) If not, setup's posting check passes for that team, but each
   relay post there is refused. Once task 0.25 shows how Linear reports
   a lack of permission, such a refusal turns the team off until the
-  answer service next opens. Until then, the service cannot tell it
+  person next launches the answer service. Until then, the service cannot tell it
   from a refusal of the post's text, so it treats it as one: the answer
-  waits on the pending list, goes back to the queue each time setup's
-  posting check passes, and is refused again whenever the person
-  confirms it, until the person drops it.
+  stays on the pending list, each attempt to post it refused, until the
+  person edits or drops it.
 - **Can the answer mod tell a judging turn from the person's?** (task
   0.45) If a prompt the person submits while a judging turn runs can join
   that turn, the mod refuses every `record_verdict` call made after such a
@@ -78,8 +77,8 @@ does if the measurement finds that the fact does not hold.
 
 ### Values an igor change sets
 
-Each rule resting on one of these states what holds once igor's change
-lands, with no fallback before it, as each capability's decision record's
+Each rule resting on one of the values below says what holds once
+igor's change lands, with no fallback before it, as the inquisitor decision record's
 Constraint on rules that depend on igor says. Its task records the value
 before the rule is built.
 
@@ -118,9 +117,6 @@ The answer service's spec does not settle these; the owner decides each.
   noticed? discord-bot reports no edits, so polls miss them.
 - Should a poll find a thread started on a message older than the last
   one it saw?
-- When another relay post came before a machine's automatic post, the
-  machine deletes its own: does that rule compare the surface's times or
-  each machine's clock?
 - What does a machine do with another machine's relay post on a question
   it holds as `ignored`?
 - A reply comes after a `User asks: ` post but before an answer the
@@ -130,12 +126,10 @@ The answer service's spec does not settle these; the owner decides each.
 - Do the person's own direct messages hold back a relay post?
 - Should a third person's reply to another machine's relay post, made
   since the last poll, hold the next post?
-- Which automatic posts does the delete rule cover, what becomes of a
-  thread whose first message was deleted, and are edits read after a
-  thread is deleted?
+- What becomes of a thread whose first message was deleted, and are
+  edits to a deleted thread's messages still read?
 - Should a thread stuck on a transient error hold back posts in its
-  channel, and should a deleted thread close a question still waiting
-  for the asker or being judged?
+  channel?
 - A message's text is on disk until the model's first judging turn says
   whether it has a category, though a question with a category is kept
   by hash only: is that acceptable?

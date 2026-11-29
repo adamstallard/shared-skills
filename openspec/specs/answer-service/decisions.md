@@ -20,12 +20,6 @@
   Holds while: the session's Read, Grep and Glob have no path limit, and nothing the model drafts is posted before the person confirms it.
   Paths: .agents/skills/inquisitor/
 
-- **Constraint: Each rule that depends on igor states what holds once the igor change it needs lands, with no clause for igor before that change.**
-  Because: igor has published no release, so no igor before that change is supported for such a clause to serve.
-  Evidence: igor's releases page listed none on 2026-11-09, https://github.com/adamstallard/igor/releases
-  Holds while: igor has published no release.
-  Paths: openspec/specs/inquisitor/spec.md, openspec/specs/answer-service/spec.md
-
 ## Rejected
 
 - **Rejected: A TLA+ model of two machines' answer services sharing questions branches and threads.**
