@@ -1196,60 +1196,22 @@ SHALL become the file's, none if it gives none. `publish` then writes
 
 ### Requirement: A full order's issue keeps the last order, marked out of date
 
-Where the order's issue's body would pass 65,536 characters, the script
-SHALL leave the last published order in place, record included, and add
-the line `This order is out of date: the order's issue is full.` just
-below `# Order`. It SHALL edit no item's body, call no model, and remove
-the label `sequencer: check code` from the order's issue, since no order
-could use a model step.
+The order's issue SHALL count as full where its new body, with the line
+`This order is out of date: the order's issue is full.` added just below
+`# Order`, would pass GitHub's 65,536 characters, so every published
+order leaves room for that line. On a full order's issue the script SHALL leave the
+last published order in place, record included, and add that line. It
+SHALL edit no item's body, call no model, and remove the issue's label
+`sequencer: check code`.
 
 #### Scenario: Too many open items leave the last order marked out of date
 
-- **WHEN** 320 open items would make the order's issue's body hold 70,000
-  characters, and the last published order, with the out-of-date line,
-  fits
+- **WHEN** 320 open items would make the order's issue's body hold 65,500
+  characters, so 65,554 with the out-of-date line and its line break
 - **THEN** the order's issue keeps the last published order, record
   included, with the line `This order is out of date: the order's issue
   is full.` just below `# Order`; no item's block changes; the label
   `sequencer: check code` is removed; and the script makes no model call
-
-### Requirement: A full order's issue drops code edges until the last order fits
-
-Where the last order with the out-of-date line would pass 65,536
-characters too, the script SHALL delete the last row of the record's
-`code edges:` list and any other row joining the same two changes, count
-that pair as unchecked, rewriting `unchecked:`, and measure the body
-again, repeating until it fits. The rest of the last order SHALL stay as published, under the
-out-of-date line, with no item body edited, no model called and the
-label `sequencer: check code` removed.
-
-#### Scenario: A last order with no room for the line drops its last code edge
-
-- **WHEN** the order's issue's body would pass 65,536 characters, the
-  last published order with the out-of-date line would pass it by 10
-  characters, the record's last code edge row is the 24 characters
-  `a6>a2 calls claim_item()`, and neither `a6` nor `a2` has an unchecked
-  pair
-- **THEN** the script removes that row and adds the 6-character row
-  `a6: a2` to `unchecked:`, after which the body fits, and publishes the
-  last order with the out-of-date line, the rest of it as published
-
-### Requirement: A full order's issue with no code edge left to drop is left as it is
-
-Where the last order with the out-of-date line would pass 65,536
-characters even with every code edge row dropped, the script SHALL edit
-no body, since no body holding the line fits, call no model, and remove
-the label `sequencer: check code` from the order's issue, and the
-script's output SHALL say that the order's issue is full.
-
-#### Scenario: A last order with no code edge left publishes nothing
-
-- **WHEN** the order's issue's body would pass 65,536 characters, and the
-  last published order with the out-of-date line would too after every
-  code edge row is dropped
-- **THEN** the script edits no body, removes the label `sequencer: check
-  code` from the order's issue, makes no model call, and its output says
-  that the order's issue is full
 
 ### Requirement: The order says plainly what it did not check
 

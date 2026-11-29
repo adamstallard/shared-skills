@@ -60,11 +60,9 @@ remove the question from design.md.
       edges of each pair in an edges file whose two changes' hashes match
       the legend's current ones, and dropping the rest; refusing
       an edges file as *publish takes an edges file only when each
-      change names the repository publish runs in* says; and the size
-      check, as *A full order's issue keeps the last order, marked out
-      of date*, *A full order's issue drops code edges until the
-      last order fits* and *A full order's issue with no code edge
-      left to drop is left as it is* say
+      change names the repository publish runs in* says; and the
+      full-issue check and what a full issue does, as *A full order's
+      issue keeps the last order, marked out of date* says
 - [ ] 2.7 The statements of what the order did not check, as *The order
       says plainly what it did not check* and *The order names the
       changes whose code no model step checks* say
