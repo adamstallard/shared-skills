@@ -73,7 +73,8 @@ class Base(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.home = self.tmp / "home"
         self.home.mkdir()
-        env = {**GIT_ENV, "HOME": str(self.home), "XDG_STATE_HOME": str(self.home / "state")}
+        env = {**GIT_ENV, "HOME": str(self.home), "XDG_STATE_HOME": str(self.home / "state"),
+               "XDG_CONFIG_HOME": ""}
         for p in (mock.patch.dict(os.environ, env),):
             p.start()
             self.addCleanup(p.stop)

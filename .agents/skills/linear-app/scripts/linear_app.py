@@ -3,9 +3,12 @@
 
 The long-lived credential is the OAuth application's client secret. Tokens are
 minted from it on demand, cached per identity, and replaced before they expire.
-A relay identity, the one the inquisitor's answer service posts a person's
-answers through, never has its token printed (linear-app spec). Standard
-library only.
+linear-app refuses to print the token of a relay identity, the one the
+inquisitor's answer service posts a person's answers through, or of any
+identity holding its client ID (linear-app spec; SKILL.md names the known
+limit). Standard
+library only, plus shared-skills' .agents/lib/config-home/, which finds
+inquisitor.json by the rule the inquisitor uses.
 """
 
 import argparse
@@ -24,7 +27,14 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterator, Mapping
+from pathlib import Path
 from typing import Any, NamedTuple, cast
+
+# The helper that finds inquisitor.json is in .agents/lib/config-home/.
+# parents[3] of this file is .agents/; resolve() follows an installed
+# skill's symlink back to the clone that holds it.
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib" / "config-home"))
+import config_home  # noqa: E402
 
 try:
     import fcntl
@@ -327,8 +337,10 @@ class Relay(NamedTuple):
 NOT_RELAY = Relay(False)
 
 
-def inquisitor_config_path() -> str:
-    return os.path.join(os.path.expanduser("~"), ".config", "shared-skills", "inquisitor.json")
+def inquisitor_config_path(env: Env | None = None) -> str:
+    """Where the relay setting lives: the inquisitor's own rule, under the
+    XDG config home that also holds linear-app's configs."""
+    return str(config_home.inquisitor_config_path(env))
 
 
 def json_type(value: object) -> str:
@@ -340,11 +352,11 @@ def json_type(value: object) -> str:
     return "null"
 
 
-def configured_relay(path: str | None = None) -> tuple[str | None, str | None]:
+def configured_relay(path: str | None = None, env: Env | None = None) -> tuple[str | None, str | None]:
     """(the Linear relay name inquisitor.json holds, valid or not, or None;
     what is wrong with the file, how to fix it, and that every identity
     counts as a relay identity until the file is fixed, or None)."""
-    path = path or inquisitor_config_path()
+    path = path or inquisitor_config_path(env)
     until = "; until it is fixed, every identity counts as a relay identity"
     try:
         with open(path, encoding="utf-8") as f:
@@ -380,20 +392,21 @@ def relay_status(identity: str, config: Config, env: Env | None = None, read: Re
     names, or an identity holding that relay's client ID (linear-app spec)."""
     env = os.environ if env is None else env
     read = read or read_keychain
-    relay, everyone = configured_relay()
+    relay, everyone = configured_relay(env=env)
+    where = inquisitor_config_path(env)
     if everyone:
         return Relay(True, everyone, everyone)
     if relay is None:
         return NOT_RELAY
     if not IDENTITY_RE.fullmatch(relay):
         return Relay(False, warning=(
-            f"answer_service.linear.relay in {inquisitor_config_path()} is {relay!r}, which is no identity name: "
+            f"answer_service.linear.relay in {where} is {relay!r}, which is no identity name: "
             "a name uses only letters, digits, '_', '.' and '-'. Set it to the name of an identity given to "
             f"store-credentials (`ls {xdg_dir('config', env)}` lists those with a config), or remove it; until "
             "then token, headers and wire refuse for every identity, since linear-app cannot tell which identity was meant"))
     if identity == relay:
-        return Relay(True, f"identity {identity!r} is the Linear relay that {inquisitor_config_path()} names")
-    unreadable = f"so every identity counts as a relay identity while {inquisitor_config_path()} names a Linear relay"
+        return Relay(True, f"identity {identity!r} is the Linear relay that {where} names")
+    unreadable = f"so every identity counts as a relay identity while {where} names a Linear relay"
     try:
         relay_config = load_config(relay, env)
     except Failure as e:

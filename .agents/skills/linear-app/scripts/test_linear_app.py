@@ -827,7 +827,7 @@ class RelayEnv(Env):
         self.write_body("User says: yes")
 
     def write_inquisitor(self, config, raw=None):
-        folder = os.path.join(self.tmp.name, ".config", "shared-skills")
+        folder = os.path.join(self.env["XDG_CONFIG_HOME"], "shared-skills")
         os.makedirs(folder, exist_ok=True)
         with open(os.path.join(folder, "inquisitor.json"), "w") as f:
             f.write(raw if raw is not None else json.dumps(config))
@@ -858,6 +858,28 @@ class RelayIdentities(RelayEnv):
     def test_the_named_identity_is_a_relay_identity(self):
         # @scenario linear-app: The identity the configuration names is a relay identity
         self.assertTrue(self.relay("answers-bot").relay)
+
+    def test_the_relay_setting_is_read_from_the_env_given(self):
+        # relay_status reads inquisitor.json from the env it is given, not
+        # from os.environ.
+        other = os.path.join(self.tmp.name, "other-config")
+        os.makedirs(other)
+        env = dict(os.environ, XDG_CONFIG_HOME=other)
+        self.assertFalse(la.relay_status("answers-bot", {}, env).relay)
+        os.environ["XDG_CONFIG_HOME"] = other
+        given = dict(self.env)
+        self.assertTrue(la.relay_status("answers-bot", {}, given).relay)
+
+    def test_changing_home_alone_does_not_hide_the_relay(self):
+        # @scenario linear-app: Changing HOME alone does not hide the relay
+        # RelayEnv's inquisitor.json is under XDG_CONFIG_HOME, which stays put.
+        empty = os.path.join(self.tmp.name, "empty-home")
+        os.makedirs(empty)
+        os.environ["HOME"] = empty
+        code, out, err = self.run_main(["--identity", "answers-bot", "token"])
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("post", err)
+        self.assertEqual(self.linear.mints, 0)
 
     def test_without_a_linear_relay_no_identity_is_one(self):
         # @scenario linear-app: Without a Linear relay no identity is one

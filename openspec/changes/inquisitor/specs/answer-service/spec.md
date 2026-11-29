@@ -537,14 +537,14 @@ keychain, and a save SHALL keep keys it does not write.
 
 #### Scenario: Each surface's object names its relay identity and channels
 
-- **WHEN** `~/.config/shared-skills/inquisitor.json` holds `login`, `lore`
+- **WHEN** `inquisitor.json` holds `login`, `lore`
   and an `answer_service` key with a `github`, a `linear` and a `discord`
   object
 - **THEN** each object's `relay` names the surface's relay identity, by
   the name its skill, github-app, linear-app or discord-bot, takes with
   `--identity`, and its `subscriptions` lists its channels: on GitHub
-  `owner/repo`, or `owner`, which makes each repository of that owner the
-  person can read, one created later included, a subscribed repository;
+  `owner/repo`, or `owner`, which subscribes every repository of that
+  owner the person can read, including ones created later;
   on Linear and Discord objects holding `id`, a team key or a channel id
   (a channel's id covering its threads), and, once setup has set it,
   `repos` (*Setup guesses the repositories a Linear or Discord channel

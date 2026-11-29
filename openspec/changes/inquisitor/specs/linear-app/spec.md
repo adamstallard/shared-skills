@@ -9,13 +9,23 @@ show as the app user's, never a person's.
 ### Requirement: The answer service's Linear relay is a relay identity
 
 linear-app SHALL treat the identity that `answer_service.linear.relay`
-names in `~/.config/shared-skills/inquisitor.json` as a relay identity.
+names in `inquisitor.json` as a relay identity, finding that file as the
+inquisitor spec's *The inquisitor's configuration is found under the XDG
+config home* says.
 
 #### Scenario: The identity the configuration names is a relay identity
 
 - **WHEN** `inquisitor.json` holds `"answer_service": {"linear": {"relay":
   "answers-bot"}}`
 - **THEN** linear-app treats `answers-bot` as a relay identity
+
+#### Scenario: Changing HOME alone does not hide the relay
+
+- **WHEN** `XDG_CONFIG_HOME` names the folder whose
+  `shared-skills/inquisitor.json` names `answers-bot` as the Linear relay,
+  and an agent runs `token` for `answers-bot` with `HOME` pointed at an
+  empty folder
+- **THEN** linear-app refuses and prints no token
 
 #### Scenario: Without a Linear relay no identity is one
 

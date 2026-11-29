@@ -496,7 +496,7 @@ def run_command(fn: Any, args: Any, files: list[BF] | None, stdin: str = "") -> 
     """Run a command with the branch's files, returning its parsed JSON."""
     home = tempfile.mkdtemp()
     out = io.StringIO()
-    with mock.patch.dict(os.environ, {"HOME": home, "XDG_STATE_HOME": home}), \
+    with mock.patch.dict(os.environ, {"HOME": home, "XDG_STATE_HOME": home, "XDG_CONFIG_HOME": ""}), \
             mock.patch.object(branches, "list_files", return_value=files), \
             mock.patch.object(branch_search, "is_lore_repository", return_value=False), \
             mock.patch("sys.stdin", io.StringIO(stdin)), redirect_stdout(out):

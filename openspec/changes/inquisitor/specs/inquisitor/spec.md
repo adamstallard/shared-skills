@@ -49,8 +49,8 @@ file other than a handled one is *unanswered* when it holds no answer and no ans
 answer, as *A named file's answer is the newest answer file naming it*
 decides.
 
-*The inquisitor's configuration* is
-`~/.config/shared-skills/inquisitor.json`. Its key `login` names the GitHub
+*The inquisitor's configuration* is the file `inquisitor.json` that *The
+inquisitor's configuration is found under the XDG config home* places. Its key `login` names the GitHub
 login of the person running the session; its key `lore` lists the lore
 repositories, each an object holding `path`, the local clone, and `owners`
 or `repos`, the GitHub owners and repositories (`owner/repo`) it *serves*;
@@ -406,6 +406,30 @@ the session SHALL have no login configured.
   github-app skill
 - **THEN** `alice` is still the person running the session's login, and no
   login is read from the App's token or from where the agent posts
+
+### Requirement: The inquisitor's configuration is found under the XDG config home
+
+The script and the answer service SHALL read and write the inquisitor's
+configuration at
+`${XDG_CONFIG_HOME:-$HOME/.config}/shared-skills/inquisitor.json`, an
+empty `XDG_CONFIG_HOME` counting as unset, because linear-app learns the
+Linear relay from this file and keeps its identities' configs under the
+same base, so changing `HOME` alone cannot hide the relay setting while
+the relay's config stays in reach.
+
+#### Scenario: XDG_CONFIG_HOME places the configuration
+
+- **WHEN** `XDG_CONFIG_HOME` is `/x`, `/x/shared-skills/inquisitor.json`
+  names the login `alice`, and `$HOME/.config/shared-skills/inquisitor.json`
+  names `bob`
+- **THEN** the script reads `alice` as the configured login, and the
+  answer service's setup saves to `/x/shared-skills/inquisitor.json`
+
+#### Scenario: Without XDG_CONFIG_HOME the configuration is under HOME
+
+- **WHEN** `XDG_CONFIG_HOME` is unset or empty, and
+  `$HOME/.config/shared-skills/inquisitor.json` names the login `alice`
+- **THEN** the script reads `alice` as the configured login
 
 ### Requirement: Nothing about a repository goes somewhere more visible
 
