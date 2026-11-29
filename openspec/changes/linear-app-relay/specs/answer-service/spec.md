@@ -4,8 +4,7 @@
 
 The answer service SHALL take the Linear relay's user id, which it needs
 to find mentions of the relay and the relay's own posts, from the
-`userId` that linear-app's `check` reports when setup checks the relay,
-and keep it in its state folder.
+`userId` that linear-app's `check` reports when setup checks the relay.
 
 #### Scenario: The relay's user id comes from check
 
@@ -62,6 +61,10 @@ closed list of token shapes* lists, and post none that matches.
   and edits it with `edit`, each text in a private file named by
   `--body-file`, and no request the service makes itself holds the
   relay's token
+- **AND** the service removes the issue's title slug from the `url` that
+  `post` prints, keeping its `#comment-` anchor, and records as
+  `answer_link` the Linear form the inquisitor's scenario *Where an
+  answer_link may be written* gives
 
 #### Scenario: An automatic Linear post is deleted through linear-app
 
@@ -98,6 +101,8 @@ used*); and on Discord when discord-bot's `check --channel` reports
   subscribed channel
 - **THEN** setup shows the failure and its fix, and that team or channel
   stays off; a missing `write` scope keeps every Linear team off
+- **AND** a `check` whose `grantedScopes` is `null`, since Linear named no
+  scopes, is a posting check that could not run, not a missing scope
 
 ### Requirement: The README warns that a relay's token can be printed
 

@@ -20,12 +20,6 @@
   Holds while: the session's Read, Grep and Glob have no path limit, and nothing the model drafts is posted before the person confirms it.
   Paths: .agents/skills/inquisitor/
 
-- **Constraint: Each rule that depends on igor states what holds once the igor change it needs lands, with no clause for igor before that change.**
-  Because: igor has published no release, so no igor before that change is supported for such a clause to serve.
-  Evidence: igor's releases page listed none on 2026-11-09, https://github.com/adamstallard/igor/releases
-  Holds while: igor has published no release.
-  Paths: openspec/specs/inquisitor/spec.md, openspec/specs/answer-service/spec.md
-
 ## Rejected
 
 - **Rejected: A TLA+ model of two machines' answer services sharing questions branches and threads.**
@@ -80,7 +74,7 @@
   Evidence: on 2026-11-26, the 174 comments carrying a `performed_via_github_app` among the 300 newest issue comments of three public repositories all had `user.type` `Bot` and a login ending `[bot]`, and none of the 126 without one did, recorded in task 0.21, [tasks.md](../../changes/inquisitor/tasks.md)
   Evidence: GitHub documents that "Usernames for user accounts on GitHub can only contain alphanumeric characters and dashes", https://docs.github.com/en/enterprise-cloud@latest/admin/managing-iam/iam-configuration-reference/username-considerations-for-external-authentication
 
-- **Rationale: A mention names a user outside code, quotes and links.**
+- **Rationale: A mention is read one way by the post hook and the answer service.**
   This entry explains reading a Linear mention by user id. A Linear comment's `body` holds a mention only as `@<displayName>`, and a user can change their display name, so a mention read from `body` stops naming its user after a rename and can name whoever takes the name next. The mentioned user's id is only in `bodyData`.
   Evidence: the 2026-11-19 measurement recorded in task 0.16, [tasks.md](../../changes/inquisitor/tasks.md)
   Evidence: Linear's GraphQL schema lets `UserUpdateInput` set a user's `displayName`, https://github.com/linear/linear/blob/master/packages/sdk/src/schema.graphql
@@ -150,7 +144,7 @@
   Evidence: on 2026-11-26, in Claude Code 2.1.332, a tool a mod registered while a turn waited on another tool was offered within that turn and called; a mod calling `$.turn.abort` and then `$.command.run` of `exit` as the tool joined ended the session 32 ms later, before the tool was called, recorded in task 0.30, [tasks.md](../../changes/inquisitor/tasks.md)
 
 - **Rationale: A posting check reads what each surface grants.**
-  discord-bot's `check --channel` works out the bot's permissions in a channel, and a thread falls under its parent channel's `sendMessagesInThreads`. Linear's app user posts without belonging to any team, so team membership cannot tell whether it may post in a team. Setup reads the teams the app user can see and its token's scopes from linear-app's `check`, since under *A relay post is posted by a host command, unvetted* the service never holds the relay's token; whether the app user can see a private team is unmeasured. github-app's `check` lists up to 100 of the installation's repositories, its `repo_visible` step reads one named repository not among those, and it reports the installation's permissions, which apply to every repository; setup reads every repository, past the 100 `check` lists, through github-app's `api` (`installation/repositories`), and the permissions from github-app's `check`, since the person's own `gh` login cannot list installations and github-app hands a relay identity's token to no program.
+  discord-bot's `check --channel` works out the bot's permissions in a channel, and a thread falls under its parent channel's `sendMessagesInThreads`. Linear's app user posts without belonging to any team, so team membership cannot tell whether it may post in a team, and setup reads the teams the app user can see and its token's scopes from linear-app's `check`, since the service posts only through linear-app and never holds the relay's token; whether the app user can see a private team is unmeasured. github-app's `check` names the installation's repositories when its one page of up to 100 holds them all, and otherwise gives only their count, and for a repository the identity's config names that the page missed, `check`'s `repo_visible` step reads that one repository, and it reports the installation's permissions, which apply to every repository; setup reads the repositories with the App's installation token and the permissions from github-app's mint of that token, since the person's own `gh` login cannot list installations.
   Evidence: on 2026-11-27, reading each skill's `check` at 48370e0 and running discord-bot's and linear-app's: discord-bot's `check --channel` reported the five channel permissions as `true` on two channels; Linear's app user, which had commented on a test issue, had no team membership and saw two public teams; and `GET user/installations` with the person's `gh` login answered `403`, all three recorded in task 0.20, [tasks.md](../../changes/inquisitor/tasks.md). Also on 2026-11-27, linear-app's `check` for a workspace's agent identity reported its `grantedScopes`, `read` and `write` among them, and two teams in `visibleTeams`, recorded in [linear-app's decision record](../linear-app/decisions.md)
 
 - **Rationale: A Discord thread is read with its first message.**

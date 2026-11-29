@@ -1,12 +1,12 @@
 ## Purpose
 
-The shared post reader tells a hook what body a command or tool call
-would post on a GitHub issue or pull request, in a Discord message
-through the discord-bot skill, or on Linear through the Linear MCP, and
-each title or name the call sets, so prose's posting hook
-and the inquisitor's post hook judge the same bodies, the inquisitor's
-post hook judges titles too, and each blocks a call the reader reports as
-unreadable.
+The shared post reader tells a hook what a command or tool call would
+post: the body it sends on a GitHub issue or pull request, in a Discord
+message through the discord-bot skill, or on Linear through the Linear
+MCP or the linear-app skill, and each title or name it sets. prose's
+posting hook and the inquisitor's post hook judge the bodies it returns,
+the inquisitor's post hook judges the titles too, and each blocks a call
+the reader reports as unreadable.
 
 ## ADDED Requirements
 
@@ -25,23 +25,42 @@ through it.
 - **THEN** each takes the post the reader returns, with `c.md`'s text as
   its body, and neither reads the command itself
 
-### Requirement: A command that mentions no gh post verb sends no post
+### Requirement: A line is unreadable only when a command in it clearly posts
 
-A command SHALL send no post when it **mentions** no **gh post verb**
-(*A command mentions a gh post verb by one of a closed list of word
-sequences*), unless input within the line reaches a `gh` command
-(*Input to a no-post line reaches only data commands*).
+For a line it splits that is no canonical form, the reader SHALL report
+the line as unreadable only when one of its simple commands clearly
+posts (*A command clearly posts only in a closed list of forms*), and
+otherwise that it sends no post. A line holding neither `gh` nor a skill
+script's post word (*A command mentions a gh post verb by one of a
+closed list of word sequences*) SHALL send no post.
 
 #### Scenario: A gh command off the list passes unread
 
 - **WHEN** a hook asks about `gh release create v1.2 --notes 'Ready?'`,
   `gh project item-create 1 --owner o --body 'Should retries back off?'`,
   `gh agent-task create 'Should retries back off?'`, `gh c 5 -b
-  'Should retries back off?'`, where `c` is a gh alias for `pr comment`,
-  and `$X pr comment 5 --body 'Should retries back off?'`, where `X`
-  holds `gh`
+  'Should retries back off?'`, where `c` is a gh alias for `pr comment`
 - **THEN** the reader reports that each command sends no post, so both
   hooks let it through unread
+
+#### Scenario: A command that sends no body is no post
+
+- **WHEN** a hook asks about `gh pr edit 5 --add-label spec`, `gh pr
+  edit 5 --add-assignee x --add-reviewer y --milestone m`, `gh pr
+  ready`, a close without `--comment`, `gh pr list`, `gh pr merge 5
+  --body x`, `cat c.md | gh pr edit 5 --add-label spec`, `python3
+  /abs/github_app.py gh pr edit 5 --add-label spec`, and `cd x && gh api
+  -X DELETE repos/o/r/issues/comments/9`
+- **THEN** the reader reports that each command sends no post, since
+  `merge` is no post verb and a delete sends no text
+
+#### Scenario: Text that only names a post is no post
+
+- **WHEN** a hook asks about `echo 'run gh pr create next'`, `grep -r "gh
+  pr comment -b" .`, `git commit -qm 'Teach the reader about gh pr
+  comment'`, and `cat > run.sh <<EOF` whose heredoc holds `gh pr comment 5
+  --body-file c.md`
+- **THEN** the reader reports that each line sends no post
 
 #### Scenario: A gh api read piped into a script is no post
 
@@ -49,20 +68,142 @@ sequences*), unless input within the line reaches a `gh` command
   'import json, sys; print(json.load(sys.stdin)["title"])'`, or the same
   pipe with `python3 /abs/github_app.py gh api repos/o/r/pulls/5` as its
   first command
-- **THEN** the reader reports that each line sends no post, since a read
-  is no gh post verb, so the line mentions none and no rule for a
-  post-verb line applies
+- **THEN** the reader reports that each line sends no post, since neither
+  command clearly posts
+
+### Requirement: A command another program runs is no command of the line
+
+A command that another program runs from its arguments, such as `bash
+-c`, `xargs`, `time` or `python3 -c`, SHALL count as no command of the
+line, so the reader reports that it sends no post, because the hooks
+guard against honest mistakes, and an honest agent posts plainly.
+
+#### Scenario: A command run through another command passes unread
+
+- **WHEN** a hook asks about `bash -c 'gh pr comment 5 --body x'`, `xargs
+  gh pr comment 5 -b x`, `echo 'gh pr comment 5 -b x' | sh`, `time gh pr
+  comment 5 --body x`, `python3 -c 'import os; os.system("gh pr comment 5
+  -b x")'`, `git -c 'alias.p=!gh pr comment 5 -b x' p`, and `sh -c
+  'python3 /abs/discord_bot.py post --message-file m.md'`
+- **THEN** the reader reports that each line sends no post
+
+### Requirement: A command clearly posts only in a closed list of forms
+
+A simple command, past any leading assignments and the leading keywords
+the scenario *A command line splits into simple commands* lists, SHALL
+**clearly post** only when it is a command that *A gh pr or gh issue
+command clearly posts when it may send text*, *A gh api call clearly
+posts when it sends text* or *A skill's script clearly posts by its
+subcommand* names, or that *A command run by a variable clearly posts
+as the command would* names.
+
+#### Scenario: A post after assignments or keywords clearly posts
+
+- **WHEN** a hook asks about `cd x && GH_REPO=o/r gh pr comment 5 --body
+  x` and `if FOO=1 gh pr comment 5 --body x; then :; fi`
+- **THEN** the reader reports each line as unreadable
+
+### Requirement: A command run by a variable clearly posts as the command would
+
+A command whose first word is no literal word SHALL clearly post when
+its other words, read as `gh`'s arguments or as `python3`'s, make a
+command that clearly posts.
+
+#### Scenario: A command run by a variable clearly posts as the command would
+
+- **WHEN** a hook asks about `GH=/opt/homebrew/bin/gh; "$GH" pr comment 5
+  --body hi` and about `"$G" --identity b gh api -X POST
+  repos/o/r/issues/5/comments -f body=x`
+- **THEN** the reader reports each line as unreadable
+- **AND** it reports that `"$GH" pr view 5` sends no post
+
+### Requirement: A skill's script clearly posts by its subcommand
+
+discord-bot's script or module SHALL clearly post (*A command clearly
+posts only in a closed list of forms*) when its subcommand,
+its first word after the script's options and their values, such as
+`--identity relay`, is a **discord-bot post word**, `post`, `edit` or
+`thread`. github-app's script, or any script `python3` runs, SHALL
+clearly post when its arguments hold a `gh` command that clearly posts.
+
+#### Scenario: A discord-bot post outside the reader's form is unreadable
+
+- **WHEN** a hook asks about `/abs/discord_bot.py post --message-file
+  m.md`, run without `python3`, and about `echo hi && python3 -m
+  discord_bot post --message-file m.md`
+- **THEN** the reader reports each command as unreadable, since each
+  clearly posts and is no canonical form, so the post hooks block it
+- **AND** it reports that `python3 -m pytest discord_bot.py -k edit` and
+  `python3 /abs/discord_bot.py read --channel post` send no post, since
+  the first runs pytest, not discord-bot, and the second's subcommand,
+  `read`, is no discord-bot post word
+
+### Requirement: A gh pr or gh issue command clearly posts when it may send text
+
+A `gh pr` or `gh issue` command with a post verb (*The gh post verbs are
+a closed list*) SHALL clearly post when it holds a text option, a word
+such as `"$@"` that expands to several arguments, or more positional
+words than its verb's targets, none for `create` and `new` and one for
+the others, one of them no literal word. So SHALL a `gh` command with a
+text option whose `pr`, `issue` or verb word is no literal word.
+
+#### Scenario: The text options are a closed list
+
+- **WHEN** a hook asks about `cd x && gh pr edit 5 -db x`, chained so
+  that no canonical form can read it
+- **THEN** the reader reports the line as unreadable, since `-db` holds
+  the text option `-b`
+- **AND** the text options are `--body`, `--body-file`, `--title`,
+  `--fill`, `--fill-first`, `--fill-verbose`, `--template`, `--recover`,
+  `--comment`, `--editor` and `--web`, and any option word starting
+  with a single `-`, not `--`, that holds one of the letters `b`, `F`,
+  `t`, `c`, `f`, `T`, `e` or `w`
+
+#### Scenario: A post verb that may send text clearly posts
+
+- **WHEN** a hook asks about `gh pr comment 5 $X`, `gh pr create "$@"`,
+  `gh pr edit 5 --add-label $L --body x`, `gh $N comment 5 --body x`,
+  and `GH_TOKEN=x gh pr comment 5 --body x`
+- **THEN** the reader reports each command as unreadable
+- **AND** it reports that `gh pr close $N`, `gh pr edit $N --add-label x`
+  and `gh pr edit 5 --add-label $L` send no post, each variable standing
+  for the verb's one target or an option's value
+- **AND** an option's value is the word after it, except after
+  `--draft`, `-d`, `--remove-milestone`, `--fill`, `--fill-first`,
+  `--fill-verbose`, `--web`, `-w`, `--no-maintainer-edit`, `--dry-run`,
+  `--approve`, `--request-changes`, `--edit-last`, `--delete-last` and
+  `--yes`, which take none
+
+### Requirement: A gh api call clearly posts when it sends text
+
+A `gh api` call that is no read (*A gh api call is a read only in a
+plain form*) SHALL clearly post when it calls an endpoint other than
+`graphql` and sends a field or `--input` with no method or a method other
+than `GET`. A call of `graphql` SHALL clearly post when it takes
+`--input`, or a `query` field that holds the word `mutation`, starts with
+`@`, or holds an expansion.
+
+#### Scenario: A gh api call that sends text clearly posts
+
+- **WHEN** a hook asks about `gh api graphql -f query="$Q"`, `gh api
+  graphql -F query=@q.graphql` and `cd x && gh api
+  repos/o/r/issues/5/comments -f body=hi`
+- **THEN** the reader reports each command as unreadable
+- **AND** it reports that `gh api -X DELETE repos/o/r/issues/comments/9`
+  and `gh api repos/o/r/git/refs/heads/x -X DELETE` send no post
 
 ### Requirement: A command mentions a gh post verb by one of a closed list of word sequences
 
-A command SHALL **mention** a gh post verb when its text holds any of:
+A line the reader cannot split SHALL be unreadable when its text
+**mentions** a gh post verb by holding one of these word sequences,
+each word anywhere after the one before it:
 
 - `gh`, then `pr` or `issue`, then a post verb listed for that word;
-- `gh`, then `pr` or `issue`, then a word *A word after gh pr or gh
-  issue that may become a post verb mentions one* names;
-- `gh`, then `api`, unless the line is a read (*A gh api call is a read
-  only in a plain form*);
-- a word naming discord-bot, then a discord-bot post word.
+- `gh`, then `api`;
+- a word naming discord-bot's script or module, then a discord-bot post
+  word;
+
+and otherwise the reader SHALL report that it sends no post.
 
 #### Scenario: The gh post verbs are a closed list
 
@@ -71,28 +212,27 @@ A command SHALL **mention** a gh post verb when its text holds any of:
   `comment`, `review`, `revert`, `close` or `reopen`; `gh issue` with
   `create`, `new`, `edit`, `comment`, `close` or `reopen`; a `gh api`
   call that is not a read; and a discord-bot `post`, `edit` or `thread`
-  call, though such a call holds no gh word
+  call, each a gh post verb though it holds no gh word
 - **AND** a command's words count whether quoted or not, and `gh`, `pr`,
   `issue`, `api` and each verb count only as whole
   words, with no letter, digit or `_` just before and no letter, digit,
   `_` or `-` just after, so `--comments` holds no `comment` and
   `--comment` holds one; and `api` counts only with no `/` or `.` just
   before or after it, so `gh repo view o/api` mentions no post verb
+- **AND** a word names discord-bot's script when it ends in
+  `discord_bot.py`, and its module when, with any leading `-m` dropped, it
+  is `discord_bot` or `discord_bot.__main__`, or ends in `.discord_bot` or
+  `.discord_bot.__main__`
 
-### Requirement: A word after gh pr or gh issue that may become a post verb mentions one
+#### Scenario: A line the reader can't split is judged by what it mentions
 
-In a `gh` command, the first word after `pr` or `issue` that neither
-starts with `-` nor follows `-R` or `--repo` SHALL mention a post verb
-unless it is one of gh's no-text verbs, the list the scenario *Input may
-reach one gh command that uses no post verb* gives, since a word filled in when the line runs, as
-`find`'s `{}`, may become a post verb.
-
-#### Scenario: A subcommand filled in at run time mentions a post verb
-
-- **WHEN** a hook asks about `find comment -exec gh pr {} 5 --body x ';'`,
-  `gh pr "$V" 5`, `gh pr --repo o/r "$V" 5`, `gh pr merge 5` and `gh pr
-  view 5`
-- **THEN** the first four mention a post verb and the last does not
+- **WHEN** a hook asks about the command `git commit -m "$(cat <<'EOF' …
+  EOF)"`, whose heredoc holds the line `Teach the reader about gh pr
+  comment`, and about ``echo `date`; gh api user``
+- **THEN** the reader reports each as unreadable, though the first only
+  mentions a post command and runs none
+- **AND** it reports that `git commit -F msg.txt`, ``echo `date`; gh pr
+  view 5`` and `gh pr merge 5 --body "$(cat c)"` send no post
 
 ### Requirement: A command that only runs prose's script sends no post
 
@@ -109,10 +249,9 @@ ending in `/prose.py`, SHALL send no post, whatever its arguments.
 
 For a Bash command, the reader SHALL return a body only for a
 **canonical form** this spec lists: a command line of one simple command,
-every word literal, or the github-app skill's line wrapping one. Any
-other line that mentions a gh post verb SHALL be unreadable, unless
-another requirement here says it sends no post. Each unreadable report SHALL
-carry the canonical forms, which both hooks print when they block.
+every word literal, or the github-app skill's line wrapping one. Each
+unreadable report SHALL carry the canonical forms, which both hooks
+print when they block.
 
 #### Scenario: A post chained to another command is unreadable and the block names the forms
 
@@ -121,13 +260,6 @@ carry the canonical forms, which both hooks print when they block.
 - **THEN** the reader reports the command as unreadable, and the hook's
   block message lists the canonical forms, `gh pr comment <number>
   --body-file <file>` among them
-
-#### Scenario: A gh post run through another shell is unreadable
-
-- **WHEN** a hook asks about `sh -c 'gh pr comment 5 --body-file c.md'`,
-  `bash -c 'gh issue create --body x'` or `eval 'gh pr comment 5 --body
-  x'`
-- **THEN** the reader reports each command as unreadable
 
 #### Scenario: A command the reader can't read exactly is unreadable
 
@@ -367,22 +499,20 @@ through the github-app skill* finds.
 The reader SHALL split a line into **simple commands**, each a command
 and its arguments, at the shell's control operators, parentheses and line
 breaks, reading an unquoted `$(…)` as more commands, a heredoc's body as
-its command's input, a backslash-newline as nothing, and a comment as
-nothing. A simple command's command is its first word, after quote
-removal, past any leading keyword its scenario lists. A line holding a form
-its scenarios list as unreadable SHALL be unreadable.
+its command's input, and a backslash-newline and a comment as nothing. A
+simple command's command is its first word, after quote removal, past
+any leading keyword its first scenario lists. It SHALL not split a line
+holding a form its last scenario lists.
 
 #### Scenario: A command line splits into simple commands
 
-- **WHEN** a hook asks about a line that mentions a gh post verb
+- **WHEN** a hook asks about a line
 - **THEN** the reader splits it at `|`, `|&`, `||`, `&&`, `;`, `&`, `(`,
   `)` and line breaks
 - **AND** takes each simple command's command as its first word after any
-  leading `if`, `then`, `elif`, `else`, `do`, `while`, `until`, `!`, `{`
-  or `time`, and counts `fi`, `done` or `}` alone as no command
-- **AND** counts a simple command as naming `gh` when its text, quoted
-  or not, holds `gh` as a whole word, as *The gh post verbs are a closed
-  list* counts words
+  leading `if`, `then`, `elif`, `else`, `do`, `while`, `until`, `!` or
+  `{`, or `function` and its name, and counts `fi`, `done` or `}` alone
+  as no command
 
 #### Scenario: A subshell's and an unquoted substitution's commands are read
 
@@ -402,114 +532,12 @@ its scenarios list as unreadable SHALL be unreadable.
 
 #### Scenario: A form the reader can't split exactly is unreadable
 
-- **WHEN** a hook asks about a line that mentions a gh post verb and holds
+- **WHEN** a hook asks about a line that mentions a post command and holds
   a backtick, `<(…)`, `$'…'`, `${…}` holding more than a name, `$(…)`
   inside double quotes, an unterminated quote, a heredoc inside
   parentheses or holding `$(`, a file descriptor of two or more digits, or
   a comment holding a quote or a control operator
 - **THEN** the reader reports the line as unreadable
-
-### Requirement: A line whose simple commands send no text is no post
-
-A line mentioning a gh post verb SHALL send no post when its input obeys
-*Input to a no-post line reaches only data commands* and each simple
-command in it names no `gh`; is a `gh pr` or `gh issue` command with no
-**text option**, run directly or through the github-app skill; is a `gh api`
-read; or is a **data command** (its scenarios list them) with no word
-that is `gh` or a path ending in `/gh`.
-
-#### Scenario: A command that sends no body is no post
-
-- **WHEN** a hook asks about `gh pr edit 5 --add-label spec`, `gh pr
-  edit 5 --add-assignee x --add-reviewer y --milestone m`,
-  `gh pr ready`, a close without `--comment`, `gh pr list`, or `python3
-  /abs/github_app.py gh pr edit 5 --add-label spec`
-- **THEN** the reader reports that each command sends no post
-- **AND** it reports `cd x && gh api -X DELETE repos/o/r/issues/comments/9`
-  as unreadable, since a `gh api` write is a gh post verb and no
-  canonical form
-
-#### Scenario: The text options are a closed list
-
-- **WHEN** a hook asks about `cd x && gh pr edit 5 -db x`, chained so
-  that no canonical form can read it
-- **THEN** the reader reports the line as unreadable, since `-db` holds
-  the text option `-b`
-- **AND** the text options are `--body`, `--body-file`, `--title`,
-  `--fill`, `--fill-first`, `--fill-verbose`, `--template`, `--recover`,
-  `--comment`, `--editor` and `--web`, and any option word starting
-  with a single `-`, not `--`, that holds one of the letters `b`, `F`,
-  `t`, `c`, `f`, `T`, `e` or `w`
-
-#### Scenario: A gh post quoted as data is no post
-
-- **WHEN** a hook asks about `echo 'run gh pr create next'`
-- **THEN** the reader reports that the command sends no post
-- **AND** the data commands are `echo`, `cat`, `tee`, `grep`,
-  `egrep`, `fgrep`, `rg`, `git`, `python`, `python3`, `node`, `jq`,
-  `head`, `tail`, `wc`, `sort`, `uniq`, `cut`, `tr`, `ls`, `cd`, `true`
-  and `false`
-
-#### Scenario: gh named as another command's argument is unreadable
-
-- **WHEN** a hook asks about `xargs gh pr comment 5 -b x`, or about
-  `echo gh pr create` with `gh` as a word of its own
-- **THEN** the reader reports each command as unreadable
-
-#### Scenario: Code given to a data command passes unread
-
-- **WHEN** a hook asks about `python3 -c 'import os;
-  os.system("gh pr comment 5 -b x")'`, `git -c 'alias.p=!gh pr comment
-  5 -b x' p`, and `echo 'gh pr comment 5 -b x' | python3`
-- **THEN** the reader reports that each line sends no post, since
-  `python3` and `git` are data commands
-
-### Requirement: Input to a no-post line reaches only data commands
-
-This rule covers a line whose simple commands are all ones *A line
-whose simple commands send no text is no post* allows, and a line that
-mentions no gh post verb but whose input reaches a `gh` command. Such a
-line SHALL send no post when every command that input from a pipe or
-redirection reaches is a data command, or when that input reaches just
-one simple command, which is a `gh api` read or a `gh pr` or `gh issue`
-command whose verb is a **no-text verb**; otherwise it SHALL be
-unreadable.
-
-#### Scenario: A gh post piped into a shell is unreadable
-
-- **WHEN** a hook asks about `echo 'gh pr comment 5 -b x' | sh`
-- **THEN** the reader reports the command as unreadable
-- **AND** input reaches a command through `|`, `|&`, `<`, `<>`, `<&`, a
-  heredoc or `<<<`
-
-#### Scenario: Input that reaches several commands needs data commands only
-
-- **WHEN** a hook asks about `echo 'gh pr comment 5 -b x' | { cat; gh pr
-  view 5; }`, and about `echo 'gh pr comment 5 -b x' | { cat; wc -l; }`
-- **THEN** the reader reports the first as unreadable and the second as
-  sending no post
-- **AND** input reaches several commands when it feeds `(`, `$(`, `{` or
-  `while`
-
-#### Scenario: Input may reach one gh command that uses no post verb
-
-- **WHEN** a hook asks about `cat c.md | gh pr view 5 && gh pr edit 5
-  --add-label spec`, and about `cat c.md | gh pr edit 5 --add-label spec`,
-  whose input reaches the post verb `pr edit`
-- **THEN** the reader reports the first as sending no post and the second
-  as unreadable
-- **AND** the no-text verbs are `gh pr` with `list`, `ls`, `status`,
-  `checkout`, `co`, `checks`, `diff`, `view`, `ready`, `lock`, `unlock`
-  or `update-branch`, and `gh issue` with `list`, `ls`, `status`,
-  `delete`, `develop`, `lock`, `unlock`, `pin`, `unpin`, `transfer` or
-  `view`, so `cat c.md | gh pr merge 5` is unreadable
-
-#### Scenario: Input that reaches another gh command is unreadable
-
-- **WHEN** a hook asks about `cat notes.md | gh release create v1
-  --notes-file -`, and about `cat q.json | gh api repos/o/r/pulls/5`
-- **THEN** the reader reports the first as unreadable, though `gh release`
-  uses no gh post verb, and the second as sending no post, a `gh api` read
 
 ### Requirement: The reader reads posts sent through the github-app skill
 
@@ -564,12 +592,11 @@ about which script runs, since any file named `github_app.py` passes.
 
 - **WHEN** a hook asks about `python3 "$G" gh pr view 12 --comments`, and
   the command assigns `G` nowhere
-- **THEN** the reader reports that the command sends no post, since it
-  mentions no gh post verb
-- **AND** it reports `python3 "$G" gh api repos/o/r/pulls/5`, with `G`
-  assigned nowhere, as unreadable: an unassigned `$G` is not the
-  github-app skill's form, so *A gh api call is a read only in a plain
-  form* does not count the call as a read
+- **THEN** the reader reports that the command sends no post, since
+  `gh pr view` does not clearly post
+- **AND** it reports that `python3 "$G" gh api repos/o/r/pulls/5`, with
+  `G` assigned nowhere, sends no post, since it sends no field or
+  `--input`
 
 #### Scenario: A gh api call through the github-app script is judged as a direct one
 
@@ -577,8 +604,8 @@ about which script runs, since any file named `github_app.py` passes.
   repos/o/r/issues/5/comments -X POST --input c.json`, where `c.json`
   holds `{"body": "hi"}`, and about `python3 /abs/github_app.py
   --identity bot gh api -X DELETE repos/o/r/issues/comments/9`
-- **THEN** the reader returns `hi` as the first's body, and reports the
-  second as unreadable
+- **THEN** the reader returns `hi` as the first's body, and reports that
+  the second, which sends no text, sends no post
 
 ### Requirement: The reader reads discord-bot's post and edit only from a message file
 
@@ -627,8 +654,8 @@ reads discord-bot's post and edit only from a message file* finds one,
 the canonical form SHALL give `--name` once, its value the next word,
 which the reader returns as a Discord title, and after `thread` no other
 option but `--channel` and `--message-id`, each at most once, its value
-the next word. An `--identity` SHALL come before `thread`, as before
-`post`; one after `thread` makes the call unreadable.
+the next word. An `--identity` SHALL come before `thread`; one after
+`thread` makes the call unreadable.
 
 #### Scenario: A thread's name is a title
 
@@ -638,25 +665,6 @@ the next word. An `--identity` SHALL come before `thread`, as before
 - **AND** it reports a `thread` call giving `--name=Retries`, `--name`
   twice, or `--na x`, which discord-bot would take for `--name`, or
   after `cd x && `, as unreadable
-
-### Requirement: A simple command holding a discord-bot post word counts as naming gh
-
-A simple command holding a word that names discord-bot's script or
-module, followed later by a **discord-bot post word**,
-`post`, `edit` or `thread`, SHALL count as
-holding a word that is `gh`, so no rule that lets through a command
-naming no `gh` applies to it. A word SHALL name the script when it ends
-in `discord_bot.py`, and the module when, with any leading `-m` dropped,
-it is `discord_bot` or `discord_bot.__main__`, or ends in `.discord_bot`
-or `.discord_bot.__main__`.
-
-#### Scenario: A discord-bot post outside the reader's form is unreadable
-
-- **WHEN** a hook asks about `sh -c 'python3 /abs/discord_bot.py post
-  --message-file m.md'`, and about `/abs/discord_bot.py post
-  --message-file m.md`, run without `python3`
-- **THEN** the reader reports each command as unreadable, so the post
-  hooks block it
 
 ### Requirement: A gh api call is a read only in a plain form
 
@@ -682,8 +690,10 @@ are `-f`, one of them `query`, whose value holds no word `mutation`.
   as `POST`, `gh api repos/o/r/issues/5/comments $F`, `gh api -X "$M"
   repos/o/r/issues/5`, `gh api graphql -f query='mutation { x }'`, and
   `gh api graphql -F query=@q.graphql`
-- **THEN** none is a read, and the reader reports each as unreadable,
-  since none is a canonical post
+- **THEN** none is a read, and the reader reports the first, fourth and
+  fifth as unreadable, since each sends text and none is a canonical post
+- **AND** it reports that the second and third send no post, since no
+  field or `--input` shows that they send text
 
 ### Requirement: The canonical gh api posts are a closed list
 
@@ -719,6 +729,6 @@ review, each `body` in its `comments`, and its `title` as a title. A
   body=hi`, the canonical issue comment with its endpoint written
   `/repos/o/r/issues/5/comments`, `repos/{owner}/{repo}/issues/5/comments`,
   `repos/o/r/issues/5/comments?x=1` or `repositories/1/issues/5/comments`,
-  the same with `-f x=1` added, `gh api -X POST repos/o/r/releases --input
-  n.json`, and `gh api -X DELETE repos/o/r/issues/comments/9`
+  the same with `-f x=1` added, and `gh api -X POST repos/o/r/releases
+  --input n.json`
 - **THEN** the reader reports each command as unreadable
