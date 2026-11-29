@@ -138,7 +138,9 @@ remove the question from design.md.
       `publish --model api`, one API call with no tools, made in every
       run that can publish an order while a pair is unchecked, whose
       reply the script parses and validates; an Igor, through the label
-      `sequencer: check code`
+      `sequencer: check code`. With the API key, the pairs a failed call
+      covered wait, as *With an API key, a pair whose call failed waits
+      for a revision or the daily run* says
 - [ ] 5.3 `setup-ci [--model-step none|api-key|igor] [--trust-app <slug>]...
       [--force]`, where `igor` is task 5.2's third choice. It refuses an
       existing file without `--force`. It pins the order's issue: the one

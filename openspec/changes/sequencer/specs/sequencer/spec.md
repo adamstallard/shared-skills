@@ -1787,12 +1787,13 @@ the repository holds as the secret `ANTHROPIC_API_KEY`; or by an Igor.
 ### Requirement: With an API key, every run checks the pairs still unchecked
 
 Where the repository chose its API key, each run that can publish an
-order SHALL make the model step's one call over all the pairs of changes
-still unchecked, whatever event started the run, because the run that
-would have checked them may have been cancelled: GitHub cancels a run
-waiting in the workflow's concurrency group when a newer run joins it. A
-run can publish no order when its order's issue is full or it cannot
-edit that issue.
+order SHALL make the model step's one call over the pairs of changes
+still unchecked, but for those waiting after a failed call (next
+requirement), whatever event started it, because a cancelled run may
+have skipped them: GitHub cancels a run waiting in the workflow's
+concurrency group when a newer run joins it. A run can publish no order
+when its order's issue is full, as defined below, or it cannot edit that
+issue.
 
 #### Scenario: A comment's run checks the pair a cancelled push run left
 
@@ -1802,6 +1803,28 @@ edit that issue.
   cancels it when someone's comment on an issue starts a newer run
 - **THEN** the comment's run makes the model step's one API call, which
   covers the pair of #82's and #90's changes
+
+### Requirement: With an API key, a pair whose call failed waits for a revision or the daily run
+
+When the model step's API call fails, or its reply holds no valid edges
+file, `publish` SHALL append ` failed` to each `X,Y` or `X *` row of the
+order's issue's `unchecked:` list that the call covered. A pair that
+only marked rows cover SHALL wait, left out of every call but the daily
+run's, until a revision of either of its changes replaces every row
+naming that change with an unmarked `X *` row, because a call on the
+same files would most likely fail again.
+
+#### Scenario: A pair whose call failed waits for a revision or the daily run
+
+- **WHEN** the repository chose its API key, the model step's call over
+  the pair of #90's and #82's changes, keyed `a5` and `a2`, failed, so
+  the order's issue's `unchecked:` list holds the row `a5,a2 failed`, and a
+  comment on an issue starts a run
+- **THEN** that run, where no other pair is unchecked, makes no API call
+- **AND** the daily run includes the pair in its call, and a failure
+  there leaves the row marked
+- **AND** after a push revises #82's or #90's change, every run includes
+  the pair in its call until it is checked
 
 ### Requirement: With an API key, the model step is one API call with no tools
 
