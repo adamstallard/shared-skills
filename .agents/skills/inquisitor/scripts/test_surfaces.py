@@ -53,7 +53,11 @@ class Files(unittest.TestCase):
     def test_the_linear_relay_waits_on_linear_app(self) -> None:
         sent = surfaces.post("lbot", {"surface": "linear", "issue": "ENG-1"}, "User says: yes")
         self.assertFalse(sent.ok)
-        self.assertIn("PR #123", sent.why)
+        self.assertIn("task 6.4", sent.why)
+        for other in (surfaces.edit("lbot", {"surface": "linear", "issue": "ENG-1"}, "c-1", "User says: no"),
+                      surfaces.delete("lbot", {"surface": "linear", "issue": "ENG-1"}, "c-1")):
+            self.assertFalse(other.ok)
+            self.assertIn("task 6.4", other.why)
 
 
 class GitHubReads(unittest.TestCase):
@@ -100,6 +104,20 @@ class LinearReads(unittest.TestCase):
             {"type": "suggestion_userMentions"},
             {"type": "suggestion_userMentions", "attrs": {"id": "u-maya"}}]}
         self.assertEqual(surfaces.linear_mentions(json.dumps(data)), ["u-maya"])
+
+    def test_a_linear_mention_inside_a_blockquote_does_not_count(self) -> None:
+        # @scenario answer-service: A Linear mention inside a blockquote does not count
+        # Only the blockquote's own subtree is skipped: a mention after it,
+        # or in a code block, still counts. No measurement or doc shows
+        # whether Linear can put a mention node in a code block, and a
+        # missed mention lets a deferred question through, so the spec
+        # excludes only blockquotes.
+        data = {"type": "doc", "content": [
+            {"type": "blockquote", "content": [{"type": "paragraph", "content": [
+                {"type": "suggestion_userMentions", "attrs": {"id": "u-maya"}}]}]},
+            {"type": "paragraph", "content": [{"type": "suggestion_userMentions", "attrs": {"id": "u-bob"}}]},
+            {"type": "codeBlock", "content": [{"type": "suggestion_userMentions", "attrs": {"id": "u-cy"}}]}]}
+        self.assertEqual(surfaces.linear_mentions(json.dumps(data)), ["u-bob", "u-cy"])
 
 
 if __name__ == "__main__":

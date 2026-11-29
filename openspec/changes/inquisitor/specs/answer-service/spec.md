@@ -1206,13 +1206,13 @@ relay post usually mentions no one.
 
 ### Requirement: A mention is read one way by the post hook and the answer service
 
-The post hook and the answer service SHALL read **mentions** one way:
-each `@login` or `@org/team` outside `>` lines and outside what the
-inquisitor's hiding reading hides, and on Discord also each `<@id>`,
-`<@!id>` or `<@&id>`, with `>` lines counting and only backtick fences
-hiding; on Linear, each user id in `bodyData`. A mention in a code span, link or inline HTML comment SHALL
-count, because a missed tag would let out unasked a deferred question
-the post hook blocks.
+The post hook and the answer service SHALL read **mentions** one way.
+In a message's text, a mention is each `@login` or `@org/team` outside
+`>` lines and outside what the hiding reading of *Questions in a post are
+found by two readings* hides. A mention in a code span, link or inline
+HTML comment counts, since a tag the post hook missed would let out a
+deferred question it would block. On Discord, `>` lines count,
+only backtick fences hide, and each `<@id>`, `<@!id>` or `<@&id>` counts.
 
 #### Scenario: A GitHub mention counts outside quote lines and hidden text
 
@@ -1236,12 +1236,27 @@ the post hook blocks.
 - **AND** the answer service routes a Discord message only by its ids,
   since Discord notifies no one of a typed `@maya`
 
+### Requirement: A Linear mention is a user mention node outside a blockquote
+
+In place of the text rule, the answer service SHALL count as a Linear
+comment's mentions, in node order, the `attrs.id` of each node in its
+`bodyData` whose type holds both `mention` and `user`, such as
+`suggestion_userMentions`, except inside a blockquote node. A blockquote
+is Linear's form of the `>` line the post hook skips in the markdown it
+posts.
+
 #### Scenario: A Linear mention follows the user, not the name
 
 - **WHEN** a Linear comment mentions Maya, and she later changes her
   display name
 - **THEN** the comment still mentions her, by the user id that the
   comment's `bodyData` gives for the mention
+
+#### Scenario: A Linear mention inside a blockquote does not count
+
+- **WHEN** a Linear comment's `bodyData` holds a mention of Maya inside a
+  blockquote node and a mention of Bob outside it
+- **THEN** the comment mentions Bob and not Maya
 
 ### Requirement: A handback is an Igor's comment holding igor's marker
 
