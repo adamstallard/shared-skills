@@ -63,6 +63,72 @@ post none that matches.
 - **THEN** it runs linear-app's `delete` for it, and no request the
   service makes itself holds the relay's token
 
+### Requirement: Setup checks each relay identity before its channels are used
+
+Setup SHALL check each relay identity by its skill's check; on Discord,
+that `messageContent` is `true`; and posting in each subscribed channel.
+It SHALL show each failure with its fix, and each warning a check
+returns. A channel is **on** while its identity and
+posting checks last passed, else **off**. As an exception, a channel whose posting check could not run SHALL
+stay on, shown not checked, until a post there is refused for permission. An off
+channel SHALL not be read or posted in; each opening SHALL rerun failed
+and unrun checks.
+
+#### Scenario: Refused member search does not fail setup
+
+- **WHEN** discord-bot's `check` reports `messageContent` as `true` and
+  `memberSearch`, whether the bot may look up members to mention them, as
+  `false`, and every other check passes
+- **THEN** setup counts the Discord relay's check as passed
+
+#### Scenario: A channel the relay cannot post in is off alone
+
+- **WHEN** setup finds that the Discord relay cannot post in one of two
+  subscribed Discord channels, and can post in the other
+- **THEN** setup shows the failure and its fix, saves both channels, and
+  the answer service reads and posts in the other channel only
+
+#### Scenario: A failed identity check turns off its whole surface
+
+- **WHEN** the GitHub relay's own github-app check fails
+- **THEN** every subscribed GitHub channel stays off
+
+#### Scenario: A relay that cannot read message content keeps Discord off
+
+- **WHEN** discord-bot's `check` reports, for the Discord relay,
+  `messageContent` as `false`, or as `null` when it could not read the
+  bot's application flags
+- **THEN** setup says to turn on the bot's Message Content intent, or why
+  the check could not read it, and every Discord channel stays off
+- **AND** only `messageContent` as `true` passes, whatever `check`
+  reports as `memberSearch`
+
+#### Scenario: A posting check that cannot be read is shown as not checked
+
+- **WHEN** setup's read of the teams the Linear relay can see fails, and
+  the relay's own check passes
+- **THEN** setup shows the team's posting check as not checked, never as
+  passed, and the team counts as on
+- **AND** once Linear refuses a relay post there for lack of permission,
+  the refusal counts as a failed posting check: the post is handled as *A failed relay post is
+  reported to the person* says, and the team stays off until the next
+  opening
+
+#### Scenario: An opening reruns a failed check
+
+- **WHEN** a Discord channel is off because its posting check failed, and
+  at the next opening that check passes
+- **THEN** the channel is on, and the answer service reads and posts in it
+
+#### Scenario: Setup shows the warnings a relay's check returns
+
+- **WHEN** github-app's `check` for the GitHub relay `maya-relay` passes,
+  and its `warnings` hold `maya-relay-acme uses the relay's App, so it
+  counts as a relay identity and can't run gh, github-app's run or git
+  push; use a different App for agent work.`
+- **THEN** setup shows that warning beside the check's result, and the
+  check still counts as passed
+
 ## REMOVED Requirements
 
 ### Requirement: The README warns that a relay's token can be printed
