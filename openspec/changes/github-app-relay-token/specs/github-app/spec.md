@@ -106,17 +106,21 @@ lookup, or a file that can't be written, SHALL store nothing.
   `worker` again
 - **THEN** the second run makes no `GET /app` request, and judges
   whether `worker` is a relay identity by the stored `456`
+- **AND** any `appId` in `worker.json` is unchanged
+- **AND** once `GITHUB_APP_ID` holds another client ID, the next run
+  calls `GET /app` again
 
 #### Scenario: A failed lookup stores nothing
 
-- **WHEN** `token` runs for `worker` as above, `GET /app` fails, and
-  `token` then runs for `worker` again
+- **WHEN** `token` runs for `worker` as above, and `GET /app` fails or
+  `worker.json` can't be written, and `token` then runs for `worker`
+  again
 - **THEN** the second run calls `GET /app` again
 
 ### Requirement: store-credentials and check warn when the relay's App backs another stored identity
 
-A **sharer** is an identity other than the GitHub relay whose stored
-credentials hold the relay's App ID, and so is a relay identity.
+A **sharer**, a relay identity, is an identity other than the GitHub
+relay whose `appId`, stored by `store-credentials`, is the relay's App ID.
 `store-credentials` and `check`, run for the relay or for a sharer,
 SHALL warn in `warnings`, for each sharer, `<identity> uses the relay's
 App, so it counts as a relay identity and can't run gh, github-app's run
@@ -195,7 +199,7 @@ installation token.
   - `named` when `inquisitor.json` names the identity as the GitHub
     relay;
   - `untrusted-setting` when `inquisitor.json` holds no JSON object, or
-    a key on the way to the relay has the wrong type;
+    the relay setting or a key on the way to it has the wrong type;
   - `invalid-name` when the relay setting is not an identity name, such
     as `a/b`;
   - `relay-app-id-unreadable` when the relay's stored `appId` cannot be
@@ -207,6 +211,8 @@ installation token.
     relay's;
   - `lookup-failed` when the identity's App ID is a client ID with no
     stored App ID, and the `GET /app` request errors
+- **AND** for the named relay whose stored `appId` cannot be read, it
+  is `named`, the first that applies
 
 #### Scenario: check reports an identity that is no relay identity
 
@@ -226,8 +232,9 @@ installation token.
 For a relay identity, github-app SHALL refuse `token`, `gh`, `run`,
 `wire`, `env` and the credential helper's `get`, saying the identity is a
 relay identity that acts only through `api`, and print no token;
-`wire` and `env` refuse because they set git up to call that helper. Its
-other commands, `api`, `check` and `unwire` among them, SHALL keep
+`wire` and `env` refuse because they set git up to fetch the token
+through that helper. It SHALL hand the token to no program but the
+keychain tool that caches it. github-app's other commands, `api`, `check` and `unwire` among them, SHALL keep
 working.
 
 #### Scenario: Each token-handing command refuses a relay identity
