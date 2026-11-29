@@ -668,13 +668,12 @@ removes an App.
 
 ### Requirement: setup-ci takes no App from a relay identity
 
-`setup-ci` SHALL take no App from a relay identity, learning whether
-each identity is one from the `relay` field of github-app's `check`
-output, which github-app's *check reports whether
-the identity is a relay identity, and why* defines, minting no token to
-learn it and none for a relay identity. It SHALL print each relay
-identity it leaves out by its name, such as `relay`, with that field's
-`reason`.
+`setup-ci` SHALL take no App from a relay identity. It SHALL learn
+whether each identity is a relay identity from the `relay` field of
+github-app's `check` output, a field whose reasons github-app's
+requirement *check reports whether the identity is a relay identity, and
+why* defines. setup-ci SHALL print each relay identity it leaves out by its
+name, such as `relay`, with the field's `reason`.
 The slugs from `--trust-app` and from the default branch's list still go
 into `trusted-apps`.
 
@@ -686,8 +685,9 @@ into `trusted-apps`.
   `relay-app[bot]`; `agent`'s installation token can read the
   repository; and `setup-ci` runs
 - **THEN** the workflow it writes lists `octo-agent`, and not `relay-app`,
-  in `trusted-apps`; `setup-ci` mints no token for `relay`, and prints
-  that it left `relay` out as a relay identity, with the reason `named`
+  in `trusted-apps`, and `setup-ci` prints that it left `relay` out as a
+  relay identity, with the reason `named`, which github-app gives the
+  identity the relay setting names
 
 #### Scenario: A malformed relay setting leaves out every identity
 
@@ -697,9 +697,10 @@ into `trusted-apps`.
   `.github/workflows/sequencer.yml`, and `setup-ci --trust-app octo-igor`
   runs
 - **THEN** the workflow it writes lists only `octo-igor` in
-  `trusted-apps`, `setup-ci` mints no token, and it prints that it left
-  `agent` out as a relay identity, with the reason `invalid-name`, under
-  which github-app counts every identity as a relay identity
+  `trusted-apps`, and `setup-ci` prints that it left
+  `agent` out as a relay identity, with the reason `invalid-name`;
+  github-app gives that reason when the relay setting is not an identity
+  name, and then counts every identity as a relay identity
 
 ### Requirement: Other callers follow the fallbacks the workflow wrote
 

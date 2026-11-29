@@ -150,10 +150,10 @@ remove the question from design.md.
       `trusted-apps` setting from three sources: the github-app identities whose tokens can read the
       repository, each `--trust-app`, and the list in the default
       branch's workflow. It takes no App from a relay identity, and
-      names each, learning which identities are relay identities from
-      github-app's `check` output and minting no token to learn that or
-      for a relay identity, as *setup-ci takes no App from a relay
-      identity* says
+      prints each relay identity it leaves out with github-app's reason,
+      learning which identities are relay identities from github-app's
+      `check` output, as *setup-ci takes no App from a relay identity*
+      says
 - [ ] 5.4 Run the workflow in this repository
 
 ## 6. Docs
