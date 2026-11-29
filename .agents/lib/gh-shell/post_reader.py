@@ -160,10 +160,18 @@ ISSUE_VERB = re.compile(_whole(*ISSUE_VERBS))
 API_WORD = re.compile(rf"(?<![\w/.]){_spelled('api')}(?![\w/.-])")
 DISCORD_SCRIPT = "discord_bot.py"
 DISCORD_MODULE = "discord_bot"
-# A word ending in discord_bot.py (DISCORD_SCRIPT), or the word discord_bot
-# itself, as `python3 -m discord_bot` names it.
-DISCORD_WORD = re.compile(rf"{_spelled(DISCORD_SCRIPT)}(?![\w-])"
-                          rf"|(?<![\w/.-]){_spelled(DISCORD_MODULE)}(?![\w./-])")
+# A word naming discord-bot's script or module, for the check that lets
+# through a line naming neither gh nor discord-bot (gh-post spec: *A simple
+# command holding a discord-bot post word counts as naming gh*). The script
+# is named by a word ending in discord_bot.py (DISCORD_SCRIPT). The module
+# is named by a word that, once any leading -m is dropped, is one of
+# discord_bot, discord_bot.__main__, or either after a dotted prefix. A
+# word that goes on past those endings, such as `discord_bot:` in a commit
+# message, names neither.
+DISCORD_WORD = re.compile(
+    rf"{_spelled(DISCORD_SCRIPT)}(?![\w-])"
+    rf"|(?<![\w/.-])(?:-m)?(?:[\w.-]+\.)?{_spelled(DISCORD_MODULE)}"
+    rf"(?:{_spelled('.__main__')})?(?=$|[\s'\";&|()<>`\\])")
 DISCORD_POSTS = ("post", "edit", "thread")
 POST_OR_EDIT = re.compile(_whole(*DISCORD_POSTS))
 
@@ -192,10 +200,11 @@ def _api_words(text: str) -> bool:
 
 
 def _discord_words(text: str) -> bool:
-    """A word ending in discord-bot's script, then a later word, not
-    necessarily the next, that is post, edit or thread. The gh-post spec
-    lists these subcommands with the gh post verbs (*The gh post verbs are a
-    closed list*)."""
+    """Whether text holds a word naming discord-bot's script or module
+    (DISCORD_WORD) and, anywhere after it in the text, even in another
+    command, the word post, edit or thread: discord-bot's subcommands that
+    post, which the gh-post spec lists with the gh post verbs (*The gh post
+    verbs are a closed list*)."""
     return _in_order(text, DISCORD_WORD, POST_OR_EDIT)
 
 
@@ -697,7 +706,7 @@ def _read_api(words: list[Word], cwd: str | None, app: bool) -> Result:
 # -- discord-bot -------------------------------------------------------------
 
 DISCORD_QUIET = {"delete", "read", "check", "invite-url", "store-token", "forget-token"}
-THREAD_OPTIONS = {"--identity", "--channel", "--message-id"}
+THREAD_OPTIONS = {"--channel", "--message-id"}
 
 
 def _read_discord(words: list[Word], cwd: str | None) -> Result:
@@ -729,12 +738,15 @@ def _read_discord(words: list[Word], cwd: str | None) -> Result:
 
 
 def _read_thread(texts: list[str]) -> Result:
-    """A whole-line discord-bot thread call's name, read as a Discord title
-    when the call gives --name once, its value the next word, and no other
-    option but --identity, --channel and --message-id, each at most once
-    (gh-post spec: *A discord-bot thread's name is read as a title*). Any
-    other word is unreadable: discord-bot accepts an option's abbreviation,
-    such as `--na` for --name, so an unknown word may be one."""
+    """For a discord-bot thread call that is the whole command line, texts
+    holding thread and the words after it: its --name value as a Discord
+    title, when --name comes once and every other option is --channel or
+    --message-id, each at most once, each value the next word and not
+    starting with -. Anything else makes the call unreadable, an --identity
+    after thread included, since it belongs before thread; discord-bot
+    accepts an abbreviated option, such as `--na` for --name, so an unknown
+    word may be one (gh-post spec: *A discord-bot thread's name is read as a
+    title*)."""
     names: list[str] = []
     seen: set[str] = set()
     i = 1
@@ -967,17 +979,20 @@ def _discord_posts(words: list[Word]) -> bool:
 
 def _python_posts(words: list[Word]) -> bool:
     """Whether a python command, or github-app's script run directly,
-    clearly posts: it runs discord-bot's script (its first word that is
-    neither an option nor an option's value) or module (after -m) with a
-    post subcommand, or a later word gh starts a gh command that posts, as
-    when github-app's script runs one."""
+    clearly posts (see _posts). It does when it runs discord-bot's script,
+    the command's first word after python's options and the values of -X
+    and -W, or its module, after -m or joined to it, with post, edit or
+    thread. Otherwise it does when the first word gh in the command starts
+    a gh command that posts, as when github-app's script runs one."""
     k = 1
-    while k < len(words) and words[k][0].startswith("-") and words[k][0] != "-m":
+    while k < len(words) and words[k][0].startswith("-") and not words[k][0].startswith("-m"):
         k += 2 if words[k][0] in ("-X", "-W") else 1
-    if k < len(words) and words[k][0] == "-m" and k + 1 < len(words):
-        module = words[k + 1][0]
-        if module.removesuffix(".__main__").split(".")[-1] == DISCORD_MODULE:
-            return _discord_posts(words[k + 2:])
+    if k < len(words) and words[k][0].startswith("-m"):
+        joined = words[k][0] != "-m"
+        if joined or k + 1 < len(words):
+            module = words[k][0][2:] if joined else words[k + 1][0]
+            if module.removesuffix(".__main__").split(".")[-1] == DISCORD_MODULE:
+                return _discord_posts(words[k + (1 if joined else 2):])
     elif k < len(words) and words[k][0].endswith(DISCORD_SCRIPT):
         return _discord_posts(words[k + 1:])
     gh = next((j for j, name in enumerate(_names(words)) if name == "gh"), None)
@@ -1092,9 +1107,16 @@ def _read_whole(whole: _Command, cwd: str | None) -> Result:
 # -- a tool call -----------------------------------------------------------
 
 BODY_KEYS = {"body", "comment"}
-GITHUB_MCP = re.compile(r"^mcp__(?:github|plugin_.+_github|claude_ai_GitHub)__")
-LINEAR_MCP = re.compile(r"^mcp__(?:linear|plugin_.+_linear|claude_ai_Linear)__")
+# A GitHub or Linear MCP tool: its server name, the part of its name
+# between mcp__ and the next __, holds github or linear, ignoring case. A
+# server name holding both matches both, and read_posts makes that tool
+# unreadable (gh-post spec: *An MCP tool's server name tells GitHub's tools
+# from Linear's*). GITHUB_MCP copies gh_shell.py's and must match it.
+GITHUB_MCP = re.compile(r"^mcp__(?:(?!__).)*github(?:(?!__).)*__", re.I)
+LINEAR_MCP = re.compile(r"^mcp__(?:(?!__).)*linear(?:(?!__).)*__", re.I)
 LINEAR_WRITES = ("save_", "create_", "update_", "submit_")
+BOTH_SERVERS = ("This MCP tool's server name holds both github and linear, so "
+                "the hook cannot tell which service it posts to.")
 # The keys whose strings hold no text Linear shows (gh-post spec: *The
 # no-text list names keys that hold no text*).
 NO_TEXT_KEYS = frozenset((
@@ -1222,6 +1244,8 @@ def read_posts(payload: dict[str, Any], host: str) -> Result:
                 tool_input = json.loads(tool_input)
             except ValueError:
                 tool_input = {}
+        if "github" in server and "linear" in server:
+            return _blocked(BOTH_SERVERS)
         if "github" in server:
             return _mcp(tool_input)
         if "linear" in server:
@@ -1231,6 +1255,8 @@ def read_posts(payload: dict[str, Any], host: str) -> Result:
     tool = payload.get("tool_name")
     tool = tool if isinstance(tool, str) else ""
     tool_input = payload.get("tool_input") or {}
+    if GITHUB_MCP.match(tool) and LINEAR_MCP.match(tool):
+        return _blocked(BOTH_SERVERS)
     if GITHUB_MCP.match(tool):
         return _mcp(tool_input)
     if LINEAR_MCP.match(tool):

@@ -22,7 +22,7 @@
       "events": {
         "claude": {
           "event": "PreToolUse",
-          "matcher": "^(Bash|mcp__github__.*|mcp__plugin_.*_github__.*|mcp__claude_ai_GitHub__.*)$"
+          "matcher": "^(Bash|mcp__(?:(?!__).)*[Gg][Ii][Tt][Hh][Uu][Bb](?:(?!__).)*__.*)$"
         },
         "cursor": {
           "event": "beforeShellExecution"
@@ -35,7 +35,7 @@
       "events": {
         "claude": {
           "event": "PostToolUse",
-          "matcher": "^(Bash|mcp__github__.*|mcp__plugin_.*_github__.*|mcp__claude_ai_GitHub__.*)$"
+          "matcher": "^(Bash|mcp__(?:(?!__).)*[Gg][Ii][Tt][Hh][Uu][Bb](?:(?!__).)*__.*)$"
         },
         "cursor": {
           "event": "postToolUse",
@@ -49,7 +49,7 @@
       "events": {
         "claude": {
           "event": "PostToolUseFailure",
-          "matcher": "^(Bash|mcp__github__.*|mcp__plugin_.*_github__.*|mcp__claude_ai_GitHub__.*)$"
+          "matcher": "^(Bash|mcp__(?:(?!__).)*[Gg][Ii][Tt][Hh][Uu][Bb](?:(?!__).)*__.*)$"
         }
       }
     },

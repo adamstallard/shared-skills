@@ -20,10 +20,14 @@ Standard library only.
 
 import re
 
-# Matches every tool of the GitHub MCP server, including a copy of the server
-# bundled in a plugin, whose tools are named mcp__plugin_<plugin>_github__<tool>,
-# and claude.ai's GitHub connector, mcp__claude_ai_GitHub__<tool>.
-GITHUB_MCP = re.compile(r"^mcp__(?:github|plugin_.+_github|claude_ai_GitHub)__")
+# Matches a GitHub MCP tool: one whose server name, the part of its name
+# between mcp__ and the next __, holds github, ignoring case, such as
+# mcp__github__, mcp__plugin_<plugin>_github__ or mcp__claude_ai_GitHub__.
+# It also matches a server name that holds linear too; the post reader
+# makes that tool unreadable (gh-post spec: *An MCP tool's server name
+# tells GitHub's tools from Linear's*). prose.py imports it; handbacks.py,
+# post_reader.py and prose.py's fallback hold copies that must match it.
+GITHUB_MCP = re.compile(r"^mcp__(?:(?!__).)*github(?:(?!__).)*__", re.I)
 # The gh verbs that post text, each with the flags that carry it: close and
 # reopen post their comment with --comment, the rest with --body.
 BODY_FLAGS = ("--body", "-b", "--body-file", "-F")

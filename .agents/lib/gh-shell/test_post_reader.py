@@ -452,7 +452,7 @@ class Discord(Reader):
         self.assertEqual(self.read("python3 /abs/discord_bot.py thread --message-id 9 --name Retries"),
                          [Post("discord-bot thread --name", "Retries", "discord", title=True)])
         self.assertEqual(self.titles("python3 /abs/discord_bot.py --identity relay thread "
-                                     "--channel 1 --name Retries --identity relay"), ["Retries"])
+                                     "--channel 1 --name Retries"), ["Retries"])
         self.assert_unreadable(
             "python3 /abs/discord_bot.py thread --message-id 9 --name=Retries",
             "python3 /abs/discord_bot.py thread --message-id 9 --name a --name b",
@@ -461,11 +461,32 @@ class Discord(Reader):
             "python3 /abs/discord_bot.py thread --message-id 9 --message-id 8 --name a",
             "python3 /abs/discord_bot.py thread --message-id 9",
             "cd x && python3 /abs/discord_bot.py thread --message-id 9 --name Retries",
-            "python3 -m discord_bot thread --message-id 9 --name Retries")
+            "python3 -m discord_bot thread --message-id 9 --name Retries",
+            "python3 /abs/discord_bot.py thread --message-id 9 --identity relay --name Retries")
 
     # @scenario gh-post: A discord-bot post outside the reader's form is unreadable
     def test_outside_the_form(self):
         self.assert_unreadable("/abs/discord_bot.py post --message-file m.md")
+
+    # A word names discord-bot's module when, with any leading -m dropped,
+    # it is discord_bot or discord_bot.__main__, or either after a dotted
+    # prefix; a word going on past those names nothing. A named module
+    # running a post subcommand is outside the reader's form, so unreadable.
+    # @scenario gh-post: A discord-bot post outside the reader's form is unreadable
+    def test_the_module_s_names(self):
+        self.assert_unreadable(
+            "python3 -m pkg.discord_bot post --message hi",
+            "python3 -m discord_bot.__main__ edit --message-id 1 --message x",
+            "python3 -m scripts.discord_bot.__main__ post --message x",
+            "python3 -mdiscord_bot post --message hi",
+            "python3 -m foo-bar.discord_bot post --message hi",
+            "python3 -m discord_bot\\\n  post --message hi")
+        self.assertTrue(post_reader._discord_words("python3 -m pkg.discord_bot.__main__ post"))
+        self.assertTrue(post_reader._discord_words("python3 -mdiscord_bot post"))
+        self.assertFalse(post_reader._discord_words('git commit -m "discord_bot: edit it"'))
+        self.assertFalse(post_reader._discord_words("python3 -m discord_bot_x post"))
+        self.assert_no_post('git commit -m "discord_bot: edit the thread code"',
+                            "python3 -m pkg.discord_bot read --channel x")
 
 
 class GhApiReads(Reader):
@@ -770,6 +791,26 @@ class Round5(Reader):
     def test_new_is_no_canonical_verb(self):
         self.assert_unreadable("gh pr new --body x", "gh issue new --body x",
                                "gh issue edit 5 -t x", "gh issue edit 5 --title=x")
+
+    # A tool whose server name holds github or linear, ignoring case, is
+    # read as GitHub's or Linear's; one holding both is unreadable, whether
+    # the name comes from the tool's name or, under Cursor, from
+    # mcp_server_name.
+    # @scenario gh-post: Any server name holding github or linear is read
+    def test_any_server_name_holding_github_or_linear(self):
+        for tool in ("mcp__GitHub__add_issue_comment", "mcp__plugin_x_github__add_issue_comment"):
+            with self.subTest(tool=tool):
+                self.assertEqual(self.payload(tool, {"body": "ok"}), [Post("body", "ok")])
+        for tool in ("mcp__linear-server__save_comment", "mcp__Linear__save_comment"):
+            with self.subTest(tool=tool):
+                self.assertEqual(self.payload(tool, {"body": "ok"}),
+                                 [Post("body", "ok", "linear")])
+        self.assertIsInstance(self.payload("mcp__github_linear__save_comment", {"body": "ok"}),
+                              Unreadable)
+        self.assertIsInstance(post_reader.read_posts(
+            {"tool_name": "save_comment", "mcp_server_name": "GitHub-Linear",
+             "tool_input": {"body": "ok"}}, "cursor"), Unreadable)
+        self.assertEqual(self.payload("mcp__other__github_linear", {"body": "ok"}), NoPost())
 
     # @scenario gh-post: An MCP comment field is read
     def test_the_claude_ai_github_prefix(self):

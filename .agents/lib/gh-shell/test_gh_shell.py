@@ -57,6 +57,19 @@ class TablesTests(unittest.TestCase):
         self.assertIn("r", gh_shell.SHORT_VALUES["pr"]["create"])
         self.assertTrue(gh_shell.GITHUB_MCP.match("mcp__plugin_x_github__create_pull_request"))
 
+    # gh_shell's and handbacks.py's GITHUB_MCP match a tool whose server
+    # name holds github, ignoring case, and no other.
+    def test_a_github_mcp_tool_is_named_by_its_server(self):
+        for tool in ("mcp__github__x", "mcp__GitHub__x", "mcp__claude_ai_GitHub__x",
+                     "mcp__my-github-server__x"):
+            with self.subTest(tool=tool):
+                self.assertTrue(gh_shell.GITHUB_MCP.match(tool))
+                self.assertTrue(handbacks.GITHUB_MCP.match(tool))
+        for tool in ("mcp__other__github_x", "mcp__linear__x", "github__x"):
+            with self.subTest(tool=tool):
+                self.assertFalse(gh_shell.GITHUB_MCP.match(tool))
+                self.assertFalse(handbacks.GITHUB_MCP.match(tool))
+
 
 class HandbacksTests(unittest.TestCase):
     """handbacks.py, which spec-check's hand-back hook and prose's posting

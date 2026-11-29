@@ -47,7 +47,7 @@ ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 # A pull request's URL: the repository's URL, then /pull/<number>, and any
 # page of it (/files).
 PR_URL = re.compile(r"^(?P<repo>.+?)/pull/(?P<number>\d+)(?:/\S*)?$")
-GITHUB_MCP = re.compile(r"^mcp__(?:github|plugin_.+_github|claude_ai_GitHub)__")
+GITHUB_MCP = re.compile(r"^mcp__(?:(?!__).)*github(?:(?!__).)*__", re.I)
 # The programs that may stand beside a hand-back that names its pull request
 # by number or URL, for a hook to read the command's output after the call
 # and tell which pull request was handed back. A program not listed leaves

@@ -2374,10 +2374,10 @@ class ManifestTests(unittest.TestCase):
                             for h in cursor["postToolUse"]))
         before = {(g["matcher"], h["command"].split("/")[-1].split(" ")[0])
                   for g in claude["PreToolUse"] for h in g["hooks"]}
-        self.assertIn(("^(Bash|mcp__github__.*|mcp__plugin_.*_github__.*|mcp__claude_ai_GitHub__.*)$",
+        self.assertIn(("^(Bash|mcp__(?:(?!__).)*[Gg][Ii][Tt][Hh][Uu][Bb](?:(?!__).)*__.*)$",
                        "check-handback.sh"),
                       before)
-        self.assertIn(("^(Bash|mcp__github__.*|mcp__plugin_.*_github__.*|mcp__claude_ai_GitHub__.*)$",
+        self.assertIn(("^(Bash|mcp__(?:(?!__).)*[Gg][Ii][Tt][Hh][Uu][Bb](?:(?!__).)*__.*)$",
                        "check-handback.sh"),
                       wired)
         for event in ("beforeShellExecution", "beforeMCPExecution", "postToolUse",
