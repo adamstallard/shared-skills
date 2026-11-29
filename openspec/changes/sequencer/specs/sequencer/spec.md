@@ -96,9 +96,15 @@ These terms hold throughout this spec:
   the change in the order's issue's record of checked pairs, kept while
   the change stays in that record's legend. A new key is `00` in an empty legend, and otherwise the one after the
   highest in it, counting `0`-`9` then `a`-`z` in each place, or,
-  past `zz`, the lowest free key. In the record's `unchecked:` list a row
-  `X,Y` gives the higher key first, and the rows of `code edges:` and
-  `unchecked:` each sort by their first key, then their second, ascending.
+  past `zz`, the lowest free key. The rows of `code edges:` sort by their
+  first key, then their second, and those of `unchecked:` by their first
+  key, each row naming its other keys in ascending order.
+- **A row of `unchecked:`** is a list, `X: Y Z`, holding the pairs of X
+  with each change named, each keyed lower than X; or an all-but row,
+  `X * -Y -Z`, holding the pairs of X with every other change, keyed lower
+  or higher, but those named after a `-`, exactly the ones checked with
+  X. A row covers the pairs it holds. A row's length is its characters, less any
+  ` failed <date>` mark.
 - **A Sequencer Igor** is an Igor in the Sequencer role.
 - **A relay identity** is a github-app identity whose `check` output
   gives `relay.isRelay` as true, as github-app's requirement *check
@@ -1049,9 +1055,10 @@ The order's issue SHALL record the model step's results in three lists:
 `legend:`, one line per change in a pair, giving its key, its repository
 as `<owner>/<repo>`, its name and its full hash; `code edges:`, one row `X>Y <reason>` per code
 edge, X coming after Y, so an edge each way is two rows; and
-`unchecked:`, rows `X *` for a change unchecked against every other and
-`X,Y` for one unchecked pair. A pair of listed changes that no row
-names SHALL count as checked with no edge.
+`unchecked:`. A run SHALL read
+as unchecked every pair any row covers, in whatever form, and every
+other pair of listed changes as checked, with only the edges `code
+edges:` gives.
 
 #### Scenario: The record lists only edges and unchecked pairs
 
@@ -1071,9 +1078,54 @@ names SHALL count as checked with no edge.
   code edges:
   a2>a1 calls claim_item()
   unchecked:
-  a5,a2
+  a5: a2
   a6 *
   ```
+
+#### Scenario: Rows not in their shortest form are read by their pairs
+
+- **WHEN** `unchecked:` holds the rows `a1 *` and `a6: a1 a5`, over `a1`,
+  `a2`, `a3`, `a5` and `a6`
+- **THEN** a run counts every pair holding `a1`, and `a6` with `a5`, as
+  unchecked, and rewrites the rows as `a1 *` and `a6: a5`
+
+### Requirement: Each change's unchecked pairs take the shorter of two row forms
+
+The script SHALL choose all-but rows from the highest key down. A change
+gets one when it is shorter than a list naming all the change's
+partners: the changes, keyed lower or higher, it shares an unchecked
+pair with, less those whose pair a higher change's all-but row covers.
+Then each unchecked pair no all-but row covers SHALL be named in the
+list of its higher-keyed change; a change with nothing to list has no
+list.
+
+#### Scenario: A list names several changes
+
+- **WHEN** every pair of `a1`, `a2`, `a3`, `a5` and `a6` is checked but
+  `a5` with `a1` and with `a3`
+- **THEN** `unchecked:` holds the one row `a5: a1 a3`, shorter than
+  `a5 * -a2 -a6`
+
+#### Scenario: An all-but row names several changes
+
+- **WHEN** every pair of `a0`, `a1`, `a2`, `a3`, `a5`, `a6` and `a7` is
+  checked but `a7` with `a2`, `a3`, `a5` and `a6`
+- **THEN** `unchecked:` holds the one row `a7 * -a0 -a1`, shorter than
+  `a7: a2 a3 a5 a6`
+
+#### Scenario: A list wins a tie
+
+- **WHEN** every pair of `a0`, `a1`, `a2`, `a5`, `a6` and `a7` is checked
+  but `a7` with `a2`, `a5` and `a6`
+- **THEN** `unchecked:` holds the row `a7: a2 a5 a6`, not the row
+  `a7 * -a0 -a1` of the same length
+
+#### Scenario: A pair an all-but row covers is not listed again
+
+- **WHEN** `a1` is revised, and of the pairs among `a2`, `a5`, `a6` and
+  `a7`, only `a6` with `a5` is unchecked
+- **THEN** `unchecked:` holds the rows `a1 *` and `a6: a5`, and no list
+  names `a1`
 
 ### Requirement: The record of checked pairs is inert text
 
@@ -1091,13 +1143,13 @@ spaces. Every row starts with a key, so no row forms a marker line.
 
 ### Requirement: A checked pair is kept while both its changes are unchanged
 
-Each run SHALL give a new change a new key and `X *`, give a revised
-change its new hash and `X *` in place of every row naming it, and remove a change
-that left every pair, with its rows. `publish` SHALL then take each pair
-of an edges file whose two hashes match the legend, and remove it from
-`unchecked:`: an `X *` row the taken pairs cover in part becomes an `X,Y`
-row for each pair still unchecked. A taken pair's code edges SHALL become
-the file's, none if it gives none.
+Each run SHALL give a new change a new key, give a revised change its
+new hash and drop its code edges, counting every pair of a new or revised
+change as unchecked, and remove a change that is in no pair any more,
+with its code edges. `publish` SHALL then take each pair of an edges file whose
+two hashes match the legend, counting it as checked: its code edges
+SHALL become the file's, none if it gives none. `publish` then writes
+`unchecked:` from the pairs still unchecked.
 
 #### Scenario: A run with no model keeps an unchanged code edge
 
@@ -1120,16 +1172,18 @@ the file's, none if it gives none.
 - **THEN** that run counts the pair as checked, and does not list it as
   unchecked
 
-#### Scenario: A partly checked new change keeps its unchecked pairs
+#### Scenario: An all-but row becomes a list as its pairs get checked
 
-- **WHEN** the record lists `a1`, `a2`, `a5` and `a6` with the row `a6 *`,
-  and an edges file checks `a6` with `a1` and with `a2`, finding no edge
-- **THEN** `a6 *` becomes the row `a6,a5`
+- **WHEN** the record lists `a1`, `a2`, `a5` and `a6` with the one row
+  `a6 *`, and an edges file checks `a6` with `a1`, finding no edge
+- **THEN** the row becomes `a6 * -a1`, shorter than `a6: a2 a5`
+- **AND** when a later edges file checks `a6` with `a2`, finding no edge,
+  the row becomes `a6: a5`, shorter than `a6 * -a1 -a2`
 
 #### Scenario: A merged change leaves the record
 
 - **WHEN** the record lists `a2` with the rows `a2>a1 calls claim_item()`
-  and `a5,a2`, and `a2`'s pull request merges
+  and `a5: a2`, and `a2`'s pull request merges
 - **THEN** the next run removes `a2` from the legend and both rows
 
 #### Scenario: An unrelated change keeps a file's edges
@@ -1163,9 +1217,9 @@ could use a model step.
 
 Where the last order with the out-of-date line would pass 65,536
 characters too, the script SHALL delete the last row of the record's
-`code edges:` list and any other row joining the same two changes, add
-that pair to `unchecked:`, and measure the body again, repeating until
-it fits. The rest of the last order SHALL stay as published, under the
+`code edges:` list and any other row joining the same two changes, count
+that pair as unchecked, rewriting `unchecked:`, and measure the body
+again, repeating until it fits. The rest of the last order SHALL stay as published, under the
 out-of-date line, with no item body edited, no model called and the
 label `sequencer: check code` removed.
 
@@ -1173,10 +1227,11 @@ label `sequencer: check code` removed.
 
 - **WHEN** the order's issue's body would pass 65,536 characters, the
   last published order with the out-of-date line would pass it by 10
-  characters, and the record's last code edge row is the 24 characters
-  `a6>a2 calls claim_item()`
-- **THEN** the script removes that row and adds the 5-character row
-  `a6,a2` to `unchecked:`, after which the body fits, and publishes the
+  characters, the record's last code edge row is the 24 characters
+  `a6>a2 calls claim_item()`, and neither `a6` nor `a2` has an unchecked
+  pair
+- **THEN** the script removes that row and adds the 6-character row
+  `a6: a2` to `unchecked:`, after which the body fits, and publishes the
   last order with the out-of-date line, the rest of it as published
 
 ### Requirement: A full order's issue with no code edge left to drop is left as it is
@@ -1199,23 +1254,27 @@ script's output SHALL say that the order's issue is full.
 ### Requirement: The order says plainly what it did not check
 
 The order's issue SHALL say `Build dependencies between changes' code were
-not checked.` when some pair of changes exists and no model step has
-checked any. When the model step checked only some pairs, the order's
-issue SHALL say `Build
-dependencies between these pairs of changes' code were not checked:`,
-followed by one line per unchecked pair naming each change's pull
-request and name. It SHALL never present an unchecked pair as checked,
-but in a last order kept under the out-of-date line.
+not checked.` when some pair of changes exists and none counts as
+checked. When only some count as checked, it SHALL say `Build
+dependencies between these changes' code were not checked:`, then one
+line per row of `unchecked:`, written as the scenario shows, pull
+requests joined by `, ` and ` and `. It SHALL never present an
+unchecked pair as checked, except in a last order kept unchanged under
+the out-of-date line.
 
 #### Scenario: A partly checked order names the unchecked pairs
 
-- **WHEN** #82, #90 and #95 hold the open changes `add-claims-table`,
-  `sequencer-ranks` and `claim-audit-log`, and the model step checked
-  only the pair #82 and #90
-- **THEN** the order's issue says `Build dependencies between these pairs
-  of changes' code were not checked:`, followed by the lines
-  ``- #82 `add-claims-table` and #95 `claim-audit-log` `` and
-  ``- #90 `sequencer-ranks` and #95 `claim-audit-log` ``
+- **WHEN** the record's `unchecked:` holds the rows `a5: a1 a2 a3`,
+  `a7 * -a0 -a1 failed 2026-11-29` and `a9 *`, keying #91's change
+  `claim-webhooks` as `a5`, #101's `claim-export` as `a7`, #104's
+  `claim-import` as `a9`, and #80's, #82's, #85's and #88's changes as
+  `a0`, `a1`, `a2` and `a3`
+- **THEN** the order's issue says `Build dependencies between these
+  changes' code were not checked:`, followed by the lines
+  ``- #91 `claim-webhooks`: with #82, #85 and #88``,
+  ``- #101 `claim-export`: with every other change but #80 and #82`` and
+  ``- #104 `claim-import`: with every other change``, no line showing
+  the ` failed` mark
 
 ### Requirement: The order names the changes whose code no model step checks
 
@@ -1885,25 +1944,25 @@ says, or when it cannot edit that issue.
 ### Requirement: With an API key, a pair whose call failed waits for a revision or the next day
 
 When the model step's API call fails, or its reply holds no valid edges
-file, `publish` SHALL append ` failed <date>`, the UTC date, to each row
-of `unchecked:` that the call covered. A pair whose rows (its `X,Y`
-row, or each `X *` row naming either change) all carry the current
-date SHALL be left out of every call until the date changes or a
-revision of either change replaces those rows with an unmarked `X *`
-row, so a call that keeps failing is retried at most once a day.
+file, `publish` SHALL end each row of `unchecked:` covering a pair the
+call included with ` failed <date>`, the UTC date, in place of any
+earlier mark. Any rewrite of a row, to other keys or the other form, drops
+its mark. A pair whose one or two rows all
+carry the current date SHALL be left out of every call until the date
+changes, so a call that keeps failing is retried at most once a day.
 
 #### Scenario: A pair whose call failed waits for a revision or the next day
 
 - **WHEN** the repository chose its API key, the model step's call over
   the pair of #90's and #82's changes, keyed `a5` and `a2`, failed, so
   the order's issue's `unchecked:` list holds the row
-  `a5,a2 failed 2026-11-29`, and a comment on an issue starts a run that
+  `a5: a2 failed 2026-11-29`, and a comment on an issue starts a run that
   day
 - **THEN** that run, where no other pair is unchecked, makes no API call
 - **AND** the first run on 2026-11-30 that can publish an order, whether
   the daily run or one an event started, includes the pair in its call,
   and a failure
-  there marks the row `a5,a2 failed 2026-11-30`
+  there marks the row `a5: a2 failed 2026-11-30`
 - **AND** after a push revises #82's or #90's change, every run includes
   the pair in its call until it is checked
 
