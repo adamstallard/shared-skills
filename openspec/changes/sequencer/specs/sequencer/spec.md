@@ -33,7 +33,7 @@ These terms hold throughout this spec:
 - **A change** is an OpenSpec change: a directory under `openspec/changes/`
   other than `archive/`. **An open change** is one on its repository's default branch, or one
   in an open pull request's diff against its base, if the pull request's
-  head still holds it. A change **belongs to** one open pull request.
+  head still holds it. A change **belongs to** at most one open pull request.
   Its candidates are the open pull requests whose diff against their base
   adds or changes a file in the change's directory, a file their head
   still holds; only those writers opened count, unless writers opened
@@ -84,9 +84,11 @@ These terms hold throughout this spec:
   does (*The order's issue records which pairs were checked*).
 - **The model step** applies the one rule that needs a model: a change
   whose code will call another change's code is built after it. **A pair
-  of changes** is two changes, each belonging to a different open pull
-  request a writer opened, so a change on the default branch, or one
-  belonging to a pull request no writer opened, is in no pair; and **a code edge** is an edge the model step found.
+  of changes** is two changes belonging to two different open pull
+  requests, each opened by a writer. So a change on the default branch
+  that belongs to no open pull request, which is not placed (*A change
+  already on the default branch is not placed*), is in no pair, and
+  neither is one belonging to a pull request no writer opened; and **a code edge** is an edge the model step found.
 - **`order`** is the script's command that prints the order,
   **`publish`** the one that edits bodies, and **`setup-ci`** the one that
   writes the workflow and pins the order's issue.
