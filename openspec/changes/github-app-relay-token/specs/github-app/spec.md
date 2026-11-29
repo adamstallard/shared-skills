@@ -58,13 +58,12 @@ each refusal and in `check`'s warnings.
 
 ### Requirement: An identity holding a client ID is a relay identity when its App is the relay's
 
-While a GitHub relay is named, on each command run for an identity
-whose App ID is not all digits, a client ID, github-app SHALL learn the
-numeric App ID behind it from `GET /app`, called with a JWT the identity
-signs. It SHALL treat the identity as a relay identity when that App ID
-is the relay's. When the call fails, it SHALL treat the identity as a
-relay identity too, saying why in each refusal and in `check`'s
-warnings.
+While a GitHub relay is named, and an identity's App ID is a client ID,
+not all digits, github-app SHALL take the numeric App ID behind it from
+the result stored for that client ID, or with none stored, from `GET
+/app`, called with a JWT the identity signs. It SHALL treat the identity
+as a relay identity when that App ID is the relay's, and when that call
+fails, saying why in each refusal and in `check`'s warnings.
 
 #### Scenario: A client ID of the relay's App makes the identity a relay identity
 
@@ -88,6 +87,31 @@ warnings.
 - **THEN** `token` refuses and prints no token, saying it could not
   learn which App `worker`'s client ID belongs to, and why
 - **AND** `check`'s warnings for `worker` say the same
+
+### Requirement: A client ID's App ID is stored after its first lookup
+
+After `GET /app` answers for an identity holding a client ID, github-app
+SHALL store the App ID it returns, keyed by that client ID, in
+`<identity>.json` in github-app's config folder, creating the file if
+needed and leaving any `appId` there unchanged, since a client ID's App
+never changes. Later commands for that identity SHALL use the stored App
+ID, making no request, while the identity holds that client ID. A failed
+lookup, or a file that can't be written, SHALL store nothing.
+
+#### Scenario: A later command uses the stored App ID
+
+- **WHEN** `token` runs for `worker`, whose credentials come from the
+  environment with the client ID `Iv23liAbCdEf` in `GITHUB_APP_ID`,
+  `GET /app` answers with the App ID `456`, and `token` then runs for
+  `worker` again
+- **THEN** the second run makes no `GET /app` request, and judges
+  whether `worker` is a relay identity by the stored `456`
+
+#### Scenario: A failed lookup stores nothing
+
+- **WHEN** `token` runs for `worker` as above, `GET /app` fails, and
+  `token` then runs for `worker` again
+- **THEN** the second run calls `GET /app` again
 
 ### Requirement: store-credentials and check warn when the relay's App backs another stored identity
 

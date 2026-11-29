@@ -5,7 +5,8 @@
       (github-app spec: *Every identity of the answer service's GitHub
       relay App is a relay identity*; *The relay's App ID comes only from
       its stored credentials*; *An identity holding a client ID is a
-      relay identity when its App is the relay's*; *A malformed relay
+      relay identity when its App is the relay's*; *A client ID's App ID
+      is stored after its first lookup*; *A malformed relay
       setting makes every identity a relay identity*)
 - [ ] 1.2 The refusals (github-app spec: *No github-app command hands a
       relay identity's token to a program*)
