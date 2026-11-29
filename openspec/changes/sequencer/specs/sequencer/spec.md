@@ -100,16 +100,9 @@ These terms hold throughout this spec:
   `X,Y` gives the higher key first, and the rows of `code edges:` and
   `unchecked:` each sort by their first key, then their second, ascending.
 - **A Sequencer Igor** is an Igor in the Sequencer role.
-- **The relay** is the github-app identity that
-  `answer_service.github.relay` names in
-  `~/.config/shared-skills/inquisitor.json`. **A relay identity** is the
-  relay, or any other identity github-app treats as one, such as an
-  identity holding the same App. github-app's spec decides which, in four
-  requirements titled *Every identity of the answer service's GitHub
-  relay App is a relay identity*, *The relay's App ID comes only from its
-  stored credentials*, *An identity holding a client ID is a relay
-  identity when its App is the relay's* and *A malformed relay setting
-  makes every identity a relay identity*.
+- **A relay identity** is a github-app identity whose `check` output
+  gives `relay.isRelay` as true, as github-app's requirement *check
+  reports whether the identity is a relay identity, and why* defines.
 
 ## ADDED Requirements
 
@@ -716,11 +709,11 @@ into `trusted-apps`.
 ### Requirement: Other callers follow the fallbacks the workflow wrote
 
 Where the default branch holds
-`.github/workflows/sequencer.yml`, a run in a session, or an Igor's run of
-`order`, SHALL apply the fallback of each statement of a read not made that
+`.github/workflows/sequencer.yml`, a run in a session, or an Igor's run,
+SHALL apply the fallback of each statement of a read not made that
 the order's issue holds, and any fallback its own token needs, so that, while the workflow's
-token has the limits it noted, a session's publish and the workflow run it
-triggers give the same order.
+token has the limits the workflow noted, a session's publish and the
+workflow run that publish triggers give the same order.
 
 #### Scenario: A session counts writers as the workflow did
 
@@ -1166,40 +1159,18 @@ could use a model step.
   is full.` just below `# Order`; no item's block changes; the label
   `sequencer: check code` is removed; and the script makes no model call
 
-### Requirement: A full order's issue drops code edges until the last order fits
-
-Where the last order with the out-of-date line would itself pass 65,536
-characters, the script SHALL delete the last row of the record's `code
-edges:` list and any other row joining the same two changes, add that
-pair to
-`unchecked:` as an `X,Y` row, and measure
-the body again, repeating until it fits. The rest of the last order SHALL stay as published,
-under the out-of-date line, with no item body edited, no model called
-and the label `sequencer: check code` removed.
-
-#### Scenario: A last order with no room for the line drops its last code edge
-
-- **WHEN** the order's issue's body would pass 65,536 characters, the
-  last published order with the out-of-date line would pass it by 10
-  characters, and the record's last code edge row is the 24 characters
-  `a6>a2 calls claim_item()`
-- **THEN** the script removes that row and adds the 5-character row
-  `a6,a2` to `unchecked:`, after which the body fits, and publishes the
-  last order with the out-of-date line, the rest of it as published
-
-### Requirement: A full order's issue with no code edge left to drop is left as it is
+### Requirement: A full order's issue with no room for the out-of-date line is left as it is
 
 Where the last order with the out-of-date line would pass 65,536
-characters even with every code edge row dropped, the script SHALL edit
-no body, so the record keeps every row, call no model, and remove the
+characters, the script SHALL edit
+no body, call no model, and remove the
 label `sequencer: check code` from the order's issue, and its output
 SHALL say that the order's issue is full.
 
-#### Scenario: A last order with no code edge left publishes nothing
+#### Scenario: A last order with no room for the line publishes nothing
 
 - **WHEN** the order's issue's body would pass 65,536 characters, and the
-  last published order with the out-of-date line would too after every
-  code edge row is dropped
+  last published order with the out-of-date line would too
 - **THEN** the script edits no body, removes the label `sequencer: check
   code` from the order's issue, makes no model call, and its output says
   that the order's issue is full
@@ -1224,6 +1195,21 @@ but in a last order kept under the out-of-date line.
   of changes' code were not checked:`, followed by the lines
   ``- #82 `add-claims-table` and #95 `claim-audit-log` `` and
   ``- #90 `sequencer-ranks` and #95 `claim-audit-log` ``
+
+### Requirement: The order names the changes whose code no model step checks
+
+The order's issue SHALL name each change whose pull request no writer
+opened, after the line `Build dependencies of these changes' code were
+not checked: no writer opened their pull requests.`, one line per change
+giving its pull request and name, since such a change is in no pair.
+
+#### Scenario: An outside author's change is named as unchecked
+
+- **WHEN** `zed`, without write access, opens #121, which holds the
+  change `claim-audit-log`
+- **THEN** the order's issue says `Build dependencies of these changes'
+  code were not checked: no writer opened their pull requests.`,
+  followed by the line ``- #121 `claim-audit-log` ``
 
 ### Requirement: Without an open change, the order says requirements were not checked
 
@@ -1697,12 +1683,10 @@ its head, it SHALL await that reviewer or team again.
 
 A non-draft pull request's reviewers SHALL be every login in the
 `reviewers` list of `.github/sequencer.json` on the default branch, other
-than its author's. With no such list, its reviewers SHALL include each reviewer whose request
-on the pull request is still open or ended with that reviewer's review,
-and no one it never requested. It SHALL await each of its reviewers until
-*A pull request awaits a reviewer until they review its current head*
-ends the wait. A team SHALL count as one
-reviewer.
+than its author's. With no such list, they SHALL be each reviewer whose
+request on it is open or has ended, whether by a review or by a
+person removing it, and it SHALL await each until *A pull request awaits a reviewer until they review its
+current head* ends the wait. A team SHALL count as one reviewer.
 
 #### Scenario: A team is one reviewer
 
@@ -1870,25 +1854,28 @@ says, or when it cannot edit that issue.
 - **THEN** the comment's run makes the model step's one API call, which
   covers the pair of #82's and #90's changes
 
-### Requirement: With an API key, a pair whose call failed waits for a revision or the daily run
+### Requirement: With an API key, a pair whose call failed waits for a revision or the next day
 
 When the model step's API call fails, or its reply holds no valid edges
-file, `publish` SHALL append ` failed` to each `X,Y` or `X *` row of the
-order's issue's `unchecked:` list that the call covered. A pair that
-only marked rows cover SHALL wait, left out of every call but the daily
-run's, until a revision of either of its changes replaces every row
-naming that change with an unmarked `X *` row, because a call on the
-same files would most likely fail again.
+file, `publish` SHALL append ` failed <date>`, the UTC date, to each row
+of `unchecked:` that the call covered. A pair whose rows (its `X,Y`
+row, or each `X *` row naming either change) all carry the current
+date SHALL be left out of every call until the date changes or a
+revision of either change replaces those rows with an unmarked `X *`
+row, so a call that keeps failing is retried at most once a day.
 
-#### Scenario: A pair whose call failed waits for a revision or the daily run
+#### Scenario: A pair whose call failed waits for a revision or the next day
 
 - **WHEN** the repository chose its API key, the model step's call over
   the pair of #90's and #82's changes, keyed `a5` and `a2`, failed, so
-  the order's issue's `unchecked:` list holds the row `a5,a2 failed`, and a
-  comment on an issue starts a run
+  the order's issue's `unchecked:` list holds the row
+  `a5,a2 failed 2026-11-29`, and a comment on an issue starts a run that
+  day
 - **THEN** that run, where no other pair is unchecked, makes no API call
-- **AND** the daily run includes the pair in its call, and a failure
-  there leaves the row marked
+- **AND** the first run on 2026-11-30 that can publish an order, whether
+  the daily run or one an event started, includes the pair in its call,
+  and a failure
+  there marks the row `a5,a2 failed 2026-11-30`
 - **AND** after a push revises #82's or #90's change, every run includes
   the pair in its call until it is checked
 
@@ -1998,10 +1985,11 @@ run that the previous dispatch started has finished.
 
 ### Requirement: The workflow runs no code from a pull request
 
-The workflow SHALL run only two programs, each reading pull requests'
-files as data: the script, from the shared-skills commit that `setup-ci`
-writes into the workflow file, and the OpenSpec CLI. A run that holds a write token or a secret SHALL NOT check out or
-run code from a pull request's head. It
+The workflow SHALL run no program from a pull request, nor check out a
+pull request's head in a run that holds a write token or a secret. It
+SHALL read pull requests' files, as data fetched without a checkout,
+only through two programs: the script, from the shared-skills commit
+that `setup-ci` writes into the workflow file, and the OpenSpec CLI. It
 SHALL hand event fields and dispatch inputs to the script only through
 environment variables or files, never inside a command line.
 

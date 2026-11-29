@@ -62,11 +62,11 @@ remove the question from design.md.
       an edges file as *publish takes an edges file only when each
       change names the repository publish runs in* says; and the size
       check, as *A full order's issue keeps the last order, marked out
-      of date*, *A full order's issue drops code edges until the
-      last order fits* and *A full order's issue with no code edge
-      left to drop is left as it is* say
+      of date* and *A full order's issue with no room for the
+      out-of-date line is left as it is* say
 - [ ] 2.7 The statements of what the order did not check, as *The order
-      says plainly what it did not check* says
+      says plainly what it did not check* and *The order names the
+      changes whose code no model step checks* say
 - [ ] 2.8 A test that two runs on the same inputs give byte-identical text
 - [ ] 2.9 Count an edge only when a writer opened every item whose text
       sets it, counting each issue or pull request that a trusted App's
@@ -142,7 +142,7 @@ remove the question from design.md.
       reply the script parses and validates; an Igor, through the label
       `sequencer: check code`. With the API key, the pairs a failed call
       covered wait, as *With an API key, a pair whose call failed waits
-      for a revision or the daily run* says
+      for a revision or the next day* says
 - [ ] 5.3 `setup-ci [--model-step none|api-key|igor] [--trust-app <slug>]...
       [--force]`, where `igor` is task 5.2's third choice. It refuses an
       existing file without `--force`. It pins the order's issue: the one
