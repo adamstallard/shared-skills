@@ -31,7 +31,7 @@ does if the measurement finds that the fact does not hold.
 - **Can an Igor worker pass the question to `igor lore-search` on that
   command's standard input?** (task 0.40) If not, the worker's inquisitor script passes the question the way igor PR #216 gives
   instead, and *The question reaches igor's command on standard input*
-  changes to that way. Either way, a call that fails leaves filter 1 in an
+  is rewritten to that way before it is built. Either way, a call that fails leaves filter 1 in an
   Igor's run searching no lore and saying so.
 
 ### Facts the answer service relies on
@@ -42,15 +42,20 @@ does if the measurement finds that the fact does not hold.
   can read when an issue was assigned, that time dates it instead.
 - **Can the Linear relay comment in a private team it can see?** (task
   0.44) If not, setup's posting check passes for that team, but each
-  relay post there is refused for lack of permission, which turns the
-  team off until the next opening. The answer waits on the pending list,
-  goes back to the queue each time the check passes, and is refused again
-  whenever the person confirms it, until the person drops it.
+  relay post there is refused. Once task 0.25 shows how Linear reports
+  a lack of permission, such a refusal turns the team off until the
+  answer service next opens. Until then, the service cannot tell it
+  from a refusal of the post's text, so it treats it as one: the answer
+  waits on the pending list, goes back to the queue each time setup's
+  posting check passes, and is refused again whenever the person
+  confirms it, until the person drops it.
 - **Can the answer mod tell a judging turn from the person's?** (task
   0.45) If a prompt the person submits while a judging turn runs can join
   that turn, the mod refuses every `record_verdict` call made after such a
   prompt until the turn ends, and the message the refused call names
-  awaits judgement again.
+  awaits judgement again. If the mod cannot tell which turn a call runs
+  in at all, it treats every prompt the person submits during a judging
+  turn as joining it.
 - **Can the answer service work on Discord?** (task 0.17) If any part of
   the task fails, Discord stays off and the README says so.
 - **Do the URL `gh pr comment` prints and an Igor's handback URL equal
@@ -89,3 +94,50 @@ before the rule is built.
   records, in the repository a question concerns and in the lore
   repository, is built for that path, and this change archives only once
   it is set.
+
+### Answer-service cases not yet decided
+
+The answer service's spec does not settle these; the owner decides each.
+
+- Does a mention in a Linear issue's description make the issue a
+  question?
+- What happens to a Discord thread with more than 100 messages since the
+  last poll? One option: the poll reads the newest 100 and tells the
+  person the older ones were not read.
+- Does an answer on a questions branch need its `answered_by` to have
+  write access, as a log file's does?
+- Which status wins when an answer's questions-branch file arrives for a
+  question already `ignored` or `passed`?
+- Does a reply that is not a Discord reply, paired only by being the
+  next message in a Discord thread or on Linear, reach the person when it
+  mentions only someone else?
+- After an answer, is a Discord reply linked to a message other than a
+  relay post, such as the question, a new question when it does not
+  mention the person?
+- Should edits and deletions of messages older than the last one seen be
+  noticed? discord-bot reports no edits, so polls miss them.
+- Should a poll find a thread started on a message older than the last
+  one it saw?
+- When another relay post came before a machine's automatic post, the
+  machine deletes its own: does that rule compare the surface's times or
+  each machine's clock?
+- What does a machine do with another machine's relay post on a question
+  it holds as `ignored`?
+- A reply comes after a `User asks: ` post but before an answer the
+  person had not yet seen: is it a new question?
+- Should a reply chain in a Discord channel that never mentions the asker
+  hold back the next relay post until the person has seen it?
+- Do the person's own direct messages hold back a relay post?
+- Should a third person's reply to another machine's relay post, made
+  since the last poll, hold the next post?
+- Which automatic posts does the delete rule cover, what becomes of a
+  thread whose first message was deleted, and are edits read after a
+  thread is deleted?
+- Should a thread stuck on a transient error hold back posts in its
+  channel, and should a deleted thread close a question still waiting
+  for the asker or being judged?
+- A message's text is on disk until the model's first judging turn says
+  whether it has a category, though a question with a category is kept
+  by hash only: is that acceptable?
+- discord-bot's `check` prints no bot id, so a mention of the relay as
+  `<@id>` cannot be matched to it: should `check` print it?

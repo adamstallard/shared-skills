@@ -895,13 +895,10 @@ choice to the repository's owner. Numbers 0.14, 0.22, 0.24, 0.26, 0.27,
       public branch never describe the weakness before publication (*A
       weakness is not described in public text before its advisory is
       published*)
-- [x] 5.9 Bring shared-skills PR #101's commit 7b6ffa3 (branch
-      `spec-trace-skip-questions`) onto this branch, by cherry-pick or, if
-      spec-trace's README or SKILL.md has changed since, by reapplying it:
-      the workflow template in spec-trace's README skips pushes to
-      `questions`, and the README and SKILL.md say why. Once this change merges, close #101 as included.
-      Done by reapplying 7b6ffa3 to main's current README and SKILL.md
-      (41d7c3e)
+- [x] 5.9 The workflow template in spec-trace's README skips pushes to
+      `questions`, and spec-trace's README and SKILL.md say why: shared-skills
+      PR #101's change, merged into this branch at 5da99a2; #101 was
+      closed unmerged, as this branch carries it
 
 ## 6. The answer service
 
