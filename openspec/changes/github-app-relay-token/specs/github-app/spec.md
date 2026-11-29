@@ -247,6 +247,24 @@ installation token.
 - **THEN** `check`'s output still holds `relay` as `{"isRelay": true,
   "reason": "named"}`
 
+### Requirement: check gives a relay identity no push-permission warning
+
+For an identity that is no relay identity, `check` SHALL warn when the
+App's installation lacks `contents: write` or `pull_requests: write`,
+naming each one missing. For a relay identity it SHALL give no such
+warning, since github-app hands a relay identity's token to no program
+that could push. `canPushAndOpenPullRequests` SHALL be `true` only when
+both are granted, for either.
+
+#### Scenario: A relay identity's check gives no push-permission warning
+
+- **WHEN** `check` runs for `maya-relay`, the named relay, and for
+  `worker`, no relay identity, each App's installation granting
+  `issues: write` and `pull_requests: write` but not `contents: write`
+- **THEN** `maya-relay`'s warnings say nothing of `contents: write`,
+  and `worker`'s warn that its installation lacks `contents: write`
+- **AND** each reports `canPushAndOpenPullRequests` as `false`
+
 ### Requirement: No github-app command hands a relay identity's token to a program
 
 For a relay identity, github-app SHALL refuse `token`, `gh`, `run`,

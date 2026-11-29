@@ -801,7 +801,10 @@ def cmd_check(args, config, opener=urllib.request.urlopen, signer=sign):
             missing = [r for r in missing if not repo_visible(r, token, opener)]
         if missing:
             result["warnings"] = [f"the App cannot reach {', '.join(missing)}; add them to its installation"]
-    if not result["canPushAndOpenPullRequests"]:
+    # No push-permission warning for a relay identity: every command that
+    # would push with its token refuses it (github-app spec: *check gives a
+    # relay identity no push-permission warning*).
+    if not result["canPushAndOpenPullRequests"] and not relay_of(args).is_relay:
         lacking = [f"{k}: write" for k in NEEDED if permissions.get(k) not in ("write", "admin")]
         result.setdefault("warnings", []).append(
             "the App's installation lacks " + ", ".join(lacking) + "; grant it in the App's settings, "

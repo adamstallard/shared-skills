@@ -284,6 +284,17 @@ class Check(Env):
         self.assertFalse(result["canPushAndOpenPullRequests"])
         self.assertIn("contents: write", " ".join(result["warnings"]))
 
+    # @scenario github-app: A relay identity's check gives no push-permission warning
+    def test_a_relay_identitys_check_gives_no_push_permission_warning(self):
+        self.github.permissions = {"issues": "write", "pull_requests": "write"}
+        relay = ga.cmd_check(types.SimpleNamespace(identity="default", relay=ga.Relay(True, "named")),
+                             self.config, opener=self.github, signer=fake_signer)
+        self.assertNotIn("contents: write", " ".join(relay.get("warnings", [])))
+        self.assertFalse(relay["canPushAndOpenPullRequests"])
+        worker = self.run_check()
+        self.assertIn("lacks contents: write", " ".join(worker["warnings"]))
+        self.assertFalse(worker["canPushAndOpenPullRequests"])
+
     def test_check_says_whether_the_app_can_claim_issues(self):
         for issues, can in (("write", True), ("admin", True), ("read", False), (None, False)):
             with self.subTest(issues=issues):
