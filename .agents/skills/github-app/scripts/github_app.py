@@ -64,8 +64,9 @@ def resolve_identity(arg, env=None):
 
 def xdg_dir(kind, env=None):
     env = os.environ if env is None else env
-    var, default = {"config": ("XDG_CONFIG_HOME", ".config"), "state": ("XDG_STATE_HOME", ".local/state")}[kind]
-    base = env.get(var) or os.path.join(os.path.expanduser("~"), default)
+    if kind == "config":
+        return os.path.join(config_root(env), "github-app")
+    base = env.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state")
     return os.path.join(base, "github-app")
 
 
@@ -293,8 +294,20 @@ REASONS = ("named", "untrusted-setting", "invalid-name", "relay-app-id-unreadabl
 CLIENT_IDS_KEY = "clientIdAppIds"  # in <identity>.json: each client ID's App ID, from GET /app
 
 
+def config_root(env=None):
+    """${XDG_CONFIG_HOME:-$HOME/.config}: the folder that holds both github-app's config
+    folder and the shared-skills folder, where inquisitor.json is."""
+    env = os.environ if env is None else env
+    return env.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+
+
 def inquisitor_config_path():
-    return os.path.join(os.path.expanduser("~"), ".config", "shared-skills", "inquisitor.json")
+    # Under config_root, as github-app's own config folder is, so changing HOME
+    # or XDG_CONFIG_HOME moves the relay setting and the relay's credentials
+    # together. Were the setting hidden while the credentials stayed readable,
+    # the relay would count as an ordinary identity and get its token handed
+    # out (github-app spec).
+    return os.path.join(config_root(), "shared-skills", "inquisitor.json")
 
 
 def json_type(value):

@@ -1085,6 +1085,26 @@ class RelayFixture(Env):
 
 
 class RelayIdentities(RelayFixture):
+    # @scenario github-app: A changed HOME does not hide the relay setting
+    # RelayFixture's inquisitor.json names maya-relay; XDG_CONFIG_HOME stays set.
+    def test_a_changed_home_does_not_hide_the_relay_setting(self):
+        self.assertEqual(ga.inquisitor_config_path(),
+                         os.path.join(os.environ["XDG_CONFIG_HOME"], "shared-skills", "inquisitor.json"))
+        empty = os.path.join(self.tmp.name, "empty-home")
+        os.makedirs(empty)
+        os.environ["HOME"] = empty
+        code, out, err = self.main("--identity", "maya-relay", "token")
+        self.assertNotEqual(code, 0)
+        self.assertNotIn("ghs_", out + err)
+        self.assertIn("relay", err)
+
+    def test_without_xdg_folders_each_is_under_home(self):
+        del os.environ["XDG_CONFIG_HOME"], os.environ["XDG_STATE_HOME"]
+        self.assertEqual(ga.xdg_dir("state"), os.path.join(self.tmp.name, ".local", "state", "github-app"))
+        self.assertEqual(ga.inquisitor_config_path(),
+                         os.path.join(self.tmp.name, ".config", "shared-skills", "inquisitor.json"))
+        self.assertEqual(ga.xdg_dir("config"), os.path.join(self.tmp.name, ".config", "github-app"))
+
     # @scenario github-app: The identity the configuration names is a relay identity
     def test_the_named_identity_is_a_relay_identity(self):
         self.assertEqual(self.status("maya-relay")[:2], (True, "named"))
