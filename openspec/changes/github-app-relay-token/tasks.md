@@ -44,6 +44,8 @@
       identity holds the relay's App ID (github-app spec:
       *store-credentials and check warn when the relay's App backs
       another stored identity*)
+- [ ] 1.8 `check`'s `relay` field (github-app spec: *check reports
+      whether the identity is a relay identity, and why*)
 
 ## 2. Inquisitor
 
