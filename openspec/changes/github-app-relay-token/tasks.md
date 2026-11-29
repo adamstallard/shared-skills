@@ -61,7 +61,7 @@
       api word is an api after a word that may name github-app*; *A
       skill's script clearly posts by its subcommand*; *A command
       mentions a gh post verb by one of a closed list of word sequences*)
-- [ ] 2.2 The answer service makes these GitHub requests as the relay
+- [x] 2.2 The answer service makes these GitHub requests as the relay
       through `api`:
       - its relay posts, edits and deletes, a post's or edit's text on
         standard input (answer-service spec: *A relay post is posted by
@@ -71,10 +71,13 @@
         `page` in the endpoint, since `api` refuses `--paginate`
         (answer-service spec: *A posting check reads what each surface
         grants*)
-- [ ] 2.3 The inquisitor's README drops its warning that a relay's
-      token can be printed, for both relays (answer-service spec: the
-      removed *The README warns that a relay's token can be printed*)
-- [ ] 2.4 Setup shows the warnings each relay identity's check returns
+- [x] 2.3 The inquisitor's README drops its warning that a relay's
+      token can be printed, for the GitHub and Linear relays
+      (answer-service spec: the removed *The README warns that a relay's
+      token can be printed*). Nothing to drop: the inquisitor has no
+      README. Inquisitor's task 5.2, which writes it, still cites the
+      removed requirement, and must drop that citation
+- [x] 2.4 Setup shows the warnings each relay identity's check returns
       (answer-service spec: *Setup checks each relay identity before its
       channels are used*, its scenario *Setup shows the warnings a
       relay's check returns*)
@@ -85,13 +88,15 @@
       `.agents/skills/prose/scripts/prose.py`, count a command that may
       hold an api call as one that may post, as it counts
       `discord_bot.py`, with a test. Such a command holds `api` after
-      `github_app`, or after python and then a `$` or backtick. `_may_post` judges a call when the
-      shared post reader is missing, and without this it would let an
-      `api` call through, since such a call holds no `gh` word. Say in
+      `github_app`, or after a python word and then any `$` or backtick,
+      as a script named by a variable has.
+      `_may_post` judges a call when the shared post reader is missing,
+      and without this it would let an `api` call through, since such a
+      call holds no `gh` word. Say in
       prose's SKILL.md that `_may_post` counts `api` calls, since prose
       has no spec
 
 ## 4. Tests
 
-- [ ] 4.1 Each test names the scenario it checks with an
+- [x] 4.1 Each test names the scenario it checks with an
       `@scenario <capability>: <Scenario name>` tag (spec-trace skill)

@@ -73,6 +73,32 @@ class Checks(unittest.TestCase):
             self.assertIn(fix, c["fix"])
             self.assertFalse(setup.is_on(state.load(), "discord", "111"))
 
+    def test_setup_shows_the_warnings_a_relays_check_returns(self) -> None:
+        # @scenario answer-service: Setup shows the warnings a relay's check returns
+        warning = ("maya-relay-acme uses the relay's App, so it counts as a relay identity and can't run gh, "
+                   "github-app's run or git push; use a different App for agent work.")
+        w = world(self)
+        w.skill_results["github-app --identity answers check"] = ({**GH_CHECK, "warnings": [warning]}, "")
+        c = find(checks(w), "github")
+        self.assertTrue(c["ok"])
+        self.assertEqual(c["warnings"], [warning])
+        self.assertTrue(setup.is_on(state.load(), "github", "o/api"))
+        self.assertNotIn("warnings", find(checks(world(self)), "github"))
+
+    def test_the_installations_repositories_are_read_page_by_page_through_api(self) -> None:
+        # @scenario answer-service: A repository outside the App's installation is off
+        w = world(self)
+        w.relay_repositories = [f"o/r{n}" for n in range(150)] + ["o/api"]
+        found = checks(w)
+        self.assertTrue(find(found, "github", "o/api")["ok"])
+        self.assertIn("install the answers App on o/web", find(found, "github", "o/web")["fix"])
+        self.assertEqual([c[:3] for c in w.relay_api_calls if "installation" in c[2]][:2], [
+            ("answers", "GET", "installation/repositories?per_page=100&page=1"),
+            ("answers", "GET", "installation/repositories?per_page=100&page=2")])
+        w = world(self)
+        w.relay_repositories = None
+        self.assertIsNone(find(checks(w), "github", "o/api")["ok"])
+
     def test_a_channel_the_relay_cannot_post_in_is_off_alone(self) -> None:
         # @scenario answer-service: A channel the relay cannot post in is off alone
         # @scenario answer-service: A team or channel the relay cannot post in is off

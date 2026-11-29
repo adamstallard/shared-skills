@@ -641,6 +641,9 @@ export async function band($: EngineInterface, e: BandEvent, ui: ReturnType<Engi
             </Text>
           </Box>,
         )
+        // The warnings the relay skill's check returned (github-app's check, say),
+        // each on its own line under the row; a warning fails nothing.
+        for (const w of k.warnings ?? []) rowsOut.push(...wrap(`    ⚠ ${w}`, W).map(l => plain(l, { color: LATER })))
       }
     }
     rowsOut.push(blank(), ...dimLines(SETUP_HELP, Math.min(cols, 140)))

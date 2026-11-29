@@ -258,6 +258,7 @@ class Check(TypedDict):
     name: str
     ok: bool | None
     fix: NotRequired[str]
+    warnings: NotRequired[list[str]]
 
 
 class Stuck(TypedDict):
