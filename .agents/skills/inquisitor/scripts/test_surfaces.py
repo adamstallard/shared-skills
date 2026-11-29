@@ -12,6 +12,7 @@ from typing import Any
 from unittest import mock
 
 import github
+import qtext
 from service import host, state, surfaces
 
 
@@ -83,12 +84,12 @@ class GitHubReads(unittest.TestCase):
 class LinearReads(unittest.TestCase):
     def test_linear_urls_and_mentions(self) -> None:
         # @scenario answer-service: A Linear mention follows the user, not the name
-        # Every user mention node in bodyData is a mention, one inside a code
-        # block included.
+        # Each user mention node gives its user's id, nested nodes included,
+        # in node order; no name is read.
         self.assertEqual(surfaces.linear_url("https://linear.app/o/issue/ENG-12/fix-retries#comment-0a1b2c3d"),
                          "https://linear.app/o/issue/ENG-12#comment-0a1b2c3d")
         data = {"type": "doc", "content": [{"type": "suggestion_userMentions", "attrs": {"id": "u-maya"}},
-                                           {"type": "codeBlock", "content": [
+                                           {"type": "paragraph", "content": [
                                                {"type": "suggestion_userMentions", "attrs": {"id": "u-bob"}}]}]}
         self.assertEqual(surfaces.linear_mentions(data), ["u-maya", "u-bob"])
 
@@ -107,17 +108,55 @@ class LinearReads(unittest.TestCase):
 
     def test_a_linear_mention_inside_a_blockquote_does_not_count(self) -> None:
         # @scenario answer-service: A Linear mention inside a blockquote does not count
-        # Only the blockquote's own subtree is skipped: a mention after it,
-        # or in a code block, still counts. No measurement or doc shows
-        # whether Linear can put a mention node in a code block, and a
-        # missed mention lets a deferred question through, so the spec
-        # excludes only blockquotes.
+        # Only the blockquote's own subtree is skipped: a mention node after
+        # it, or under any other node, still counts.
         data = {"type": "doc", "content": [
             {"type": "blockquote", "content": [{"type": "paragraph", "content": [
                 {"type": "suggestion_userMentions", "attrs": {"id": "u-maya"}}]}]},
             {"type": "paragraph", "content": [{"type": "suggestion_userMentions", "attrs": {"id": "u-bob"}}]},
             {"type": "codeBlock", "content": [{"type": "suggestion_userMentions", "attrs": {"id": "u-cy"}}]}]}
         self.assertEqual(surfaces.linear_mentions(json.dumps(data)), ["u-bob", "u-cy"])
+
+    # Comments posted through Linear's API on 2026-11-29 (task 0.47 in the
+    # inquisitor change's tasks.md), keyed `<case>-at` where the mention was
+    # written as `@<displayName>` and `<case>-url` where it was the user's
+    # profile URL. Each holds `sent`, the markdown posted, and `bodyData`,
+    # what Linear stored.
+    MEASURED: dict[str, dict[str, str]] = json.loads(
+        (Path(__file__).parent / "fixtures" / "service" / "linear-mentions.json").read_text())
+    USER = "ce78bb10-1c74-4878-87cb-b992ad7d4199"
+
+    def test_a_measured_linear_mention_is_its_user_id(self) -> None:
+        # @scenario answer-service: A Linear mention follows the user, not the name
+        for form in ("at", "url"):
+            with self.subTest(form=form):
+                self.assertEqual(surfaces.linear_mentions(self.MEASURED[f"plain-{form}"]["bodyData"]), [self.USER])
+
+    def test_a_measured_linear_quote_holds_its_mention_in_a_blockquote(self) -> None:
+        # @scenario answer-service: A Linear mention inside a blockquote does not count
+        for form in ("at", "url"):
+            with self.subTest(form=form):
+                self.assertEqual(surfaces.linear_mentions(self.MEASURED[f"quote-{form}"]["bodyData"]), [])
+
+    def test_a_name_in_linear_code_is_no_mention(self) -> None:
+        # @scenario answer-service: A Linear mention follows the user, not the name
+        # Linear makes no mention node in a fenced code block or a code
+        # span, so the name written there names no one.
+        for case in ("code_block", "code_span"):
+            for form in ("at", "url"):
+                with self.subTest(case=case, form=form):
+                    self.assertEqual(surfaces.linear_mentions(self.MEASURED[f"{case}-{form}"]["bodyData"]), [])
+
+    def test_a_mention_after_a_quote_line_counts_for_the_hook_alone(self) -> None:
+        # @scenario answer-service: On Linear a mention right after a quote line counts for the post hook alone
+        # The post hook (qtext.mentions) skips only lines that start with
+        # `>`, while Linear carries the next unquoted line into the
+        # blockquote. The spec accepts this difference; the test pins it.
+        for form in ("at", "url"):
+            with self.subTest(form=form):
+                case = self.MEASURED[f"lazy-{form}"]
+                self.assertEqual(surfaces.linear_mentions(case["bodyData"]), [])
+        self.assertEqual([m.name for m in qtext.mentions(self.MEASURED["lazy-at"]["sent"])], ["aura-agent-adam"])
 
 
 if __name__ == "__main__":
