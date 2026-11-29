@@ -133,8 +133,9 @@ remove the question from design.md.
       *The workflow recomputes the order on GitHub events and once a day*
       names, one concurrency group, `pull_request_target` reading pull
       requests as data, the sequencer script fetched from the shared-skills commit `setup-ci`
-      writes into the template, and OpenSpec's CLI installed at a pinned
-      version, 1.16.1 or later
+      writes into the template, and OpenSpec's CLI installed with
+      `npm ci` from a lockfile the skill holds beside the script, which
+      pins a CLI version of 1.16.1 or later
 - [ ] 5.2 The three model-step choices: none; `ANTHROPIC_API_KEY` through
       `publish --model api`, one API call with no tools, made in every
       run that can publish an order while a pair is unchecked, whose
