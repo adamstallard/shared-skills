@@ -668,9 +668,13 @@ removes an App.
 
 ### Requirement: setup-ci takes no App from a relay identity
 
-`setup-ci` SHALL take no App from a relay identity, and mint no token for
-one. It SHALL print each relay identity it leaves out by its identity name,
-such as `relay`, with the reason github-app gives for it.
+`setup-ci` SHALL take no App from a relay identity, learning whether
+each identity is one from the `relay` field of github-app's `check`
+output, which github-app's *check reports whether
+the identity is a relay identity, and why* defines, minting no token to
+learn it and none for a relay identity. It SHALL print each relay
+identity it leaves out by its name, such as `relay`, with that field's
+`reason`.
 The slugs from `--trust-app` and from the default branch's list still go
 into `trusted-apps`.
 
@@ -683,7 +687,7 @@ into `trusted-apps`.
   repository; and `setup-ci` runs
 - **THEN** the workflow it writes lists `octo-agent`, and not `relay-app`,
   in `trusted-apps`; `setup-ci` mints no token for `relay`, and prints
-  that it left `relay` out as a relay identity
+  that it left `relay` out as a relay identity, with the reason `named`
 
 #### Scenario: A malformed relay setting leaves out every identity
 
@@ -694,8 +698,8 @@ into `trusted-apps`.
   runs
 - **THEN** the workflow it writes lists only `octo-igor` in
   `trusted-apps`, `setup-ci` mints no token, and it prints that it left
-  `agent` out as a relay identity, with github-app's reason, which names
-  `a/b`
+  `agent` out as a relay identity, with the reason `invalid-name`, under
+  which github-app counts every identity as a relay identity
 
 ### Requirement: Other callers follow the fallbacks the workflow wrote
 
@@ -1142,9 +1146,10 @@ could use a model step.
 
 Where the last order with the out-of-date line would itself pass 65,536
 characters, the script SHALL delete the last row of the record's `code
-edges:` list, add its pair to `unchecked:` as an `X,Y` row, and measure
-the body again, repeating until it fits, so that a later run checks each
-dropped pair again. The rest of the last order SHALL stay as published,
+edges:` list and any other row joining the same two changes, add that
+pair to
+`unchecked:` as an `X,Y` row, and measure
+the body again, repeating until it fits. The rest of the last order SHALL stay as published,
 under the out-of-date line, with no item body edited, no model called
 and the label `sequencer: check code` removed.
 
@@ -1183,7 +1188,8 @@ checked any. When the model step checked only some pairs, the order's
 issue SHALL say `Build
 dependencies between these pairs of changes' code were not checked:`,
 followed by one line per unchecked pair naming each change's pull
-request and name. It SHALL never present an unchecked pair as checked.
+request and name. It SHALL never present an unchecked pair as checked,
+but in a last order kept under the out-of-date line.
 
 #### Scenario: A partly checked order names the unchecked pairs
 
@@ -1820,10 +1826,9 @@ Where the repository chose its API key, each run that can publish an
 order SHALL make the model step's one call over the pairs of changes
 still unchecked, but for those waiting after a failed call (next
 requirement), whatever event started it, because a cancelled run may
-have skipped them: GitHub cancels a run waiting in the workflow's
-concurrency group when a newer run joins it. A run can publish no order
-when its order's issue is full, as defined below, or it cannot edit that
-issue.
+have skipped them. A run cannot publish an order when its order's issue is
+full, as *A full order's issue keeps the last order, marked out of date*
+says, or when it cannot edit that issue.
 
 #### Scenario: A comment's run checks the pair a cancelled push run left
 
@@ -1898,7 +1903,8 @@ type and message of the API's error when the call itself failed.
 
 Where the repository chose an Igor, `publish`, as the workflow runs it,
 SHALL keep the order's issue labelled `sequencer: check code` exactly while
-the order it publishes leaves unchecked a pair of changes.
+the order it publishes leaves unchecked a pair of changes, except on a
+full order's issue, where the label is removed.
 
 #### Scenario: An unchecked order is labelled for an Igor
 

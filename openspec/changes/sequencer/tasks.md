@@ -149,8 +149,10 @@ remove the question from design.md.
       writer opened it; else a new one. It fills the template's
       `trusted-apps` setting from three sources: the github-app identities whose tokens can read the
       repository, each `--trust-app`, and the list in the default
-      branch's workflow. It leaves out and names each relay identity,
-      minting no token for it, as *setup-ci takes no App from a relay
+      branch's workflow. It takes no App from a relay identity, and
+      names each, learning which identities are relay identities from
+      github-app's `check` output and minting no token to learn that or
+      for a relay identity, as *setup-ci takes no App from a relay
       identity* says
 - [ ] 5.4 Run the workflow in this repository
 
