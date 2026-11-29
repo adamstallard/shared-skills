@@ -58,13 +58,12 @@ each refusal and in `check`'s warnings.
 
 ### Requirement: An identity holding a client ID is a relay identity when its App is the relay's
 
-While a GitHub relay is named, on each command run for an identity
-whose App ID is not all digits, a client ID, github-app SHALL learn the
-numeric App ID behind it from `GET /app`, called with a JWT the identity
-signs. It SHALL treat the identity as a relay identity when that App ID
-is the relay's. When the call fails, it SHALL treat the identity as a
-relay identity too, saying why in each refusal and in `check`'s
-warnings.
+While a GitHub relay is named, and an identity's App ID is a client ID,
+not all digits, github-app SHALL take the numeric App ID behind it from
+the result stored for that client ID, or with none stored, from `GET
+/app`, called with a JWT the identity signs. It SHALL treat the identity
+as a relay identity when that App ID is the relay's, and when that call
+fails, saying why in each refusal and in `check`'s warnings.
 
 #### Scenario: A client ID of the relay's App makes the identity a relay identity
 
@@ -89,25 +88,51 @@ warnings.
   learn which App `worker`'s client ID belongs to, and why
 - **AND** `check`'s warnings for `worker` say the same
 
+### Requirement: A client ID's App ID is stored after its first lookup
+
+After `GET /app` answers for an identity holding a client ID, github-app
+SHALL store the App ID it returns, keyed by that client ID, in
+`<identity>.json` in github-app's config folder, creating the file if
+needed and leaving any `appId` there unchanged, since a client ID's App
+never changes. Later commands for that identity SHALL use the stored App
+ID, making no request, while the identity holds that client ID. A failed
+lookup, or a file that can't be written, SHALL store nothing.
+
+#### Scenario: A later command uses the stored App ID
+
+- **WHEN** `token` runs for `worker`, whose credentials come from the
+  environment with the client ID `Iv23liAbCdEf` in `GITHUB_APP_ID`,
+  `GET /app` answers with the App ID `456`, and `token` then runs for
+  `worker` again
+- **THEN** the second run makes no `GET /app` request, and judges
+  whether `worker` is a relay identity by the stored `456`
+
+#### Scenario: A failed lookup stores nothing
+
+- **WHEN** `token` runs for `worker` as above, `GET /app` fails, and
+  `token` then runs for `worker` again
+- **THEN** the second run calls `GET /app` again
+
 ### Requirement: store-credentials and check warn when the relay's App backs another stored identity
 
-While a GitHub relay is named, and the stored credentials of an
-identity other than the relay hold the relay's App ID, `store-credentials`
-and `check`, run for the relay or for such an identity, SHALL put a
-warning in their output's `warnings`. The warning SHALL name every such
-identity and say the relay should have an App of its own, since each
-such identity is a relay identity and loses the commands that hand out
-its token.
+A **sharer** is an identity other than the GitHub relay whose stored
+credentials hold the relay's App ID, and so is a relay identity.
+`store-credentials` and `check`, run for the relay or for a sharer,
+SHALL warn in `warnings`, for each sharer, `<identity> uses the relay's
+App, so it counts as a relay identity and can't run gh, github-app's run
+or git push; use a different App for agent work.`, with the sharer's
+name for `<identity>`.
 
 #### Scenario: Storing the relay's App under another identity warns
 
 - **WHEN** `inquisitor.json` names `maya-relay` as the GitHub relay,
   whose stored App ID is `123`, and `store-credentials` stores `123` for
   `maya-relay-acme`
-- **THEN** its warnings name `maya-relay-acme` and say `maya-relay`
-  should have an App of its own
+- **THEN** its warnings hold `maya-relay-acme uses the relay's App, so it
+  counts as a relay identity and can't run gh, github-app's run or git
+  push; use a different App for agent work.`
 - **AND** `check`, run for `maya-relay` or for `maya-relay-acme`, warns
-  the same
+  the same, and no warning names `maya-relay`
 
 #### Scenario: An identity with its own App gets no such warning
 
@@ -120,13 +145,13 @@ its token.
 
 ### Requirement: A malformed relay setting makes every identity a relay identity
 
-While `inquisitor.json` exists but holds no JSON object, while
+While `inquisitor.json` exists but holds no JSON object,
 `answer_service.github.relay` or a key on the way to it has the wrong
-type, or while that relay is not an identity name (letters, digits,
-`_`, `.` and `-` only), github-app SHALL treat every identity as a relay
-identity under every rule of this spec, since any might be the relay.
-github-app's refusals and `check`'s warnings SHALL say why, and how to
-fix the setting.
+type, or that relay is not an identity name, github-app SHALL treat
+every identity as a relay identity under every rule of this spec,
+because it cannot trust the setting. So every command that refuses a
+relay identity refuses for every identity until the setting is fixed.
+Its refusals and `check`'s warnings SHALL say why, and how to fix it.
 
 #### Scenario: An unreadable configuration refuses token commands for every identity
 
@@ -147,10 +172,54 @@ fix the setting.
 
 - **WHEN** `inquisitor.json` names `a/b` as the GitHub relay, and `token`,
   then `check`, runs for `worker`
-- **THEN** `token` refuses and prints no token, naming `a/b` and saying
-  that the relay must be an identity name, one given to
-  `store-credentials`
+- **THEN** `token` refuses and prints no token, saying the relay name
+  `a/b` is invalid and that the relay must be an identity name, of
+  letters, digits, `_`, `.` and `-` only
 - **AND** `check` runs, and its warnings hold the same explanation
+
+### Requirement: check reports whether the identity is a relay identity, and why
+
+`check`'s output SHALL hold `relay`: `{"isRelay": false, "reason":
+null}` for an identity that is no relay identity, else `{"isRelay":
+true, "reason": <reason>}`. The reason SHALL be the first that applies
+of `named`, `untrusted-setting`, `invalid-name`,
+`relay-app-id-unreadable`, `same-app-id`, `client-id` and
+`lookup-failed`, in that order, each for the case the first scenario
+below gives it. `check` SHALL work `relay` out without minting an
+installation token.
+
+#### Scenario: check names why an identity is a relay identity
+
+- **WHEN** `check` runs for an identity that is a relay identity
+- **THEN** `relay.reason` is:
+  - `named` when `inquisitor.json` names the identity as the GitHub
+    relay;
+  - `untrusted-setting` when `inquisitor.json` holds no JSON object, or
+    a key on the way to the relay has the wrong type;
+  - `invalid-name` when the relay setting is not an identity name, such
+    as `a/b`;
+  - `relay-app-id-unreadable` when the relay's stored `appId` cannot be
+    read, which makes every identity a relay identity;
+  - `same-app-id` when the identity's own numeric App ID, stored or from
+    the environment, is the relay's;
+  - `client-id` when the identity's App ID is a client ID whose App ID,
+    stored from an earlier lookup or answered by `GET /app`, is the
+    relay's;
+  - `lookup-failed` when the identity's App ID is a client ID with no
+    stored App ID, and the `GET /app` request errors
+
+#### Scenario: check reports an identity that is no relay identity
+
+- **WHEN** `inquisitor.json` names `maya-relay` as the GitHub relay,
+  and `check` runs for `worker`, which stores its own App's ID
+- **THEN** `relay` is `{"isRelay": false, "reason": null}`
+
+#### Scenario: check reports relay without minting a token
+
+- **WHEN** `check` runs for `maya-relay`, the named relay, and GitHub
+  refuses to mint an installation token for it
+- **THEN** `check`'s output still holds `relay` as `{"isRelay": true,
+  "reason": "named"}`
 
 ### Requirement: No github-app command hands a relay identity's token to a program
 
