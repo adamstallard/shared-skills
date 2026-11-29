@@ -269,7 +269,7 @@ class State(unittest.TestCase):
 
     def test_the_askers_reply_goes_with_the_clarifying_question_in_its_own_thread(self) -> None:
         # @scenario answer-service: A clarifying question waits for the asker's reply
-        # @scenario answer-service: A reply to a relay post is read per surface
+        # @scenario answer-service: Replies to the relay on each surface are questions
         lin = "https://linear.app/o/issue/ENG-1"
         a = msg("a1", "lin-maya", "@adam ship soon?", "2026-10-20T08:00:00Z", surface="linear", mentions=["lin-adam"])
         b = msg("b1", "lin-maya", "@adam which region?", "2026-10-20T08:01:00Z", surface="linear", mentions=["lin-adam"])

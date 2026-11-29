@@ -363,7 +363,7 @@ class Judging(unittest.TestCase):
 
 class CategoryReplies(unittest.TestCase):
     def test_a_category_questions_replies_keep_no_text(self) -> None:
-        # @scenario answer-service: A question with a category leaves no readable record on disk
+        # @scenario answer-service: A discussed question holding a secret leaves nothing readable
         from service import judge
         w = World(self, GH_ONLY)
         w.lock()

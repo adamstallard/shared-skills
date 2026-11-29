@@ -151,8 +151,8 @@ class Picker(Base):
         self.assertEqual(self.ask(("Should retries back off quickly?", self.OPTIONS))[0], 2)
         self.assertEqual(self.ask((self.Q, ["Yes", "Never"]))[0], 2)
 
-    # The filters stopped it: its latest verdict is not ask.
-    # @scenario inquisitor: A question the filters stopped is blocked
+    # The question's latest verdict is not ask.
+    # @scenario inquisitor: A picker question whose latest verdict is not ask is blocked
     def test_stopped(self) -> None:
         digest = picker_hash(self.Q, self.OPTIONS)
         for verdict in ("answered", "deferred", "decided", "not asked"):
@@ -181,9 +181,9 @@ class Picker(Base):
         with mock.patch("hooks.read_records", side_effect=RuntimeError("boom")):
             self.assertEqual(self.ask((self.Q, self.OPTIONS))[0], 0)
 
-    # A question with a category is recorded by its hash, verdict, time and
-    # category only.
-    # @scenario inquisitor: The hook lets through a question recorded by hash only
+    # A question with a category passes when its record, which holds only
+    # the hash, verdict, time and category, holds an ask.
+    # @scenario inquisitor: The picker hook passes a question with a category whose record holds an ask
     def test_hash_only(self) -> None:
         self.record(picker_hash(self.Q, self.OPTIONS), "ask", category="personal")
         self.assertEqual(self.ask((self.Q, self.OPTIONS))[0], 0)
@@ -222,8 +222,8 @@ class Post(Base):
         self.assertEqual(self.post("We could retry. Should retries back off?\n",
                                    "gh pr create --title Retries --body-file body.md")[0], 0)
 
-    # The filters stopped it: its latest verdict is answered or decided.
-    # @scenario inquisitor: A post with a question the filters stopped is blocked
+    # The question's latest verdict is answered or decided.
+    # @scenario inquisitor: A post question whose latest verdict is answered or decided is blocked
     def test_stopped(self) -> None:
         digest = post_hash("Should retries back off?")
         for verdict, field in (("answered", "citation: lore#1"), ("decided", "where: the report")):
@@ -258,8 +258,9 @@ class Post(Base):
         self.assertEqual(self.post("No question.\n", "gh pr create --title 'User says: retries' "
                                    "--body-file body.md")[0], 0)
 
-    # Asked in running text, outside any deferral label.
-    # @scenario inquisitor: A deferred question asked outside an open-questions section is blocked
+    # The deferred question is asked in running text, under no deferral
+    # label such as "Not in this change:".
+    # @scenario inquisitor: A deferred question outside a deferral label's list is blocked
     def test_deferred_in_running_text(self) -> None:
         self.record(post_hash("Should retries back off?"), "deferred")
         for command in ("gh issue comment 7 --body-file body.md",
@@ -280,7 +281,7 @@ class Post(Base):
         body = f"Not in this change:\n\n- Should retries back off?\n  {UNTAGGED_LINE}\n"
         self.assertEqual(self.post(body)[0], 0)
 
-    # @scenario inquisitor: A deferred question that tags a person is blocked
+    # @scenario inquisitor: A deferred question that tags a person, team or role is blocked
     def test_deferred_mention_in_underscore_emphasis(self) -> None:
         self.record(post_hash("Should retries back off?\n_cc @alice_"), "deferred")
         self.assertEqual(self.post("Not in this change:\n\n- Should retries back off?\n"
@@ -301,17 +302,17 @@ class Post(Base):
             return self.call(hooks.run_post, self.bash(command))[0]
         return self.post(body, command)[0]
 
-    # @scenario inquisitor: A deferred question that tags a person is blocked
+    # @scenario inquisitor: A deferred question that tags a person, team or role is blocked
     def test_deferred_mention_beside_backticks_that_open_no_span(self) -> None:
         self.assertEqual(self.deferred_item("Is \\` the separator @alice wants, or `|`?"), 2)
         self.assertEqual(self.deferred_item("Is ``` the fence @alice wants, or `~~~`?"), 2)
 
-    # @scenario inquisitor: A deferred question that tags a person is blocked
+    # @scenario inquisitor: A deferred question that tags a person, team or role is blocked
     def test_deferred_mention_after_a_span_over_two_lines(self) -> None:
         self.assertEqual(self.deferred_item(
             "Should we rename `retry\n  policy` for @alice or keep `old`?"), 2)
 
-    # @scenario inquisitor: A deferred question that tags a person is blocked
+    # @scenario inquisitor: A deferred question that tags a person, team or role is blocked
     def test_deferred_mention_after_a_fence_or_quote_in_the_item(self) -> None:
         for item in ("Should we X?\n  ```\n  code\n  ```\n  @bob what do you think",
                      "Should we X?\n  > quoted\n\n  @bob what do you think",
@@ -321,27 +322,28 @@ class Post(Base):
                 self.assertEqual(self.deferred_item(item), 2)
 
     # A Discord role's mention notifies its members, as a team's does.
-    # @scenario inquisitor: A deferred question that tags a person is blocked
+    # @scenario inquisitor: A deferred question that tags a person, team or role is blocked
     def test_deferred_discord_role_mention(self) -> None:
         command = "python3 /abs/discord_bot.py post --channel 1 --message-file m.md"
         self.assertEqual(self.deferred_item("Should we X? <@&789>", command), 2)
 
-    # Discord shows HTML comments and indented text as written.
-    # @scenario inquisitor: A deferred question that tags a person is blocked
+    # Discord shows HTML comments and indented text as written, so a mention
+    # there pings.
+    # @scenario inquisitor: A deferred question that tags a person, team or role is blocked
     def test_deferred_discord_mention_in_a_comment_line(self) -> None:
         command = "python3 /abs/discord_bot.py post --channel 1 --message-file m.md"
         self.assertEqual(self.deferred_item("Should we X?\n  <!-- <@123> -->", command), 2)
 
-    # @scenario inquisitor: A deferred question that tags a person is blocked
+    # @scenario inquisitor: A deferred question that tags a person, team or role is blocked
     def test_deferred_tag_or_mention_further_into_the_item(self) -> None:
         for item in ("Should we X?\n  ```\n  code\n  ```\n  @alice",
                      "Should we X?\n\n  ### Notes\n\n  Ask @alice."):
             with self.subTest(item=item):
                 self.assertEqual(self.deferred_item(item), 2)
 
-    # A body through an MCP tool keeps its line endings, a lone carriage
-    # return included.
-    # @scenario inquisitor: A deferred question that tags a person is blocked
+    # An MCP tool's body reaches the hook with its line endings, and a lone
+    # carriage return ends a line, so the mention after it is in the item.
+    # @scenario inquisitor: A deferred question that tags a person, team or role is blocked
     def test_deferred_mention_in_a_body_with_carriage_returns(self) -> None:
         body = ("Not in this change:\n\n- Should we X?\r  ask @alice now\n"
                 "  Related: https://github.com/o/r/pull/3\n")
@@ -350,7 +352,7 @@ class Post(Base):
         self.assertEqual(self.tool("mcp__github__add_issue_comment", owner="o", repo="r",
                                    issue_number=7, body=body)[0], 2)
 
-    # @scenario inquisitor: A deferred question that tags a person is blocked
+    # @scenario inquisitor: A deferred question that tags a person, team or role is blocked
     def test_deferred_discord_mention_in_either_form(self) -> None:
         command = "python3 /abs/discord_bot.py post --channel 1 --message-file m.md"
         for mention in ("<@123456789>", "<@!123456789>"):
@@ -359,13 +361,14 @@ class Post(Base):
                                                     command), 2)
 
     # Naming a team tags its members.
-    # @scenario inquisitor: A deferred question that tags a person is blocked
+    # @scenario inquisitor: A deferred question that tags a person, team or role is blocked
     def test_deferred_naming_a_team(self) -> None:
         self.assertEqual(self.deferred_item("Should @o/devs own the retry policy?"), 2)
 
     # Discord pings on quote lines, and ends a code block at the first ```
-    # after its opening one, even mid-line.
-    # @scenario inquisitor: A deferred question that tags a person is blocked
+    # after its opening one, even mid-line. GitHub hides both mentions, so
+    # the same items pass through gh.
+    # @scenario inquisitor: A deferred question that tags a person, team or role is blocked
     def test_deferred_discord_mention_in_a_quote_or_broken_fence(self) -> None:
         command = "python3 /abs/discord_bot.py post --channel 1 --message-file m.md"
         for item in ("Should we X?\n  > <@1> decides",
@@ -375,9 +378,9 @@ class Post(Base):
                 self.assertEqual(self.deferred_item(item, command), 2)
                 self.assertEqual(self.deferred_item(item), 0)
 
-    # The mention reading leans toward finding: a mention in a code span, a
-    # link or an inline HTML comment counts.
-    # @scenario inquisitor: A deferred question that tags a person is blocked
+    # The hook counts a mention when in doubt: one in a code span, a link or
+    # an inline HTML comment counts.
+    # @scenario inquisitor: A deferred question that tags a person, team or role is blocked
     def test_deferred_mention_in_code_span_link_or_comment(self) -> None:
         for item in ("Should retries back off? <!-- @alice -->",
                      "Should `@alice` decide whether retries back off?",
@@ -395,11 +398,11 @@ class Post(Base):
 
     # A paragraph indented under the item, after a blank line, is the item's
     # text, not an indented code block, so its mention counts.
-    # @scenario inquisitor: A deferred question that tags a person is blocked
+    # @scenario inquisitor: A deferred question that tags a person, team or role is blocked
     def test_deferred_mention_in_a_later_paragraph(self) -> None:
         self.assertEqual(self.deferred_item("Should retries back off?\n\n    Ask @alice."), 2)
 
-    # @scenario inquisitor: A deferred question that tags a person is blocked
+    # @scenario inquisitor: A deferred question that tags a person, team or role is blocked
     def test_deferred_mentioning_a_person_in_its_text(self) -> None:
         question = "Should @alice decide whether retries back off?"
         self.record(post_hash(question), "deferred")
@@ -407,7 +410,7 @@ class Post(Base):
         self.assertEqual(code, 2)
         self.assertIn("needs an ask verdict", err)
 
-    # @scenario inquisitor: A deferred question that tags a person is blocked
+    # @scenario inquisitor: A deferred question that tags a person, team or role is blocked
     def test_deferred_tagged(self) -> None:
         self.record(post_hash("Should retries back off?"), "deferred")
         code, err = self.post("Not in this change:\n\n- Should retries back off?\n  @alice\n")
@@ -672,9 +675,9 @@ class Scripts(Base):
                               env={**os.environ, "XDG_STATE_HOME": str(self.state), **(env or {})},
                               check=False)
 
-    # Spend no record: neither hook writes, deletes or uses up a verdict
-    # record.
-    # @scenario inquisitor: The hooks are on once installed, and spend no record
+    # Both hooks are on by default, and neither writes, deletes or uses up a
+    # verdict record, so one ask passes more than one call.
+    # @scenario inquisitor: The hooks run once installed, and a verdict passes more than one call
     def test_on_and_spend_no_record(self) -> None:
         manifest = json.loads((HERE.parent / "hook.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["default"], "enabled")

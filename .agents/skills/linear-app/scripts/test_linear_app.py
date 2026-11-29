@@ -907,8 +907,10 @@ class RelayIdentities(RelayEnv):
                 self.assertIn("must be a JSON object", warnings)
                 self.assertIn("make it an object, or remove it", warnings)
 
-    def test_a_relay_named_a_b_refuses_token_commands_and_warns_elsewhere(self):
-        # @scenario linear-app: A relay named a/b refuses token commands and warns elsewhere
+    def test_a_relay_named_a_b_refuses_token_commands(self):
+        # @scenario linear-app: A relay named a/b makes every identity a relay identity
+        # linear-app cannot tell which identity a relay named a/b meant, so it
+        # refuses the token commands for every identity.
         self.keychain[("linear-app", "a/b:client-id")] = "cid"
         self.write_inquisitor({"answer_service": {"linear": {"relay": "a/b"}}})
         os.environ["LINEAR_APP_IDENTITY"] = "worker"
@@ -921,11 +923,6 @@ class RelayIdentities(RelayEnv):
                 for part in ("'a/b'", "letters, digits, '_', '.' and '-'", "store-credentials"):
                     self.assertIn(part, text)
         self.assertEqual(self.linear.mints, 0)
-        code, out, _ = self.run_main(["--identity", "worker", "post", "--issue", "ENG-5", "--body-file", self.body])
-        result = json.loads(out)
-        self.assertEqual((code, result["id"]), (0, "c1"), out)
-        self.assertIn("'a/b'", " ".join(result["warnings"]))
-        self.assertEqual(self.linear.mints, 1)  # worker is no relay identity, so it mints from the environment
 
     def test_an_identity_holding_the_relays_client_id_is_a_relay_identity(self):
         # @scenario linear-app: Another identity with the relay's client ID is a relay identity

@@ -183,7 +183,10 @@ def linear_url(url: str) -> str:
 
 
 def linear_mentions(body_data: Any) -> list[str]:
-    """The user ids a Linear comment's `bodyData` mentions, in order."""
+    """The ids of the user mention nodes in a Linear comment's `bodyData`, an
+    object or its JSON string, in order of first mention and each once. A
+    mention inside a code block or quote counts, since the answer-service
+    spec counts every user mention in `bodyData`."""
     out: list[str] = []
 
     def walk(node: Any) -> None:
@@ -194,8 +197,6 @@ def linear_mentions(body_data: Any) -> list[str]:
             if "mention" in kind.lower() and "user" in kind.lower() and isinstance(attrs.get("id"), str):
                 if attrs["id"] not in out:
                     out.append(attrs["id"])
-            if kind == "codeBlock" or kind == "blockquote":
-                return
             for v in n.values():
                 walk(v)
         elif isinstance(node, list):

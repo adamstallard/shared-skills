@@ -340,9 +340,10 @@ class SecondCall(Base):
         self.assertEqual(records[out["questions"][0]["hash"]].get("requires"), "spec-trace")
 
     def test_category_recorded_by_hash_only(self) -> None:
-        # @scenario inquisitor: A question holding a secret is recorded by hash only
+        # @scenario inquisitor: A secret question's verdict record keeps its hash, not its text
         # @scenario inquisitor: A question with a category given in a file is refused
-        # (its AND: verdicts for such a question in a file are refused)
+        # (the second scenario's AND step: verdicts for such a question given
+        # in a file are refused)
         q = picker("Is the key in the vault?", ["Yes", "No"], category="secret")
         _, out = self.first([q], stdin=True)
         ask = [{"question": 1, "verdict": "ask", "field": {"recommended": "Yes", "changes": "No: rotate."}}]
@@ -612,8 +613,9 @@ class OneTextOneRecord(Base):
         self.assertEqual(self.records(), [])
 
     def test_same_text_with_and_without_category_refused(self) -> None:
-        # @scenario inquisitor: A question holding a secret is recorded by hash only
-        # (the same text without its category would leave a full record)
+        # @scenario inquisitor: A secret question's verdict record keeps its hash, not its text
+        # (the plain copy of the text would leave a record holding the
+        # question's text under the secret copy's hash)
         q = picker("Rotate the key?", ["Yes", "No"])
         _, out = self.first([{**q, "category": "secret"}, q], stdin=True)
         ask = {"verdict": "ask", "field": {"recommended": "Yes", "changes": "No: x."}}

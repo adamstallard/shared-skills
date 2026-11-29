@@ -2,6 +2,7 @@
 mentions, and the relay posts' private files, with the host commands
 faked."""
 
+import json
 import os
 import stat
 import tempfile
@@ -77,14 +78,28 @@ class GitHubReads(unittest.TestCase):
 
 class LinearReads(unittest.TestCase):
     def test_linear_urls_and_mentions(self) -> None:
-        # @scenario answer-service: A team mention or a mention in code is no mention
-        # On Linear: a mention inside a code block is no mention.
+        # @scenario answer-service: A Linear mention follows the user, not the name
+        # Every user mention node in bodyData is a mention, one inside a code
+        # block included.
         self.assertEqual(surfaces.linear_url("https://linear.app/o/issue/ENG-12/fix-retries#comment-0a1b2c3d"),
                          "https://linear.app/o/issue/ENG-12#comment-0a1b2c3d")
         data = {"type": "doc", "content": [{"type": "suggestion_userMentions", "attrs": {"id": "u-maya"}},
                                            {"type": "codeBlock", "content": [
                                                {"type": "suggestion_userMentions", "attrs": {"id": "u-bob"}}]}]}
-        self.assertEqual(surfaces.linear_mentions(data), ["u-maya"])
+        self.assertEqual(surfaces.linear_mentions(data), ["u-maya", "u-bob"])
+
+    def test_linear_mentions_are_user_mention_nodes_once_each(self) -> None:
+        # @scenario answer-service: A Linear mention follows the user, not the name
+        # Linear's API gives bodyData as a JSON string; only a user mention
+        # node with a string id counts, each user once.
+        data = {"type": "doc", "content": [
+            {"type": "suggestion_userMentions", "attrs": {"id": "u-maya"}},
+            {"type": "suggestion_issueMentions", "attrs": {"id": "i-12"}},
+            {"type": "image", "attrs": {"id": "img-1"}},
+            {"type": "suggestion_userMentions", "attrs": {"id": 7}},
+            {"type": "suggestion_userMentions"},
+            {"type": "suggestion_userMentions", "attrs": {"id": "u-maya"}}]}
+        self.assertEqual(surfaces.linear_mentions(json.dumps(data)), ["u-maya"])
 
 
 if __name__ == "__main__":
