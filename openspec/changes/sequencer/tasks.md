@@ -62,8 +62,9 @@ remove the question from design.md.
       an edges file as *publish takes an edges file only when each
       change names the repository publish runs in* says; and the size
       check, as *A full order's issue keeps the last order, marked out
-      of date* and *A full order's issue with no room for the
-      out-of-date line is left as it is* say
+      of date*, *A full order's issue drops code edges until the
+      last order fits* and *A full order's issue with no code edge
+      left to drop is left as it is* say
 - [ ] 2.7 The statements of what the order did not check, as *The order
       says plainly what it did not check* and *The order names the
       changes whose code no model step checks* say
