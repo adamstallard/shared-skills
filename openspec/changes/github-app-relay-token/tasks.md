@@ -48,6 +48,10 @@
       another stored identity*)
 - [x] 1.8 `check`'s `relay` field (github-app spec: *check reports
       whether the identity is a relay identity, and why*)
+- [ ] 1.9 github-app reads `inquisitor.json` from
+      `${XDG_CONFIG_HOME:-$HOME/.config}/shared-skills/` (github-app
+      spec: *github-app finds inquisitor.json by the rule that finds its
+      own config*)
 
 ## 2. Inquisitor
 

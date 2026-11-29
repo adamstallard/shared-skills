@@ -9,10 +9,10 @@ away from every program that could print it.
 ### Requirement: Every identity of the answer service's GitHub relay App is a relay identity
 
 github-app SHALL treat as a relay identity the identity that
-`answer_service.github.relay` names in
-`~/.config/shared-skills/inquisitor.json`, and every other identity with
-the same App ID (answer-service spec: *The person runs the service, and a
-relay identity posts for them*). Where the relay and its App ID can be
+`answer_service.github.relay` names in `inquisitor.json`, and every
+other identity with the same App ID, since each posts as the relay's bot
+(answer-service spec: *The person runs the service, and a relay identity
+posts for them*). Where the relay and its App ID can be
 read, *relay identity* means exactly those identities; the requirements
 below say when it widens.
 
@@ -36,6 +36,24 @@ below say when it widens.
 - **WHEN** `inquisitor.json` is missing, or holds no
   `answer_service.github.relay`
 - **THEN** github-app treats no identity as a relay identity
+
+### Requirement: github-app finds inquisitor.json by the rule that finds its own config
+
+github-app SHALL read `inquisitor.json` from
+`${XDG_CONFIG_HOME:-$HOME/.config}/shared-skills/`, by the same rule
+that finds its own config folder under
+`${XDG_CONFIG_HOME:-$HOME/.config}`, so that a changed `HOME` cannot
+hide the relay setting while the relay's credentials stay readable,
+which would let github-app hand out the relay's token.
+
+#### Scenario: A changed HOME does not hide the relay setting
+
+- **WHEN** an agent runs `token` as `maya-relay` with `HOME` set to an
+  empty folder, and `XDG_CONFIG_HOME` set to a folder holding
+  `github-app/maya-relay.json` and a `shared-skills/inquisitor.json` that
+  names `maya-relay` as the GitHub relay
+- **THEN** github-app treats `maya-relay` as a relay identity, and `token`
+  refuses, printing no token
 
 ### Requirement: The relay's App ID comes only from its stored credentials
 
