@@ -22,24 +22,26 @@
       github-app skill's api command as gh api*)
 - [ ] 1.5 Every command, `api` included, refuses an abbreviated option
       (github-app spec: *github-app refuses an abbreviated option*)
-- [ ] 1.6 A relay identity's token cached in the keychain, or minted
-      for each command on a host with no keychain tool (github-app spec:
+- [x] 1.6 A relay identity's token cached in the keychain; on a host
+      with no keychain tool, or a failing one, minted for each command
+      (github-app spec:
       *A relay identity's token is cached only in the keychain*; *A host
       with no keychain tool mints a relay identity's token for each
       command*; *A failing keychain tool falls back to minting a relay
-      identity's token for each command*). Measured 2026-11-28: macOS `security
-      find-generic-password` exits 44 for a missing entry; in Debian
-      bookworm with libsecret-tools 0.20.5, `secret-tool lookup` exits 1
-      with nothing on standard error for a missing entry under a running
-      gnome-keyring, and with no secret service running exits 1, printing
-      `Cannot autolaunch D-Bus without X11 $DISPLAY`. On macOS 26.6.2,
-      with a throwaway keychain locked, `security find-generic-password
-      -w` for an entry the keychain held and `security
-      add-generic-password -U` each showed macOS's unlock prompt and were
-      still waiting when killed at 20 seconds, and
-      `find-generic-password` for a missing entry exited 44 in 0.01
-      seconds; github-app's 10-second limit on a keychain tool rests on
-      these
+      identity's token for each command*). Measured 2026-11-28:
+      - macOS `security find-generic-password` exits 44 for a missing
+        entry.
+      - In Debian bookworm with libsecret-tools 0.20.5, `secret-tool
+        lookup` exits 1 with nothing on standard error for a missing entry
+        under a running gnome-keyring. With no secret service running it
+        exits 1, printing `Cannot autolaunch D-Bus without X11 $DISPLAY`.
+      - On macOS 26.6.2, with a throwaway keychain locked, `security
+        find-generic-password -w` for an entry the keychain held and
+        `security add-generic-password -U` each showed macOS's unlock
+        prompt and were still waiting when killed at 20 seconds, while
+        `find-generic-password` for a missing entry exited 44 in 0.01
+        seconds. github-app's 10-second limit on a keychain tool sits
+        between those two timings, leaving a slow host ample room.
 - [x] 1.7 `store-credentials` and `check` warn when another stored
       identity holds the relay's App ID (github-app spec:
       *store-credentials and check warn when the relay's App backs

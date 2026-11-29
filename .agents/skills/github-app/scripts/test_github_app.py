@@ -23,6 +23,30 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import github_app as ga  # noqa: E402
 
+# No test reaches the host's keychain by accident: in this process keychain_tool
+# finds no tool unless a test patches in a fake, and any github_app.py process a test
+# starts (a git credential helper, say) finds a `security` and a `secret-tool`
+# on PATH that fail at once. A real keychain prompts or hangs on a dialog.
+REAL_KEYCHAIN_TOOL = ga.keychain_tool
+NO_KEYCHAIN = tempfile.mkdtemp(prefix="no-keychain-")
+for _tool in ("security", "secret-tool"):
+    with open(os.path.join(NO_KEYCHAIN, _tool), "w") as _f:
+        _f.write("#!/bin/sh\necho 'the test suite blocks the real keychain' >&2\nexit 99\n")
+    os.chmod(os.path.join(NO_KEYCHAIN, _tool), 0o755)
+_module_patches = [mock.patch.dict(os.environ, {"PATH": NO_KEYCHAIN + os.pathsep + os.environ.get("PATH", "")}),
+                   mock.patch.object(ga, "keychain_tool", lambda: None)]
+
+
+def setUpModule():
+    for p in _module_patches:
+        p.start()
+
+
+def tearDownModule():
+    for p in reversed(_module_patches):
+        p.stop()
+    shutil.rmtree(NO_KEYCHAIN, ignore_errors=True)
+
 HOUR = 3600
 NOW = 1_700_000_000.0
 
@@ -986,6 +1010,9 @@ class Regressions(Env):
         self.assertEqual(cached["installationId"], "8")
 
 
+REAL_API, REAL_JWT = ga.api, ga.app_jwt
+
+
 class RelayFixture(Env):
     """A machine whose inquisitor.json names `maya-relay`, App 123, as the GitHub
     relay, and whose `worker` stores App 456. GitHub is faked by self.opener:
@@ -1015,7 +1042,9 @@ class RelayFixture(Env):
         self.store_identity("maya-relay", "123")
         self.store_identity("worker", "456")
         self.inquisitor({"answer_service": {"github": {"relay": "maya-relay"}}})
-        real_api, real_jwt = ga.api, ga.app_jwt
+        # A test that calls setUp again, once per subtest, finds ga.api already
+        # patched; wrapping the module's originals keeps fakes from wrapping fakes.
+        real_api, real_jwt = REAL_API, REAL_JWT
         for name, fake in (("api", lambda m, p, t, body=None, opener=None: real_api(m, p, t, body, opener=github)),
                            ("app_jwt", lambda i, k, n, signer=None: real_jwt(i, k, n, fake_signer))):
             patcher = mock.patch.object(ga, name, fake)
@@ -1452,6 +1481,316 @@ class RelayGaps(RelayFixture):
                                  "--key-file", "x")
         self.assertEqual(code, 1)
         self.assertEqual(set(json.loads(out)), {"ok", "error"})
+
+
+class FakeKeychain:
+    """Stands in for subprocess.run for `security` or `secret-tool`, holding entries
+    by (service, account). `fail` makes every call fail as the tool does with no
+    keychain service; `hang` makes the named subcommand time out at once."""
+
+    def __init__(self, tool):
+        self.tool = tool
+        self.entries = {}
+        self.calls = []
+        self.fail = False
+        self.fail_clear = None  # (exit code, standard error) for a clear that fails
+        self.hang = None
+
+    def __call__(self, cmd, input=None, capture_output=False, text=False, timeout=None):
+        self.calls.append((list(cmd), input, timeout))
+        done = lambda code, out="", err="": types.SimpleNamespace(returncode=code, stdout=out, stderr=err)  # noqa: E731
+        if self.tool == "security":
+            if cmd[1] == "-i":
+                words = input.split()
+                sub, service, account, value = words[0], words[3], words[5], bytes.fromhex(words[7]).decode()
+            else:
+                sub = cmd[1]
+                service, account = cmd[cmd.index("-s") + 1], cmd[cmd.index("-a") + 1]
+            if self.hang and sub == self.hang:
+                raise subprocess.TimeoutExpired(cmd, timeout)
+            if self.fail:
+                return done(51, err="security: SecKeychainSearchCopyNext: User interaction is not allowed.")
+            if sub == "find-generic-password":
+                if "-w" not in cmd:  # without -w, security prints the item's attributes, not its password
+                    return done(0, 'keychain: "x"\nversion: 256\nclass: "genp"\n')
+                found = self.entries.get((service, account))
+                return done(0, found + "\n") if found is not None else done(44, err="could not be found")
+            if sub == "add-generic-password":
+                self.entries[(service, account)] = value
+                return done(0)
+            if sub == "delete-generic-password":
+                return done(0) if self.entries.pop((service, account), None) is not None else done(44)
+        else:
+            sub, service, account = cmd[1], cmd[cmd.index("service") + 1], cmd[cmd.index("account") + 1]
+            if self.hang and sub == self.hang:
+                raise subprocess.TimeoutExpired(cmd, timeout)
+            if self.fail:
+                return done(1, err="Cannot autolaunch D-Bus without X11 $DISPLAY")
+            if sub == "lookup":
+                found = self.entries.get((service, account))
+                return done(0, found) if found is not None else done(1)
+            if sub == "store":
+                self.entries[(service, account)] = input
+                return done(0)
+            if sub == "clear" and self.fail_clear:
+                return done(self.fail_clear[0], err=self.fail_clear[1])
+            if sub == "clear":
+                # libsecret's clear exits 1, silently, when nothing matched.
+                return done(0) if self.entries.pop((service, account), None) is not None else done(1)
+        raise AssertionError(f"unexpected keychain call {cmd}")
+
+
+class KeychainFixture(RelayFixture):
+    def keychain(self, tool):
+        # FakeGitHub dates a token's expiry from its own clock, the fixed NOW;
+        # current_token, given no `now`, checks it against time.time().
+        self.github.now = time.time()
+        fake = FakeKeychain(tool)
+        for target, value in ((ga, "keychain_tool"), (ga.subprocess, "run")):
+            patcher = mock.patch.object(target, value, (lambda: tool) if value == "keychain_tool" else fake)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return fake
+
+    def api_token(self, identity="maya-relay"):
+        """The token a relay command gets, read through the keychain cache. check would
+        not do: it always mints, so it never reads the cache."""
+        err = io.StringIO()
+        with redirect_stderr(err):
+            token, _ = ga.current_token(identity, ga.load_config(identity), opener=self.opener, signer=fake_signer,
+                                        relay=True)
+        return token, err.getvalue()
+
+    def no_state_token(self, identity="maya-relay"):
+        self.assertFalse(os.path.exists(ga.cache_path(identity)))
+
+
+class Keychain(KeychainFixture):
+    # @scenario github-app: A relay identity's token is cached in the keychain
+    def test_a_relay_identitys_token_is_cached_in_the_keychain(self):
+        for tool in ("security", "secret-tool"):
+            with self.subTest(tool=tool):
+                self.setUp()
+                fake = self.keychain(tool)
+                first, err = self.api_token()
+                second, _ = self.api_token()
+                self.assertEqual((first, second, self.github.minted, err), ("ghs_1", "ghs_1", 1, ""))
+                cached = json.loads(fake.entries[("github-app", "maya-relay:token")])
+                self.assertEqual(cached["token"], "ghs_1")
+                self.no_state_token()
+                # A token past half its life is replaced.
+                cached["renewAt"] = 0
+                fake.entries[("github-app", "maya-relay:token")] = json.dumps(cached)
+                self.assertEqual(self.api_token()[0], "ghs_2")
+
+    # @scenario github-app: A relay identity's token is on no command line
+    def test_a_relay_identitys_token_is_on_no_command_line(self):
+        for tool in ("security", "secret-tool"):
+            with self.subTest(tool=tool):
+                self.setUp()
+                fake = self.keychain(tool)
+                self.api_token()
+                self.api_token()
+                self.assertTrue(fake.calls)
+                for cmd, _, timeout in fake.calls:
+                    self.assertFalse(any("ghs_" in word or "ghs_".encode().hex() in word for word in cmd), cmd)
+                    self.assertEqual(timeout, 10)
+
+    # @scenario github-app: A token cached before the identity became a relay identity is deleted
+    # Any command run for the relay identity deletes it; this test runs unwire.
+    def test_a_state_token_from_before_is_deleted(self):
+        self.inquisitor({})
+        self.assertEqual(self.main("--identity", "worker", "token")[0], 0)
+        self.assertTrue(os.path.exists(ga.cache_path("worker")))
+        self.inquisitor({"answer_service": {"github": {"relay": "worker"}}})
+        self.main("--identity", "worker", "unwire", "--project", self.tmp.name)
+        self.no_state_token("worker")
+
+    # @scenario github-app: forget deletes a relay identity's cached token
+    def test_forget_deletes_a_relay_identitys_cached_token(self):
+        for tool in ("security", "secret-tool"):
+            with self.subTest(tool=tool):
+                self.setUp()
+                fake = self.keychain(tool)
+                self.api_token()
+                code, out, _ = self.main("--identity", "maya-relay", "forget")
+                self.assertEqual(code, 0, out)
+                self.assertNotIn(("github-app", "maya-relay:token"), fake.entries)
+                self.assertNotIn("warnings", json.loads(out))
+
+    def test_forget_with_no_cached_token_warns_of_nothing(self):
+        for tool in ("security", "secret-tool"):
+            with self.subTest(tool=tool):
+                self.setUp()
+                self.keychain(tool)
+                code, out, _ = self.main("--identity", "maya-relay", "forget")
+                self.assertEqual(code, 0, out)
+                self.assertNotIn("warnings", json.loads(out))
+
+    # @scenario github-app: A host with no keychain tool mints a relay identity's token for each command
+    def test_a_host_with_no_keychain_tool_mints_for_each_command(self):
+        first, err = self.api_token()
+        second, _ = self.api_token()
+        self.assertEqual((first, second, err), ("ghs_1", "ghs_2", ""))
+        self.no_state_token()
+
+    # @scenario github-app: A failing secret-tool falls back to minting a token for each command
+    def test_a_failing_secret_tool_falls_back(self):
+        fake = self.keychain("secret-tool")
+        fake.fail = True
+        first, err1 = self.api_token()
+        second, err2 = self.api_token()
+        self.assertEqual((first, second), ("ghs_1", "ghs_2"))
+        for err in (err1, err2):
+            self.assertIn("warning: 'secret-tool' failed", err)
+        self.no_state_token()
+        # A failed read stores nothing.
+        self.assertFalse([c for c in fake.calls if c[0][1] == "store"])
+
+    # @scenario github-app: A keychain tool waiting on a locked keychain falls back after 10 seconds
+    def test_a_keychain_tool_waiting_on_a_locked_keychain_falls_back(self):
+        fake = self.keychain("security")
+        fake.hang = "find-generic-password"
+        token, err = self.api_token()
+        self.assertEqual(token, "ghs_1")
+        self.assertIn("'security' was still running after 10 seconds", err)
+        self.assertEqual(fake.calls[0][2], 10)
+        fake.hang = "add-generic-password"
+        token, err = self.api_token()
+        self.assertEqual(token, "ghs_2")
+        self.assertIn("'security' was still running after 10 seconds", err)
+        self.assertEqual(fake.entries, {})
+        self.no_state_token()
+
+    def test_the_time_limit_kills_a_real_hanging_tool(self):
+        hang = os.path.join(self.tmp.name, "security")
+        with open(hang, "w") as f:
+            f.write("#!/bin/sh\nsleep 30\n")
+        os.chmod(hang, 0o755)
+        with mock.patch.object(ga, "KEYCHAIN_LIMIT", 0.5):
+            start = time.time()
+            with self.assertRaisesRegex(ga.KeychainFailed, "still running after"):
+                ga.run_keychain([hang, "find-generic-password"])
+        self.assertLess(time.time() - start, 5)
+
+    # @scenario github-app: A missing cached token is no failure
+    def test_a_missing_cached_token_is_no_failure(self):
+        for tool in ("security", "secret-tool"):
+            with self.subTest(tool=tool):
+                self.setUp()
+                fake = self.keychain(tool)
+                token, err = self.api_token()
+                self.assertEqual((token, err), ("ghs_1", ""))
+                self.assertIn(("github-app", "maya-relay:token"), fake.entries)
+        # secret-tool exiting 1 with an error message is a failure.
+        self.setUp()
+        fake = self.keychain("secret-tool")
+        real = fake.__call__
+
+        def erring(cmd, **kw):
+            if cmd[1] == "lookup":
+                return types.SimpleNamespace(returncode=1, stdout="", stderr="secret-tool: Cannot create an item")
+            return real(cmd, **kw)
+
+        with mock.patch.object(ga.subprocess, "run", erring):
+            token, err = self.api_token()
+        self.assertEqual(token, "ghs_1")
+        self.assertIn("warning: 'secret-tool' failed", err)
+        self.assertEqual(fake.entries, {})
+
+    def test_check_for_a_relay_identity_caches_its_token_in_the_keychain(self):
+        fake = self.keychain("security")
+        code, out, _ = self.main("--identity", "maya-relay", "check")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("ghs_", out)
+        self.assertIn(("github-app", "maya-relay:token"), fake.entries)
+        self.no_state_token()
+
+
+class KeychainGaps(KeychainFixture):
+    """Behaviour that mutation testing found no test checked."""
+
+    def test_the_suite_never_reaches_the_hosts_keychain_tools(self):
+        self.assertIsNone(ga.keychain_tool())
+        for tool in ("security", "secret-tool"):
+            self.assertEqual(shutil.which(tool), os.path.join(NO_KEYCHAIN, tool))
+
+    def test_keychain_tool_prefers_security_then_secret_tool_then_none(self):
+        with mock.patch.object(ga.shutil, "which", lambda t: "/usr/bin/" + t):
+            self.assertEqual(REAL_KEYCHAIN_TOOL(), "security")
+        with mock.patch.object(ga.shutil, "which", lambda t: "/usr/bin/" + t if t == "secret-tool" else None):
+            self.assertEqual(REAL_KEYCHAIN_TOOL(), "secret-tool")
+        with mock.patch.object(ga.shutil, "which", lambda t: None):
+            self.assertIsNone(REAL_KEYCHAIN_TOOL())
+
+    def test_forget_warns_when_the_keychain_cannot_delete(self):
+        # Only exit 1 with nothing on standard error means nothing matched.
+        for failure in ((1, "secret-tool: Cannot remove the item: the collection is locked"), (2, "")):
+            with self.subTest(failure=failure):
+                self.setUp()
+                fake = self.keychain("secret-tool")
+                self.api_token()
+                fake.fail_clear = failure
+                code, out, _ = self.main("--identity", "maya-relay", "forget")
+                self.assertEqual(code, 0)
+                self.assertIn("could not delete the token cached in the keychain",
+                              " ".join(json.loads(out)["warnings"]))
+
+    def test_a_cached_installation_is_reused_only_with_the_same_credentials(self):
+        self.keychain("security")
+        self.api_token()
+        lookups = lambda: len([c for c in self.github.calls if c[1].startswith("/app/installations?")])  # noqa: E731
+        self.assertEqual(lookups(), 1)
+        ga.current_token("maya-relay", ga.load_config("maya-relay"), signer=fake_signer, relay=True, fresh=True)
+        self.assertEqual(lookups(), 1)
+        ga.write_config("maya-relay", {"appId": "123", "owner": "ACME-other"})
+        self.github.installations.append({"id": 8, "account": {"login": "acme-other"}})
+        _, cached = ga.current_token("maya-relay", ga.load_config("maya-relay"), signer=fake_signer, relay=True)
+        self.assertEqual((lookups(), cached["installationId"]), (2, "8"))
+
+    def test_a_mint_refused_for_a_remembered_installation_is_not_retried(self):
+        self.keychain("security")
+        self.api_token()
+        real = self.opener
+
+        def refusing(req, timeout=None):
+            if req.full_url.endswith("/access_tokens"):
+                self.posts += 1
+                raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, io.BytesIO(b'{"message": "no"}'))
+            return real(req, timeout)
+
+        self.posts = 0
+        with mock.patch.object(ga, "api", lambda m, p, t, body=None, opener=None:
+                               REAL_API(m, p, t, body, opener=refusing)):
+            with self.assertRaisesRegex(ga.Failure, "403"):
+                ga.current_token("maya-relay", ga.load_config("maya-relay"), signer=fake_signer, relay=True, fresh=True)
+        lookups = [c for c in self.github.calls if c[1].startswith("/app/installations?")]
+        self.assertEqual((self.posts, len(lookups)), (1, 1))
+
+    def test_a_half_written_state_token_is_deleted_too(self):
+        path = ga.cache_path("maya-relay")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path + ".tmp", "w") as f:
+            f.write('{"token": "ghs_old"}')
+        self.main("--identity", "maya-relay", "unwire", "--project", self.tmp.name)
+        self.assertFalse(os.path.exists(path + ".tmp"))
+
+    def test_a_keychain_entry_that_is_no_json_object_is_replaced(self):
+        for raw in ("[]", "5", "null", "{trunc"):
+            with self.subTest(raw=raw):
+                self.setUp()
+                fake = self.keychain("security")
+                fake.entries[("github-app", "maya-relay:token")] = raw
+                token, err = self.api_token()
+                self.assertEqual((token, err), ("ghs_1", ""))
+                self.assertEqual(json.loads(fake.entries[("github-app", "maya-relay:token")])["token"], "ghs_1")
+
+    def test_check_mints_fresh_for_a_relay_identity_with_a_usable_cached_token(self):
+        fake = self.keychain("security")
+        self.api_token()
+        code, _, _ = self.main("--identity", "maya-relay", "check")
+        self.assertEqual((code, self.github.minted), (0, 2))
+        self.assertEqual(json.loads(fake.entries[("github-app", "maya-relay:token")])["token"], "ghs_2")
 
 
 class Main(Env):

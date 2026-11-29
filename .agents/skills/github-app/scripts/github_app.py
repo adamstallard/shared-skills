@@ -529,20 +529,27 @@ def usable(cached, credential, now):
 
 
 def current_token(identity, config, env=None, now=None, opener=urllib.request.urlopen, signer=sign, refused=None,
-                  fresh=False):
+                  fresh=False, relay=False):
     """An installation token in the first half of its life, minting a new one only when needed.
 
-    Every process acting as this identity shares one cached token, under a lock,
-    so they never mint over each other. `refused` is a token GitHub rejected: it
-    is replaced, unless another process has already replaced it. `fresh` always
-    mints: a token keeps the permissions it was minted with, so one granted
-    since then shows only on a new token.
+    `fresh` always mints: a token keeps the permissions it was minted with, so
+    one granted since then shows only on a new token. A relay identity's token
+    is cached only in the keychain, by relay_token, which takes no lock and no
+    `refused`. For any other identity, every process shares one cached token,
+    under a lock, so they never mint over each other, and `refused` is a token
+    GitHub rejected: it is replaced, unless another process has already
+    replaced it.
     """
     env = os.environ if env is None else env
     now = time.time() if now is None else now
     app_id, key = app_credentials(identity, config, env)
     target_env = env_for(identity, env)  # GITHUB_APP_OWNER and _INSTALLATION_ID belong to one identity too
     credential = fingerprint(app_id, key, config, target_env)
+    if relay:
+        cached = relay_token(identity, now, credential, fresh,
+                             lambda remembered: mint(app_id, key, credential, config, target_env, now, opener, signer,
+                                                     remembered))
+        return cached["token"], cached
     path = cache_path(identity, env)
     cached = read_cache(path)
     if refused is None and not fresh and usable(cached, credential, now):
@@ -554,28 +561,169 @@ def current_token(identity, config, env=None, now=None, opener=urllib.request.ur
         cached = read_cache(path)  # another process may have minted while we waited
         if not fresh and usable(cached, credential, now) and cached.get("token") != refused:
             return cached["token"], cached
-        jwt = app_jwt(app_id, key, now, signer)
         remembered = cached.get("installationId") if cached.get("credential") == credential else None
-        installation = remembered or find_installation(jwt, config, target_env, opener)
-        try:
-            body = api("POST", f"/app/installations/{installation}/access_tokens", jwt, body={}, opener=opener)
-        except Failure as e:
-            if e.status != 404 or not remembered:
-                raise
-            # A reinstalled App has a new installation ID; look it up again once.
-            installation = find_installation(jwt, config, target_env, opener)
-            body = api("POST", f"/app/installations/{installation}/access_tokens", jwt, body={}, opener=opener)
-        token = body.get("token")
-        if not token:
-            raise Failure("GitHub returned no installation token")
-        expires_at = parse_time(body.get("expires_at"))
-        # Renewed halfway through its life, so a process that keeps the token it
-        # was handed still has at least half an hour left.
-        cached = {"token": token, "credential": credential, "appId": str(app_id), "installationId": str(installation),
-                  "permissions": body.get("permissions") or {},
-                  "renewAt": int(now + (expires_at - now) / 2), "expiresAt": int(expires_at)}
+        cached = mint(app_id, key, credential, config, target_env, now, opener, signer, remembered)
         write_cache(path, cached)
-    return token, cached
+    return cached["token"], cached
+
+
+def mint(app_id, key, credential, config, target_env, now, opener, signer, remembered):
+    """A new installation token, in the cache's form, for the remembered installation or the one found."""
+    jwt = app_jwt(app_id, key, now, signer)
+    installation = remembered or find_installation(jwt, config, target_env, opener)
+    try:
+        body = api("POST", f"/app/installations/{installation}/access_tokens", jwt, body={}, opener=opener)
+    except Failure as e:
+        if e.status != 404 or not remembered:
+            raise
+        # A reinstalled App has a new installation ID; look it up again once.
+        installation = find_installation(jwt, config, target_env, opener)
+        body = api("POST", f"/app/installations/{installation}/access_tokens", jwt, body={}, opener=opener)
+    token = body.get("token")
+    if not token:
+        raise Failure("GitHub returned no installation token")
+    expires_at = parse_time(body.get("expires_at"))
+    # Renewed halfway through its life, so a process that keeps the token it
+    # was handed still has half that life left: half an hour, since GitHub's
+    # installation tokens last an hour.
+    return {"token": token, "credential": credential, "appId": str(app_id), "installationId": str(installation),
+            "permissions": body.get("permissions") or {},
+            "renewAt": int(now + (expires_at - now) / 2), "expiresAt": int(expires_at)}
+
+
+# --- a relay identity's token, in the keychain -------------------------------------
+#
+# A file in the state folder would keep the token from other users, but not from
+# the person's own agents, which could `cat` it by accident; the keychain hands
+# it only to a program that asks for this entry by name. Where no keychain
+# tool works, the token is minted for each command and cached nowhere: the App's
+# key, read from a file, can always mint one (github-app spec).
+
+KEYCHAIN_SERVICE = "github-app"
+# Seconds. A locked keychain makes `security` wait on its unlock prompt, which
+# may be on a screen nobody is watching; a lookup that needs no prompt takes
+# about 0.01 seconds, so 10 leaves a slow host ample room.
+KEYCHAIN_LIMIT = 10
+
+
+class KeychainFailed(Exception):
+    """A keychain tool failed or ran past KEYCHAIN_LIMIT."""
+
+
+def keychain_tool():
+    for tool in ("security", "secret-tool"):
+        if shutil.which(tool):
+            return tool
+    return None
+
+
+def token_account(identity):
+    return identity + ":token"
+
+
+def run_keychain(cmd, stdin=None):
+    """Run a keychain tool, killing it after KEYCHAIN_LIMIT seconds. Never pass a token in `cmd`."""
+    try:
+        return subprocess.run(cmd, input=stdin, capture_output=True, text=True, timeout=KEYCHAIN_LIMIT)
+    except subprocess.TimeoutExpired:
+        raise KeychainFailed(f"'{cmd[0]}' was still running after {KEYCHAIN_LIMIT} seconds, as it is while it "
+                             "waits on a locked keychain's unlock prompt, and was killed")
+    except OSError as e:
+        raise KeychainFailed(f"'{cmd[0]}' could not run: {e}")
+
+
+def keychain_read(tool, identity):
+    """The cached value, or None when the keychain holds none."""
+    account = token_account(identity)
+    if tool == "security":
+        result = run_keychain(["security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", account, "-w"])
+    else:
+        result = run_keychain(["secret-tool", "lookup", "service", KEYCHAIN_SERVICE, "account", account])
+    if result.returncode == 0:
+        return result.stdout.strip() or None
+    # Each tool's answer for a missing entry: security exits 44; secret-tool
+    # exits 1, as it does on a failure, but writes nothing to standard error.
+    if tool == "security" and result.returncode == 44:
+        return None
+    if tool == "secret-tool" and result.returncode == 1 and not result.stderr.strip():
+        return None
+    raise KeychainFailed(f"'{tool}' failed reading the cached token (exit {result.returncode}: "
+                         f"{result.stderr.strip() or 'no message'})")
+
+
+def keychain_write(tool, identity, value):
+    """Store `value`, on standard input: `security -i` reads its command there, the value in hex after -X."""
+    account = token_account(identity)
+    if tool == "security":
+        command = f"add-generic-password -U -s {KEYCHAIN_SERVICE} -a {account} -X {value.encode().hex()}\n"
+        result = run_keychain(["security", "-i"], command)
+    else:
+        result = run_keychain(["secret-tool", "store", "--label", f"github-app token for {identity}",
+                               "service", KEYCHAIN_SERVICE, "account", account], value)
+    if result.returncode != 0:
+        raise KeychainFailed(f"'{tool}' failed storing the token (exit {result.returncode}: "
+                             f"{result.stderr.strip() or 'no message'})")
+
+
+def keychain_delete(tool, identity):
+    account = token_account(identity)
+    if tool == "security":
+        result = run_keychain(["security", "delete-generic-password", "-s", KEYCHAIN_SERVICE, "-a", account])
+        gone = result.returncode in (0, 44)  # 44: no such entry
+    else:
+        result = run_keychain(["secret-tool", "clear", "service", KEYCHAIN_SERVICE, "account", account])
+        # clear exits 1 with nothing on standard error when nothing matched.
+        gone = result.returncode == 0 or result.returncode == 1 and not result.stderr.strip()
+    if not gone:
+        raise KeychainFailed(f"'{tool}' failed deleting the cached token (exit {result.returncode}: "
+                             f"{result.stderr.strip() or 'no message'})")
+
+
+def keychain_warning(failure):
+    print(f"github_app: warning: {failure}; this command minted its own token and cached it nowhere",
+          file=sys.stderr)
+
+
+def relay_token(identity, now, credential, fresh, minter):
+    """A relay identity's token, in the cache's form.
+
+    The keychain's token is returned while it is in the first half of its life and
+    minted from the same credentials, unless `fresh` is set. Otherwise `minter` mints
+    one, which is stored in the keychain. With no keychain tool, or one whose read
+    fails, the token is minted and cached nowhere; a failing store only warns."""
+    tool = keychain_tool()
+    if tool is None:
+        return minter(None)
+    try:
+        raw = keychain_read(tool, identity)
+    except KeychainFailed as e:
+        keychain_warning(e)
+        return minter(None)
+    try:
+        cached = json.loads(raw) if raw else {}
+    except ValueError:
+        cached = {}
+    cached = cached if isinstance(cached, dict) else {}
+    if not fresh and usable(cached, credential, now):
+        return cached
+    cached = minter(cached.get("installationId") if cached.get("credential") == credential else None)
+    # Only what reusing the token needs; appId and permissions are read only
+    # from a token just minted, by check. `security -i` splits a command line
+    # longer than 4095 characters, and the permissions could make one.
+    kept = {k: cached[k] for k in ("token", "credential", "installationId", "renewAt", "expiresAt") if k in cached}
+    try:
+        keychain_write(tool, identity, json.dumps(kept, separators=(",", ":")))
+    except KeychainFailed as e:
+        keychain_warning(e)
+    return cached
+
+
+def drop_state_token(identity, env=None):
+    """Delete any token github-app's state folder holds for a relay identity."""
+    path = cache_path(identity, env)
+    for p in (path, path + ".tmp"):
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(p)
 
 
 # --- who the App is ----------------------------------------------------------------
@@ -588,10 +736,10 @@ def bot_identity(slug, token, opener=urllib.request.urlopen):
     return login, f"{user['id']}+{login}@users.noreply.github.com"
 
 
-def describe(identity, config, opener=urllib.request.urlopen, signer=sign, env=None, fresh=False):
+def describe(identity, config, opener=urllib.request.urlopen, signer=sign, env=None, fresh=False, relay=False):
     """The App's slug, bot name and email, and a valid token, for the commands that need all of them."""
     env = os.environ if env is None else env
-    token, cached = current_token(identity, config, env, opener=opener, signer=signer, fresh=fresh)
+    token, cached = current_token(identity, config, env, opener=opener, signer=signer, fresh=fresh, relay=relay)
     app_id, key = app_credentials(identity, config, env)
     app = api("GET", "/app", app_jwt(app_id, key, time.time(), signer), opener=opener)
     name, email = bot_identity(app["slug"], token, opener)
@@ -609,7 +757,8 @@ def cmd_token(args, config):
 
 def cmd_check(args, config, opener=urllib.request.urlopen, signer=sign):
     # A fresh token, so permissions granted since the last mint show, and `run` and `gh` get them too.
-    app, name, email, token, cached = describe(args.identity, config, opener, signer, fresh=True)
+    app, name, email, token, cached = describe(args.identity, config, opener, signer, fresh=True,
+                                               relay=relay_of(args).is_relay)
     remember_bot(args.identity, cached["appId"], name, email)  # check refreshes what `run` and `env` use
     permissions = cached.get("permissions") or {}
     repos = api("GET", "/installation/repositories?per_page=100", token, opener=opener)
@@ -1086,6 +1235,12 @@ def cmd_forget(args, config):
             os.remove(p)
         except FileNotFoundError:
             pass
+    tool = keychain_tool() if relay_of(args).is_relay else None
+    if tool:
+        try:
+            keychain_delete(tool, args.identity)
+        except KeychainFailed as e:
+            warnings.append(f"could not delete the token cached in the keychain: {e}")
     env = os.environ
     present = env_credentials_set(env)
     if present and args.identity == env_identity(env):
@@ -1171,6 +1326,8 @@ def main(argv=None):
         args.identity = resolve_identity(args.identity)
         config = load_config(args.identity)
         args.relay = relay_status(args.identity, config)
+        if args.relay.is_relay:
+            drop_state_token(args.identity)
         result = COMMANDS[args.command](args, config)
     except Failure as e:
         if args.command in RAW_OUTPUT:
