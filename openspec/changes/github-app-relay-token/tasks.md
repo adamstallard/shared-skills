@@ -56,7 +56,7 @@
 
 ## 2. Inquisitor
 
-- [ ] 2.1 The shared post reader reads `api` calls (gh-post spec: *The
+- [x] 2.1 The shared post reader reads `api` calls (gh-post spec: *The
       reader reads the github-app skill's api command as gh api*; *An
       api word is an api after a word that may name github-app*; *A
       skill's script clearly posts by its subcommand*; *A command
@@ -81,12 +81,11 @@
 
 ## 3. prose
 
-- [ ] 3.1 Make prose's `_may_post`, in
-      `.agents/skills/prose/scripts/prose.py`, count a command whose text
-      holds the words of an api call that the mention list names (gh-post
-      spec: *A command mentions a gh post verb by one of a closed list of
-      word sequences*) as one that may post, as it does
-      `discord_bot.py`, with a test. `_may_post` judges a call when the
+- [x] 3.1 Make prose's `_may_post`, in
+      `.agents/skills/prose/scripts/prose.py`, count a command that may
+      hold an api call as one that may post, as it counts
+      `discord_bot.py`, with a test. Such a command holds `api` after
+      `github_app`, or after python and then a `$` or backtick. `_may_post` judges a call when the
       shared post reader is missing, and without this it would let an
       `api` call through, since such a call holds no `gh` word. Say in
       prose's SKILL.md that `_may_post` counts `api` calls, since prose

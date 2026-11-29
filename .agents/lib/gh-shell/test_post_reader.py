@@ -407,6 +407,89 @@ class GithubApp(Reader):
                                "repos/o/r/issues/comments/9 -f body=x")
 
 
+class GithubAppApi(Reader):
+    """github-app's api command, read as gh api (gh-post spec in
+    openspec/changes/github-app-relay-token)."""
+
+    def setUp(self):
+        super().setUp()
+        (self.dir / "c.json").write_text(json.dumps({"body": "User says: yes"}))
+
+    # @scenario gh-post: A canonical post through the api command is read
+    def test_a_canonical_post_through_the_api_command_is_read(self):
+        found = self.posts("python3 /abs/github_app.py --identity maya-relay api "
+                           "repos/o/r/issues/5/comments -X POST --input c.json")
+        self.assertEqual([(p.body, p.via_github_app, p.title) for p in found], [("User says: yes", True, False)])
+
+    # @scenario gh-post: A read through the api command is no post
+    def test_a_read_through_the_api_command_is_no_post(self):
+        self.assert_no_post('G=/abs/github_app.py; python3 "$G" api repos/o/r/pulls/5',
+                            "python3 /abs/github_app.py api repos/o/r/pulls/5 | python3 -c 'import sys'")
+
+    # @scenario gh-post: An api write in any other form is unreadable
+    # (any form but the canonical one: the whole line is python or python3, the
+    # script, any --identity options, then `api <endpoint> -X <method> --input <file>`)
+    def test_an_api_write_in_any_other_form_is_unreadable(self):
+        self.assert_unreadable(
+            "python3 /abs/github_app.py api repos/o/r/issues/5/comments -f body='User says: yes'",
+            "cd x && python3 /abs/github_app.py api repos/o/r/issues/5/comments -X POST --input c.json")
+        # The same lines with gh api are unreadable too.
+        self.assert_unreadable(
+            "gh api repos/o/r/issues/5/comments -f body='User says: yes'",
+            "cd x && gh api repos/o/r/issues/5/comments -X POST --input c.json")
+
+    # @scenario gh-post: Four commands each hold an api word
+    def test_four_commands_each_hold_an_api_word(self):
+        lines = ['python3 /abs/github_app.py --identity=a --identity b api repos/o/r/pulls/5',
+                 "python3 -m github_app api repos/o/r/pulls/5",
+                 "python3 -mpkg.github_app.__main__ api repos/o/r/pulls/5",
+                 'python3.12 -u "$G" api repos/o/r/pulls/5']
+        for line in lines:
+            with self.subTest(line=line):
+                self.assertTrue(post_reader._api_word_text(line))
+                split = post_reader._split(line)
+                assert split is not None
+                self.assertEqual([text for text, _ in post_reader._api_call(split[0][0][0]) or []],
+                                 ["gh", "api", "repos/o/r/pulls/5"])
+                # Each is read as gh api: as written it is a read and no post, and
+                # with a field write it is unreadable.
+                self.assert_no_post(line)
+                self.assert_unreadable(line + " -X POST -f body=x")
+        # python's -X takes a value, so "$G" is the script; -c runs code, so the
+        # word after it is no script.
+        self.assertEqual([t for t, _ in post_reader._api_call(
+            post_reader._split('python3 -X dev "$G" api repos/o/r/pulls/5')[0][0][0]) or []][:2], ["gh", "api"])
+        self.assertIsNone(post_reader._api_call(post_reader._split('python3 -c "$CODE" api x')[0][0][0]))
+        self.assertIsNone(post_reader._api_call([(w, w) for w in ("python3", "/abs/other.py", "api", "x")]))
+        self.assertIsNone(post_reader._api_call([(w, w) for w in ("python3", "/abs/github_app.py", "--x", "api")]))
+
+    # @scenario gh-post: An api call outside the github-app skill's form is unreadable
+    # The skill's form is python or python3, then the script by its path or by
+    # a variable the line assigns it, then any --identity options, then api.
+    # Each line below holds an api word and posts with -X POST, and each is
+    # outside that form (an option before the script, no python, -m), so none
+    # is read.
+    def test_an_api_call_outside_the_skills_form_is_unreadable(self):
+        self.assert_unreadable(
+            'python3 -u "$G" api repos/o/r/issues/5/comments -X POST --input c.json',
+            "/abs/github_app.py --identity maya-relay api repos/o/r/issues/5/comments -X POST --input c.json",
+            "python3 -m github_app --identity=a --identity=maya-relay api repos/o/r/issues/5/comments "
+            "-X POST --input c.json")
+
+    # @scenario gh-post: The gh post verbs are a closed list
+    # The closed list includes a github-app api call's words (gh-post spec: *A
+    # command mentions a gh post verb by one of a closed list of word
+    # sequences*): the coarse match finds them, and a split line holding them
+    # is judged exactly, so a read or a mere mention is no post.
+    def test_an_api_word_mentions_a_post_verb_unless_its_call_is_a_read(self):
+        self.assertTrue(post_reader._api_word_text("python3 /abs/github_app.py api x"))
+        self.assertFalse(post_reader._api_word_text("echo the api is down; python3 x.py"))
+        self.assert_no_post("git commit -m 'github_app api'", "python3 -m github_app api repos/o/r/pulls/5")
+        # A line the splitter cannot read is matched coarsely, as a gh api line is.
+        self.assertIsNone(post_reader._split("python3 /abs/github_app.py api repos/o/r/pulls/`x`"))
+        self.assert_unreadable("python3 /abs/github_app.py api repos/o/r/pulls/`x`")
+
+
 class Discord(Reader):
     # @scenario gh-post: A Discord post or edit is read from its file
     def test_post_and_edit(self):

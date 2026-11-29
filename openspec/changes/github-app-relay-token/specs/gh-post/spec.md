@@ -48,13 +48,14 @@ a word that:
 - the shell expands, standing as the script in a simple command run by
   `python`, `python3`, `python3.<n>` or a path ending in one.
 
-#### Scenario: Each form of an api word is one
+#### Scenario: Four commands each hold an api word
 
 - **WHEN** a hook asks about `python3 /abs/github_app.py --identity=a
   --identity b api repos/o/r/pulls/5`, `python3 -m github_app api
   repos/o/r/pulls/5`, `python3 -mpkg.github_app.__main__ api
   repos/o/r/pulls/5`, and `python3.12 -u "$G" api repos/o/r/pulls/5`
-- **THEN** each holds an api word
+- **THEN** each holds an api word, so the reader judges it as `gh api
+  repos/o/r/pulls/5`, a read and no post
 
 ## MODIFIED Requirements
 

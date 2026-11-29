@@ -411,6 +411,17 @@ other shapes are blocked
 ([reference.md](reference.md#posting-through-gh)'s *Posting through gh*).
 Any edit after signing breaks the footer, so sign again.
 
+The hook reads posts through the shared post reader in `.agents/lib/gh-shell/`.
+When that reader is missing, the hook blocks every call that may post,
+judged by its text:
+
+- a command whose text holds the word `gh` or discord-bot's script;
+- a command whose text holds the word `api` after `github_app`, or after
+  python and then a `$` or backtick, since a github-app `api` call
+  holds no `gh`;
+- a GitHub MCP tool; and on Cursor, any tool of an MCP server whose name
+  holds "github".
+
 ## Never
 
 - Skip the pass because the text is short.
