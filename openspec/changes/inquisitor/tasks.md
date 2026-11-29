@@ -875,16 +875,12 @@ each is left unused so that the other tasks keep their numbers.
       stopped on), describing no weakness in public text before its
       advisory is published, reviewing misses, and lessons by scope
 - [ ] 5.2 `README.md`: what the skill is for, `inquisitor.json` and
-      `.inquisitor/reviewers`, what to say to the agent, and troubleshooting a
-      blocked picker or post, and, while github-app hands a relay's token
-      to a command that can print it, the warning that any agent can
-      print it and post `User says: `, with no such warning for Linear
-      (answer-service spec:
-      *The README warns that a relay's token can be printed*). While
-      task 0.38 is open, it says no comment counts as a
-      handback; while task 0.16 is
-      not done, that Linear stays off; and while task 0.17 is not done,
-      that Discord stays off.
+      `.inquisitor/reviewers`, what to say to the agent, and what to do
+      when the inquisitor's hooks block a picker or post. For each of
+      these tasks still open when the README is written, the README
+      states the limit it leaves, and whoever closes the task removes
+      that line: task 0.38, no comment counts as an Igor's handback;
+      task 0.16, Linear stays off; task 0.17, Discord stays off.
 - [ ] 5.3 A row in the README's skills table, and `inquisitor` in its list of
       skills that turn on a hook
 - [ ] 5.4 `manage-skills` installs it and wires its hooks: check with
