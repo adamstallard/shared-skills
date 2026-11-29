@@ -463,9 +463,7 @@ choice to the repository's owner. Numbers 0.14, 0.22, 0.24, 0.26, 0.27,
       form*). It reads a call of github-app's script with the library's
       `app_command`, `app_assignments` and `forget_scripts` (*The reader
       reads posts sent through the github-app skill*), a call prose's
-      reader blocks today. It keeps prose's reader's splitting, its block
-      on a command other than a data command naming `gh`, and its rule on
-      piped input. Change each prose test that expects an off-list form to
+      reader blocks today. It keeps prose's reader's splitting. Change each prose test that expects an off-list form to
       be read, such as `-b hi` or `--body=hi`, to expect it blocked; prose's hook ignores `gh api` today, so the
       `gh api` rules are new checks for it.
 - [x] 1.4 discord-bot's `post` and `edit` take `--message-file <path>`,
@@ -493,9 +491,8 @@ choice to the repository's owner. Numbers 0.14, 0.22, 0.24, 0.26, 0.27,
       `save_issue`'s `title`; `title` and `name` in any other Linear
       save, create, update or submit call; and discord-bot
       `thread`'s `--name`. `--title`, and any single-dash option word
-      containing the letter `t`, such as `-bt`, count as text options, so
-      a line holding one is never read as sending no post; a discord-bot `thread` call
-      counts as mentioning a gh post verb. prose's posting hook skips
+      containing the letter `t`, such as `-bt`, count as text options,
+      and `thread` as a discord-bot post word. prose's posting hook skips
       titles (gh-post spec: *The reader returns each title apart from
       bodies*)
 - [x] 1.7 The library reports whether each post goes through the
@@ -507,19 +504,26 @@ choice to the repository's owner. Numbers 0.14, 0.22, 0.24, 0.26, 0.27,
       each hook sees the calls the reader reads (gh-post spec: *The
       reader reads a Linear MCP comment or issue description*); task 1.9
       widens them to every server name the gh-post spec names
-- [ ] 1.9 The library and both `hook.json` post-hook matchers take a
+- [x] 1.9 The library and both `hook.json` post-hook matchers take a
       GitHub or Linear MCP tool by its server name holding `github` or
       `linear`, ignoring case, and report one holding both as unreadable;
       a module form of `discord_bot` names discord-bot's script; a `thread`
-      call takes `--identity` only before `thread`; `--remove-milestone`
-      takes no value; and the first word after `gh pr` or `gh issue` that
-      is no option or `--repo` value and no no-text verb mentions a post
-      verb (gh-post spec: *An MCP tool's server name tells GitHub's
-      tools from Linear's*; *A word after gh pr or gh issue that may
-      become a post verb mentions one*; *A simple command holding a
-      discord-bot post word counts as naming gh*; *A discord-bot thread's name is
+      call takes `--identity` only before `thread`; and `--remove-milestone`
+      takes no value (gh-post spec: *An MCP tool's server name tells GitHub's
+      tools from Linear's*; *A command mentions a gh post verb by one of a
+      closed list of word sequences*; *A discord-bot thread's name is
       read as a title*; *The canonical gh pr and gh issue posts are a
       closed list*)
+- [x] 1.10 The library reports a line it splits as unreadable only when
+      a command in it clearly posts, counts no command that another
+      program runs from its arguments, such as `bash -c`,
+      and judges a line it cannot split by what it mentions (gh-post spec:
+      *A line is unreadable only when a command in it clearly posts*; *A
+      command clearly posts only in a closed list of forms*; *A skill's
+      script clearly posts by its subcommand*; *A gh pr or gh issue command
+      clearly posts when it may send text*; *A gh api call clearly posts
+      when it sends text*; *A command mentions a gh post verb by one of
+      a closed list of word sequences*)
 
 ## 2. The script
 
