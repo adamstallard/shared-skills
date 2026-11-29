@@ -443,6 +443,10 @@ each is left unused so that the other tasks keep their numbers.
       judging turn runs starts a turn of its own (answer-service spec:
       *The answer mod takes record_verdict only in a judging turn it
       started*)
+- [ ] 0.46 Whether the answer mod learns that a judging prompt it sent
+      was dropped before it reached the model, as when a hook in Claude
+      Code's settings refuses it, and how (answer-service spec: *A message
+      awaits judgement until its turn ends*)
 
 ## 1. Shared post reader
 

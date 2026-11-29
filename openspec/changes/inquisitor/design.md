@@ -136,3 +136,18 @@ The answer service's spec does not settle these; the owner decides each.
   by hash only: is that acceptable?
 - discord-bot's `check` prints no bot id, so a mention of the relay as
   `<@id>` cannot be matched to it: should `check` print it?
+- The answer-service decision record's *Rationale: The poll reads every
+  GitHub question source* sums the poll's GitHub requests against 5,000
+  an hour, about 27 repositories' worth. The sum leaves out the
+  questions-branch reads, which the service makes through GitHub's API
+  about every minute (*The answer service reads the questions branches
+  about every minute*), and no `ETag` or rate-limit rule covers them. Do
+  they get the `ETag` and wait-for-reset rules of *The poll reads every
+  GitHub question source*, and how many repositories does the budget
+  then allow?
+- *A message awaits judgement until its turn ends* has the answer mod
+  judge the next message only once each judging prompt it sent has ended
+  its turn or never reached the model. No measurement shows that the mod
+  learns a prompt never reached the model (task 0.46). If it cannot, it
+  waits on that prompt for good and judges no other message: what does
+  the mod do then?
