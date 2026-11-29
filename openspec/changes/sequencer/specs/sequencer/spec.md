@@ -836,21 +836,29 @@ opened the item setting it.
 - **THEN** #82 does not come after #121, and the order's issue lists that
   edge as not counted, opened by `zed`
 
-### Requirement: Edges not counted come from at most 20 outside Depends on lines
+### Requirement: The list of edges not counted holds at most 20 edges
 
-Of the `Depends on` lines in items no writer opened, the order's issue's
-list of edges not counted SHALL list the edges of only the first 20. It
-takes items in the order they were opened and each item's lines from
-the top, and a line naming several items counts once. Right after those edges, the list
-SHALL say `and <n> more`, where n counts the lines left out. Edges not
-counted for other reasons are all listed.
+The order's issue's list of edges not counted SHALL hold at most 20
+edges, whatever sets them, such as a `Depends on` line, a tie to an issue
+or a `Builds on:` line, because anyone who can open an issue can add
+entries to that list. It takes each edge under the earliest-opened item
+setting it, items in the order they were opened, and each item's edges in
+the order its text names them. Right after the 20th, the list SHALL say
+`and <n> more`, where n counts the edges left out.
 
-#### Scenario: A flood of outside Depends on lines is cut at 20
+#### Scenario: Outside Depends on lines in many issues are cut at 20 edges
 
 - **WHEN** `zed`, without write access, opens #101 to #125 in that order,
   each holding the line `Depends on #9`, and nothing else links them
 - **THEN** the order's issue lists as not counted the edges of #101 to
   #120, each opened by `zed`, followed by `and 5 more`
+
+#### Scenario: One Depends on line naming many items is cut at 20 edges
+
+- **WHEN** `zed`, without write access, opens #101 holding the single line
+  `Depends on #1, #2, #3`, and so on up to `#30`
+- **THEN** the order's issue lists as not counted the edges from #101 to
+  #1 through #20, opened by `zed`, followed by `and 10 more`
 
 ### Requirement: Pull requests that change the same files merge one after another
 

@@ -71,9 +71,8 @@ remove the question from design.md.
       sets it, counting each issue or pull request that a trusted App's
       bot opened as opened by a writer, as *Only the Apps the workflow
       trusts count as writers* says, and list the rest as not counted,
-      listing the edges of at most 20 `Depends on` lines from items no
-      writer opened, as *Edges not counted come from at most 20 outside Depends on
-      lines* says
+      at most 20 edges in all, as *The list of edges not counted holds at
+      most 20 edges* says
 - [ ] 2.10 List links to outside items, as *A link to an outside item is
       listed as not counted* says, leaving out each private blocker in
       another repository, as *A private blocker in another repository is
