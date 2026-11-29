@@ -33,13 +33,17 @@ These terms hold throughout this spec:
 - **A change** is an OpenSpec change: a directory under `openspec/changes/`
   other than `archive/`. **An open change** is one on its repository's default branch, or one
   in an open pull request's diff against its base, if the pull request's
-  head still holds it. A change **belongs to** the
-  earliest-opened open pull request whose diff against its base adds or
-  changes a file in the change's directory that its head still holds,
-  looking first only at pull requests writers opened, and at all of them
-  when no writer's pull request does, and
-  the order places the
-  change where it places that pull request.
+  head still holds it. A change **belongs to** one open pull request.
+  Its candidates are the open pull requests whose diff against their base
+  adds or changes a file in the change's directory, a file their head
+  still holds; only those writers opened count, unless writers opened
+  none. Of the candidates, the change belongs to one that builds on no
+  other candidate, and where several build on none, to the earliest
+  opened of those. The order places the change where it places that pull
+  request. One pull request **builds on** another when its base branch is
+  the other's head branch, or when a `Builds on:` line in a `proposal.md`
+  in its diff names the other in its parentheses, or through a chain of
+  such links.
 - **A change's requirement** is a requirement that the change's delta adds,
   or renames onto a new name, and that no spec on its repository's default
   branch holds.
@@ -278,6 +282,15 @@ other copies.
   `openspec/changes/inquisitor/`
 - **THEN** the script reads and hashes `inquisitor` from #25's head, and
   #64's copy sets no edge and no hash
+
+#### Scenario: A pull request that builds on a newer one does not take its change
+
+- **WHEN** #122 adds the change `github-app-relay-token`; #64, opened
+  before #122 and into the same base branch, says in its `proposal.md`
+  `Builds on: github-app-relay-token (adamstallard/shared-skills#122)`;
+  and #64 merges in #122's branch, so #64's diff holds that change too
+- **THEN** the change belongs to #122, and the script reads and hashes it
+  from #122's head
 
 #### Scenario: A change archived on its pull request's head is not open
 
