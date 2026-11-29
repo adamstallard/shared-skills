@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import typing
 import unicodedata
 import urllib.error
 import urllib.parse
@@ -56,7 +57,7 @@ def resolve_identity(arg, env=None):
     """--identity, else GITHUB_APP_ACT_AS (set by run, wire and env), else GITHUB_APP_IDENTITY, else default."""
     env = os.environ if env is None else env
     identity = arg or env.get("GITHUB_APP_ACT_AS") or env.get("GITHUB_APP_IDENTITY") or "default"
-    if not IDENTITY_RE.match(identity):
+    if not IDENTITY_RE.fullmatch(identity):
         raise Failure(f"identity {identity!r} may use only letters, digits, '_', '.' and '-'")
     return identity
 
@@ -263,6 +264,231 @@ def find_installation(jwt, config, env, opener=urllib.request.urlopen):
                   "set 'owner' in the config to the one to act on")
 
 
+# --- relay identities --------------------------------------------------------------
+#
+# The inquisitor skill's answer service posts each answer a person gives to an
+# agent's question as its GitHub relay identity. Every installation of one App
+# posts as the same bot, so any identity holding the relay's App could pass as
+# the relay; each one is a relay identity (github-app spec). No command hands a
+# relay identity's token to a program: a relay identity acts only through `api`.
+
+
+class Relay(typing.NamedTuple):
+    """Whether an identity is a relay identity: `reason` is one of REASONS, or
+    None for no relay identity; `why` says in a sentence why it is one, for refusals; and
+    `warning` is a fault the person must fix, for check's warnings, or ""."""
+
+    is_relay: bool
+    reason: typing.Optional[str] = None
+    why: str = ""
+    warning: str = ""
+
+
+NOT_RELAY = Relay(False)
+# check's relay.reason values: check reports the first in this order that applies.
+# relay_status tests untrusted-setting and invalid-name before named, since
+# while either applies inquisitor.json names no identity.
+REASONS = ("named", "untrusted-setting", "invalid-name", "relay-app-id-unreadable", "same-app-id", "client-id",
+           "lookup-failed")
+CLIENT_IDS_KEY = "clientIdAppIds"  # in <identity>.json: each client ID's App ID, from GET /app
+
+
+def inquisitor_config_path():
+    return os.path.join(os.path.expanduser("~"), ".config", "shared-skills", "inquisitor.json")
+
+
+def json_type(value):
+    """The JSON name of a parsed value's type, for messages."""
+    for kind, name in ((bool, "a boolean"), (int, "a number"), (float, "a number"), (str, "a string"),
+                       (list, "an array"), (dict, "an object")):
+        if isinstance(value, kind):
+            return name
+    return "null"
+
+
+EVERYONE = "; until it is fixed, every identity counts as a relay identity"
+
+
+def configured_relay(path=None):
+    """A pair: the GitHub relay that inquisitor.json names, valid name or not,
+    or None; and what is wrong with the file and how to fix it, or None."""
+    path = path or inquisitor_config_path()
+    try:
+        with open(path, encoding="utf-8") as f:
+            node = json.load(f)
+    except (FileNotFoundError, NotADirectoryError):
+        return None, None
+    except (OSError, ValueError) as e:
+        return None, f"{path} cannot be read as JSON ({e}); fix the file or remove it{EVERYONE}"
+    where = "the top level"
+    for name in ("answer_service", "github", "relay"):
+        if not isinstance(node, dict):
+            return None, (f"{where} of {path} must be a JSON object, not {json_type(node)}; make it an object, "
+                          f"or remove it{EVERYONE}")
+        if name not in node:
+            return None, None
+        node = node[name]
+        where = name if where == "the top level" else f"{where}.{name}"
+    if not isinstance(node, str):
+        return None, (f"{where} in {path} must be a string naming the relay identity, not {json_type(node)}; "
+                      f"set it to that name, or remove it{EVERYONE}")
+    return node, None
+
+
+def own_app_id(identity, config, env):
+    """The App ID this identity's credentials hold: GITHUB_APP_ID when the
+    environment's credentials belong to this identity (GITHUB_APP_IDENTITY),
+    else its config's appId; "" when it has none. It may be a client ID."""
+    if env_credentials_set(env) and identity == env_identity(env):
+        return env.get("GITHUB_APP_ID", "").strip()
+    return str(config.get("appId") or "").strip()
+
+
+def write_config(identity, config, env=None):
+    """Replace <identity>.json atomically with `config`."""
+    path = config_path(identity, env)
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(config, f, indent=2)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+def client_id_app_id(identity, client_id, config, env, opener, signer):
+    """The numeric App ID behind a client ID: the one stored by an earlier lookup,
+    else GitHub's answer to `GET /app`, stored when the config can be written,
+    since a client ID's App never changes. Raises Failure when the request
+    fails or its answer holds no App ID."""
+    stored = config.get(CLIENT_IDS_KEY)
+    if isinstance(stored, dict) and str(stored.get(client_id) or "").isdigit():
+        return str(stored[client_id])
+    _, key = app_credentials(identity, config, env)
+    app = api("GET", "/app", app_jwt(client_id, key, time.time(), signer), opener=opener)
+    app_id = str(app.get("id") or "") if isinstance(app, dict) else ""
+    if not app_id.isdigit():
+        raise Failure("GitHub's answer to GET /app held no App ID")
+    try:
+        # Read the file again rather than write the caller's copy, which another
+        # process may have changed since: only this key changes, and an appId
+        # the file holds stays as it is.
+        current = load_config(identity, env)
+        known = current.get(CLIENT_IDS_KEY)
+        known = dict(known) if isinstance(known, dict) else {}
+        known[client_id] = app_id
+        write_config(identity, dict(current, **{CLIENT_IDS_KEY: known}), env)
+    except (Failure, OSError):
+        pass  # stored nowhere: the next command asks again
+    return app_id
+
+
+def relay_status(identity, config, env=None, opener=urllib.request.urlopen, signer=sign):
+    """Whether `identity` is a relay identity, and why (github-app spec)."""
+    env = os.environ if env is None else env
+    path = inquisitor_config_path()
+    relay, problem = configured_relay(path)
+    if problem:
+        return Relay(True, "untrusted-setting", f"github-app cannot trust the relay setting: {problem}", problem)
+    if relay is None:
+        return NOT_RELAY
+    if not IDENTITY_RE.fullmatch(relay):
+        problem = (f"answer_service.github.relay in {path} is {relay!r}, an invalid relay name: the relay must be "
+                   f"an identity name, of letters, digits, '_', '.' and '-' only; set it to one{EVERYONE}")
+        return Relay(True, "invalid-name", problem, problem)
+    try:
+        relay_app_id = str(load_config(relay, env).get("appId") or "").strip()
+        detail = "no appId is stored for it" if not relay_app_id else f"its stored appId {relay_app_id!r} is no App ID"
+    except Failure as e:
+        relay_app_id, detail = "", str(e)
+    problem = "" if relay_app_id.isdigit() else (
+        f"cannot read the App ID of the GitHub relay {relay!r} ({detail}); run 'github_app.py --identity {relay} "
+        f"store-credentials'{EVERYONE}")
+    if identity == relay:
+        # The reason is named, as the spec orders it, but the warning still says
+        # the App ID is unreadable: the relay's own check is where the person
+        # learns why every other identity is refused.
+        return Relay(True, "named", f"{path} names it as the answer service's GitHub relay", problem)
+    if problem:
+        return Relay(True, "relay-app-id-unreadable", problem, problem)
+    own = own_app_id(identity, config, env)
+    if not own:
+        return NOT_RELAY
+    if own.isdigit():
+        if own == relay_app_id:
+            return Relay(True, "same-app-id", f"it holds the App ID {own} of the GitHub relay {relay!r}")
+        return NOT_RELAY
+    try:
+        behind = client_id_app_id(identity, own, config, env, opener, signer)
+    except Failure as e:
+        problem = (f"could not learn which App {identity!r}'s client ID {own} belongs to ({e}), so it counts as a "
+                   "relay identity until GET /app answers")
+        return Relay(True, "lookup-failed", problem, problem)
+    if behind == relay_app_id:
+        return Relay(True, "client-id", f"its client ID {own} belongs to the App {behind} of the GitHub relay {relay!r}")
+    return NOT_RELAY
+
+
+def sharer_warnings(identity, env=None):
+    """check's and store-credentials' sharer warnings: one for each identity
+    other than the relay whose stored appId is the relay's, when `identity` is
+    the relay or one of them, else none."""
+    env = os.environ if env is None else env
+    relay, problem = configured_relay()
+    if problem or relay is None or not IDENTITY_RE.fullmatch(relay):
+        return []
+    try:
+        relay_app_id = str(load_config(relay, env).get("appId") or "").strip()
+    except Failure:
+        return []
+    if not relay_app_id.isdigit():
+        return []
+    folder = xdg_dir("config", env)
+    try:
+        names = sorted(n[:-len(".json")] for n in os.listdir(folder) if n.endswith(".json"))
+    except OSError:
+        return []
+    def is_relay(name):
+        # A name differing from the relay's only in case is the relay on a
+        # case-insensitive file system, where both open maya-relay.json.
+        try:
+            return name == relay or os.path.samefile(config_path(name, env), config_path(relay, env))
+        except OSError:
+            return False
+
+    sharers = []
+    for name in names:
+        if is_relay(name) or not IDENTITY_RE.fullmatch(name):
+            continue
+        try:
+            if str(load_config(name, env).get("appId") or "").strip() == relay_app_id:
+                sharers.append(name)
+        except Failure:
+            continue
+    if not is_relay(identity) and identity not in sharers:
+        return []
+    return [f"{s} uses the relay's App, so it counts as a relay identity and can't run gh, github-app's run or git "
+            "push; use a different App for agent work." for s in sharers]
+
+
+def relay_of(args):
+    relay = getattr(args, "relay", None)
+    return relay if isinstance(relay, Relay) else NOT_RELAY
+
+
+def refuse_relay(args):
+    """Refuse a command that would hand a relay identity's token to a program."""
+    relay = relay_of(args)
+    if relay.is_relay:
+        raise Failure(f"identity {args.identity!r} is a relay identity ({relay.why}); a relay identity acts only "
+                      "through api, and no github-app command hands its token to a program")
+
+
+def check_warnings(args):
+    """check's relay warnings: the fault in the relay setting, if any, and the sharers."""
+    relay = relay_of(args)
+    return ([relay.warning] if relay.warning else []) + sharer_warnings(args.identity)
+
+
 # --- the token cache ---------------------------------------------------------------
 
 
@@ -376,6 +602,7 @@ def describe(identity, config, opener=urllib.request.urlopen, signer=sign, env=N
 
 
 def cmd_token(args, config):
+    refuse_relay(args)
     token, _ = current_token(args.identity, config)
     return token
 
@@ -398,6 +625,7 @@ def cmd_check(args, config, opener=urllib.request.urlopen, signer=sign):
         "canClaimIssues": permissions.get("issues") in ("write", "admin"),
         "repositories": repos.get("total_count", len(names)),
         "tokenMinutesLeft": max(0, int((cached["expiresAt"] - time.time()) // 60)),
+        "relay": relay_field(args),
     }
     if len(names) == repos.get("total_count", len(names)):
         result["repositoryNames"] = names
@@ -414,7 +642,16 @@ def cmd_check(args, config, opener=urllib.request.urlopen, signer=sign):
         result.setdefault("warnings", []).append(
             "the App's installation lacks " + ", ".join(lacking) + "; grant it in the App's settings, "
             "then accept the new permissions on the installation")
+    warnings = check_warnings(args)
+    if warnings:
+        result.setdefault("warnings", []).extend(warnings)
     return result
+
+
+def relay_field(args):
+    """check's `relay`: whether the identity is a relay identity, and the reason."""
+    relay = relay_of(args)
+    return {"isRelay": relay.is_relay, "reason": relay.reason if relay.is_relay else None}
 
 
 def repo_visible(full_name, token, opener):
@@ -442,16 +679,12 @@ def cmd_store_credentials(args, config, signer=sign):
             f.write(key)
         os.replace(tmp, target)
     os.chmod(target, 0o600)
-    updated = dict(config, appId=str(args.app_id))
+    # Read again: the relay check before this command may have stored a client ID's App ID.
+    updated = dict(load_config(args.identity), appId=str(args.app_id))
     if args.owner:
         updated["owner"] = args.owner
+    write_config(args.identity, updated)
     path = config_path(args.identity)
-    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(updated, f, indent=2)
-        f.write("\n")
-    os.replace(tmp, path)
     stored = {"identity": args.identity, "stored": True, "keyFile": target, "config": path}
     warnings = []
     if os.path.abspath(source) != os.path.abspath(target):
@@ -459,6 +692,7 @@ def cmd_store_credentials(args, config, signer=sign):
     if env_credentials_set(os.environ) and args.identity == env_identity(os.environ):
         warnings.append("GITHUB_APP_* in the environment overrides the stored key for this identity; "
                         "unset it for the stored key to take effect")
+    warnings += sharer_warnings(args.identity)
     if warnings:
         stored["warnings"] = warnings
     return stored
@@ -548,6 +782,7 @@ def env_file_line(key, value):
 
 def cmd_env(args, config, opener=urllib.request.urlopen, signer=sign):
     """Lines for a server role's environment file: git identity and helper, no secrets."""
+    refuse_relay(args)
     offset = args.offset
     if offset is None:
         present = config_count(os.environ)
@@ -564,6 +799,7 @@ def cmd_env(args, config, opener=urllib.request.urlopen, signer=sign):
 
 def cmd_run(args, config, execvpe=None, which=None, opener=urllib.request.urlopen, signer=sign):
     """Run one command as the App: git's identity and helper, and GH_TOKEN, for that process only."""
+    refuse_relay(args)
     execvpe = execvpe or os.execvpe  # looked up now, so a stub of os.execvpe applies
     which = which or shutil.which
     command = args.rest[1:] if args.rest[:1] == ["--"] else list(args.rest)
@@ -584,8 +820,8 @@ def cmd_run(args, config, execvpe=None, which=None, opener=urllib.request.urlope
 def cmd_gh(args, config, execvpe=None, which=None, opener=urllib.request.urlopen, signer=sign):
     """`run -- gh …`."""
     rest = args.rest[1:] if args.rest[:1] == ["--"] else args.rest
-    return cmd_run(argparse.Namespace(identity=args.identity, rest=["gh", *rest]), config, execvpe, which,
-                   opener, signer)
+    return cmd_run(argparse.Namespace(identity=args.identity, rest=["gh", *rest], relay=relay_of(args)), config,
+                   execvpe, which, opener, signer)
 
 
 # --- Claude Code projects ----------------------------------------------------------
@@ -718,6 +954,7 @@ def project_dir(path):
 
 def cmd_wire(args, config, opener=urllib.request.urlopen, signer=sign):
     """Make Claude Code sessions in one project act as the App, through its settings.local.json env."""
+    refuse_relay(args)  # the helper wire sets up would hand git the token
     project = project_dir(args.project)
     path = settings_path(project)
     # The file actually written: through a symlink, its target, so the person's link stays.
@@ -825,6 +1062,7 @@ def cmd_credential(args, config, stdin=None):
         host = host[:-len(":443")]
     if fields.get("protocol") != "https" or host != "github.com":
         return ""
+    refuse_relay(args)
     token, _ = current_token(args.identity, config)
     return f"username=x-access-token\npassword={token}"
 
@@ -931,12 +1169,20 @@ def main(argv=None):
     args.rest = rest
     try:
         args.identity = resolve_identity(args.identity)
-        result = COMMANDS[args.command](args, load_config(args.identity))
+        config = load_config(args.identity)
+        args.relay = relay_status(args.identity, config)
+        result = COMMANDS[args.command](args, config)
     except Failure as e:
         if args.command in RAW_OUTPUT:
             print(f"github_app: {e}", file=sys.stderr)
         else:
-            print(json.dumps({"ok": False, "error": str(e)}))
+            failed = {"ok": False, "error": str(e)}
+            if args.command == "check" and hasattr(args, "relay"):
+                # args.relay is worked out before any token is minted, so a check
+                # whose mint failed still reports it.
+                failed["relay"] = relay_field(args)
+                failed["warnings"] = check_warnings(args)
+            print(json.dumps(failed))
         return 1
     except Exception as e:  # callers parse stdout, so even a bug answers predictably
         import traceback

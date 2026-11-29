@@ -1,6 +1,6 @@
 ## 1. github-app
 
-- [ ] 1.1 Finding relay identities: by the name in `inquisitor.json`,
+- [x] 1.1 Finding relay identities: by the name in `inquisitor.json`,
       and by App ID
       (github-app spec: *Every identity of the answer service's GitHub
       relay App is a relay identity*; *The relay's App ID comes only from
@@ -8,7 +8,7 @@
       relay identity when its App is the relay's*; *A client ID's App ID
       is stored after its first lookup*; *A malformed relay
       setting makes every identity a relay identity*)
-- [ ] 1.2 The refusals (github-app spec: *No github-app command hands a
+- [x] 1.2 The refusals (github-app spec: *No github-app command hands a
       relay identity's token to a program*)
 - [ ] 1.3 The `api` command (github-app spec: *The api command makes a
       GitHub request with the installation token and prints only the
@@ -40,11 +40,11 @@
       `find-generic-password` for a missing entry exited 44 in 0.01
       seconds; github-app's 10-second limit on a keychain tool rests on
       these
-- [ ] 1.7 `store-credentials` and `check` warn when another stored
+- [x] 1.7 `store-credentials` and `check` warn when another stored
       identity holds the relay's App ID (github-app spec:
       *store-credentials and check warn when the relay's App backs
       another stored identity*)
-- [ ] 1.8 `check`'s `relay` field (github-app spec: *check reports
+- [x] 1.8 `check`'s `relay` field (github-app spec: *check reports
       whether the identity is a relay identity, and why*)
 
 ## 2. Inquisitor
