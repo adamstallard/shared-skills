@@ -685,10 +685,10 @@ reports `viewChannel`, `readMessageHistory`, `sendMessages` and
   `false` for a subscribed channel
 - **THEN** setup shows the failure and its fix, and that team or channel
   stays off; a missing `write` scope keeps every Linear team off
-- **AND** a `check` that passes but could not read the teams, or whose
-  `grantedScopes` is `null` because Linear's token response named no
-  scopes, is a posting check that could not run, not a failed one: setup
-  shows it as not checked, and the team stays on
+- **AND** a `check` that passes but reports, in place of `visibleTeams`,
+  that it could not read the teams is a posting check that could not run,
+  not a failed one: setup shows it as not checked, and each subscribed
+  team stays on unless `write` is missing
 
 ### Requirement: Setup opens on an incomplete configuration
 
@@ -1691,9 +1691,11 @@ on, showing the person its warnings after each post and edit.
 Of the posts the person confirms, the answer service SHALL post only
 what a preview made for the question on screen showed, unchanged.
 Another question taking the screen, or an edit to the one shown, SHALL
-void that preview, so nothing is
-posted until a new preview is made for the question then shown. An
-automatic post needs no preview.
+void that preview, so at the person's next confirmation the answer
+service posts nothing and shows the question then on screen, with any
+rephrasing, and the preview of the typed text as an answer to it. An
+automatic post, one the answer service makes without the person, needs
+no preview.
 
 #### Scenario: A preview for another question posts nothing
 
@@ -1701,13 +1703,6 @@ automatic post needs no preview.
   question takes the screen before they confirm
 - **THEN** their confirmation posts nothing, and the answer service makes
   a new preview for the question now on screen
-
-### Requirement: The first confirmation after a question takes the screen posts nothing
-
-After a question takes the screen, the person's first confirmation SHALL
-post nothing: it shows that question, with any rephrasing, and the
-preview of the typed text as an answer to it. Only a later confirmation
-posts.
 
 #### Scenario: A confirmation as a question arrives posts nothing
 
@@ -2298,13 +2293,16 @@ pushed.
   question's or the answer's text, and the question returns unanswered,
   with no pending answer
 
-### Requirement: A category question's previewed text waits on disk until posted
+### Requirement: A relay post's file is deleted once its command returns
 
-Despite *A question with a category leaves no readable record on disk*,
-the text of a previewed relay post about such a question SHALL wait on
-disk, in a file only the person's user can read, from the preview until
-its post's command returns, so the text posted is the file previewed; a
-preview left unposted, or found at the next opening, SHALL delete it.
+The answer service SHALL delete the private file it passes a relay
+post's command once that command returns. For a question with a
+category, it SHALL write that file when the preview is made, so the post
+sends exactly the text previewed, and SHALL delete the file when the
+preview is voided, and at an opening when it finds one an earlier
+session left. Such a file SHALL be exempt from *A question with a
+category leaves no readable record on disk*'s ban on files holding the
+text.
 
 #### Scenario: A secret question's previewed answer is on disk only until posted
 
@@ -2312,14 +2310,6 @@ preview left unposted, or found at the next opening, SHALL delete it.
   `secret`, and confirms it
 - **THEN** the answer's text is in a private file from the preview until
   the relay's command returns, and in no file after
-
-### Requirement: A relay post's file is deleted once its command returns
-
-The answer service SHALL delete the private file it passes a relay
-post's command once that command returns. Such a file SHALL be exempt
-from *A question with a category leaves no readable record on disk*'s ban
-on files holding the text, since it holds the text no longer than the
-post takes.
 
 #### Scenario: A relay post's file is gone once it is posted
 

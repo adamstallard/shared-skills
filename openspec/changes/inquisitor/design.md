@@ -89,10 +89,11 @@ before the rule is built.
   Igor's comment holding igor's marker* is built from the form that change
   defines, and not before.
 - **At what path does igor's scribe write its decision records?** (task
-  7.0) igor PR #202 sets the path. Filter 1's search of the scribe's
-  records, in the repository a question concerns and in the lore
-  repository, is built for that path, and this change archives only once
-  it is set.
+  8.0) igor PR #202 will set the path, once merged. Filter 1, which looks
+  for an answer already recorded, searches the scribe's records in the
+  repository a question concerns and in the lore repository, so its
+  search is built for that path, and this change archives only once igor
+  has set the path.
 
 ### Answer-service cases not yet decided
 
