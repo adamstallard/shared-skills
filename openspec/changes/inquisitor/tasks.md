@@ -16,8 +16,9 @@ Evidence in the decision record of each capability it bears on; task
 0.29's result goes in igor issue #247's body instead, since it is a fact
 about igor's host. In the same commit, write the requirements the result
 supports, and drop the task's Open Question unless the result leaves a
-choice to the repository's owner. Numbers 0.14, 0.22, 0.24, 0.26, 0.27,
-0.32, 0.36 and 0.42 have no task, so that the other tasks keep their numbers.
+choice to the repository's owner. No task, in this section or another,
+has the number 0.14, 0.22, 0.24, 0.26, 0.27, 0.32, 0.36, 0.42 or 5.9:
+each is left unused so that the other tasks keep their numbers.
 
 - [x] 0.1 A `PreToolUse` hook with matcher `AskUserQuestion` fires before the
       picker opens. Done 2026-11-26, Claude Code 2.1.332, in a throwaway
@@ -873,17 +874,14 @@ choice to the repository's owner. Numbers 0.14, 0.22, 0.24, 0.26, 0.27,
 - [ ] 5.5 github-app's `SKILL.md`: every example that runs `python3 $G`
       sets `G` in the same command, or writes the script's full path, so
       the post hooks don't block it
-- [ ] 5.6 `README.md` says each of the following. Setup suggests a rule blocking
-      force pushes to a `questions` branch and its deletion, which only an
-      admin can set. Without it, anyone with write access can rewrite or
-      delete the branch; with it, a writer can still push a handled file
-      that hides a question from the person (the answer-service decision
+- [ ] 5.6 `README.md` says the following. Setup suggests a rule, which
+      only an admin can set, blocking force pushes to the repository's
+      `questions` branch and the branch's deletion. Without it, anyone with
+      write access can rewrite or delete the branch; with it, a writer can
+      still push a file marking a question handled, which hides that
+      question from the person (the answer-service decision
       record's *Rationale: Setup suggests a rule guarding each questions
-      branch*). spec-trace's workflow skips pushes to the `questions`
-      branch (task 5.9), since that branch holds none of the project's
-      files. A
-      repository owner must make any other workflow that checks those
-      files on push skip that branch too, or it fails there.
+      branch*).
 - [ ] 5.7 Change bug-hunter's SKILL.md so that Step 9 runs each
       recommendation in its report through the inquisitor skill's four
       filters before asking about it: a root cause, a finding too large
@@ -901,10 +899,6 @@ choice to the repository's owner. Numbers 0.14, 0.22, 0.24, 0.26, 0.27,
       public branch never describe the weakness before publication (*A
       weakness is not described in public text before its advisory is
       published*)
-- [x] 5.9 The workflow template in spec-trace's README skips pushes to
-      `questions`, and spec-trace's README and SKILL.md say why: shared-skills
-      PR #101's change, merged into this branch at 5da99a2; #101 was
-      closed unmerged, as this branch carries it
 - [ ] 5.10 Make prose's `_may_post` count a command naming
       `linear_app.py` as one that may post, as it does `discord_bot.py`,
       with a test. `_may_post`, in `.agents/skills/prose/scripts/prose.py`,
