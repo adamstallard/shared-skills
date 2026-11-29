@@ -841,29 +841,39 @@ opened the item setting it.
 - **THEN** #82 does not come after #121, and the order's issue lists that
   edge as not counted, opened by `zed`
 
-### Requirement: The list of edges not counted holds at most 20 edges
+### Requirement: The order's issue lists at most 10 links not counted for each item no writer opened
 
-The order's issue's list of edges not counted SHALL hold at most 20
-edges, whatever sets them, such as a `Depends on` line, a tie to an issue
-or a `Builds on:` line, because anyone who can open an issue can add
-entries to that list. It takes each edge under the earliest-opened item
-setting it, items in the order they were opened, and each item's edges in
-the order its text names them. Right after the 20th, the list SHALL say
-`and <n> more`, where n counts the edges left out.
+Where no writer opened an item, the order's issue SHALL list at most 10
+of the links not counted that the item sets (`Depends on` references,
+ties, `Builds on:` references and links to outside items), in the order
+its text names them, then, when more remain, `and <n> more`: on the
+item's line where the order holds the item, else in the list of edges
+not counted. Its other edges not counted, and a writer's links to
+outside items, SHALL be listed in full.
 
-#### Scenario: Outside Depends on lines in many issues are cut at 20 edges
+#### Scenario: An outside author's pull request lists 10 of its links
 
-- **WHEN** `zed`, without write access, opens #101 to #125 in that order,
-  each holding the line `Depends on #9`, and nothing else links them
-- **THEN** the order's issue lists as not counted the edges of #101 to
-  #120, each opened by `zed`, followed by `and 5 more`
+- **WHEN** `zed`, without write access, opens pull request #140, whose
+  body holds the line `Depends on #1, #2, #3`, and so on up to `#12`
+- **THEN** #140's line lists as not counted its edges after #1 through
+  #10, opened by `zed`, followed by `and 2 more`
 
-#### Scenario: One Depends on line naming many items is cut at 20 edges
+#### Scenario: An outside author's issue lists 10 of its links
 
-- **WHEN** `zed`, without write access, opens #101 holding the single line
-  `Depends on #1, #2, #3`, and so on up to `#30`
-- **THEN** the order's issue lists as not counted the edges from #101 to
-  #1 through #20, opened by `zed`, followed by `and 10 more`
+- **WHEN** `zed`, without write access, opens issue #141, whose body
+  holds the line `Depends on #1, #2, #3`, and so on up to `#15`, and
+  nothing else links #141
+- **THEN** the order does not hold #141, and the list of edges not
+  counted lists its edges after #1 through #10, opened by `zed`,
+  followed by `and 5 more`
+
+#### Scenario: An outside author's item with two links lists both
+
+- **WHEN** `zed`, without write access, opens issue #142, whose body
+  holds the line `Depends on #9 and octo/lib#7`, and nothing else links
+  #142
+- **THEN** the list of edges not counted lists #142's edge after #9 and
+  its link to `octo/lib#7`, opened by `zed`, and no `and <n> more`
 
 ### Requirement: Pull requests that change the same files merge one after another
 

@@ -72,10 +72,11 @@ remove the question from design.md.
       sets it, counting each issue or pull request that a trusted App's
       bot opened as opened by a writer, as *Only the Apps the workflow
       trusts count as writers* says, and list the rest as not counted,
-      at most 20 edges in all, as *The list of edges not counted holds at
-      most 20 edges* says
+      listing at most 10 links of each item no writer opened, as *The
+      order's issue lists at most 10 links not counted for each item no
+      writer opened* says
 - [ ] 2.10 List links to outside items, as *A link to an outside item is
-      listed as not counted* says, leaving out each private blocker in
+      listed as not counted* says, within task 2.9's limit, leaving out each private blocker in
       another repository, as *A private blocker in another repository is
       never listed* says
 - [ ] 2.11 Tie issues to pull requests: place each issue with its pull
