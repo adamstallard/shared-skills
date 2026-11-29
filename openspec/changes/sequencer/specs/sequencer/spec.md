@@ -1331,6 +1331,13 @@ closed issue, it SHALL publish nothing and say to run `setup-ci --force`.
 - **THEN** the script publishes in #200, reads nothing from #210, and the
   order's issue names #210 as an issue labelled `sequencer` that it ignored
 
+#### Scenario: A closed pinned issue publishes nothing
+
+- **WHEN** the workflow pins #200, which is closed, and #210 is open and
+  labelled `sequencer`
+- **THEN** the script edits nothing, reads nothing from #210, and says
+  to run `setup-ci --force`
+
 #### Scenario: A workflow with no pinned issue publishes nothing
 
 - **WHEN** the default branch's workflow file has no
@@ -1431,8 +1438,9 @@ edges and cycle marks that later runs read back.
 
 Where the order's issue holds no marker line, as when someone adds the label `sequencer` to an issue a writer
 opened, the script SHALL add the order, between
-markers, at the body's end, above a closing `prose ✓` footer line if the body
-has one, keeping the text already there.
+markers, at the body's end or above a closing prose footer, as *The
+script edits only the text between its markers* places a new block,
+keeping the text already there.
 
 #### Scenario: A labelled issue gets the order below its text
 
@@ -1444,8 +1452,9 @@ has one, keeping the text already there.
 
 #### Scenario: The order goes above a prose footer
 
-- **WHEN** a writer adds the label `sequencer` to their issue #120, whose
-  body ends with the line `prose ✓ 3f2a91`, and no other issue holds the
+- **WHEN** a repository has no workflow file, and a writer adds the label
+  `sequencer` to their issue #120, whose body ends with the line
+  `prose ✓ 3f2a91`, and no other issue holds the
   label
 - **THEN** the order sits just before that line, which stays the body's
   last line
@@ -1454,11 +1463,9 @@ has one, keeping the text already there.
 
 The line after each `<!-- sequencer:begin -->` marker SHALL be a
 first-level heading: `# Order` in the order's issue, and `# Sequencer` in
-an item's block. The inquisitor takes an issue's text before its first
-heading, or its "Decision" section, as a decision block (inquisitor spec:
-*Only four kinds of document are decision documents*). A first-level
-heading ends either, so the begin marker just above it is the only line
-of the script's text a decision block can hold, and it states nothing.
+an item's block, because the inquisitor reads an issue's text before
+its first heading as a decision, and the begin marker, the only line of
+the script's it then reads, states nothing.
 
 #### Scenario: The order is never read as a decision
 
@@ -2004,6 +2011,12 @@ environment variables or files, never inside a command line.
   a script
 - **THEN** each run that holds a write token or a secret reads the pull
   request's change files as data and runs none of its code
+
+#### Scenario: The workflow runs the script from the commit setup-ci wrote
+
+- **WHEN** `setup-ci` wrote shared-skills commit `5c87e0d` into the
+  workflow file, and shared-skills' main has moved on since
+- **THEN** each run fetches the script from `5c87e0d`
 
 #### Scenario: A pull request's title is never run
 
