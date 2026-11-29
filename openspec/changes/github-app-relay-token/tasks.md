@@ -54,7 +54,7 @@
 - [ ] 2.1 The shared post reader reads `api` calls (gh-post spec: *The
       reader reads the github-app skill's api command as gh api*; *An
       api word is an api after a word that may name github-app*; *A
-      simple command holding an api word counts as naming gh*; *A command
+      skill's script clearly posts by its subcommand*; *A command
       mentions a gh post verb by one of a closed list of word sequences*)
 - [ ] 2.2 The answer service makes these GitHub requests as the relay
       through `api`:
@@ -77,9 +77,10 @@
 ## 3. prose
 
 - [ ] 3.1 Make prose's `_may_post`, in
-      `.agents/skills/prose/scripts/prose.py`, count a command holding an
-      api word (gh-post spec: *A simple command holding an api word
-      counts as naming gh*) as one that may post, as it does
+      `.agents/skills/prose/scripts/prose.py`, count a command whose text
+      holds the words of an api call that the mention list names (gh-post
+      spec: *A command mentions a gh post verb by one of a closed list of
+      word sequences*) as one that may post, as it does
       `discord_bot.py`, with a test. `_may_post` judges a call when the
       shared post reader is missing, and without this it would let an
       `api` call through, since such a call holds no `gh` word. Say in

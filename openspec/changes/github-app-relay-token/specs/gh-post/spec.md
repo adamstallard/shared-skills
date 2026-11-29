@@ -56,12 +56,42 @@ a word that:
   repos/o/r/pulls/5`, and `python3.12 -u "$G" api repos/o/r/pulls/5`
 - **THEN** each holds an api word
 
-### Requirement: A simple command holding an api word counts as naming gh
+## MODIFIED Requirements
 
-A simple command holding an api word SHALL count as holding a word that
-is `gh` wherever a rule of this spec tests for one, so no rule that lets
-through a command naming no `gh` applies to it: the reader reads it as a
-github-app call or reports it unreadable.
+### Requirement: A skill's script clearly posts by its subcommand
+
+A script's subcommand is its first word after the script's options and
+their values, such as `--identity relay`. discord-bot's script or module
+SHALL clearly post (*A command clearly posts only in a closed list of
+forms*) when its subcommand is a **discord-bot post word**: `post`,
+`edit` or `thread`. linear-app's script or module SHALL clearly post
+when its subcommand is `post` or `edit`. github-app's script, or any
+script `python3` runs, whatever it is, SHALL clearly post when its
+arguments hold a `gh` command that clearly posts. A command holding an
+api word (*An api word is an api after a word that may name
+github-app*) SHALL clearly post when its call, read as `gh api`, clearly
+posts.
+
+#### Scenario: A discord-bot post outside the reader's form is unreadable
+
+- **WHEN** a hook asks about `/abs/discord_bot.py post --message-file
+  m.md`, run without `python3`, and about `echo hi && python3 -m
+  discord_bot post --message-file m.md`
+- **THEN** the reader reports each command as unreadable, since each
+  clearly posts and is no canonical form, so the post hooks block it
+- **AND** it reports that `python3 -m pytest discord_bot.py -k edit` and
+  `python3 /abs/discord_bot.py read --channel post` send no post, since
+  the first runs pytest, not discord-bot, and the second's subcommand,
+  `read`, is no discord-bot post word
+
+#### Scenario: A linear-app post outside the reader's form is unreadable
+
+- **WHEN** a hook asks about `/abs/linear_app.py post --issue ENG-5
+  --body-file c.md`, run without `python3`, a form that the requirement
+  *The reader reads linear-app's post and edit only from a body file*
+  does not read
+- **THEN** the reader reports the command as unreadable, so the post
+  hooks block it
 
 #### Scenario: An api call outside the github-app skill's form is unreadable
 
@@ -73,27 +103,27 @@ github-app call or reports it unreadable.
   repos/o/r/issues/5/comments -X POST --input c.json`, where `c.json`
   exists, so a missing file is not what blocks any of them
 - **THEN** the reader reports each command as unreadable, so the post
-  hooks block it: none is the form *The reader reads posts sent through
-  the github-app skill* finds, the first because `$G` is
-  assigned nowhere, the second run directly by its path, without
-  `python3`, and the third naming a module
-
-## MODIFIED Requirements
+  hooks block it: each clearly posts, and none is in the form that the
+  requirement *The reader reads posts sent through the github-app skill*
+  reads, a script's path run by `python3`: the first because `$G` is
+  assigned nowhere, the second because it runs without `python3`, and the
+  third because it names a module
 
 ### Requirement: A command mentions a gh post verb by one of a closed list of word sequences
 
-A command SHALL **mention** a gh post verb when its text holds any of:
+A line the reader cannot split SHALL be unreadable when its text
+**mentions** a gh post verb by holding one of these word sequences,
+each word anywhere after the one before it:
 
 - `gh`, then `pr` or `issue`, then a post verb listed for that word;
-- `gh`, then `pr` or `issue`, then a word named by *A word after gh pr
-  or gh issue that may become a post verb mentions one*;
-- `gh`, then `api`, unless the line is a read (*A gh api call is a read
-  only in a plain form*);
-- an **api word** (*An api word is an api after a word that may name
-  github-app*), unless its call, read as `gh api`, is a read;
-- a word naming discord-bot, then a discord-bot post word;
-- a word naming linear-app (*A simple command holding a linear-app post
-  word counts as naming gh*), then `post` or `edit`.
+- `gh`, then `api`;
+- a word naming github-app's script or module, or a word starting
+  `python` and then a word the shell expands, then `api`;
+- a word naming discord-bot's script or module, then a discord-bot post
+  word;
+- a word naming linear-app's script or module, then `post` or `edit`;
+
+and otherwise the reader SHALL report that it sends no post.
 
 #### Scenario: The gh post verbs are a closed list
 
@@ -103,11 +133,28 @@ A command SHALL **mention** a gh post verb when its text holds any of:
   `create`, `new`, `edit`, `comment`, `close` or `reopen`; a `gh api`
   call or github-app `api` call, either one not a read; a discord-bot
   `post`, `edit` or `thread` call; and a linear-app `post` or `edit`
-  call. A github-app, discord-bot or linear-app call counts with or
-  without a gh word
+  call, each of the three skills' calls a gh post verb though it holds
+  no gh word
 - **AND** a command's words count whether quoted or not, and `gh`, `pr`,
   `issue`, `api` and each verb count only as whole
   words, with no letter, digit or `_` just before and no letter, digit,
   `_` or `-` just after, so `--comments` holds no `comment` and
   `--comment` holds one; and `api` counts only with no `/` or `.` just
   before or after it, so `gh repo view o/api` mentions no post verb
+- **AND** a word names discord-bot's script when it ends in
+  `discord_bot.py`, and its module when, with any leading `-m` dropped, it
+  is `discord_bot` or `discord_bot.__main__`, or ends in `.discord_bot` or
+  `.discord_bot.__main__`, and names linear-app's or github-app's script
+  or module by the same rule with `linear_app` or `github_app` in place of
+  `discord_bot`; and a word starting `python` is `python`, `python3`,
+  `python3.<n>` or a path ending in one
+
+#### Scenario: A line the reader can't split is judged by what it mentions
+
+- **WHEN** a hook asks about the command `git commit -m "$(cat <<'EOF' …
+  EOF)"`, whose heredoc holds the line `Teach the reader about gh pr
+  comment`, and about ``echo `date`; gh api user``
+- **THEN** the reader reports each as unreadable, though the first only
+  mentions a post command and runs none
+- **AND** it reports that `git commit -F msg.txt`, ``echo `date`; gh pr
+  view 5`` and `gh pr merge 5 --body "$(cat c)"` send no post
