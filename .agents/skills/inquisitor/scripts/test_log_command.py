@@ -499,7 +499,6 @@ class Service(Fakes):
         self.assertEqual(f.answer.recorded_in, "questions/" + f.name)
 
     def test_withheld_issue_url_is_not_recorded_in(self) -> None:
-        # @scenario inquisitor: The log command withholds a link where it would leak
         # An issue's URL with no fragment falls under the rule that withholds a comment's URL
         # where it would leak. Here it points into o/api, private in VIS, and the file goes to
         # o/web's branch, public in VIS, so recorded_in becomes the file's own path.

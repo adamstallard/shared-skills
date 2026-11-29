@@ -1,6 +1,7 @@
 {
   "include": ["skills/inquisitor/scripts",
     "lib/gh-shell/post_reader.py",
+    "lib/config-home",
     "skills/linear-app/scripts/linear_app.py"
   ],
   "typeCheckingMode": "strict",
@@ -9,7 +10,20 @@
     {
       "root": "skills/inquisitor/scripts",
       "extraPaths": [
-        "lib/gh-shell"
+        "lib/gh-shell",
+        "lib/config-home"
+      ]
+    },
+    {
+      "root": "skills/linear-app/scripts",
+      "extraPaths": [
+        "lib/config-home"
+      ]
+    },
+    {
+      "root": "skills/github-app/scripts",
+      "extraPaths": [
+        "lib/config-home"
       ]
     },
     {

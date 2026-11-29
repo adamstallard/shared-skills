@@ -1,0 +1,508 @@
+"""Reading one thread: which of its messages ask the person something, and
+what the relay posts in it say about each question.
+
+Pure functions over a thread's messages as the surfaces' readers give them
+(service/surfaces.py); nothing here reads a surface or the state folder.
+
+Standard library only.
+"""
+
+import datetime
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from typing import Literal, NotRequired, TypedDict
+
+import qtext
+from qtext import FoundQuestion, Question, find_questions, line_kind, question_hash, question_text, reduce_markup
+from service.protocol import Surface
+
+PREFIXES = ("User says: ", "User asks: ", "Recorded answer: ", "Inquisitor: ")
+AUTOMATIC = ("Recorded answer: ", "Inquisitor: ")
+# The relay post prefixes that answer or handle a question.
+ANSWERING = ("User says: ", *AUTOMATIC)
+
+
+def when(at: str) -> datetime.datetime:
+    """A message's time, compared as a time rather than as text, since
+    surfaces write fractions of a second and offsets differently."""
+    try:
+        return datetime.datetime.fromisoformat(at.replace("Z", "+00:00"))
+    except ValueError:
+        return datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
+
+
+def asks_answer(asked_at: str, naming: Iterable[tuple[str, str]]) -> bool:
+    """Whether the asker's reply to a `User asks: ` post made at asked_at
+    goes with its question. It does unless a later relay post naming the
+    question answers or handles it; then the reply is a new message.
+    naming: each relay post naming the question, as its prefix and time."""
+    return not any(prefix in ANSWERING and when(at) > when(asked_at) for prefix, at in naming)
+PERSON_REQUIRED = "Inquisitor: a person must decide this (required by "
+CHOSEN_LINE = "The person chose this filter."
+# igor's handback marker. igor's main branch defines no handback marker yet
+# (igor PR #216 sets it); this follows its other markers' form.
+HANDBACK_MARKER = "<!-- igor:handback -->"
+
+
+class Msg(TypedDict):
+    """One message as a reader gives it. id: the message's id on its surface
+    ("desc" for an issue's or pull request's description). author: a GitHub
+    login (an App's ends `[bot]`), a Linear user id, or a Discord user id.
+    name: the display name it is shown from. reply_to: the id of the
+    message it replies to: a Discord reply's target, a Linear comment's
+    parent, or a GitHub review comment's `in_reply_to_id`; None when it
+    replies to nothing, such as a review thread's first comment.
+    mentions: whom it mentions, in order of first mention and each once
+    (logins and teams on GitHub, user ids on Linear and Discord), read as
+    the answer-service spec reads mentions. bot: posted by a bot account.
+    crosspost: a Discord message flagged IS_CROSSPOST. kind: description,
+    comment, review, review-comment or message. thread: the Discord thread a
+    channel message started. place: the Discord channel or thread it was
+    read in."""
+
+    surface: Surface
+    id: str
+    url: str
+    author: str
+    name: str
+    bot: bool
+    crosspost: bool
+    text: str
+    at: str
+    reply_to: str | None
+    mentions: list[str]
+    kind: Literal["description", "comment", "review", "review-comment", "message"]
+    thread: NotRequired[str]
+    place: NotRequired[str]
+
+
+@dataclass(frozen=True)
+class Me:
+    """The person running the service: who they are on each surface, and
+    their relay identities' accounts (a GitHub App's `<slug>[bot]` login, a
+    Linear app user's id, a Discord bot's name or user id)."""
+
+    login: str | None
+    linear: str | None = None
+    discord: str | None = None
+    relays: dict[str, str] = field(default_factory=lambda: {})
+
+    def person(self, surface: Surface) -> str | None:
+        return {"github": self.login, "linear": self.linear, "discord": self.discord}[surface]
+
+    def relay(self, surface: Surface) -> str | None:
+        return self.relays.get(surface)
+
+    def same(self, a: str | None, b: str | None) -> bool:
+        return a is not None and b is not None and a.lower() == b.lower()
+
+
+# -- mentions -------------------------------------------------------------------------
+
+def mentions(text: str, surface: Surface) -> list[str]:
+    """Whom a GitHub or Discord message mentions, in order, each once, as
+    qtext.mentions reads them: logins and teams on GitHub, user ids on
+    Discord. On Discord a typed `@name` is not a mention, so only ids
+    count."""
+    out: list[str] = []
+    for m in qtext.mentions(text, discord=surface == "discord"):
+        if surface == "discord" and not m.name.isdigit():
+            continue
+        if m.name.lower() not in (o.lower() for o in out):
+            out.append(m.name)
+    return out
+
+
+# -- relay posts ------------------------------------------------------------------------
+
+_RE_LINE = re.compile(r"Re: (\S+)")
+_NUMBER = re.compile(r"question ([1-9][0-9]{0,8}): ")
+
+
+@dataclass(frozen=True)
+class RelayPost:
+    """A relay post read from a thread: its prefix, the question number it
+    names, the URL its `Re: ` line names, and the message it was read
+    from."""
+
+    msg: Msg
+    prefix: str
+    number: int | None
+    re_url: str | None
+
+
+def is_relay(msg: Msg, me: Me) -> bool:
+    """Whether one of the person's relay identities posted msg. On Discord,
+    a read gives both the bot's name and its id, and either may match."""
+    relay = me.relay(msg["surface"])
+    return me.same(msg["author"], relay) or (msg["surface"] == "discord" and me.same(msg["name"], relay))
+
+
+def relay_post(msg: Msg, me: Me) -> RelayPost | None:
+    """msg as one of the person's relay posts, or None (answer-service spec:
+    *Relay posts start with a reserved prefix*)."""
+    if not is_relay(msg, me):
+        return None
+    prefix = next((p for p in PREFIXES if msg["text"].startswith(p)), None)
+    if prefix is None:
+        return None
+    rest = msg["text"][len(prefix):]
+    number = _NUMBER.match(rest)
+    lines = msg["text"].rstrip("\n").split("\n")
+    re_url = None
+    if len(lines) > 1:
+        m = _RE_LINE.fullmatch(lines[-1].strip())
+        re_url = m.group(1) if m else None
+    return RelayPost(msg, prefix, int(number.group(1)) if number else None, re_url)
+
+
+def automatic_text(text: str) -> str:
+    """An automatic post's text without its `Re: ` line, its
+    `question <n>: ` number and the chosen line, so repeats compare equal
+    (answer-service spec: *No automatic post repeats one in its chain of
+    replies*)."""
+    lines = [line for line in text.rstrip("\n").split("\n")
+             if not _RE_LINE.fullmatch(line.strip()) and line.strip() != CHOSEN_LINE]
+    out = "\n".join(lines).strip()
+    for p in AUTOMATIC:
+        if out.startswith(p):
+            out = p + _NUMBER.sub("", out[len(p):], count=1)
+    return out
+
+
+_COMMENT_KEY = re.compile(r"#(?:issuecomment-|discussion_r|pullrequestreview-|comment-)([0-9a-f]+)$")
+_ITEM_KEY = re.compile(r"https://(?:github\.com/([^/]+/[^/]+)/(?:issues|pull)/([0-9]+)|"
+                       r"linear\.app/[^/]+/issue/([A-Z][A-Z0-9]*-[0-9]+))")
+
+
+def url_key(url: str) -> str:
+    """A key two URLs of one message share, whichever of a pull request's
+    `/issues/` and `/pull/` forms or title slug they use."""
+    m = _ITEM_KEY.match(url)
+    item = (m.group(1).lower() + "#" + m.group(2) if m.group(1) else m.group(3)) if m else url
+    c = _COMMENT_KEY.search(url)
+    return item + ("/" + c.group(1) if c else "")
+
+
+# -- questions in a message -----------------------------------------------------------
+
+@dataclass
+class Asked:
+    """One question a message asks. item: its number, or None for a message
+    that is one question. hashes: the hashes a questions-branch file may
+    hold this question under. tags: the logins its tag lines name. lines:
+    the lines after it. deferred: it is listed as not for now, so it is not
+    asked. split: it is one of several questions the message was split
+    into."""
+
+    msg: Msg
+    item: int | None
+    text: str
+    hashes: set[str]
+    tags: tuple[str, ...] = ()
+    lines: tuple[str, ...] = ()
+    deferred: bool = False
+    split: bool = False
+
+
+def _hash(q: FoundQuestion) -> str:
+    return question_hash(question_text(q.question))
+
+
+def _tags(lines: tuple[str, ...]) -> tuple[str, ...]:
+    """The logins a question's tag lines name."""
+    return tuple(line.strip()[1:] for line in lines
+                 if line_kind(line) == "tag" and line.strip().startswith("@"))
+
+
+def splits(msg: Msg) -> bool:
+    """Whether a message's open-questions items are questions of their own:
+    on GitHub whoever wrote it, elsewhere a bot account's."""
+    return msg["surface"] == "github" or msg["bot"]
+
+
+def asked(msg: Msg) -> list[Asked]:
+    """The questions a message asks, found by qtext.find_questions alone
+    (answer-service spec: *The answer service finds questions by the hiding
+    reading alone*): each item of an open-questions section, deferred ones
+    numbered but marked, then the sentences outside it as one more question;
+    a message with no section is one question; none when find_questions
+    finds no question."""
+    found = find_questions(msg["text"])
+    if not found:
+        return []
+    items = [q for q in found if q.item is not None]
+    loose = [q for q in found if q.item is None]
+    if not items or not splits(msg):
+        hashes = {_hash(q) for q in found}
+        hashes.add(question_hash(question_text(Question(kind="text", question=msg["text"]))))
+        lines = tuple(line for q in found for line in q.lines)
+        return [Asked(msg, None, msg["text"], hashes, _tags(lines), lines)]
+    out = [Asked(msg, q.item, q.question.question, {_hash(q)}, _tags(q.lines), q.lines, q.deferred, True)
+           for q in items]
+    if loose:
+        number = max(q.item or 0 for q in items) + 1
+        lines = tuple(line for q in loose for line in q.lines)
+        out.append(Asked(msg, number, "\n".join(q.raw for q in loose), {_hash(q) for q in loose},
+                         _tags(lines), lines, False, True))
+    return out
+
+
+def person_required(lines: tuple[str, ...]) -> bool:
+    """Whether one of the lines after a question starts, markup reduced,
+    with the person-required wording (answer-service spec: *A question with
+    a person-required line gets no filter 2 to 4 reply*)."""
+    return any(" ".join(reduce_markup(line).split()).startswith(PERSON_REQUIRED) for line in lines)
+
+
+_CONCERNS = re.compile(r"Concerns: (lore )?(\S+)")
+
+
+def concerns_lines(lines: tuple[str, ...]) -> list[tuple[str, bool]]:
+    """The places concerns lines name, markup reduced: (place, is lore)."""
+    out: list[tuple[str, bool]] = []
+    for line in lines:
+        m = _CONCERNS.fullmatch(" ".join(reduce_markup(line).split()))
+        if m:
+            out.append((m.group(2), bool(m.group(1))))
+    return out
+
+
+def related(lines: tuple[str, ...]) -> str | None:
+    for line in lines:
+        if line_kind(line) == "related":
+            return line.strip().removeprefix("Related: ")
+    return None
+
+
+# -- whom a message reaches ---------------------------------------------------------------
+
+Reach = Literal["me", "other", "writers", "assignee", "no one"]
+
+
+def reaches(msg: Msg, me: Me, asked_q: Asked | None, replies_to_my_relay: bool, handback: bool) -> Reach:
+    """Whom a message, or one question of it, reaches (answer-service spec:
+    *Whom a message reaches is set by its mentions*, and the spec's
+    requirements after that one). A mention of the person's relay counts as one of the person.
+    A person's message, a crosspost or a relayed post reaches the person
+    when any of its mentions is the person. A bot's message reaches whom
+    its question's tag lines name. Failing that, an unsplit message reaches
+    whom its first mention names. Failing that, it reaches the person when
+    it replies to the person's relay, the assignee when it is a handback,
+    and otherwise "writers": each subscriber with write access to what it
+    concerns. Who those subscribers are is worked out later, once the
+    question is placed; this returns only "writers"."""
+    surface = msg["surface"]
+    person = me.person(surface)
+    relay = me.relay(surface)
+    relayed = msg["bot"] and msg["text"].startswith(("User says: ", "User asks: "))
+    if not msg["bot"] or msg["crosspost"] or relayed:
+        return "me" if any(me.same(m, person) or me.same(m, relay) for m in msg["mentions"]) else "other"
+    if asked_q is not None and asked_q.tags:
+        return "me" if any(me.same(t, me.login) or me.same(t, relay) for t in asked_q.tags) else "other"
+    if msg["mentions"] and not (asked_q is not None and asked_q.split):
+        first = msg["mentions"][0]
+        return "me" if me.same(first, person) or me.same(first, relay) else "other"
+    if replies_to_my_relay:
+        return "me"
+    if handback:
+        return "assignee"
+    return "writers"
+
+
+# -- a thread's questions and their state ------------------------------------------------
+
+Status = Literal["open", "answered", "handled", "waiting"]
+
+
+@dataclass
+class Found:
+    """A question a thread asks the person. id: the core's key for it.
+    replies_to: the relay post its message replies to. post: the latest
+    relay post naming it; state: what that post makes it. replies: the
+    messages after it the person is shown with it. chain: the automatic
+    posts' texts earlier in its chain of replies."""
+
+    id: str
+    asked: Asked
+    agent: bool
+    relayed: bool
+    handback: bool
+    reach: Reach
+    replies_to: RelayPost | None = None
+    state: Status = "open"
+    post: RelayPost | None = None
+    replies: list[Msg] = field(default_factory=lambda: [])
+    chain: list[str] = field(default_factory=lambda: [])
+    passed: bool = False
+
+
+def _replied(msgs: list[Msg], posts: dict[str, RelayPost], me: Me,
+             asker_of: dict[str, str], in_thread: bool = False) -> dict[str, RelayPost]:
+    """For each message replying to one of the person's relay posts, that
+    post (answer-service spec: *A reply to a relay post is read per
+    surface*): the latest relay post before it, in its own thread, about a
+    question its author asked. On Discord a reply link wins; a message with
+    no reply link is paired only when it is in a thread (in_thread). On
+    Linear and in review threads, a message whose author asked none of the
+    questions those posts are about takes the latest relay post before it
+    there. On GitHub's flat comments, each post takes one message from
+    its asker and one relayed `User says: ` post."""
+    out: dict[str, RelayPost] = {}
+    took: set[tuple[str, str]] = set()
+    ordered = sorted(msgs, key=lambda m: (m["at"], m["id"]))
+    for i, m in enumerate(ordered):
+        if m["id"] in posts:
+            continue
+        if m["surface"] == "discord":
+            linked = posts.get(m["reply_to"] or "")
+            if linked is not None:
+                out[m["id"]] = linked
+                continue
+            if m["reply_to"] is not None or not in_thread:
+                continue
+        earlier = [posts[e["id"]] for e in ordered[:i] if e["id"] in posts and _same_thread(e, m)]
+        mine = [p for p in earlier if me.same(asker_of.get(p.msg["id"], ""), m["author"])]
+        if m["surface"] == "github" and m["kind"] != "review-comment":
+            if mine and (mine[-1].msg["id"], "asker") not in took:
+                out[m["id"]] = mine[-1]
+                took.add((mine[-1].msg["id"], "asker"))
+                continue
+            first = next((p for p in earlier if (p.msg["id"], "relay") not in took), None)
+            if first is not None and m["bot"] and m["text"].startswith("User says: "):
+                out[m["id"]] = first
+                took.add((first.msg["id"], "relay"))
+        elif mine:
+            out[m["id"]] = mine[-1]
+        elif earlier and m["surface"] != "discord":
+            out[m["id"]] = earlier[-1]
+    return out
+
+
+def _same_thread(a: Msg, b: Msg) -> bool:
+    """Whether two messages are in one conversation: one Discord channel or
+    thread, one Linear comment thread or GitHub review thread, or a GitHub
+    item's flat comments."""
+    if a["surface"] == "discord":
+        return a.get("place") == b.get("place")
+    if a["surface"] == "github" and "review-comment" not in (a["kind"], b["kind"]):
+        return True
+    return (a["reply_to"] or a["id"]) == (b["reply_to"] or b["id"]) and a["kind"] == b["kind"]
+
+
+def _names(post: RelayPost, found: "Found", item_url: str) -> bool:
+    """Whether a relay post names a question: by its Re line; with none, on
+    Discord by replying to it or sitting in the thread started on it, and in
+    a review thread by replying to the thread's first comment when that is
+    the question; and, for an item, by its number."""
+    msg = found.asked.msg
+    if post.re_url is not None:
+        target = url_key(post.re_url)
+        if target != url_key(msg["url"]) and not (msg["kind"] == "description" and target == url_key(item_url)):
+            return False
+    elif msg["surface"] == "discord":
+        # A post in the thread started on a message cannot reply to it, so
+        # with no reply it names that message by where it is.
+        own = post.msg["reply_to"] is None and "thread" in msg and post.msg.get("place") == msg["thread"]
+        if post.msg["reply_to"] != msg["id"] and not own:
+            return False
+    elif msg["kind"] == "review-comment":
+        if post.msg["reply_to"] != msg["id"] or msg["reply_to"] is not None:
+            return False
+    else:
+        return False
+    if found.asked.item is None:
+        return True
+    return post.number == found.asked.item
+
+
+def read_thread(key: str, msgs: list[Msg], me: Me, igor: set[str], assignee_is_me: bool,
+                item_url: str, in_thread: bool = False, askers: dict[str, str] | None = None,
+                elsewhere: list[Msg] | None = None) -> list[Found]:
+    """The questions a thread asks the person, each with its state from the
+    latest relay post naming it (answer-service spec: *The thread is the
+    durable record of an answer*). key: the thread's key, from which each
+    question's id is made. igor: the accounts that are Igors'. in_thread:
+    the messages were read in a Discord thread. askers: for relay posts
+    whose question's message is not in msgs, the author of that question,
+    by post id. elsewhere: relay posts read in the question's other
+    places, which can answer a question but take no reply."""
+    posts: dict[str, RelayPost] = {}
+    for m in msgs:
+        p = relay_post(m, me)
+        if p is not None:
+            posts[m["id"]] = p
+    relay = me.relay(msgs[0]["surface"]) if msgs else None
+    by_url = {url_key(m["url"]): m for m in msgs}
+    asker_of: dict[str, str] = {}
+    for p in posts.values():
+        target = by_url.get(url_key(p.re_url)) if p.re_url else None
+        if target is None and p.msg["reply_to"] is not None:
+            target = next((m for m in msgs if m["id"] == p.msg["reply_to"]), None)
+        if target is None and p.re_url is not None and url_key(p.re_url) == url_key(item_url):
+            target = next((m for m in msgs if m["kind"] == "description"), None)
+        if target is None and p.re_url is None and p.msg["surface"] == "discord":
+            # A post in the thread started on a message is about that message.
+            target = next((m for m in msgs if "thread" in m and m["thread"] == p.msg.get("place")), None)
+        if target is not None:
+            asker_of[p.msg["id"]] = target["author"]
+        elif askers and p.msg["id"] in askers:
+            asker_of[p.msg["id"]] = askers[p.msg["id"]]
+    others = [p for p in (relay_post(m, me) for m in elsewhere or []) if p is not None]
+    replied = _replied(msgs, posts, me, asker_of, in_thread)
+    handbacks = [m for m in msgs if m["bot"] and m["author"].lower() in igor and HANDBACK_MARKER in m["text"]]
+    newest = max(handbacks, key=lambda m: (m["at"], m["id"]))["id"] if handbacks else None
+
+    out: list[Found] = []
+    for m in sorted(msgs, key=lambda m: (m["at"], m["id"])):
+        if m["id"] in posts or is_relay(m, me) or me.same(m["author"], me.person(m["surface"])):
+            continue
+        replies_to = posts.get(replied[m["id"]].msg["id"]) if m["id"] in replied else None
+        # The asker's reply to a `User asks: ` post goes with the question it asked about.
+        asked_q = (next((f for f in out if _names(replies_to, f, item_url)), None)
+                   if replies_to is not None and replies_to.prefix == "User asks: " else None)
+        if replies_to is not None and asked_q is not None:
+            naming = [(p.prefix, p.msg["at"]) for p in [*posts.values(), *others] if _names(p, asked_q, item_url)]
+            if me.same(m["author"], asked_q.asked.msg["author"]) and asks_answer(replies_to.msg["at"], naming):
+                asked_q.replies.append(m)
+                continue
+        relayed = m["bot"] and m["text"].startswith(("User says: ", "User asks: "))
+        agent = m["bot"] and not m["crosspost"] and not relayed
+        handback = m["id"] in {h["id"] for h in handbacks}
+        mentions_relay = any(me.same(x, relay) for x in m["mentions"])
+        for a in asked(m):
+            if a.deferred:
+                continue
+            reach = reaches(m, me, a if agent else None, replies_to is not None, handback)
+            if not agent and reach == "other" and (mentions_relay or replies_to is not None):
+                reach = "me"
+            if reach == "other" or reach == "no one" or (reach == "assignee" and not assignee_is_me):
+                continue
+            # A Discord question is keyed by its message alone, so its
+            # channel copy and a thread's copy of it are one question.
+            base = f"discord:{m['id']}" if m["surface"] == "discord" else f"{key}:{m['id']}"
+            fid = base + (f"#{a.item}" if a.item is not None else "")
+            f = Found(fid, a, agent, relayed, handback, reach, replies_to)
+            f.passed = handback and m["id"] != newest
+            if replies_to is not None and replies_to.prefix in AUTOMATIC:
+                f.chain.append(automatic_text(replies_to.msg["text"]))
+                earlier = next((g for g in out if _names(replies_to, g, item_url)), None)
+                if earlier is not None:
+                    f.chain += earlier.chain
+            out.append(f)
+    for f in out:
+        naming = [p for p in posts.values() if _names(p, f, item_url)]
+        if not naming:
+            continue
+        latest = max(naming, key=lambda p: (p.msg["at"], p.msg["id"]))
+        f.post = latest
+        if latest.prefix == "User asks: ":
+            f.state = "open" if f.replies else "waiting"
+        elif latest.prefix == "Inquisitor: ":
+            f.state = "handled"
+        else:
+            f.state = "answered"
+        if latest.prefix != "User asks: ":
+            f.replies = [r for r in f.replies if r["at"] > latest.msg["at"]]
+    return out

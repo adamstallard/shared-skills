@@ -8,8 +8,6 @@ import re
 Word = tuple[str, str]
 SimpleCommand = tuple[list[Word], bool]
 
-NO_TEXT_VERBS: dict[str, set[str]]
-DATA_COMMANDS: set[str]
 RESERVED: set[str]
 CLOSERS: set[str]
 APP_SCRIPT: str

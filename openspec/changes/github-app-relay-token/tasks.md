@@ -1,6 +1,6 @@
 ## 1. github-app
 
-- [ ] 1.1 Finding relay identities: by the name in `inquisitor.json`,
+- [x] 1.1 Finding relay identities: by the name in `inquisitor.json`,
       and by App ID
       (github-app spec: *Every identity of the answer service's GitHub
       relay App is a relay identity*; *The relay's App ID comes only from
@@ -8,51 +8,58 @@
       relay identity when its App is the relay's*; *A client ID's App ID
       is stored after its first lookup*; *A malformed relay
       setting makes every identity a relay identity*)
-- [ ] 1.2 The refusals (github-app spec: *No github-app command hands a
+- [x] 1.2 The refusals (github-app spec: *No github-app command hands a
       relay identity's token to a program*)
-- [ ] 1.3 The `api` command (github-app spec: *The api command makes a
+- [x] 1.3 The `api` command (github-app spec: *The api command makes a
       GitHub request with the installation token and prints only the
       response*; *The api command accepts only gh api's method, field and
       input options*)
-- [ ] 1.4 github-app's SKILL.md and README: which commands a relay
+- [x] 1.4 github-app's SKILL.md and README: which commands a relay
       identity can run (github-app spec: *No github-app command hands a
       relay identity's token to a program*), `api`'s options, and the
       one form of an `api` post the post hooks read, `api <endpoint> -X
       <method> --input <file>` (gh-post spec: *The reader reads the
-      github-app skill's api command as gh api*)
-- [ ] 1.5 Every command, `api` included, refuses an abbreviated option
+      github-app skill's api command as gh api*; the reader itself is task
+      2.1)
+- [x] 1.5 Every command, `api` included, refuses an abbreviated option
       (github-app spec: *github-app refuses an abbreviated option*)
-- [ ] 1.6 A relay identity's token cached in the keychain, or minted
-      for each command on a host with no keychain tool (github-app spec:
+- [x] 1.6 A relay identity's token cached in the keychain; on a host
+      with no keychain tool, or a failing one, minted for each command
+      (github-app spec:
       *A relay identity's token is cached only in the keychain*; *A host
       with no keychain tool mints a relay identity's token for each
       command*; *A failing keychain tool falls back to minting a relay
-      identity's token for each command*). Measured 2026-11-28: macOS `security
-      find-generic-password` exits 44 for a missing entry; in Debian
-      bookworm with libsecret-tools 0.20.5, `secret-tool lookup` exits 1
-      with nothing on standard error for a missing entry under a running
-      gnome-keyring, and with no secret service running exits 1, printing
-      `Cannot autolaunch D-Bus without X11 $DISPLAY`. On macOS 26.6.2,
-      with a throwaway keychain locked, `security find-generic-password
-      -w` for an entry the keychain held and `security
-      add-generic-password -U` each showed macOS's unlock prompt and were
-      still waiting when killed at 20 seconds, and
-      `find-generic-password` for a missing entry exited 44 in 0.01
-      seconds; github-app's 10-second limit on a keychain tool rests on
-      these
-- [ ] 1.7 `store-credentials` and `check` warn when another stored
+      identity's token for each command*). Measured 2026-11-28:
+      - macOS `security find-generic-password` exits 44 for a missing
+        entry.
+      - In Debian bookworm with libsecret-tools 0.20.5, `secret-tool
+        lookup` exits 1 with nothing on standard error for a missing entry
+        under a running gnome-keyring. With no secret service running it
+        exits 1, printing `Cannot autolaunch D-Bus without X11 $DISPLAY`.
+      - On macOS 26.6.2, with a throwaway keychain locked, `security
+        find-generic-password -w` for an entry the keychain held and
+        `security add-generic-password -U` each showed macOS's unlock
+        prompt and were still waiting when killed at 20 seconds, while
+        `find-generic-password` for a missing entry exited 44 in 0.01
+        seconds. github-app's 10-second limit on a keychain tool sits
+        between those two timings, leaving a slow host ample room.
+- [x] 1.7 `store-credentials` and `check` warn when another stored
       identity holds the relay's App ID (github-app spec:
       *store-credentials and check warn when the relay's App backs
       another stored identity*)
-- [ ] 1.8 `check`'s `relay` field (github-app spec: *check reports
+- [x] 1.8 `check`'s `relay` field (github-app spec: *check reports
       whether the identity is a relay identity, and why*)
+- [x] 1.9 github-app reads `inquisitor.json` from
+      `${XDG_CONFIG_HOME:-$HOME/.config}/shared-skills/` (github-app
+      spec: *github-app finds inquisitor.json by the rule that finds its
+      own config*)
 
 ## 2. Inquisitor
 
-- [ ] 2.1 The shared post reader reads `api` calls (gh-post spec: *The
+- [x] 2.1 The shared post reader reads `api` calls (gh-post spec: *The
       reader reads the github-app skill's api command as gh api*; *An
       api word is an api after a word that may name github-app*; *A
-      simple command holding an api word counts as naming gh*; *A command
+      skill's script clearly posts by its subcommand*; *A command
       mentions a gh post verb by one of a closed list of word sequences*)
 - [ ] 2.2 The answer service makes these GitHub requests as the relay
       through `api`:
@@ -74,11 +81,11 @@
 
 ## 3. prose
 
-- [ ] 3.1 Make prose's `_may_post`, in
-      `.agents/skills/prose/scripts/prose.py`, count a command holding an
-      api word (gh-post spec: *A simple command holding an api word
-      counts as naming gh*) as one that may post, as it does
-      `discord_bot.py`, with a test. `_may_post` judges a call when the
+- [x] 3.1 Make prose's `_may_post`, in
+      `.agents/skills/prose/scripts/prose.py`, count a command that may
+      hold an api call as one that may post, as it counts
+      `discord_bot.py`, with a test. Such a command holds `api` after
+      `github_app`, or after python and then a `$` or backtick. `_may_post` judges a call when the
       shared post reader is missing, and without this it would let an
       `api` call through, since such a call holds no `gh` word. Say in
       prose's SKILL.md that `_may_post` counts `api` calls, since prose

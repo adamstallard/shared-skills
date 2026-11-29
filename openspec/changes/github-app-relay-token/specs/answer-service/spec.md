@@ -8,17 +8,19 @@ given the text on standard input or in a private file. On Linear that
 skill is linear-app, given the text in a private file, and on GitHub
 github-app's `api`, given the text on standard input; each skill holds
 the relay's token itself, so the service never does. Neither prose's pass
-nor any of the inquisitor's hooks or filters SHALL apply to a relay post. The answer service SHALL scan
-each relay post's text for the token shapes listed in the inquisitor
-spec's *The credential patterns are a closed list of token shapes*, and
-post none that matches.
+nor any of the inquisitor skill's filters, its post hook among them, SHALL
+apply to a relay post. The answer service SHALL itself scan each relay
+post's text for the token shapes that the inquisitor spec's *The
+credential patterns are a closed list of token shapes* lists, and SHALL
+post no text that matches one.
 
 #### Scenario: A relay post carries no prose footer and is not vetted
 
-- **WHEN** the person relays an answer holding a question, a question
-  the inquisitor's post hook would vet in an agent's post
-- **THEN** the post holds the person's words exactly as they confirmed them, with no prose
-  footer, and no hook blocks it
+- **WHEN** the person relays an answer holding a question that the
+  inquisitor's post hook would vet in an agent's post
+- **THEN** the post holds the person's words as confirmed, with no prose
+  footer, and no hook blocks it: only the service's own credential scan
+  applies
 
 #### Scenario: A post's text file is private
 
@@ -55,6 +57,10 @@ post none that matches.
   and edits it with `edit`, each text in a private file named by
   `--body-file`, and no request the service makes itself holds the
   relay's token
+- **AND** the service records as the log file's `answer_link` the `url`
+  that `post` prints, with the issue's title slug removed and the
+  `#comment-` anchor kept, since a Linear `answer_link` is a slugless URL
+  (the inquisitor's scenario *Where an answer_link may be written*)
 
 #### Scenario: An automatic Linear post is deleted through linear-app
 

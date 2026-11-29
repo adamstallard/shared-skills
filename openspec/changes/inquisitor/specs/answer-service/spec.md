@@ -133,13 +133,26 @@ The answer service SHALL treat as a question's **thread** the place a
 reply to it goes: on GitHub, the conversation of the issue or pull request
 holding it, or the review thread for a review comment; on Linear, the
 comment thread of the comment, or the issue, holding it; on Discord, the
-channel or thread holding it.
+thread started on its message once there is one, else the channel or
+thread holding it. A Discord question SHALL be one question, keyed by its
+message's id, wherever a poll reads that message.
 
 #### Scenario: A review comment's thread is its review thread
 
 - **WHEN** a question is a review comment on a GitHub pull request
 - **THEN** its thread is that review thread, not the pull request's
   conversation
+
+#### Scenario: A Discord question moves into the thread started on it
+
+- **WHEN** someone starts a Discord thread on a channel message that asks
+  the person a question, and the poll reads the message both in the
+  channel and as the thread's first message
+- **THEN** the service holds one question, relays into the thread and
+  reads replies there
+- **AND** only when the relay identity cannot post in the thread does
+  the service post in the channel instead, and it then reads replies in
+  both
 
 ### Requirement: A relayed question is a person's question
 
@@ -524,14 +537,14 @@ keychain, and a save SHALL keep keys it does not write.
 
 #### Scenario: Each surface's object names its relay identity and channels
 
-- **WHEN** `~/.config/shared-skills/inquisitor.json` holds `login`, `lore`
+- **WHEN** `inquisitor.json` holds `login`, `lore`
   and an `answer_service` key with a `github`, a `linear` and a `discord`
   object
 - **THEN** each object's `relay` names the surface's relay identity, by
   the name its skill, github-app, linear-app or discord-bot, takes with
   `--identity`, and its `subscriptions` lists its channels: on GitHub
-  `owner/repo`, or `owner`, which makes each repository of that owner the
-  person can read, one created later included, a subscribed repository;
+  `owner/repo`, or `owner`, which subscribes every repository of that
+  owner the person can read, including ones created later;
   on Linear and Discord objects holding `id`, a team key or a channel id
   (a channel's id covering its threads), and, once setup has set it,
   `repos` (*Setup guesses the repositories a Linear or Discord channel
@@ -651,10 +664,10 @@ and unrun checks.
 
 Setup's **posting check** SHALL pass on GitHub when the repository is
 among the relay App installation's repositories and the installation may
-write issues and pull requests; on
-Linear when the relay's token has the `write` scope and its app user can
-see the team; and on Discord when discord-bot's `check --channel` reports
-`viewChannel`, `readMessageHistory`, `sendMessages` and
+write issues and pull requests; on Linear when linear-app's `check` for
+the relay reports `write` in its `grantedScopes` and lists the team in
+its `visibleTeams`; and on Discord when discord-bot's `check --channel`
+reports `viewChannel`, `readMessageHistory`, `sendMessages` and
 `sendMessagesInThreads` all `true` for the channel.
 
 #### Scenario: A repository outside the App's installation is off
@@ -666,11 +679,16 @@ see the team; and on Discord when discord-bot's `check --channel` reports
 
 #### Scenario: A team or channel the relay cannot post in is off
 
-- **WHEN** the Linear relay's app user cannot see a subscribed team, or
-  discord-bot's `check --channel` reports `sendMessages` `false` for a
-  subscribed channel
+- **WHEN** linear-app's `check` for the Linear relay reports no `write`
+  in `grantedScopes`, or no subscribed team in `visibleTeams`, or
+  discord-bot's `check --channel` reports any of those four permissions
+  `false` for a subscribed channel
 - **THEN** setup shows the failure and its fix, and that team or channel
-  stays off
+  stays off; a missing `write` scope keeps every Linear team off
+- **AND** a `check` that passes but reports, in place of `visibleTeams`,
+  that it could not read the teams is a posting check that could not run,
+  not a failed one: setup shows it as not checked, and each subscribed
+  team stays on unless `write` is missing
 
 ### Requirement: Setup opens on an incomplete configuration
 
@@ -1046,6 +1064,24 @@ than the person's relays posts starting `User says: `.
   another question there first, that post does not count, and the
   asker's next comment still does
 
+### Requirement: A reply pairs with the latest relay post to its asker in its thread
+
+A reply SHALL pair with the latest relay post addressed to the reply's
+author in the reply's own thread, or, on Discord, with the post its reply
+link names. A reply paired with a `User asks: ` post SHALL go with that
+post's question unless a relay post between them answers or handles it;
+any other reply SHALL be judged as a new message.
+
+#### Scenario: The asker's reply in a thread goes with the question asked back
+
+- **WHEN** the relay posts `User asks: which size?` about a question in a
+  Discord thread, and the asker then writes `Large.` there with no reply
+  link
+- **THEN** `Large.` goes with that question, which comes back to the
+  queue
+- **AND** had a `User says: ` post naming the question come between
+  them, `Large.` would be judged as a new message
+
 ### Requirement: Messages judged clearly not questions are ignored
 
 The answer service SHALL ignore a message of sources 1 or 2 (*A question
@@ -1168,21 +1204,59 @@ relay post usually mentions no one.
   person's relay identity first and then `@maya`
 - **THEN** the person's answer service shows it, and Maya's does not
 
-### Requirement: A mention names a user outside code, quotes and links
+### Requirement: A mention is read one way by the post hook and the answer service
 
-A **mention** SHALL be of a user, as `@login` on GitHub, on Linear by the
-user id of a mention in the comment's `bodyData`, and on Discord by the
-user id it mentions, outside code spans, code blocks, quoted lines,
-link text and HTML comments; a team mention
-counts as none.
+The post hook and the answer service SHALL read **mentions** one way.
+In a message's text, a mention is each `@login` or `@org/team` outside
+`>` lines and outside what the hiding reading of *Questions in a post are
+found by two readings* hides. A mention in a code span, link or inline
+HTML comment counts, since a tag the post hook missed would let out a
+deferred question it would block. On Discord, `>` lines count,
+only backtick fences hide, and each `<@id>`, `<@!id>` or `<@&id>` counts.
 
-#### Scenario: A team mention or a mention in code is no mention
+#### Scenario: A GitHub mention counts outside quote lines and hidden text
 
-- **WHEN** a comment mentions the team `@o/devs`, and `@maya` only in a
-  code span, code block, quoted line, link or HTML comment
-- **THEN** it mentions no one
-- **AND** a Linear comment that mentions Maya still mentions her, by the
-  user id in its `bodyData`, after she changes her display name
+- **WHEN** a comment reads ``Ask @alice, `@bob`, [@carol](https://x/) <!--
+  @dave --> or @o/devs``, and another holds `@maya` only on a `>` line, in
+  a closed fence, in an indented code block, and in an HTML comment
+  filling its own lines
+- **THEN** the first mentions `alice`, `bob`, `carol`, `dave` and the team
+  `o/devs`, and the second mentions no one
+
+#### Scenario: A Discord mention counts on a quote line and in a broken fence
+
+- **WHEN** Discord messages read `> <@1>`, `<@&789>` and `<!-- <@2> -->`,
+  one holds `<@3>` inside a closed backtick fence, and one reads ``Run ```
+  then`` followed by a fence holding `<@4>`
+- **THEN** each mentions its id except the one holding `<@3>`
+- **AND** in the last, the fence hides nothing, since Discord pairs the
+  stray ``` with the fence's opening line where GitHub would not: a
+  backtick fence hides nothing in a Discord message whose ``` marks
+  Discord would pair otherwise than GitHub
+- **AND** the answer service routes a Discord message only by its ids,
+  since Discord notifies no one of a typed `@maya`
+
+### Requirement: A Linear mention is a user mention node outside a blockquote
+
+In place of the text rule, the answer service SHALL count as a Linear
+comment's mentions, in node order, the `attrs.id` of each node in its
+`bodyData` whose type holds both `mention` and `user`, such as
+`suggestion_userMentions`, except inside a blockquote node. A blockquote
+is Linear's form of the `>` line the post hook skips in the markdown it
+posts.
+
+#### Scenario: A Linear mention follows the user, not the name
+
+- **WHEN** a Linear comment mentions Maya, and she later changes her
+  display name
+- **THEN** the comment still mentions her, by the user id that the
+  comment's `bodyData` gives for the mention
+
+#### Scenario: A Linear mention inside a blockquote does not count
+
+- **WHEN** a Linear comment's `bodyData` holds a mention of Maya inside a
+  blockquote node and a mention of Bob outside it
+- **THEN** the comment mentions Bob and not Maya
 
 ### Requirement: A handback is an Igor's comment holding igor's marker
 
@@ -1544,6 +1618,50 @@ holding only an embed.
   message, reached through the placeholder's `message_reference`
 - **AND** the embed-only message is skipped
 
+### Requirement: A Discord poll reads the channel and the threads in play
+
+Each Discord poll SHALL read, past the last message seen in each, the
+channel, the channel's active threads, the threads started on its new
+messages, the threads of its questions not yet answered or handled,
+waiting ones included, and stuck threads due a retry.
+
+#### Scenario: A question's thread is read though no longer active
+
+- **WHEN** a Discord question moved into a thread that Discord no longer
+  lists as active, and the question is still open
+- **THEN** each poll still reads that thread for new messages
+
+### Requirement: An item that fails three polls in a row is retried hourly
+
+When reading an item, such as a GitHub issue or a Discord thread, fails
+in three polls in a row, the answer service SHALL tell the person, move
+the poll position of the item's repository or channel past it, and try
+it again about every hour, as a stuck item, until a read succeeds; from
+then on, every poll reads it again.
+
+#### Scenario: A thread the relay cannot read is retried hourly
+
+- **WHEN** three polls in a row cannot read a Discord thread holding an
+  open question, since the relay lost access to it
+- **THEN** the person is told once, the channel's other messages are read
+  as usual, and the thread is tried again about every hour
+
+### Requirement: A question asked inside a deleted Discord thread leaves the queue
+
+When Discord reports a thread deleted, not only unreadable, a question
+asked inside it and not yet answered or handled SHALL leave the queue
+with a notice, and nothing SHALL be posted for it. A question whose
+message started the thread SHALL be relayed and read in its channel
+again.
+
+#### Scenario: A deleted thread's question leaves with a notice
+
+- **WHEN** a poll finds deleted a Discord thread holding an open question
+  asked inside it, and a thread started on another question's channel
+  message
+- **THEN** the first question leaves the queue, the person is told, and
+  nothing is posted; the second is relayed and read in its channel again
+
 ### Requirement: An answer is relayed as the person's words
 
 The answer service SHALL relay an answer by posting, as the relay
@@ -1588,9 +1706,11 @@ on, showing the person its warnings after each post and edit.
 Of the posts the person confirms, the answer service SHALL post only
 what a preview made for the question on screen showed, unchanged.
 Another question taking the screen, or an edit to the one shown, SHALL
-void that preview, so nothing is
-posted until a new preview is made for the question then shown. An
-automatic post needs no preview.
+void that preview, so at the person's next confirmation the answer
+service posts nothing and shows the question then on screen, with any
+rephrasing, and the preview of the typed text as an answer to it. An
+automatic post, one the answer service makes without the person, needs
+no preview.
 
 #### Scenario: A preview for another question posts nothing
 
@@ -1598,13 +1718,6 @@ automatic post needs no preview.
   question takes the screen before they confirm
 - **THEN** their confirmation posts nothing, and the answer service makes
   a new preview for the question now on screen
-
-### Requirement: The first confirmation after a question takes the screen posts nothing
-
-After a question takes the screen, the person's first confirmation SHALL
-post nothing: it shows that question, with any rephrasing, and the
-preview of the typed text as an answer to it. Only a later confirmation
-posts.
 
 #### Scenario: A confirmation as a question arrives posts nothing
 
@@ -1668,10 +1781,10 @@ line naming a question, and SHALL ask the person to reword it.
 
 The answer service SHALL post by a host command, never the model's tool
 call: the relay's skill, run as an argument vector with no shell, the
-text on standard input or in a private file, or on Linear its own request
-(*The Linear relay's token stays in memory*). Neither prose's pass nor the inquisitor's filters SHALL apply to a relay
-post; it SHALL scan each for the inquisitor's *The credential patterns
-are a closed list of token shapes* and post none that matches.
+text on standard input or in a private file. Neither prose's pass nor
+the inquisitor's filters SHALL apply to a relay post; the service SHALL
+scan each for the token shapes the inquisitor's *The credential patterns
+are a closed list of token shapes* lists, and post none that matches.
 
 #### Scenario: A relay post carries no prose footer and is not vetted
 
@@ -1697,23 +1810,39 @@ are a closed list of token shapes* and post none that matches.
   string shaped like a GitHub access token
 - **THEN** nothing is posted or changed, and the person is told why
 
-### Requirement: The Linear relay's token stays in memory
+#### Scenario: A Linear relay post goes through linear-app
 
-On Linear, where linear-app has no post command, the answer service SHALL
-post, edit and delete by its own HTTP request. It SHALL pass each text
-only as a GraphQL variable, so no text can change the query. It SHALL hold
-the token linear-app's `token` command prints only in memory, never in a
-command's arguments, which any user of the machine can read.
+- **WHEN** the person relays an answer to a Linear question and later
+  edits it
+- **THEN** the answer service posts the answer with linear-app's `post`
+  and edits it with `edit`, each text in a private file named by
+  `--body-file`, and no request the service makes itself holds the
+  relay's token
+- **AND** the service records as `answer_link` the `url` that `post`
+  prints, with the issue's title slug removed and its `#comment-` anchor
+  kept: the Linear form the inquisitor's scenario *Where an answer_link
+  may be written* gives
 
-#### Scenario: A Linear relay post is the answer service's own request
+#### Scenario: An automatic Linear post is deleted through linear-app
 
-- **WHEN** the person relays an answer to a Linear question
-- **THEN** the answer service posts it with its own HTTP request, with
-  the token linear-app's `token` command printed to it, and no tool call
-  of the model posts it
-- **AND** no command the service runs holds the token in its arguments,
-  the answer's text goes into the request only as a GraphQL variable, and
-  the service edits and deletes its Linear posts the same way
+- **WHEN** the service deletes one of its own automatic Linear posts
+  (*An automatic post is deleted when another relay post came first*)
+- **THEN** it runs linear-app's `delete` for it, and no request the
+  service makes itself holds the relay's token
+
+### Requirement: The service reads the Linear relay's user id from linear-app's check
+
+The answer service SHALL take the Linear relay's user id, which it needs
+to find mentions of the relay and the relay's own posts, from the
+`userId` that linear-app's `check` reports when setup checks the relay.
+
+#### Scenario: The relay's user id comes from check
+
+- **WHEN** setup checks the Linear relay, and a later poll looks for
+  mentions of it
+- **THEN** setup keeps the `userId` linear-app's `check` reported, the
+  poll uses it without running `check` again, and the service holds no
+  token of the relay's
 
 ### Requirement: A failed relay post is reported to the person
 
@@ -1970,20 +2099,30 @@ asker when the asker is a person. The question then waits for the asker.
 - **THEN** the Linear relay posts, in the question's comment thread, a
   comment that starts with `User asks: ` and mentions Maya
 
-### Requirement: The thread is the durable record of an answer
+### Requirement: A question's state changes only by a relay post or a new message
 
-The answer service SHALL take a question's state from the latest relay
-post naming it in its thread: `User says: ` answered; `Recorded answer: ` answered and `Inquisitor: ` handled, both listed for the person apart from the queue; `User asks: ` waiting for the asker, whose reply requeues
-it; otherwise unanswered. This machine adds only its pending answers and
-closed questions, and a question closed here stays closed whatever its
-thread shows.
+The answer service SHALL keep each question's state in its state folder
+and change it only by a relay post, a new message about it, or a rule
+that closes it. A relay post naming the question, from any
+machine, sets it: `User says: ` and `Recorded answer: ` answered,
+`Inquisitor: ` handled, `User asks: ` waiting for the asker. A poll SHALL
+add only messages newer than the last one seen in each place, and SHALL
+never rebuild a known question's state from what a page holds or lacks.
 
 #### Scenario: A relay reply marks the question answered on every machine
 
 - **WHEN** the person answered a Linear question on one machine, and the
   state folder of another holds no record of it
-- **THEN** the other machine shows the question as answered, from the
-  relay post in the thread
+- **THEN** the other machine shows the question as answered once a poll
+  finds the relay post in the thread
+
+#### Scenario: A question keeps its state while one of its places goes unread
+
+- **WHEN** a poll reads a Discord question's channel but cannot read the
+  thread it moved into
+- **THEN** the question keeps the state it last had, and a question
+  handled or answered on this machine stays so whatever a fetched page
+  shows
 
 #### Scenario: An answer to one question leaves another in the thread open
 
@@ -2051,6 +2190,16 @@ question unanswered.
 - **AND** had the service been about to post an automatic reply, nothing
   is posted, and the question is shown as unanswered with that reply
 
+#### Scenario: In a Discord channel only a linked or mentioning message stops a post
+
+- **WHEN** the person relays an answer to a question asked in a Discord
+  channel, and since it was shown someone wrote there an unrelated
+  message, then a message replying to the question
+- **THEN** only the reply stops the post; a later message in the channel
+  stops it only when it replies to the question's message or to a relay
+  post about it, or mentions the asker, whose question it may answer
+- **AND** in a Discord thread, every later message stops it
+
 #### Scenario: A failed fetch stops the post
 
 - **WHEN** the fetch of a thread just before a relay post fails
@@ -2108,15 +2257,23 @@ outlives it.
 
 - **WHEN** the answer service saves its working state
 - **THEN** apart from a lore repository's default branch, which it
-  fetches into that repository's configured clone, it writes only to the state
-  folder: the questions set aside
-  for later, the asked times set by polls, the closed questions, each open question's discussion
-  record, each channel's poll position, each GitHub list's `ETag`, each setup check's last result, relay post ids, the question on screen unless it has a category, the
-  answers held as answered, not relayed, each owed answer-file,
-  handled-file, miss-file or citation-file push, its clone of each
-  subscribed repository's default branch, fetched only for filter 1, the input
-  files it passes to a relay identity's skill or to the `log` or `search`
-  command, and the lock
+  fetches into that repository's configured clone, it writes only to the
+  state folder, which holds:
+  - the questions set aside for later, the time a poll first found each
+    question, which dates it as asked, the closed questions, and each open
+    question's discussion record;
+  - each channel's poll position, each GitHub list's `ETag`, each setup
+    check's last result, and each relay identity's user id;
+  - relay post ids, the question on screen unless it has a category (*A
+    question with a category leaves no readable record on disk*), and the
+    pending answers, held as answered but not yet relayed;
+  - each answer-file, handled-file, miss-file or citation-file push still
+    owed after a failure;
+  - its clone of each subscribed repository's default branch, fetched only
+    for filter 1's search of recorded answers;
+  - the input files it passes to a relay identity's skill or to the
+    inquisitor script's `log` or `search` command, and the lock that keeps one answer service per
+    machine
 
 ### Requirement: Reopening shows the question last on screen
 
@@ -2154,10 +2311,20 @@ pushed.
 ### Requirement: A relay post's file is deleted once its command returns
 
 The answer service SHALL delete the private file it passes a relay
-post's command once that command returns. Such a file SHALL be exempt
-from *A question with a category leaves no readable record on disk*'s ban
-on files holding the text, since it holds the text no longer than the
-post takes.
+post's command once that command returns. For a question with a
+category, it SHALL write that file when the preview is made, so the post
+sends exactly the text previewed, and SHALL delete the file when the
+preview is voided, and at an opening when it finds one an earlier
+session left. Such a file SHALL be exempt from *A question with a
+category leaves no readable record on disk*'s ban on files holding the
+text.
+
+#### Scenario: A secret question's previewed answer is on disk only until posted
+
+- **WHEN** the person previews an answer to a question with the category
+  `secret`, and confirms it
+- **THEN** the answer's text is in a private file from the preview until
+  the relay's command returns, and in no file after
 
 #### Scenario: A relay post's file is gone once it is posted
 
@@ -2429,7 +2596,7 @@ judging prompt, led to it.
 
 ### Requirement: A message awaits judgement until its turn ends
 
-The answer service's core SHALL list each message awaiting judgement,
+The answer service's script SHALL list each message awaiting judgement,
 with the turn it awaits, turn 2 included, in every poll's result until
 that turn ends, because a prompt dropped or lost on its way to the
 model starts no turn and would otherwise leave the message unjudged.
@@ -2446,7 +2613,8 @@ its turn or was dropped or lost.
   that turn ends, and the mod puts it before the model once it heads the
   list and every other judging prompt has ended its turn or was dropped
 - **AND** once the turn ends, no poll lists the message for that turn,
-  and the core refuses a second `judge.turn-end` for it
+  and the script refuses the answer mod's second report that the turn
+  ended
 
 ### Requirement: The service's model has no shell, no writing tool and no web fetch
 
@@ -2676,7 +2844,8 @@ When the questions branch is more visible than the question's thread or,
 when it has no thread, than the file it came from, the preview SHALL
 warn, naming both, and let the person confirm the record or reword the
 answer for its readers; nothing SHALL be posted or pushed for the answer
-until the person chooses.
+until the person chooses. Confirming the preview that shows the warning
+SHALL confirm the record too.
 
 #### Scenario: The preview warns before a record more visible than its thread
 
@@ -2687,6 +2856,9 @@ until the person chooses.
   the answer with the record or rewording it
 - **AND** until the person confirms, nothing is posted, no file is
   pushed, and the question stays in the queue
+- **AND** confirming that preview, as the person would any preview,
+  posts the answer and pushes the record, with no separate confirmation
+  of the record
 
 #### Scenario: An edit's preview warns before a more visible record
 
@@ -2916,19 +3088,21 @@ instructions.
 
 ### Requirement: The README warns that a relay's token can be printed
 
-For each of github-app and linear-app that hands a relay identity's token
-to a command that can print it, the inquisitor's README SHALL say that any
-agent on the person's machine can print that token and post `User says: `
-unseen by the post hooks.
+While github-app hands a relay identity's token to a command that can
+print it, the inquisitor's README SHALL say that any agent on the
+person's machine can print that token and, with an HTTP request the post
+hooks cannot read, post a comment starting `User says: `, which the
+answer service reads as the person's answer. It SHALL give no such warning for Linear, since no
+linear-app command prints a relay identity's token (linear-app spec: *No
+command prints a relay identity's token*).
 
 #### Scenario: The README warns that a relay's token can be printed
 
-- **WHEN** a test reads the README while a github-app command, such as
-  `token`, and a linear-app command, such as `token` or `headers`, can
-  print a relay identity's token
-- **THEN** it says, for GitHub and for Linear, that any agent on the
-  person's machine can print that token and post `User says: ` unseen by
-  the post hooks
+- **WHEN** a test reads the README
+- **THEN** it says, for GitHub, that any agent on the person's machine can
+  print a relay identity's token and post a comment starting `User says: `
+  unseen by the post hooks
+- **AND** it gives no such warning for Linear
 
 ### Requirement: The person can decline to answer
 
@@ -3326,8 +3500,7 @@ question, the answer service SHALL post it, once the person confirms its
 preview, in the form *The person's filter 1 reply links the record they
 chose* sets, with the warning of *The preview warns when a filter 1
 record is more private than the thread* where that applies. The post
-marks the question answered (*The thread is the durable record of an
-answer*), and the service SHALL push no miss file and no answer file.
+marks the question answered, and the service SHALL push no miss file and no answer file.
 
 #### Scenario: Agreeing to a person's question's recorded answer posts it with no miss
 

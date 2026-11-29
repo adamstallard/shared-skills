@@ -9,13 +9,9 @@ show as the app user's, never a person's.
 ### Requirement: The answer service's Linear relay is a relay identity
 
 linear-app SHALL treat the identity that `answer_service.linear.relay`
-names in `~/.config/shared-skills/inquisitor.json` as a relay identity.
-While that file exists but holds no JSON object, or while
-`answer_service.linear.relay` or a key on the way to it has the wrong
-type, linear-app SHALL treat every identity as a relay identity under
-every rule of this spec, since any might be the relay; its refusals and
-`check`'s warnings SHALL name the file and key, what the key must hold,
-and the fix.
+names in `inquisitor.json` as a relay identity, finding that file as the
+inquisitor spec's *The inquisitor's configuration is found under the XDG
+config home* says.
 
 #### Scenario: The identity the configuration names is a relay identity
 
@@ -23,11 +19,29 @@ and the fix.
   "answers-bot"}}`
 - **THEN** linear-app treats `answers-bot` as a relay identity
 
+#### Scenario: Changing HOME alone does not hide the relay
+
+- **WHEN** `XDG_CONFIG_HOME` names the folder whose
+  `shared-skills/inquisitor.json` names `answers-bot` as the Linear relay,
+  and an agent runs `token` for `answers-bot` with `HOME` pointed at an
+  empty folder
+- **THEN** linear-app refuses and prints no token
+
 #### Scenario: Without a Linear relay no identity is one
 
 - **WHEN** `inquisitor.json` is missing, or holds no
   `answer_service.linear.relay`
 - **THEN** linear-app treats no identity as a relay identity
+
+### Requirement: An unreadable relay setting makes every identity a relay identity
+
+While `inquisitor.json` exists but holds no JSON object, while
+`answer_service.linear.relay` or a key on the way to it has the wrong
+type, `null` included, or while the relay is not a name made only of
+letters, digits, `_`, `.` and `-`, the empty string included, linear-app SHALL treat every identity as a relay identity, because
+a setting it cannot read cannot be trusted to name the relay. Its
+refusals and `check`'s warnings SHALL name the file and key, what the key
+must hold, and the fix.
 
 #### Scenario: An unreadable configuration refuses token commands for every identity
 
@@ -48,32 +62,22 @@ and the fix.
   `answer_service` (or `answer_service.linear`) must be a JSON object, and
   how to fix the file
 
-### Requirement: An invalid relay name refuses only token, headers and wire
+#### Scenario: A relay named a/b makes every identity a relay identity
 
-While `answer_service.linear.relay` is a string that is no identity name,
-a name being made only of letters, digits, `_`, `.` and `-`, linear-app SHALL refuse
-`token`, `headers` and `wire` for every identity, since it cannot tell
-which identity was meant, giving a name's form and saying the relay
-must name an identity given to `store-credentials`. Every other
-command SHALL run, treating no identity as a relay identity, since none
-can hold that name, and print the same explanation as a warning.
-
-#### Scenario: A relay named a/b refuses token commands and warns elsewhere
-
-- **WHEN** `inquisitor.json` names `a/b` as the Linear relay, and `token`,
-  then `post`, runs for `worker`, whose credentials are in the environment
-- **THEN** `token` refuses, naming `a/b`, the form an identity name takes
-  and `store-credentials`, and prints no token
-- **AND** `post` posts with the environment's credentials, and its
-  warnings hold the same explanation
+- **WHEN** `inquisitor.json` names `a/b` as the Linear relay, and `token`
+  runs for `worker`
+- **THEN** linear-app refuses and prints no token, saying that a name is
+  made only of letters, digits, `_`, `.` and `-`, and that the relay must
+  name an identity given to `store-credentials`, the command that saves
+  an identity's client ID and secret
 
 ### Requirement: Every identity holding the relay's client ID is a relay identity
 
 linear-app SHALL also treat as a relay identity every identity whose
 client ID is the relay's. It reads an identity's client ID from its
 config's keychain entries; for the identity the environment's credentials
-belong to (`LINEAR_APP_IDENTITY`, else `default`), it reads
-`LINEAR_CLIENT_ID` first. It SHALL read a valid relay name's own client ID
+belong to (`LINEAR_APP_IDENTITY`, else `default`), unless it is the
+relay itself, it reads `LINEAR_CLIENT_ID` first. It SHALL read a valid relay name's own client ID
 from the keychain only, and when it cannot, SHALL treat every identity as
 a relay identity, saying why.
 
@@ -96,8 +100,7 @@ on standard output, and say on standard error that a relay identity
 posts only through `post`, `edit` and `delete`, since any agent can run
 `token` and, with the token, post a comment starting `User says: `, which
 the answer service reads as the person's answer, unseen by the
-inquisitor's post hook. Other identities' tokens they SHALL print, except
-under *An invalid relay name refuses only token, headers and wire*.
+inquisitor's post hook. Other identities' tokens they SHALL print.
 
 #### Scenario: token and headers refuse a relay identity
 
@@ -150,6 +153,8 @@ identity, naming both tools.
   credentials for it
 - **THEN** its commands fail with "no client credentials", and mint no
   token from the environment's credentials
+- **AND** it stays a relay identity though `LINEAR_CLIENT_ID` holds
+  another app's client ID
 
 #### Scenario: A host with no keychain tool refuses a relay identity
 
@@ -163,13 +168,13 @@ identity, naming both tools.
 
 ### Requirement: A relay identity's token is cached only in the keychain
 
-linear-app SHALL cache a relay identity's token in the keychain under
-the service `linear-app` and the account `<identity>:token`, whatever
-service the identity's config names for its credentials, reusing the
-token until it is halfway through its life. It SHALL never cache that
-token in linear-app's state folder, nor put it in a command's arguments, and SHALL
-delete any token that folder holds for the identity. `forget` SHALL also delete that
-cached token from the keychain.
+linear-app SHALL cache a relay identity's token, with its expiry and
+granted scopes, in the keychain under the service `linear-app` and the
+account `<identity>:token`, whatever keychain service the identity's
+config names, reusing it until it is halfway through its life. It SHALL never
+put that token in linear-app's state folder or a command's arguments,
+SHALL delete any token that folder holds for the identity, and `forget`
+SHALL delete the keychain's copy.
 
 #### Scenario: A relay identity's token is cached in the keychain
 
@@ -179,13 +184,14 @@ cached token from the keychain.
   the service `linear-app` and the account `<identity>:token`, the
   second command reuses it without minting, and no file in linear-app's
   state folder holds it
+- **AND** it does the same for a relay identity whose config names
+  another keychain service for its credentials
 
 #### Scenario: A relay identity's token is on no command line
 
-- **WHEN** linear-app caches a relay identity's token on macOS, where the
-  token is longer than the 128 characters `security`'s prompt keeps
+- **WHEN** linear-app caches a relay identity's token
 - **THEN** no command linear-app runs holds the token in its arguments,
-  and the keychain holds the whole token
+  and the keychain holds the token
 
 #### Scenario: A token cached before the identity became a relay identity is deleted
 
@@ -288,9 +294,9 @@ SHALL be replaced before `check` reports them.
 `post` and `edit` SHALL read the text only from the regular file
 `--body-file` names, never from standard input, such as through `-` or
 `/dev/stdin`, which the inquisitor's post hook cannot see. They SHALL
-refuse an abbreviated option such as `--body`, and `--body-file` given
-more than once, since the hook reads only one whole `--body-file`. They SHALL send the text to Linear only as a GraphQL variable,
-so no text can change the request.
+refuse an abbreviated option, such as `--body` for `--body-file` or
+`--iden` for `--identity`, and `--body-file` given more than once, and SHALL send the text to Linear only as a GraphQL
+variable.
 
 #### Scenario: Text on standard input or an abbreviated option is refused
 

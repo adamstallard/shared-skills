@@ -1,0 +1,477 @@
+"""Reading the three surfaces into threads.Msg lists, and the relay
+identities' posts, edits and deletes.
+
+GitHub is read with the person's `gh` login and Linear with the person's
+key from the keychain, held in memory; Discord is read and posted on by the
+Discord relay (answer-service spec: *The answer service reads with the
+person's credentials, except on Discord*). Relay posts go out through the
+relay skills' scripts as host commands, their text in a private file
+(*A relay post is posted by a host command, unvetted*).
+
+This module does not call linear-app's `post`, `edit` and `delete`
+commands, so a Linear relay post, edit or delete fails, saying so, and the
+answer stays pending.
+
+Standard library only.
+"""
+
+import datetime
+import json
+import re
+from dataclasses import dataclass, field
+from typing import Any, Literal, cast
+
+import github
+from service import host, state
+from service.protocol import Surface
+from service.threads import Msg, mentions
+
+# -- GitHub ---------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class GhAnswer:
+    """One GitHub API answer: status, ETag, body, and the rate limit's reset
+    (ISO 8601) when GitHub refused for it."""
+
+    status: int
+    etag: str | None
+    body: Any
+    reset: str | None = None
+
+
+_STATUS = re.compile(r"HTTP/[0-9.]+ ([0-9]{3})")
+
+
+def gh_get(path: str, etag: str | None = None) -> GhAnswer:
+    """GET path with the person's gh login, sending etag as If-None-Match."""
+    args = ["api", "-i", path]
+    if etag:
+        args += ["-H", f"If-None-Match: {etag}"]
+    code, out, err = github.run_gh(args)
+    head, _, body = out.replace("\r\n", "\n").partition("\n\n")
+    m = _STATUS.match(head)
+    if m is None:
+        return GhAnswer(0 if code else 200, None, None)
+    status = int(m.group(1))
+    headers = {k.strip().lower(): v.strip() for k, _, v in
+               (line.partition(":") for line in head.split("\n")[1:]) if k}
+    reset = None
+    if status in (403, 429) and (headers.get("x-ratelimit-remaining") == "0" or "rate limit" in (body + err).lower()):
+        epoch = headers.get("x-ratelimit-reset")
+        if epoch and epoch.isdigit():
+            reset = state.iso(datetime.datetime.fromtimestamp(int(epoch), datetime.timezone.utc))
+        else:
+            reset = state.iso(state.now() + datetime.timedelta(minutes=1))
+    try:
+        parsed: Any = json.loads(body) if body.strip() else None
+    except ValueError:
+        parsed = None
+    return GhAnswer(status, headers.get("etag"), parsed, reset)
+
+
+def _gh_msg(obj: dict[str, Any], kind: Literal["description", "comment", "review", "review-comment"],
+            reply_to: str | None = None) -> Msg:
+    user = cast(dict[str, Any], obj.get("user") or {})
+    login = str(user.get("login", ""))
+    bot = user.get("type") == "Bot" and login.endswith("[bot]")
+    text = str(obj.get("body") or "")
+    return {"surface": "github", "id": "desc" if kind == "description" else str(obj.get("id")),
+            "url": str(obj.get("html_url", "")), "author": login, "name": login, "bot": bot,
+            "crosspost": False, "text": text,
+            "at": str(obj.get("submitted_at") or obj.get("created_at") or ""),
+            "reply_to": reply_to, "mentions": mentions(text, "github"), "kind": kind}
+
+
+@dataclass
+class Item:
+    """A GitHub issue or pull request, or a Linear issue, read whole: its
+    messages, its URL, and the people it is assigned to or requests a
+    review from, with when each request or assignment was last made."""
+
+    key: str
+    url: str
+    msgs: list[Msg]
+    assignees: list[str] = field(default_factory=lambda: [])
+    requested: list[str] = field(default_factory=lambda: [])
+    request_at: dict[str, str] = field(default_factory=lambda: {})
+    repository: str | None = None
+    number: int | None = None
+
+
+def _list(answer: GhAnswer) -> list[dict[str, Any]]:
+    body = answer.body
+    return [cast(dict[str, Any], x) for x in cast(list[Any], body) if isinstance(x, dict)] if isinstance(body, list) else []
+
+
+def gh_pages(path: str) -> list[dict[str, Any]] | GhAnswer:
+    """Every item of a GitHub list, read 100 items to a page, or the failed
+    answer."""
+    out: list[dict[str, Any]] = []
+    page = 1
+    while True:
+        answer = gh_get(path if page == 1 else f"{path}&page={page}")
+        body: Any = answer.body
+        if answer.status != 200 or not isinstance(body, list):
+            return answer
+        out += _list(answer)
+        if len(cast(list[Any], body)) < 100:
+            return out
+        page += 1
+
+
+def github_item(repository: str, number: int) -> Item | GhAnswer:
+    """An issue or pull request read whole, or the failed answer."""
+    issue = gh_get(f"repos/{repository}/issues/{number}")
+    raw: Any = issue.body
+    if issue.status != 200 or not isinstance(raw, dict):
+        return issue
+    body = cast(dict[str, Any], raw)
+    msgs: list[Msg] = [_gh_msg(body, "description")]
+    comments = gh_pages(f"repos/{repository}/issues/{number}/comments?per_page=100")
+    if isinstance(comments, GhAnswer):
+        return comments
+    msgs += [_gh_msg(c, "comment") for c in comments]
+    requested: list[str] = []
+    if body.get("pull_request"):
+        reviews = gh_pages(f"repos/{repository}/pulls/{number}/reviews?per_page=100")
+        if isinstance(reviews, GhAnswer):
+            return reviews
+        review_comments = gh_pages(f"repos/{repository}/pulls/{number}/comments?per_page=100")
+        if isinstance(review_comments, GhAnswer):
+            return review_comments
+        pull = gh_get(f"repos/{repository}/pulls/{number}")
+        if pull.status != 200:
+            return pull
+        msgs += [_gh_msg(r, "review") for r in reviews if r.get("body")]
+        for c in review_comments:
+            root = c.get("in_reply_to_id")
+            msgs.append(_gh_msg(c, "review-comment", str(root) if root else None))
+        requested = [str(cast(dict[str, Any], u).get("login")) for u in
+                     cast(list[Any], cast(dict[str, Any], pull.body or {}).get("requested_reviewers") or [])]
+    assignees = [str(cast(dict[str, Any], u).get("login")) for u in cast(list[Any], body.get("assignees") or [])]
+    request_at: dict[str, str] = {}
+    events = gh_pages(f"repos/{repository}/issues/{number}/events?per_page=100")
+    if isinstance(events, GhAnswer):
+        return events
+    for e in events:
+        if e.get("event") in ("review_requested", "assigned"):
+            who = cast(dict[str, Any], e.get("requested_reviewer") or e.get("assignee") or {}).get("login")
+            if isinstance(who, str):
+                request_at[who.lower()] = str(e.get("created_at", ""))
+    return Item(f"github:{repository}#{number}", str(body.get("html_url", "")), msgs, assignees, requested,
+                request_at, repository, number)
+
+
+# -- Linear ---------------------------------------------------------------------------------
+
+_LINEAR_ISSUES = """query($team: String!, $since: DateTimeOrDuration!) {
+  issues(first: 50, filter: {team: {key: {eq: $team}}, updatedAt: {gt: $since}}) {
+    nodes { id identifier url description createdAt
+      creator { id name app } assignee { id }
+      comments(first: 100) { nodes { id body bodyData createdAt url
+        user { id name app } botActor { id name } parent { id } } } } } }"""
+
+_LINEAR_SLUG = re.compile(r"(https://linear\.app/[^/]+/issue/[A-Z][A-Z0-9]*-[0-9]+)(?:/[^#?]*)?((?:#comment-[0-9a-f]{8})?)")
+
+
+def linear_url(url: str) -> str:
+    """A Linear URL with no title slug and a comment's id cut to its first
+    8 characters (answer-service spec: *Where an asked_in may be written*)."""
+    m = _LINEAR_SLUG.match(url)
+    return m.group(1) + m.group(2) if m else url
+
+
+def linear_mentions(body_data: Any) -> list[str]:
+    """The user ids that a Linear comment's `bodyData` (an object or its JSON
+    string) mentions, in order of first mention and each once (answer-service
+    spec: *A Linear mention is a user mention node outside a blockquote*).
+    A user mention node is a node with a string `attrs.id` whose type holds
+    both "mention" and "user", ignoring case, such as
+    `suggestion_userMentions`, the type measured in real comments (task
+    0.16 in the inquisitor change's tasks.md). Nothing inside a blockquote
+    node counts. A blockquote is Linear's form of a `>` line, and the
+    inquisitor's post hook skips `>` lines when it reads a post's mentions,
+    so the hook and this function read a quote alike."""
+    out: list[str] = []
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            n = cast(dict[str, Any], node)
+            kind = str(n.get("type", ""))
+            if kind.lower() == "blockquote":
+                return
+            attrs = cast(dict[str, Any], n.get("attrs") or {})
+            if "mention" in kind.lower() and "user" in kind.lower() and isinstance(attrs.get("id"), str):
+                if attrs["id"] not in out:
+                    out.append(attrs["id"])
+            for v in n.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in cast(list[Any], node):
+                walk(v)
+    data: Any = body_data
+    if isinstance(data, str):
+        try:
+            data = json.loads(data)
+        except ValueError:
+            data = None
+    walk(data)
+    return out
+
+
+def linear_items(team: str, since: str, key: str) -> list[Item] | str:
+    """A Linear team's issues updated since a time, read whole, or why
+    they could not be read."""
+    data, why = host.linear(_LINEAR_ISSUES, {"team": team, "since": since}, key)
+    if data is None:
+        return why
+    items: list[Item] = []
+    for node in cast(list[Any], cast(dict[str, Any], data.get("issues") or {}).get("nodes") or []):
+        issue = cast(dict[str, Any], node)
+        creator = cast(dict[str, Any], issue.get("creator") or {})
+        url = linear_url(str(issue.get("url", "")))
+        desc = str(issue.get("description") or "")
+        msgs: list[Msg] = [{"surface": "linear", "id": "desc", "url": url, "author": str(creator.get("id", "")),
+                            "name": str(creator.get("name", "")), "bot": creator.get("app") is True,
+                            "crosspost": False, "text": desc, "at": str(issue.get("createdAt", "")),
+                            "reply_to": None, "mentions": [], "kind": "description"}]
+        for c in cast(list[Any], cast(dict[str, Any], issue.get("comments") or {}).get("nodes") or []):
+            com = cast(dict[str, Any], c)
+            user = cast(dict[str, Any], com.get("user") or com.get("botActor") or {})
+            bot = user.get("app") is True or com.get("botActor") is not None
+            parent = cast(dict[str, Any], com.get("parent") or {}).get("id")
+            msgs.append({"surface": "linear", "id": str(com.get("id")), "url": linear_url(str(com.get("url", ""))),
+                         "author": str(user.get("id", "")), "name": str(user.get("name", "")), "bot": bot,
+                         "crosspost": False, "text": str(com.get("body") or ""),
+                         "at": str(com.get("createdAt", "")),
+                         "reply_to": str(parent) if parent else None,
+                         "mentions": linear_mentions(com.get("bodyData")), "kind": "comment"})
+        assignee = cast(dict[str, Any], issue.get("assignee") or {}).get("id")
+        items.append(Item(f"linear:{issue.get('identifier')}", url, msgs,
+                          [str(assignee)] if assignee else []))
+    return items
+
+
+# -- Discord --------------------------------------------------------------------------------
+
+def _discord_msg(m: dict[str, Any], channel: str) -> Msg:
+    text = str(m.get("content", ""))
+    mid = str(m.get("messageId", ""))
+    url = str(m.get("url") or f"discord:{channel}/{mid}")
+    msg: Msg = {"surface": "discord", "id": mid, "url": url, "author": str(m.get("authorId", "")),
+            "name": str(m.get("author", "")), "bot": m.get("bot") is True,
+            "crosspost": m.get("crosspost") is True, "text": text, "at": str(m.get("timestamp", "")),
+            "reply_to": str(m["replyTo"]) if m.get("replyTo") else None,
+            "mentions": mentions(text, "discord"), "kind": "message"}
+    if m.get("threadId"):
+        msg["thread"] = str(m["threadId"])
+    msg["place"] = channel
+    return msg
+
+
+def discord_read(relay: str, channel: str, thread: str | None = None) -> list[Msg] | str:
+    """A Discord channel's or thread's latest messages, oldest first, read
+    by the relay, or why they could not be read."""
+    args = ["--identity", relay, "read", "--limit", "100"]
+    args += ["--thread", thread] if thread else ["--channel", channel]
+    result, why = host.skill_json("discord-bot", "discord_bot.py", args)
+    if result is None:
+        return why
+    msgs = [_discord_msg(cast(dict[str, Any], m), thread or channel)
+            for m in cast(list[Any], result.get("messages") or [])]
+    return sorted(msgs, key=lambda m: (m["at"], m["id"]))
+
+
+# How Discord refuses a thread the relay cannot use: archived or locked, or
+# deleted (Discord's messages for errors 50083, 160005 and 10003).
+CANNOT_USE_THREAD = ("archived thread", "thread is archived", "thread is locked", "unknown channel")
+
+
+def no_thread(why: str) -> bool:
+    """Whether a read of or post in a Discord thread failed because the relay
+    cannot use that thread (no access, archived, locked or deleted), not for
+    a passing reason."""
+    return (_refusal(why) == "permission" or any(s in why.lower() for s in CANNOT_USE_THREAD)
+            or re.fullmatch(r"thread \d+ not found", why) is not None)
+
+
+def thread_gone(thread: str, why: str) -> bool:
+    """Whether a read of a Discord thread failed because the thread is gone:
+    discord-bot's exact error for a thread it cannot find (a `--thread`
+    read), or Discord's own for an id it does not know (a `--channel` read)."""
+    return why in (f"thread {thread} not found", "Unknown Channel")
+
+
+def discord_page(relay: str, channel: str, thread: str | None, before: str) -> list[Msg] | str:
+    """The page of a Discord channel's or thread's messages older than the
+    message whose id is `before`, oldest first, or why it could not be read."""
+    args = ["--identity", relay, "read", "--limit", "100", "--before", before]
+    args += ["--thread", thread] if thread else ["--channel", channel]
+    result, why = host.skill_json("discord-bot", "discord_bot.py", args)
+    if result is None:
+        return why
+    msgs = [_discord_msg(cast(dict[str, Any], m), thread or channel)
+            for m in cast(list[Any], result.get("messages") or [])]
+    return sorted(msgs, key=lambda m: (m["at"], m["id"]))
+
+
+def discord_threads(relay: str, channel: str) -> list[str]:
+    """The threads started on a channel's latest messages."""
+    result, _ = host.skill_json("discord-bot", "discord_bot.py",
+                                ["--identity", relay, "read", "--limit", "100", "--channel", channel])
+    return [str(cast(dict[str, Any], m)["threadId"]) for m in cast(list[Any], (result or {}).get("messages") or [])
+            if isinstance(m, dict) and cast(dict[str, Any], m).get("threadId")]
+
+
+# -- relay posts ------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Sent:
+    """A relay post's outcome. ok: it went out (or was changed or deleted).
+    refusal: "permission" when the surface refused for lack of permission,
+    "text" when for the text or for a reason the service cannot place,
+    "failed" when the command failed before the surface answered."""
+
+    ok: bool
+    id: str | None = None
+    url: str | None = None
+    at: str | None = None
+    why: str = ""
+    refusal: Literal["permission", "text", "failed"] | None = None
+    warnings: tuple[str, ...] = ()
+
+
+def _refusal(why: str) -> Literal["permission", "text", "failed"]:
+    low = why.lower()
+    if any(s in low for s in ("403", "permission", "missing access", "not accessible", "50013", "50001")):
+        return "permission"
+    if any(s in low for s in ("could not", "timed out", "connection", "exited", "cannot start")):
+        return "failed"
+    return "text"
+
+
+def _github_app(relay: str, method: str, path: str, payload: dict[str, Any] | None) -> tuple[Any, str]:
+    args = ["--identity", relay, "gh", "api", "-X", method, path]
+    file = None
+    if payload is not None:
+        file = state.private_input(json.dumps(payload, ensure_ascii=False))
+        args += ["--input", str(file)]
+    try:
+        done = host.skill("github-app", "github_app.py", args)
+    finally:
+        if file is not None:
+            file.unlink(missing_ok=True)
+    if done.code != 0:
+        return None, (done.err.strip() or done.out.strip() or f"github-app exited {done.code}")
+    try:
+        return (json.loads(done.out) if done.out.strip() else {}), ""
+    except ValueError:
+        return None, "github-app's answer was not JSON"
+
+
+def post(relay: str, thread: state.Thread, text: str) -> Sent:
+    """Post text in a thread as the relay."""
+    surface = thread.get("surface")
+    if surface == "github":
+        repo, number = thread.get("repository"), thread.get("number")
+        root = thread.get("review_root")
+        path = (f"repos/{repo}/pulls/{number}/comments/{root}/replies" if root
+                else f"repos/{repo}/issues/{number}/comments")
+        result, why = _github_app(relay, "POST", path, {"body": text})
+        if result is None:
+            return Sent(False, why=why, refusal=_refusal(why))
+        r = cast(dict[str, Any], result)
+        return Sent(True, str(r.get("id")), str(r.get("html_url", "")), str(r.get("created_at", "")))
+    if surface == "discord":
+        file = state.private_input(text)
+        try:
+            args = ["--identity", relay, "post", "--channel", thread.get("channel", ""),
+                    "--message-file", str(file)]
+            # A message's own thread holds no copy of it to reply to.
+            reply = None if thread.get("starter_channel") else thread.get("message")
+            if reply:
+                args += ["--reply-to", reply]
+            result, why = host.skill_json("discord-bot", "discord_bot.py", args)
+        finally:
+            file.unlink(missing_ok=True)
+        if result is None:
+            return Sent(False, why=why, refusal=_refusal(why))
+        return Sent(True, str(result.get("messageId")), str(result.get("url", "")), state.iso(state.now()),
+                    warnings=tuple(str(w) for w in cast(list[Any], result.get("warnings") or [])))
+    return Sent(False, why="the Linear relay does not post: calling linear-app's post command is "
+                           "task 6.4 of the inquisitor change",
+                refusal="failed")
+
+
+def edit(relay: str, thread: state.Thread, post_id: str, text: str) -> Sent:
+    surface = thread.get("surface")
+    if surface == "github":
+        kind = "pulls" if thread.get("review_root") else "issues"
+        result, why = _github_app(relay, "PATCH", f"repos/{thread.get('repository')}/{kind}/comments/{post_id}",
+                                  {"body": text})
+        if result is None:
+            return Sent(False, why=why, refusal=_refusal(why))
+        return Sent(True, post_id, str(cast(dict[str, Any], result).get("html_url", "")))
+    if surface == "discord":
+        file = state.private_input(text)
+        try:
+            result, why = host.skill_json("discord-bot", "discord_bot.py",
+                                          ["--identity", relay, "edit", "--channel", thread.get("channel", ""),
+                                           "--message-id", post_id, "--message-file", str(file)])
+        finally:
+            file.unlink(missing_ok=True)
+        if result is None:
+            return Sent(False, why=why, refusal=_refusal(why))
+        return Sent(True, post_id, warnings=tuple(str(w) for w in cast(list[Any], result.get("warnings") or [])))
+    return Sent(False, why="the Linear relay does not edit: calling linear-app's edit command is "
+                           "task 6.4 of the inquisitor change",
+                refusal="failed")
+
+
+def delete(relay: str, thread: state.Thread, post_id: str) -> Sent:
+    surface = thread.get("surface")
+    if surface == "github":
+        kind = "pulls" if thread.get("review_root") else "issues"
+        result, why = _github_app(relay, "DELETE", f"repos/{thread.get('repository')}/{kind}/comments/{post_id}", None)
+        return Sent(result is not None, post_id, why=why)
+    if surface == "discord":
+        result, why = host.skill_json("discord-bot", "discord_bot.py",
+                                      ["--identity", relay, "delete", "--channel", thread.get("channel", ""),
+                                       "--message-id", post_id])
+        return Sent(result is not None, post_id, why=why)
+    return Sent(False, why="the Linear relay does not delete: calling linear-app's delete command is "
+                           "task 6.4 of the inquisitor change")
+
+
+def read_thread(thread: state.Thread, relay: str | None, linear_key: str | None) -> list[Msg] | str:
+    """A thread's messages read again, before a post or a question's
+    showing, or why they could not be read."""
+    surface: Surface | None = thread.get("surface")
+    if surface == "github":
+        item = github_item(thread.get("repository", ""), thread.get("number", 0))
+        return item.msgs if isinstance(item, Item) else f"GitHub answered {item.status}"
+    if surface == "discord":
+        if relay is None:
+            return "no Discord relay is configured"
+        return discord_read(relay, thread.get("channel", ""))
+    if linear_key is None:
+        return "the Linear key is not in the keychain"
+    data, why = host.linear(
+        "query($id: String!) { issue(id: $id) { comments(first: 100) { nodes { id body createdAt url "
+        "user { id name app } botActor { id name } parent { id } } } } }", {"id": thread.get("issue", "")},
+        linear_key)
+    if data is None:
+        return why
+    msgs: list[Msg] = []
+    for c in cast(list[Any], cast(dict[str, Any], cast(dict[str, Any], data.get("issue") or {}).get("comments") or {}).get("nodes") or []):
+        com = cast(dict[str, Any], c)
+        user = cast(dict[str, Any], com.get("user") or com.get("botActor") or {})
+        parent = cast(dict[str, Any], com.get("parent") or {}).get("id")
+        msgs.append({"surface": "linear", "id": str(com.get("id")), "url": linear_url(str(com.get("url", ""))),
+                     "author": str(user.get("id", "")), "name": str(user.get("name", "")),
+                     "bot": user.get("app") is True or com.get("botActor") is not None, "crosspost": False,
+                     "text": str(com.get("body") or ""), "at": str(com.get("createdAt", "")),
+                     "reply_to": str(parent) if parent else None, "mentions": [], "kind": "comment"})
+    return msgs

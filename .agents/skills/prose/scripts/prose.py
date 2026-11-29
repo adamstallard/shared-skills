@@ -110,7 +110,7 @@ except ImportError:
     # Copies of gh_shell.py's GITHUB_MCP and GH_TEXT for _may_post, the only
     # user of GH_TEXT, which runs only here. Keep them in step with
     # gh_shell.py's.
-    GITHUB_MCP = re.compile(r"^mcp__(?:plugin_.+_)?github__")
+    GITHUB_MCP = re.compile(r"^mcp__(?:(?!__).)*github(?:(?!__).)*__", re.I)
     GH_TEXT = re.compile(r"\bgh(?![\w-])")
 # What counts as a hand-back for review, shared with spec-check's hand-back
 # hook. Without it, no call is read as a hand-back: a deferred footer is
@@ -1674,10 +1674,22 @@ READER_MISSING = (
     "python3 ~/.claude/skills/manage-skills/scripts/skills.py doctor")
 
 
+# The word api with no letter, digit, `_`, `/` or `.` before it, and none of
+# those or `-` after it, as the shared reader matches it.
+API_TEXT = re.compile(r"(?<![\w/.])api(?![\w/.-])")
+# What must come before an api word for _may_post: the text github_app, or a
+# python word and then a `$` or backtick. Broader than the shared reader's
+# coarse match, which needs github_app as a whole script or module word.
+API_LEADS = (re.compile("github_app"),
+             re.compile(r"(?<![\w.-])python(?:3(?:\.[0-9]+)?)?(?![\w.-]).*?[$`]", re.S))
+
+
 def _may_post(payload, host):
     """Whether a call may post, judged without the shared reader: a shell
-    command whose text names gh or discord-bot's script, a GitHub MCP tool,
-    or, on Cursor, any tool of an MCP server whose name holds "github"."""
+    command whose text holds the word gh or discord_bot.py, or the word api
+    after the text github_app or after python and then a `$` or backtick,
+    since a github-app api call holds no gh word; a GitHub MCP tool; or, on
+    Cursor, any tool of an MCP server whose name holds "github"."""
     if host == "cursor" and "command" in payload and "tool_name" not in payload:
         command = payload.get("command")
     else:
@@ -1688,8 +1700,14 @@ def _may_post(payload, host):
         tool_input = payload.get("tool_input")
         command = tool_input.get("command") if tool == "Bash" and isinstance(tool_input, dict) \
             else None
-    return isinstance(command, str) and bool(
-        GH_TEXT.search(command) or "discord_bot.py" in command)
+    if not isinstance(command, str):
+        return False
+    # Each lead is searched for separately. One regex holding both leads
+    # would match a python word first, through to a `$` past the api, and
+    # never try a github_app before that api.
+    leads = (lead.search(command) for lead in API_LEADS)
+    return bool(GH_TEXT.search(command) or "discord_bot.py" in command
+                or any(found and API_TEXT.search(command, found.end()) for found in leads))
 
 
 def posts_in(payload, host):

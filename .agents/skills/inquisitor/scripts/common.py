@@ -10,6 +10,13 @@ import sys
 from pathlib import Path
 from typing import Any, NoReturn
 
+# The helper that finds inquisitor.json, shared with linear-app so both find
+# the file by one rule, is in .agents/lib/config-home/. parents[3] of this
+# file is .agents/; resolve() follows an installed skill's symlink back to
+# the clone that holds it.
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib" / "config-home"))
+from config_home import inquisitor_config_path  # noqa: E402
+
 # Every JSON object a command prints, or the answer service's core answers,
 # carries "version": VERSION. branch-search, miss-check and file-answer are a
 # contract with igor (tasks 2.3b to 2.3d), so changing their shape means a new
@@ -40,8 +47,10 @@ class Refused(Exception):
 
 
 def config_path() -> Path:
-    """`~/.config/shared-skills/inquisitor.json` (inquisitor spec, Purpose)."""
-    return Path.home() / ".config" / "shared-skills" / "inquisitor.json"
+    """`${XDG_CONFIG_HOME:-$HOME/.config}/shared-skills/inquisitor.json`
+    (inquisitor spec: *The inquisitor's configuration is found under the XDG
+    config home*)."""
+    return inquisitor_config_path()
 
 
 def state_home() -> Path:
