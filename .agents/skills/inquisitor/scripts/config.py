@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, TypedDict, cast
 
-from common import NotBuilt, Refused, config_path
+from common import Refused, config_path
 from formats import is_login, is_repository
 
 
@@ -129,9 +129,70 @@ def load() -> Config:
                   raw=raw)
 
 
-def save_answer_service(section: AnswerServiceConfig) -> None:
-    """Write `answer_service`, keeping every other key, and never write a
-    token or key into the file.
+_SURFACE_KEYS = {"relay", "subscriptions", "user"}
+_CHANNEL_KEYS = {"id", "repos"}
+_NAME = re.compile(r"[A-Za-z0-9_.-]{1,100}")
 
-    TODO(P8a): build it (task 6.2)."""
-    raise NotBuilt("P8a", "config.save_answer_service")
+
+def _check_section(section: Any) -> AnswerServiceConfig:
+    """Returns section when every key in it is one the answer-service spec
+    names and every value is well formed; otherwise refuses it. With only
+    those keys allowed, no secret such as a token can reach the config
+    file."""
+    if not isinstance(section, dict):
+        raise Refused("answer_service must be a JSON object")
+    out: AnswerServiceConfig = {}
+    for surface, value in cast(dict[str, Any], section).items():
+        if surface not in ("github", "linear", "discord"):
+            raise Refused(f"answer_service has no surface {surface!r}: only github, linear and discord")
+        if not isinstance(value, dict):
+            raise Refused(f"answer_service.{surface} must be a JSON object")
+        obj = cast(dict[str, Any], value)
+        extra = set(obj) - _SURFACE_KEYS
+        if surface != "discord" and "user" in obj:
+            extra.add("user")
+        if extra:
+            raise Refused(f"answer_service.{surface} holds keys it may not: {', '.join(sorted(extra))}")
+        relay = obj.get("relay")
+        if relay is not None and (not isinstance(relay, str) or not _NAME.fullmatch(relay)):
+            raise Refused(f"answer_service.{surface}.relay must be an identity name")
+        if "user" in obj and not (isinstance(obj["user"], str) and obj["user"].isdigit()):
+            raise Refused("answer_service.discord.user must be a Discord user id")
+        subs: Any = obj.get("subscriptions", [])
+        if not isinstance(subs, list):
+            raise Refused(f"answer_service.{surface}.subscriptions must be a list")
+        for sub in cast(list[Any], subs):
+            if surface == "github":
+                if not isinstance(sub, str) or not (is_repository(sub) or is_login(sub)):
+                    raise Refused(f"a GitHub subscription must be owner/repo or owner, not {sub!r}")
+                continue
+            if not isinstance(sub, dict) or set(cast(dict[str, Any], sub)) - _CHANNEL_KEYS:
+                raise Refused(f"a {surface} subscription must be an object holding only id and repos")
+            channel = cast(dict[str, Any], sub)
+            if not isinstance(channel.get("id"), str) or not _NAME.fullmatch(channel["id"]):
+                raise Refused(f"a {surface} subscription needs an id")
+            repos: Any = channel.get("repos", [])
+            if not isinstance(repos, list) or not all(isinstance(r, str) and is_repository(r)
+                                                       for r in cast(list[Any], repos)):
+                raise Refused(f"{surface} channel {channel['id']}: repos must list owner/repo names")
+        out[surface] = cast(SurfaceConfig, obj)
+    return out
+
+
+def save_answer_service(section: AnswerServiceConfig, login: str | None = None) -> None:
+    """Write `answer_service`, and `login` when given, keeping every other
+    key in the file. A section that _check_section refuses, or a login that
+    is not one, is refused (common.Refused) with nothing written, so no
+    secret such as a token reaches the file."""
+    checked = _check_section(section)
+    if login is not None and not is_login(login):
+        raise Refused(f"{login!r} is not a GitHub login")
+    path = config_path()
+    raw = dict(load().raw)
+    raw["answer_service"] = checked
+    if login is not None:
+        raw["login"] = login
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(path)

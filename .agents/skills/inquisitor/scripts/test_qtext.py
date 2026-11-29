@@ -6,8 +6,8 @@ import random
 import time
 import unittest
 
-from qtext import (UNTAGGED_LINE, FoundQuestion, Question, find_questions, line_kind,
-                   question_hash, question_text, reduce_markup, sentences, terms)
+from qtext import (UNTAGGED_LINE, FoundQuestion, Mention, Question, find_questions, line_kind,
+                   mentions, question_hash, question_text, reduce_markup, sentences, terms)
 
 
 class QuestionText(unittest.TestCase):
@@ -325,7 +325,8 @@ class RecordLines(unittest.TestCase):
                      "Not recorded: it has a category",
                      "Not recorded: no push access to its questions branch",
                      "Not recorded: no team's lore repository serves it",
-                     "Not recorded: no GitHub login configured"):
+                     "Not recorded: no GitHub login configured",
+                     "Not recorded: asked outside any repository"):
             q = Question("picker", bare.question + "\n" + line, bare.options)
             self.assertEqual(question_hash(question_text(q)), h, line)
         for line in ("Not recorded: also, may I force-push main?",
@@ -1040,7 +1041,11 @@ class PlainReadingHidesNothing(unittest.TestCase):
         return [(question_text(q.question), q.in_code) for q in find_questions(body, in_code=True)]
 
     def test_a_question_mark_markup_hides_comes_back_marked(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
+        # @scenario inquisitor: A question mark both readings pass over is still vetted
+        # Neither reading ends a sentence at a `?` in a link destination, a URL or an image
+        # title, so qtext's backstop makes one ending there, and in_code=True returns it marked
+        # (in_code True). A URL's `?` with a letter after it ends nothing, and a span title's
+        # `?` ends a sentence the hiding reading finds, so neither is the backstop's.
         for body, want in (("See [a](Why?) ok.\n", "See [a](Why?"),
                            ("<!-- c --> See [the docs](https://x/search?)\n", "<!-- c --> See [the docs](https://x/search?"),
                            ('![a](b.png "Is it?") end\n', '![a](b.png "Is it?')):
@@ -1132,7 +1137,9 @@ class PlainReadingHidesNothing(unittest.TestCase):
         self.assertEqual(find_questions(body, in_code=True), find_questions(body))
 
     def test_every_question_mark_a_misread_hides_comes_back_marked(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
+        # @scenario inquisitor: A question mark both readings pass over is still vetted
+        # Each misread link swallows the `?` in its title, so neither reading ends a sentence
+        # there, and qtext's backstop returns one ending in it.
         for body in ('## Questions\n- [a\n\n  b](u "Should we retry?")\n',
                      '## Questions\n- [a <!--\n\n  b -->](u "Should we retry?")\n',
                      '## Questions\n- [a `x\n\n  b` c](u "Should we retry?")\n',
@@ -1145,13 +1152,17 @@ class PlainReadingHidesNothing(unittest.TestCase):
             self.assertTrue(any(t.endswith("Should we retry?") for t, _ in self.found(body)), (body, self.found(body)))
 
     def test_a_question_mark_before_closing_emphasis_is_covered(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
+        # @scenario inquisitor: A question mark both readings pass over is still vetted
+        # A `_` or `*` closing emphasis after the `?` keeps either reading from ending a
+        # sentence there, and qtext's backstop returns one, its text ending at the `?` or
+        # taking the closing `_` too, depending on how the reading reduced the emphasis.
         for body, want in (("# H\n    <!--\n_q1?_\n    -->\n", "q1?"), ("---\n    <!-- note\nWhat about _this?_\n-->\n", "this?"),
                            ("<details>\n```\n\n# Should we _ship?_\n\n```\n", "ship?")):
             self.assertTrue(any(t.endswith(want) or t.endswith(want + "_") for t, _ in self.found(body)), (body, self.found(body)))
 
     def test_a_literal_mark_after_closing_emphasis_hides_no_question_mark(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
+        # @scenario inquisitor: A question mark both readings pass over is still vetted
+        # A `~` or `*` after the closing emphasis still leaves the `?` to qtext's backstop.
         for x in ("_q1?_~b", "_q1?_*b", "_q1?_**b", "_q1?_~~b", "__q1?__~b", "Ship _q1?_~maybe"):
             body = f"# H\n    <!--\n{x}\n    -->\n"
             self.assertTrue(any("q1?" in t for t, _ in self.found(body)), (body, self.found(body)))
@@ -1173,12 +1184,16 @@ class BackstopAndLinkTails(unittest.TestCase):
         self.assertEqual(self.found("a\nRelated: https://x?\n"), [])
 
     def test_a_backstop_sentence_starts_after_the_sentence_before_it(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
+        # @scenario inquisitor: A question mark both readings pass over is still vetted
+        # `&#63;` in a code span stays as written, so no reading takes it for a `?`; qtext's
+        # backstop does, starting its sentence after the sentence or `?` before it.
         self.assertEqual(self.found("`a. b&#63;` c\n"), [("b?", True)])
         self.assertEqual(self.found("`a&#63; b&#63;`\n"), [("`a?", True), ("b?", True)])
 
     def test_a_character_reference_counts_as_a_mark(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
+        # @scenario inquisitor: A question mark both readings pass over is still vetted
+        # A `&#63;` in a code span, which no reading reads as a `?`, makes qtext's backstop
+        # return a question ending there: "`?", from the line's previous `?` to it.
         self.assertIn(("`?", True), self.found("&#63; `&#63;` x. q?\n"))
 
     def test_an_item_claims_only_sentences_wholly_its_own_and_in_order(self) -> None:
@@ -1207,6 +1222,99 @@ class BackstopAndLinkTails(unittest.TestCase):
     def test_code_keeps_its_markup_in_the_plain_reading(self) -> None:
         # @scenario inquisitor: A question in code is found by the plain reading alone
         self.assertEqual(self.found("```\n*q?*\n```\n"), [("*q?", True)])
+
+
+class RoundEightScenarios(unittest.TestCase):
+    def found(self, body: str) -> list[tuple[str, bool]]:
+        return [(question_text(q.question), q.in_code) for q in find_questions(body, in_code=True)]
+
+    def test_a_question_mark_both_readings_pass_over_is_still_vetted(self) -> None:
+        # @scenario inquisitor: A question mark both readings pass over is still vetted
+        # A `_` after the `?` keeps either reading from ending a sentence there, so the hiding
+        # reading alone finds nothing. qtext's backstop then makes the question, which
+        # in_code=True returns marked as the plain reading's alone (in_code True), though the
+        # line holds no code.
+        self.assertEqual(find_questions("Ship _v2?_now\n"), [])
+        self.assertEqual(self.found("Ship _v2?_now\n"), [("Ship _v2?", True)])
+
+    def test_a_question_mark_character_reference_reduces_to_a_question_mark(self) -> None:
+        # @scenario inquisitor: Each kind of inline markup reduces to its text
+        self.assertEqual(texts(find_questions("Ship it&#63;\n")), ["Ship it?"])
+
+    def test_a_plain_reading_sentence_inside_a_section_item_is_that_items(self) -> None:
+        # @scenario inquisitor: A plain-reading sentence inside a section item is that item's
+        self.assertEqual(self.found("## Open questions\n- Ship it? Or wait?\n"),
+                         [("Ship it? Or wait?", False)])
+
+
+class Mentions(unittest.TestCase):
+    """mentions() leans toward finding a mention: only a mention on a `>`
+    line, or in code the hiding reading hides, does not count."""
+
+    def names(self, body: str) -> list[str]:
+        return [m.name for m in mentions(body)]
+
+    def test_every_login_counts_outside_hidden_code_and_quotes(self) -> None:
+        self.assertEqual(self.names("Ask @alice, `@bob`, [@carol](https://x/) <!-- @dave -->"),
+                         ["alice", "bob", "carol", "dave"])
+        self.assertEqual(self.names("_cc @alice_ and **@bob**"), ["alice", "bob"])
+        self.assertEqual(self.names("> @alice said\n\n```\n@bob\n```\n\n    @carol\n\n"
+                                    "<!--\n@dave\n-->\nThen @erin."), ["erin"])
+
+    def test_what_is_no_mention(self) -> None:
+        self.assertEqual(self.names("Mail a@alice.com, see x/@alice, @@alice, @bob-"), [])
+        # An HTML comment indented under a section's item, filling its own
+        # line, is hidden like one at the line's start.
+        self.assertEqual(self.names("Open questions:\n\n- Should we X?\n    <!-- @alice -->\n"), [])
+
+    def test_discord_user_mentions(self) -> None:
+        self.assertEqual(self.names("Ask <@123>, <@!456> or <@&789>, not <@!&1>"),
+                         ["123", "456", "&789"])
+
+    def test_discord_shows_comments_and_indented_text(self) -> None:
+        body = "Hi.\n\n<!-- <@1> -->\n\n    <@2>\n\n```\n<@3>\n```"
+        self.assertEqual(self.names(body), [])
+        self.assertEqual([m.name for m in mentions(body, discord=True)], ["1", "2"])
+
+    def test_teams_count(self) -> None:
+        self.assertEqual(self.names("Ask @o/devs or _@o/core-team_, not x/@o/devs."),
+                         ["o/devs", "o/core-team"])
+        self.assertEqual(self.names("See @o/devs/x and @o/my_team."), ["o/devs", "o/my_team"])
+
+    def test_discord_counts_quote_lines(self) -> None:
+        body = "> <@1> and @bob"
+        self.assertEqual(self.names(body), [])
+        self.assertEqual([m.name for m in mentions(body, discord=True)], ["1", "bob"])
+
+    def test_discord_fence_holding_backticks_hides_nothing(self) -> None:
+        for body in ("````\n```\n<@1>\n````", "```\nx ``` <@1>\n```", "```\n<@1>\n```x",
+                     "Run ``` then\n```\n<@1>\n```",
+                     "Run ``` then\n\nOpen questions:\n\n- ```sh\n  <@1>\n  ```",
+                     "- ````\n```\n<@1>\n```", "1. ````\n```\n<@1>\n```",
+                     "```\nfoo\n``````\nbar\n```\n<@1>\n```", "- ```a ```\n```\n<@1>\n```",
+                     "```\n```\n```\n<@1>\n```", "```sh\n\n```\n```\n<@1>\n```"):
+            with self.subTest(body=body):
+                self.assertEqual([m.name for m in mentions(body, discord=True)], ["1"])
+        for body in ("```\n<@1>\n```", "```sh\n<@1>\n```\n```\n<@2>\n```",
+                     "Open questions:\n\n- ```sh\n  <@1>\n  ```",
+                     "Open questions:\n\n1. ```sh\n   <@1>\n   ```"):
+            with self.subTest(body=body):
+                self.assertEqual(mentions(body, discord=True), [])
+
+    def test_discord_shows_tilde_fences(self) -> None:
+        body = "Hi.\n\n~~~\n<@1>\n~~~"
+        self.assertEqual(self.names(body), [])
+        self.assertEqual([m.name for m in mentions(body, discord=True)], ["1"])
+
+    def test_lone_carriage_returns_end_lines(self) -> None:
+        self.assertEqual(mentions("a\rb\r@bob"), [Mention("bob", 2)])
+
+    def test_lines_are_the_post_s(self) -> None:
+        body = "Open questions:\n\n- Should retries back off?\n\n    Ask @alice."
+        self.assertEqual(mentions(body), [Mention("alice", 4)])
+        [found] = find_questions(body)
+        self.assertEqual(found.at, (2, 4))
+        self.assertIn(4, found.at)
 
 
 if __name__ == "__main__":

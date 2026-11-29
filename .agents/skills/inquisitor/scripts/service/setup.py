@@ -1,31 +1,488 @@
 """Setup: the person's login, relay checks, subscriptions, the Linear key in
 the keychain, each channel's guessed repos, the questions-branch push check
-and suggested rule, and the optional lore repository (task 6.2).
+and suggested rule, and the optional lore repository.
 
-Owned by P8a. Standard library only.
+A channel is on while its relay identity's check and its posting check both
+last passed (answer-service spec: *Setup checks each relay identity before
+its channels are used*). A posting check that could not run shows as not
+checked, and its channel stays on until a post there is refused for
+permission. Each check's last result is kept in the state folder's Store
+under `checks`, keyed by surface and channel.
+
+The Linear relay's posting check reads nothing, so a subscribed Linear team
+always shows as not checked, and stays on until Linear refuses a post there.
+
+Standard library only.
 """
 
-from common import NotBuilt
-from service.protocol import (GuessResponse, SessionRequest, SetupCreateLoreRequest,
-                              SetupGuessRequest, SetupSaveRequest, SetupStatusResponse,
-                              DoneResponse)
+import json
+import re
+from pathlib import Path
+from typing import Any, cast
+
+import config
+import github
+from common import VERSION, Refused
+from formats import is_login, is_repository
+from service import host, state
+from service.protocol import (Candidate, DoneResponse, ErrorResponse, GuessResponse, Notice,
+                              SessionRequest, SetupCheck, SetupCreateLoreRequest,
+                              SetupGuessRequest, SetupSaveRequest, SetupStatusResponse, Surface)
+
+SURFACES: tuple[Surface, ...] = ("github", "linear", "discord")
+DISCORD_POSTING = ("viewChannel", "readMessageHistory", "sendMessages", "sendMessagesInThreads")
+# Branch rule types that refuse a direct push.
+REFUSING_RULES = {"pull_request", "update", "required_status_checks", "required_signatures",
+                  "required_deployments", "merge_queue", "workflows", "code_scanning"}
 
 
-def status(request: SessionRequest) -> SetupStatusResponse:
-    """TODO(P8a): build it."""
-    raise NotBuilt("P8a", "setup.status")
+# -- configuration ---------------------------------------------------------------------
+
+def surfaces(cfg: config.Config) -> dict[Surface, config.SurfaceConfig]:
+    return {s: cfg.answer_service[s] for s in SURFACES if s in cfg.answer_service}
 
 
-def save(request: SetupSaveRequest) -> SetupStatusResponse:
-    """TODO(P8a): build it."""
-    raise NotBuilt("P8a", "setup.save")
+def complete(cfg: config.Config | None = None) -> bool:
+    """Whether the configuration lets the queue open (answer-service spec:
+    *Setup opens on an incomplete configuration*)."""
+    cfg = cfg or config.load()
+    if cfg.login is None:
+        return False
+    return any(s.get("relay") and s.get("subscriptions") for s in surfaces(cfg).values())
 
 
-def guess_repos(request: SetupGuessRequest) -> GuessResponse:
-    """TODO(P8a): build it."""
-    raise NotBuilt("P8a", "setup.guess-repos")
+def channel_id(sub: Any) -> str | None:
+    if isinstance(sub, str):
+        return sub
+    if isinstance(sub, dict):
+        value = cast(dict[str, Any], sub).get("id")
+        return value if isinstance(value, str) else None
+    return None
 
 
-def create_lore(request: SetupCreateLoreRequest) -> DoneResponse:
-    """TODO(P8a): build it."""
-    raise NotBuilt("P8a", "setup.create-lore")
+def channel_key(surface: Surface, channel: str) -> str:
+    return f"{surface}:{channel}"
+
+
+def channels(cfg: config.Config) -> list[tuple[Surface, str]]:
+    out: list[tuple[Surface, str]] = []
+    for surface, s in surfaces(cfg).items():
+        for sub in s.get("subscriptions", []):
+            cid = channel_id(sub)
+            if cid is not None:
+                out.append((surface, cid))
+    return out
+
+
+def posts_to(store: state.Store, cfg: config.Config, surface: Surface, channel: str) -> bool:
+    """Whether the relay may post in a channel: it is subscribed here and on
+    (answer-service spec: an unsubscribed channel counts as off)."""
+    if (surface, channel) in channels(cfg):
+        return is_on(store, surface, channel)
+    if surface != "github":
+        return False
+    # A repository reached through its owner's subscription takes the owner's
+    # posting check too. The owner is matched ignoring case, as GitHub
+    # matches logins.
+    owner = channel.split("/", 1)[0].lower()
+    via = next((cid for s, cid in channels(cfg) if s == "github" and cid.lower() == owner), None)
+    return via is not None and is_on(store, surface, via) and is_on(store, surface, channel)
+
+
+def is_on(store: state.Store, surface: Surface, channel: str) -> bool:
+    """Whether a channel is on: its identity check passed and its posting
+    check passed or could not run."""
+    checks = store.get("checks", {})
+    identity = checks.get(channel_key(surface, ""))
+    posting = checks.get(channel_key(surface, channel))
+    if identity is None or identity["ok"] is not True:
+        return False
+    return posting is None or posting["ok"] is not False
+
+
+def turn_off(store: state.Store, surface: Surface, channel: str, why: str) -> None:
+    """A post refused for permission counts as a failed posting check, so
+    the channel stays off until the next opening reruns it."""
+    store.setdefault("checks", {})[channel_key(surface, channel)] = {
+        "surface": surface, "channel": channel, "name": "relay can post", "ok": False, "fix": why}
+
+
+# -- checks ------------------------------------------------------------------------------
+
+def _identity_check(surface: Surface, relay: str) -> tuple[state.Check, dict[str, Any] | None]:
+    """A relay identity's own check, and its result."""
+    if surface == "github":
+        result, why = host.skill_json("github-app", "github_app.py", ["--identity", relay, "check"])
+        ok = result is not None
+        fix = f"github-app's check failed for {relay}: {why}" if not ok else None
+        if result is not None:
+            perms = cast(dict[str, Any], result.get("permissions") or {})
+            lacking = [k for k in ("issues", "pull_requests") if perms.get(k) not in ("write", "admin")]
+            if lacking:
+                ok, fix = False, ("grant the App " + ", ".join(f"{k}: write" for k in lacking)
+                                  + " and accept the new permissions on its installation")
+    elif surface == "linear":
+        result, why = host.skill_json("linear-app", "linear_app.py", ["--identity", relay, "check"])
+        ok = result is not None
+        fix = None if ok else f"linear-app's check failed for {relay}: {why}"
+    else:
+        result, why = host.skill_json("discord-bot", "discord_bot.py", ["--identity", relay, "check"])
+        ok = result is not None
+        fix = None if ok else f"discord-bot's check failed for {relay}: {why}"
+        if result is not None and result.get("messageContent") is not True:
+            ok = False
+            if result.get("messageContent") is None:
+                fix = ("the check could not read the bot's application flags: "
+                       f"{result.get('messageContentError', 'no reason given')}")
+            else:
+                fix = "turn on the bot's Message Content intent in the Discord developer portal"
+    check: state.Check = {"surface": surface, "name": f"{surface} relay {relay} passes its check", "ok": ok}
+    if fix:
+        check["fix"] = fix
+    return check, result
+
+
+def relay_account(surface: Surface, result: dict[str, Any] | None) -> str | None:
+    """The account a relay identity posts as, from its check: a GitHub
+    App's `<slug>[bot]` login, a Linear app user's id (linear-app's check
+    prints it as `userId`, beside the name in `user`), a Discord bot's
+    name."""
+    if result is None:
+        return None
+    if surface == "github":
+        app = result.get("app")
+        return f"{app}[bot]" if isinstance(app, str) else None
+    if surface == "linear":
+        user = result.get("userId")
+        return user if isinstance(user, str) else None
+    bot = result.get("bot")
+    return bot if isinstance(bot, str) else None
+
+
+def _posting_check(surface: Surface, relay: str, channel: str,
+                   identity: dict[str, Any] | None) -> state.Check:
+    """Whether the relay can post in one channel (answer-service spec: *A
+    posting check reads what each surface grants*). ok None: not checked."""
+    check: state.Check = {"surface": surface, "channel": channel, "name": "relay can post", "ok": None}
+    if surface == "github":
+        names = identity.get("repositoryNames") if identity else None
+        if not isinstance(names, list):
+            check["fix"] = "the App's installation repositories could not be listed"
+            return check
+        listed = {str(n).lower() for n in cast(list[Any], names)}
+        if is_repository(channel):
+            check["ok"] = channel.lower() in listed
+        else:
+            check["ok"] = any(n.split("/")[0] == channel.lower() for n in listed)
+        if not check["ok"]:
+            check["fix"] = f"install the {relay} App on {channel}"
+    elif surface == "linear":
+        check["fix"] = ("not checked: linear-app's check does not yet report the relay's "
+                        "scopes and teams")
+    else:
+        result, why = host.skill_json("discord-bot", "discord_bot.py",
+                                      ["--identity", relay, "check", "--channel", channel])
+        perms: Any = cast(dict[str, Any], result.get("defaultChannel") or {}).get("permissions") if result else None
+        if not isinstance(perms, dict) or "ok" in perms:
+            check["fix"] = f"not checked: {why or 'the channel permissions could not be read'}"
+            return check
+        p = cast(dict[str, Any], perms)
+        missing = [k for k in DISCORD_POSTING if p.get(k) is not True]
+        check["ok"] = not missing
+        if missing:
+            check["fix"] = f"give the bot {', '.join(missing)} in channel {channel}"
+    return check
+
+
+def branch_check(repository: str, login: str | None) -> list[SetupCheck]:
+    """The questions-branch checks (answer-service spec: *Setup checks each
+    questions branch takes the person's direct pushes*; *Setup suggests a
+    rule guarding each questions branch*). Sets no rule."""
+    name = f"questions branch of {repository} takes your direct push"
+    rules: Any = None
+    code, out, _ = github.run_gh(["api", f"repos/{repository}/rules/branches/questions"])
+    if code == 0:
+        try:
+            rules = json.loads(out)
+        except ValueError:
+            rules = None
+    access = github.write_access(repository, login) if login else None
+    if not isinstance(rules, list):
+        return [{"surface": "github", "channel": repository, "name": name, "ok": None,
+                 "fix": "your login cannot read this branch's rules"},
+                {"surface": "github", "channel": repository, "name": "questions branch guard",
+                 "ok": None, "fix": _suggestion(repository, login, "could not tell whether a rule "
+                                                "blocking force pushes and deletion is set")}]
+    types = {str(cast(dict[str, Any], r).get("type")) for r in cast(list[Any], rules) if isinstance(r, dict)}
+    refusing = sorted(types & REFUSING_RULES)
+    checks: list[SetupCheck] = []
+    if refusing:
+        checks.append({"surface": "github", "channel": repository, "name": name, "ok": False,
+                       "fix": f"answers there cannot be recorded: exempt the questions branch from "
+                              f"the rule ({', '.join(refusing)}) refusing direct pushes"})
+    else:
+        check: SetupCheck = {"surface": "github", "channel": repository, "name": name, "ok": access}
+        if not access:
+            check["fix"] = f"you need write access to {repository}"
+        checks.append(check)
+    guarded = {"non_fast_forward", "deletion"} <= types
+    guard: SetupCheck = {"surface": "github", "channel": repository, "name": "questions branch guard",
+                         "ok": guarded}
+    if not guarded:
+        guard["fix"] = _suggestion(repository, login, "no rule blocks force pushes and deletion")
+    checks.append(guard)
+    return checks
+
+
+def _suggestion(repository: str, login: str | None, why: str) -> str:
+    text = (f"{why}: add a rule on {repository}'s questions branch blocking force pushes and "
+            "deletion and allowing direct pushes")
+    admin = None
+    if login:
+        code, out, _ = github.run_gh(["api", f"repos/{repository}/collaborators/{login}/permission"])
+        if code == 0:
+            try:
+                admin = json.loads(out).get("permission") == "admin"
+            except (ValueError, AttributeError):
+                admin = None
+    return text + ("" if admin else "; ask an admin of the repository to set it")
+
+
+def run_checks(cfg: config.Config, store: state.Store) -> list[SetupCheck]:
+    """Run every check and return each result to show. The identity and
+    posting checks' results replace the store's `checks`; the login and
+    branch checks are only returned."""
+    shown: list[SetupCheck] = []
+    login = github.session_login(cfg.login)
+    first: SetupCheck = {"surface": "login", "name": "gh is logged in as the configured login",
+                         "ok": login is not None}
+    if login is None:
+        first["fix"] = "set `login` to the login `gh api user` gives, or log gh in as it"
+    shown.append(first)
+    checks: dict[str, state.Check] = {}
+    store["checks"] = checks
+    for surface, s in surfaces(cfg).items():
+        relay = s.get("relay")
+        if not relay:
+            continue
+        identity, result = _identity_check(surface, relay)
+        checks[channel_key(surface, "")] = identity
+        account = relay_account(surface, result)
+        if account is not None:
+            store.setdefault("relay_accounts", {})[surface] = account
+        shown.append(cast(SetupCheck, dict(identity)))
+        for sub in s.get("subscriptions", []):
+            cid = channel_id(sub)
+            if cid is None:
+                continue
+            posting = _posting_check(surface, relay, cid, result if identity["ok"] else None)
+            checks[channel_key(surface, cid)] = posting
+            shown.append(cast(SetupCheck, dict(posting)))
+    if "linear" in cfg.answer_service and cfg.login:
+        key = host.keychain_get(cfg.login)
+        data = host.linear("query { viewer { id } }", {}, key)[0] if key else None
+        viewer = cast(dict[str, Any], (data or {}).get("viewer") or {}).get("id")
+        if isinstance(viewer, str):
+            store.setdefault("relay_accounts", {})["linear-person"] = viewer
+    repos = [cid for surface, cid in channels(cfg) if surface == "github" and is_repository(cid)]
+    repos += [lore.repository for lore in cfg.lore if lore.repository]
+    for repo in dict.fromkeys(repos):
+        shown += branch_check(repo, login)
+    return shown
+
+
+def recheck(store: state.Store) -> list[Notice]:
+    """At each opening: rerun the checks. A pending answer held until its
+    channel's check passes goes back to the queue once that check passes
+    (answer-service spec: *A pending answer returns to the queue once its
+    channel works again*)."""
+    cfg = config.load()
+    run_checks(cfg, store)
+    notices: list[Notice] = []
+    for check in store.get("checks", {}).values():
+        if check["ok"] is False:
+            notices.append({"kind": "channel-off" if "channel" in check else "check-failed",
+                            "text": f"{check['name']}{' (' + check['channel'] + ')' if 'channel' in check else ''}: "
+                                    f"{check.get('fix', 'failed')}"})
+    from service import relay
+    relay.return_pending(store, "check")
+    return notices
+
+
+# -- candidates -------------------------------------------------------------------------
+
+def candidates(cfg: config.Config) -> list[Candidate]:
+    """The channels the person or the relay can read."""
+    subscribed: set[tuple[Surface, str]] = set(channels(cfg))
+    out: list[Candidate] = []
+    code, text, _ = github.run_gh(["api", "user/repos?per_page=100&affiliation=owner,collaborator,"
+                                   "organization_member", "--paginate", "--jq", ".[].full_name"])
+    repos = [line for line in text.split("\n") if is_repository(line)] if code == 0 else []
+    owners = sorted({r.split("/")[0] for r in repos})
+    for o in owners:
+        out.append({"surface": "github", "id": o, "name": f"{o} (owner)",
+                    "subscribed": ("github", o) in subscribed})
+    for r in sorted(repos):
+        out.append({"surface": "github", "id": r, "name": r, "subscribed": ("github", r) in subscribed})
+    key = host.keychain_get(cfg.login) if cfg.login and "linear" in cfg.answer_service else None
+    if key is not None:
+        data, _ = host.linear("query { teams(first: 100) { nodes { key name } } }", {}, key)
+        for team in cast(list[Any], cast(dict[str, Any], (data or {}).get("teams") or {}).get("nodes") or []):
+            t = cast(dict[str, Any], team)
+            if isinstance(t.get("key"), str):
+                out.append({"surface": "linear", "id": t["key"], "name": str(t.get("name", t["key"])),
+                            "subscribed": ("linear", t["key"]) in subscribed})
+    relay = cfg.answer_service.get("discord", {}).get("relay")
+    if relay:
+        result, _ = host.skill_json("discord-bot", "discord_bot.py", ["--identity", relay, "check"])
+        default = cast(dict[str, Any], (result or {}).get("defaultChannel") or {})
+        if isinstance(default.get("id"), str):
+            out.append({"surface": "discord", "id": default["id"], "name": str(default.get("name", "")),
+                        "subscribed": ("discord", default["id"]) in subscribed})
+    for surface, cid in sorted(subscribed):
+        if not any(c["surface"] == surface and c["id"] == cid for c in out):
+            out.append({"surface": surface, "id": cid, "name": cid, "subscribed": True})
+    return out
+
+
+# -- handlers -----------------------------------------------------------------------------
+
+def _status(cfg: config.Config, store: state.Store) -> SetupStatusResponse:
+    checks = run_checks(cfg, store)
+    response: SetupStatusResponse = {"version": VERSION, "ok": True, "complete": complete(cfg),
+                                     "config": cast(dict[str, object], dict(cfg.answer_service)),
+                                     "checks": checks, "candidates": candidates(cfg)}
+    if cfg.login is None:
+        checks.insert(0, {"surface": "login", "name": "your GitHub login", "ok": False,
+                          "fix": "setup needs your GitHub login: every answer file, and every miss "
+                                 "file but a hash-only one, names you by it"})
+    if "linear" in cfg.answer_service and cfg.login and host.keychain_get(cfg.login) is None:
+        response["linear_key_command"] = host.keychain_command(cfg.login)
+    return response
+
+
+def status(request: SessionRequest) -> SetupStatusResponse | ErrorResponse:
+    if not state.check_lock(request["session_id"]):
+        return state.lost()
+    store = state.load()
+    response = _status(config.load(), store)
+    state.save(store)
+    return response
+
+
+def save(request: SetupSaveRequest) -> SetupStatusResponse | ErrorResponse:
+    """Save every channel the person chose, whatever its checks found, keep
+    every key not written, and check again."""
+    if not state.check_lock(request["session_id"]):
+        return state.lost()
+    login = request.get("login")
+    try:
+        config.save_answer_service(cast(config.AnswerServiceConfig, request["config"]), login)
+    except Refused as e:
+        return {"version": VERSION, "ok": False, "error": str(e)}
+    store = state.load()
+    response = _status(config.load(), store)
+    state.save(store)
+    return response
+
+
+_GITHUB_URL = re.compile(r"https://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9._-]+)")
+_NAMED = re.compile(r"(?<![\w/.-])([A-Za-z0-9-]+/[A-Za-z0-9._-]+)(?=#\d|[\s.,;:)!?]|$)")
+
+
+def named_repositories(text: str) -> set[str]:
+    """The `owner/repo` names a message gives, by GitHub URL or by name, as
+    in `o/web#12`."""
+    found = {m.group(1).removesuffix(".git") for m in _GITHUB_URL.finditer(text)}
+    found |= {m.group(1) for m in _NAMED.finditer(text)}
+    return {r for r in found if is_repository(r)}
+
+
+def subscribed_repositories(cfg: config.Config) -> list[str]:
+    return [c for s, c in channels(cfg) if s == "github" and is_repository(c)]
+
+
+def _subscribed(repo: str, cfg: config.Config) -> bool:
+    for s, c in channels(cfg):
+        if s == "github" and (c.lower() == repo.lower() or c.lower() == repo.split("/")[0].lower()):
+            return True
+    return False
+
+
+def guess_repos(request: SetupGuessRequest) -> GuessResponse | ErrorResponse:
+    """Guess the subscribed repositories a Linear team or Discord channel
+    concerns from its history (answer-service spec: *Setup guesses the
+    repositories a Linear or Discord channel concerns*). An empty list means
+    the setup screen asks the person."""
+    if not state.check_lock(request["session_id"]):
+        return state.lost()
+    cfg = config.load()
+    texts: list[str] = []
+    if request["surface"] == "discord":
+        relay = cfg.answer_service.get("discord", {}).get("relay", "default")
+        result, why = host.skill_json("discord-bot", "discord_bot.py",
+                                      ["--identity", relay, "read", "--channel", request["channel"],
+                                       "--limit", "100"])
+        if result is None:
+            return {"version": VERSION, "ok": False, "error": f"cannot read the channel: {why}"}
+        texts = [str(cast(dict[str, Any], m).get("content", "")) for m in cast(list[Any], result.get("messages") or [])]
+    else:
+        key = host.keychain_get(cfg.login) if cfg.login else None
+        if key is None:
+            return {"version": VERSION, "ok": False, "error": "the Linear key is not in the keychain"}
+        data, why = host.linear(
+            "query($team: String!) { issues(first: 100, filter: {team: {key: {eq: $team}}}) "
+            "{ nodes { attachments { nodes { url } } } } }", {"team": request["channel"]}, key)
+        if data is None:
+            return {"version": VERSION, "ok": False, "error": why}
+        for issue in cast(list[Any], cast(dict[str, Any], data.get("issues") or {}).get("nodes") or []):
+            for a in cast(list[Any], cast(dict[str, Any], cast(dict[str, Any], issue).get("attachments") or {}).get("nodes") or []):
+                texts.append(str(cast(dict[str, Any], a).get("url", "")))
+    found: set[str] = set()
+    for text in texts:
+        found |= {r for r in named_repositories(text) if _subscribed(r, cfg)}
+    return {"version": VERSION, "ok": True, "repos": sorted(found)}
+
+
+def create_lore(request: SetupCreateLoreRequest) -> DoneResponse | ErrorResponse:
+    """Create a lore repository, clone it, and add its `lore` entry (answer-
+    service spec: *Setup can create a lore repository*). Writes nothing into
+    the repository."""
+    if not state.check_lock(request["session_id"]):
+        return state.lost()
+    repo, path = request["repository"], Path(request["path"]).expanduser()
+    if not is_repository(repo):
+        return {"version": VERSION, "ok": False, "error": f"{repo!r} is not owner/repo"}
+    serves = request["serves"]
+    if not serves or not all(is_login(s) or is_repository(s) for s in serves):
+        return {"version": VERSION, "ok": False, "error": "serves must name owners or owner/repo"}
+    if path.exists():
+        return {"version": VERSION, "ok": False, "error": f"{path} already exists"}
+    # SetupCreateLoreRequest carries no visibility yet, so a request may add
+    # one beyond the protocol; without it the repository is private.
+    picked = cast(dict[str, Any], request).get("visibility")
+    visibility = "--public" if picked == "public" else "--internal" if picked == "internal" else "--private"
+    code, _, err = github.run_gh(["repo", "create", repo, visibility])
+    if code != 0:
+        return {"version": VERSION, "ok": False, "error": f"gh could not create {repo}: {err.strip()}"}
+    code, _, err = github.run_gh(["repo", "clone", repo, str(path)])
+    if code != 0:
+        return {"version": VERSION, "ok": False, "error": f"gh could not clone {repo}: {err.strip()}"}
+    cfg = config.load()
+    raw = dict(cfg.raw)
+    entries: list[Any] = list(cast(list[Any], raw.get("lore") or [])) if isinstance(raw.get("lore"), list) else []
+    entry: dict[str, Any] = {"path": str(path)}
+    owners = [s for s in serves if is_login(s)]
+    repos = [s for s in serves if is_repository(s)]
+    if owners:
+        entry["owners"] = owners
+    if repos:
+        entry["repos"] = repos
+    entries.append(entry)
+    raw["lore"] = entries
+    cpath = config.config_path()
+    cpath.parent.mkdir(parents=True, exist_ok=True)
+    tmp = cpath.with_name(cpath.name + ".tmp")
+    tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(cpath)
+    return {"version": VERSION, "ok": True}

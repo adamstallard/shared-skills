@@ -56,6 +56,9 @@ export function toolsMessage(names: readonly string[]): string {
     .join(' ')
 }
 
+/** The reply to a line typed while the service opens. openService clears this reply when the open call returns. */
+export const OPENING_LINE = 'The answer service is opening: a moment.'
+
 /** The polls run about this long after each one ends. */
 export const POLL_MS = 60_000
 /** The lock is refreshed at least this often; it goes stale after 2 minutes. */
@@ -114,7 +117,11 @@ export async function openService($: EngineInterface, takeover: boolean): Promis
     return
   }
   await update($, serviceAtom, () => ({ status: 'opening' as const }))
+  // Clears the band's notice from the screen the service opens from (closed, locked or setup), which would otherwise stay over the queue.
+  // It clears before the call, so a notice written during the call, such as a judging turn's, is kept; only the opening reply is cleared after it.
+  await update($, flashAtom, () => null)
   const res = await ask($, { command: 'open', session_id: await $.session.id(), session_name: 'Answers', takeover })
+  await update($, flashAtom, f => (f === OPENING_LINE ? null : f))
   if (!res.ok) {
     await update($, serviceAtom, () => ({ status: 'closed' as const }))
     await update($, flashAtom, () => `The answer service did not open: ${res.error}`)
@@ -489,19 +496,24 @@ export function verdictFields(input: Record<string, unknown>): VerdictFields {
   return fields
 }
 
-/** A record_verdict call, forwarded to the core with its agentId, which refuses any that carries one. */
+/**
+ * A record_verdict call. It goes to the core only from the judging turn this
+ * answer service started, naming the message that turn judges; any other
+ * call is refused, saying why. The core may still refuse what it gets.
+ */
 export async function recordVerdict($: EngineInterface, input: Record<string, unknown>, agentId: string | undefined): Promise<string> {
   const message = input['message']
   if (typeof message !== 'string') return 'Refused: the call names no message.'
-  const judging = await read($, judgingAtom)
-  const turn = judging?.req.message === message ? judging.req.turn : 1
+  if (agentId !== undefined) return 'Refused: a subagent made this call; only the judging turn the answer service started records a verdict.'
+  const judging = await update($, judgingAtom, v => v)
+  if (!judging?.turnId || (await update($, turnAtom, v => v)) !== judging.turnId) return 'Refused: this turn is not the judging turn the answer service started; only that turn records a verdict.'
+  if (judging.req.message !== message) return `Refused: this judging turn judges ${judging.req.message}, not ${message}.`
   const res = await ask($, {
     command: 'judge.verdict',
     session_id: await $.session.id(),
     message,
-    turn,
+    turn: judging.req.turn,
     fields: verdictFields(input),
-    ...(agentId !== undefined ? { agent_id: agentId } : {}),
   })
   if (!res.ok) return `Refused: ${res.error}`
   return res.accepted ? 'Recorded.' : `Refused: ${res.why ?? 'a value is outside its set.'}`
