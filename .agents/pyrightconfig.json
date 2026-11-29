@@ -21,6 +21,12 @@
       ]
     },
     {
+      "root": "skills/github-app/scripts",
+      "extraPaths": [
+        "lib/config-home"
+      ]
+    },
+    {
       "root": "lib/gh-shell"
     }
   ]

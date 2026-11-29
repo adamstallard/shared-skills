@@ -29,6 +29,10 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib" / "config-home"))
+import config_home  # noqa: E402
 
 try:
     import fcntl
@@ -67,7 +71,7 @@ def resolve_identity(arg, env=None):
 def xdg_dir(kind, env=None):
     env = os.environ if env is None else env
     if kind == "config":
-        return os.path.join(config_root(env), "github-app")
+        return os.path.join(config_home.config_home(env), "github-app")
     base = env.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state")
     return os.path.join(base, "github-app")
 
@@ -296,20 +300,16 @@ REASONS = ("named", "untrusted-setting", "invalid-name", "relay-app-id-unreadabl
 CLIENT_IDS_KEY = "clientIdAppIds"  # in <identity>.json: each client ID's App ID, from GET /app
 
 
-def config_root(env=None):
-    """${XDG_CONFIG_HOME:-$HOME/.config}: the folder that holds both github-app's config
-    folder and the shared-skills folder, where inquisitor.json is."""
-    env = os.environ if env is None else env
-    return env.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
-
-
 def inquisitor_config_path():
-    # Under config_root, as github-app's own config folder is, so changing HOME
-    # or XDG_CONFIG_HOME moves the relay setting and the relay's credentials
-    # together. Were the setting hidden while the credentials stayed readable,
-    # the relay would count as an ordinary identity and get its token handed
-    # out (github-app spec).
-    return os.path.join(config_root(), "shared-skills", "inquisitor.json")
+    # The shared helper puts inquisitor.json under the folder that holds
+    # github-app's own config folder. So changing HOME or XDG_CONFIG_HOME moves
+    # inquisitor.json, which names the relay, together with the relay
+    # identity's <identity>.json. Were inquisitor.json looked for where it is
+    # not while <identity>.json stayed readable, the relay would count as an
+    # ordinary identity, and token would print its token to any caller
+    # (github-app spec: *github-app finds inquisitor.json by the rule that
+    # finds its own config*).
+    return str(config_home.inquisitor_config_path())
 
 
 def json_type(value):

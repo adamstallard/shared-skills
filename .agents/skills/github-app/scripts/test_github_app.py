@@ -1105,6 +1105,11 @@ class RelayIdentities(RelayFixture):
                          os.path.join(self.tmp.name, ".config", "shared-skills", "inquisitor.json"))
         self.assertEqual(ga.xdg_dir("config"), os.path.join(self.tmp.name, ".config", "github-app"))
 
+    def test_a_passed_environment_sets_the_config_folder(self):
+        self.assertEqual(ga.xdg_dir("config", {"XDG_CONFIG_HOME": "/x"}), os.path.join("/x", "github-app"))
+        self.assertEqual(ga.xdg_dir("config", {"XDG_CONFIG_HOME": ""}),
+                         os.path.join(self.tmp.name, ".config", "github-app"))
+
     # @scenario github-app: The identity the configuration names is a relay identity
     def test_the_named_identity_is_a_relay_identity(self):
         self.assertEqual(self.status("maya-relay")[:2], (True, "named"))
