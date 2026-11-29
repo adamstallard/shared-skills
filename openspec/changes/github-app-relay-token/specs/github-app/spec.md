@@ -177,6 +177,50 @@ Its refusals and `check`'s warnings SHALL say why, and how to fix it.
   letters, digits, `_`, `.` and `-` only
 - **AND** `check` runs, and its warnings hold the same explanation
 
+### Requirement: check reports whether the identity is a relay identity, and why
+
+`check`'s output SHALL hold `relay`: `{"isRelay": false, "reason":
+null}` for an identity that is no relay identity, else `{"isRelay":
+true, "reason": <reason>}`. The reason SHALL be the first that applies
+of `named`, `untrusted-setting`, `invalid-name`,
+`relay-app-id-unreadable`, `same-app-id`, `client-id` and
+`lookup-failed`, in that order, each for the case the first scenario
+below gives it. `check` SHALL work `relay` out without minting an
+installation token.
+
+#### Scenario: check names why an identity is a relay identity
+
+- **WHEN** `check` runs for an identity that is a relay identity
+- **THEN** `relay.reason` is:
+  - `named` when `inquisitor.json` names the identity as the GitHub
+    relay;
+  - `untrusted-setting` when `inquisitor.json` holds no JSON object, or
+    a key on the way to the relay has the wrong type;
+  - `invalid-name` when the relay setting is not an identity name, such
+    as `a/b`;
+  - `relay-app-id-unreadable` when the relay's stored `appId` cannot be
+    read, which makes every identity a relay identity;
+  - `same-app-id` when the identity's own numeric App ID, stored or from
+    the environment, is the relay's;
+  - `client-id` when the identity's App ID is a client ID whose App ID,
+    stored from an earlier lookup or answered by `GET /app`, is the
+    relay's;
+  - `lookup-failed` when the identity's App ID is a client ID with no
+    stored App ID, and the `GET /app` request errors
+
+#### Scenario: check reports an identity that is no relay identity
+
+- **WHEN** `inquisitor.json` names `maya-relay` as the GitHub relay,
+  and `check` runs for `worker`, which stores its own App's ID
+- **THEN** `relay` is `{"isRelay": false, "reason": null}`
+
+#### Scenario: check reports relay without minting a token
+
+- **WHEN** `check` runs for `maya-relay`, the named relay, and GitHub
+  refuses to mint an installation token for it
+- **THEN** `check`'s output still holds `relay` as `{"isRelay": true,
+  "reason": "named"}`
+
 ### Requirement: No github-app command hands a relay identity's token to a program
 
 For a relay identity, github-app SHALL refuse `token`, `gh`, `run`,
