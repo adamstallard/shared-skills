@@ -67,6 +67,10 @@
 - [ ] 2.3 The inquisitor's README drops its warning that a relay's
       token can be printed, for both relays (answer-service spec: the
       removed *The README warns that a relay's token can be printed*)
+- [ ] 2.4 Setup shows the warnings each relay identity's check returns
+      (answer-service spec: *Setup checks each relay identity before its
+      channels are used*, its scenario *Setup shows the warnings a
+      relay's check returns*)
 
 ## 3. prose
 
