@@ -1010,7 +1010,7 @@ class Regressions(Env):
         self.assertEqual(cached["installationId"], "8")
 
 
-REAL_API, REAL_JWT = ga.api, ga.app_jwt
+REAL_API, REAL_JWT, REAL_BUILD_OPENER = ga.api, ga.app_jwt, urllib.request.build_opener
 
 
 class RelayFixture(Env):
@@ -1558,6 +1558,275 @@ class FakeKeychain:
                 # libsecret's clear exits 1, silently, when nothing matched.
                 return done(0) if self.entries.pop((service, account), None) is not None else done(1)
         raise AssertionError(f"unexpected keychain call {cmd}")
+
+
+class ApiFixture(RelayFixture):
+    """`api` against a fake api.github.com: each request is recorded, and answered
+    from `self.answers`, a list of (status, body, headers) used in turn, else 200."""
+
+    def setUp(self):
+        super().setUp()
+        self.requests = []
+        self.answers = []
+        fake = self
+
+        class Opener:
+            def open(self, req, timeout=None):
+                body = req.data.decode() if req.data is not None else None
+                fake.requests.append((req.get_method(), req.full_url, req.headers.get("Authorization"), body))
+                status, text, headers = fake.answers.pop(0) if fake.answers else (200, '{"id": 9}', {})
+                if status >= 300:
+                    raise urllib.error.HTTPError(req.full_url, status, "answer", headers, io.BytesIO(text.encode()))
+                return Response(text.encode())
+
+        for target, name, value in ((ga.urllib.request, "build_opener", lambda *handlers: Opener()),
+                                    (ga.subprocess, "run", self.no_program),
+                                    (ga.os, "execvpe", self.no_program)):
+            patcher = mock.patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        os.chdir(self.tmp.name)
+        self.addCleanup(os.chdir, os.path.dirname(os.path.abspath(__file__)))
+
+    def no_program(self, *a, **k):
+        raise AssertionError(f"api started a program: {a}")
+
+    def api(self, *words, identity="maya-relay", stdin=""):
+        return self.main("--identity", identity, "api", *words, stdin=stdin)
+
+    def write(self, name, text):
+        with open(os.path.join(self.tmp.name, name), "w", encoding="utf-8") as f:
+            f.write(text)
+
+
+class ApiCommand(ApiFixture):
+    # @scenario github-app: A relay posts, edits and deletes a comment through api
+    def test_a_relay_posts_edits_and_deletes_a_comment(self):
+        self.answers = [(201, '{"id": 9, "body": "User says: yes"}', {}), (200, '{"id": 9}', {}), (204, "", {})]
+        posted = self.api("-X", "POST", "repos/o/r/issues/5/comments", "-F", "body=@-", stdin="User says: yes")
+        edited = self.api("-X", "PATCH", "repos/o/r/issues/comments/9", "-F", "body=@-", stdin="User says: no")
+        deleted = self.api("-X", "DELETE", "repos/o/r/issues/comments/9")
+        self.assertEqual([r[0] for r in (posted, edited, deleted)], [0, 0, 0])
+        self.assertEqual(posted[1], '{"id": 9, "body": "User says: yes"}\n')
+        self.assertEqual(edited[1], '{"id": 9}\n')
+        api = "https://api.github.com/repos/o/r/issues"
+        self.assertEqual([(m, u, b) for m, u, _, b in self.requests],
+                         [("POST", api + "/5/comments", '{"body": "User says: yes"}'),
+                          ("PATCH", api + "/comments/9", '{"body": "User says: no"}'),
+                          ("DELETE", api + "/comments/9", None)])
+        self.assertTrue(all(auth.startswith("Bearer ghs_") for _, _, auth, _ in self.requests))
+        self.assertFalse(os.path.exists(ga.cache_path("maya-relay")))  # a relay's token never lands in the state folder's cache
+
+    def test_any_identity_can_use_api(self):
+        code, out, _ = self.api("repos/o/r/pulls/5", identity="worker")
+        self.assertEqual((code, out), (0, '{"id": 9}\n'))
+        self.assertEqual(self.requests[0][:2], ("GET", "https://api.github.com/repos/o/r/pulls/5"))
+
+    # @scenario github-app: api follows no redirect
+    def test_api_follows_no_redirect(self):
+        self.answers = [(302, "", {"Location": "https://codeload.example/o/r/tar.gz/main"})]
+        code, out, err = self.api("repos/o/r/tarball/main")
+        self.assertNotEqual(code, 0)
+        self.assertIn("https://codeload.example/o/r/tar.gz/main", err)
+        self.assertEqual(len(self.requests), 1)
+
+    def test_the_redirect_handler_sends_nothing_to_the_new_location(self):
+        import http.server
+        import threading
+        seen = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append(self.path)
+                self.send_response(302)
+                self.send_header("Location", "/elsewhere")
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        opener = REAL_BUILD_OPENER(ga.NoRedirect)
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            opener.open(f"http://127.0.0.1:{server.server_port}/start", timeout=5)
+        self.assertEqual((caught.exception.code, seen), (302, ["/start"]))
+
+    # @scenario github-app: api cannot mint a token
+    def test_api_cannot_mint_a_token(self):
+        self.answers = [(403, '{"message": "A JSON web token could not be decoded"}', {})]
+        code, out, err = self.api("-X", "POST", "app/installations/7/access_tokens")
+        self.assertNotEqual(code, 0)
+        self.assertEqual(out, "")
+        self.assertIn("403", err)
+        self.assertIn("A JSON web token could not be decoded", err)
+        self.assertTrue(self.requests[0][2].startswith("Bearer ghs_"))
+
+    # @scenario github-app: gh api's method, field and input options are accepted
+    def test_gh_apis_method_field_and_input_options_are_accepted(self):
+        self.write("c.md", "{owner} said")
+        self.write("c.json", '{"body": "from a file"}')
+        self.write(":repo.md", "named like a placeholder")
+        cases = [
+            (["repos/o/r/issues/5/comments", "-X=POST", "-F", "body=@:repo.md"],
+             ("POST", "/repos/o/r/issues/5/comments", '{"body": "named like a placeholder"}')),
+            (["repos/o/r/labels", "-F", "n=99999999999999999999", "-F", "list[]=1", "-f", "list[]=x"],
+             ("POST", "/repos/o/r/labels", '{"list": ["x", 1], "n": "99999999999999999999"}')),
+            (["graphql", "-f", "query=query Q { viewer { login } }", "-f", "operationName=Q"],
+             ("POST", "/graphql", '{"query": "query Q { viewer { login } }", "operationName": "Q"}')),
+            (["repos/o/r/issues/5/comments", "--input", "c.json", "-f", "a=b"],
+             ("POST", "/repos/o/r/issues/5/comments?a=b", '{"body": "from a file"}')),
+            (["repos/o/r/issues/5/comments", "-XPOST", "-f", "body={owner}"],
+             ("POST", "/repos/o/r/issues/5/comments", '{"body": "{owner}"}')),
+            (["--method=PATCH", "repos/o/r/issues/comments/9", "-F", "body=@c.md"],
+             ("PATCH", "/repos/o/r/issues/comments/9", '{"body": "{owner} said"}')),
+            (["repos/o/r/issues/5/comments", "--raw-field=body=x", "--field", "n=5", "-Fdraft=true", "-F", "m=null"],
+             ("POST", "/repos/o/r/issues/5/comments", '{"body": "x", "n": 5, "draft": true, "m": null}')),
+            (["repos/o/r/issues/5/comments", "--input", "c.json"],
+             ("POST", "/repos/o/r/issues/5/comments", '{"body": "from a file"}')),
+            (["repos/o/r/issues/5/comments", "--input", "-"],
+             ("POST", "/repos/o/r/issues/5/comments", "stdin text")),
+            (["repos/o/r/issues", "-X", "GET", "-f", "state=open", "-F", "per_page=5"],
+             ("GET", "/repos/o/r/issues?per_page=5&state=open", None)),
+            (["repos/o/r/labels", "-f", "a[b]=c", "-f", "list[]=x", "-f", "list[]=y"],
+             ("POST", "/repos/o/r/labels", '{"a": {"b": "c"}, "list": ["x", "y"]}')),
+            (["graphql", "-f", "query=query { viewer { login } }", "-F", "n=1"],
+             ("POST", "/graphql", '{"query": "query { viewer { login } }", "variables": {"n": 1}}')),
+            (["-X", "DELETE", "--", "repos/o/r/issues/comments/9"],
+             ("DELETE", "/repos/o/r/issues/comments/9", None)),
+        ]
+        for words, (method, path, body) in cases:
+            with self.subTest(words=words):
+                self.requests.clear()
+                code, _, err = self.api(*words, stdin="stdin text")
+                self.assertEqual(code, 0, err)
+                self.assertEqual(self.requests[0][0], method)
+                self.assertEqual(self.requests[0][1], "https://api.github.com" + path)
+                sent = self.requests[0][3]
+                if body is not None and body.startswith("{"):  # JSON's key order carries no meaning
+                    sent, body = json.loads(sent), json.loads(body)
+                self.assertEqual(sent, body)
+
+    def test_api_reads_each_field_and_endpoint_as_gh_api_does(self):
+        """Cases where gh's reading is easy to get wrong, each checked against gh 2.103.2."""
+        self.write("crlf.txt", "a\r\nb\rc")
+        cases = [
+            (["--method=", "repos/o/r/issues/5/comments", "-f", "body=hi"],
+             ("GET", "/repos/o/r/issues/5/comments", '{"body": "hi"}')),
+            (["repos/o/r/labels", "-F", "a[]=1", "-F", "a[]"], ("POST", "/repos/o/r/labels", '{"a": []}')),
+            (["repos/o/r/labels", "-F", "a[][b][]=1", "-F", "a[][b][]=2"],
+             ("POST", "/repos/o/r/labels", '{"a": [{"b": [1, 2]}]}')),
+            (["repos/o/r/labels", "-F", "a[][]=1"], ("POST", "/repos/o/r/labels", '{"a": [1]}')),
+            (["-X", "GET", "search/issues", "-f", "a[b]=1", "-f", "c[][d]=2"], ("GET", "/search/issues?b=1&d=2", None)),
+            (["-X", "GET", "graphql", "-f", "query=q"], ("GET", "/graphql?query=q", None)),
+            (["/graphql", "-f", "query=q", "-F", "n=1"], ("POST", "/graphql", '{"query": "q", "n": 1}')),
+            (["-X", "POST", "graphql"], ("POST", "/graphql", None)),
+            (["repos/o/r/issues/5/comments", "-F", "body=@crlf.txt"],
+             ("POST", "/repos/o/r/issues/5/comments", '{"body": "a\\r\\nb\\rc"}')),
+            (["repos/o/r/issues/5/comments", "--input", "crlf.txt"],
+             ("POST", "/repos/o/r/issues/5/comments", "a\r\nb\rc")),
+            (["repos/o/r/issues/5/comments", "--input", ""], ("GET", "/repos/o/r/issues/5/comments", None)),
+            (["search/issues?q=caf\u00e9"], ("GET", "/search/issues?q=caf%C3%A9", None)),
+        ]
+        for words, (method, path, body) in cases:
+            with self.subTest(words=words):
+                self.requests.clear()
+                code, _, err = self.api(*words)
+                self.assertEqual(code, 0, err)
+                sent = self.requests[0][3]
+                if body is not None and body.startswith("{"):
+                    sent, body = json.loads(sent), json.loads(body)
+                self.assertEqual((self.requests[0][0], self.requests[0][1], sent),
+                                 (method, "https://api.github.com" + path, body))
+
+    def test_bytes_that_are_no_utf8_are_sent_as_gh_sends_them(self):
+        stdin = types.SimpleNamespace(buffer=io.BytesIO(b"caf\xe9 a\xe2\x82b"))
+        args = types.SimpleNamespace(rest=["repos/o/r/issues/5/comments", "-F", "body=@-"])
+        # Go's JSON gives each byte that is no UTF-8 its own U+FFFD.
+        self.assertEqual(json.loads(ga.api_request(args, stdin)[2]), {"body": "caf\ufffd a\ufffd\ufffdb"})
+        stdin.buffer.seek(0)
+        args.rest = ["repos/o/r/issues/5/comments", "--input", "-"]
+        self.assertEqual(ga.api_request(args, stdin)[2], b"caf\xe9 a\xe2\x82b")
+        # Python hands such a byte in an argument over as a surrogate escape.
+        arg = b"caf\xe9".decode("utf-8", "surrogateescape")
+        with open(os.path.join(self.tmp.name, "w1252.txt"), "wb") as f:
+            f.write(b"caf\xe9\x92s")
+        for words, (url, body) in [
+                (["repos/o/r/issues/5/comments", "-f", "body=" + arg],
+                 ("https://api.github.com/repos/o/r/issues/5/comments", {"body": "caf\ufffd"})),
+                (["search/issues", "-X", "GET", "-f", "q=" + arg], ("https://api.github.com/search/issues?q=caf%E9", None)),
+                (["search/issues", "-X", "GET", "-F", "q=@w1252.txt"],
+                 ("https://api.github.com/search/issues?q=caf%E9%92s", None)),
+                (["repos/o/r/contents/" + arg], ("https://api.github.com/repos/o/r/contents/caf%E9", None))]:
+            with self.subTest(words=words):
+                args.rest = words
+                _, sent_url, sent = ga.api_request(args, stdin)
+                self.assertEqual((sent_url, json.loads(sent) if sent else None), (url, body))
+
+    def test_the_endpoints_path_goes_out_as_gos_net_url_sends_it(self):
+        args = types.SimpleNamespace(rest=[])
+        for endpoint, url in [("repos/o/r/contents/my file.txt", "repos/o/r/contents/my%20file.txt"),
+                              ("repos/o/r/contents/a%2Fb{x}", "repos/o/r/contents/a/b%7Bx%7D"),
+                              ("repos/o/r/contents/a%2Fb", "repos/o/r/contents/a%2Fb"),
+                              ("repos/o/r/issues#5?x=1", "repos/o/r/issues"),
+                              ("repos/a/b#x?y=1 z", "repos/a/b")]:
+            with self.subTest(endpoint=endpoint):
+                args.rest = [endpoint]
+                self.assertEqual(ga.api_request(args, None)[1], "https://api.github.com/" + url)
+
+    # @scenario github-app: An option or endpoint api does not accept is refused
+    def test_an_option_or_endpoint_api_does_not_accept_is_refused(self):
+        for words, named in [
+                (["-H", "Accept: text/plain", "repos/o/r/issues/5"], "-H"),
+                (["--paginate", "repos/o/r/issues"], "--paginate"),
+                (["http://localhost:8000/x"], "http://localhost:8000/x"),
+                (["//evil.example/x"], "//evil.example/x"),
+                (["repos/{owner}/{repo}/issues/5/comments", "-f", "body=x"], "{owner}"),
+                (["repos/:owner/:repo/issues/5/comments", "-f", "body=x"], ":owner"),
+                (["repos/o/r/issues/5/comments", "-F", "body={owner}"], "{owner}"),
+                (["repos/o/r/issues/5/comments", "repos/o/r/issues/6/comments"], "one endpoint"),
+                (["repos/o/r/issues/5/comments", "-f", "body"], "invalid key"),
+                (["repos/o/r/issues/5/comments", "-f", "a[b]"], "requires a value"),
+                (["repos/o/r/issues/5/comments", "-X=", "-f", "body=x"], "method '='"),
+                (["repos/o/r/issues/5/comments", "-F", "body=ping :owner\u00e9"], ":owner"),
+                (["search/issues?q=a b"], "space"),
+                (["repos/o/r/issues/%zz"], "starts no escape"),
+                (["-X", "DELETE", "repos/a/b?x=1#%zz"], "starts no escape")]:
+            with self.subTest(words=words):
+                code, out, err = self.api(*words)
+                self.assertNotEqual(code, 0)
+                self.assertIn(named, err)
+                self.assertEqual((out, self.requests), ("", []))
+
+    # @scenario github-app: An abbreviated option is refused
+    def test_an_abbreviated_option_is_refused(self):
+        code, out, err = self.refused("--iden=worker", "token")
+        self.assertNotEqual(code, 0)
+        self.assertIn("--iden", err)
+        self.assertNotIn("ghs_", out)
+        self.write("c.json", '{"body": "x"}')
+        code, out, err = self.api("repos/o/r/issues/5/comments", "-X", "POST", "--inp", "c.json")
+        self.assertNotEqual(code, 0)
+        self.assertIn("--inp", err)
+        self.assertEqual(self.requests, [])
+        for words, named in ((["store-credentials", "--app-id", "1", "--key-file", "k", "--own", "o"], "--own"),
+                             (["env", "--off", "3"], "--off")):
+            with self.subTest(words=words):
+                code, _, err = self.refused("--identity", "worker", *words)
+                self.assertNotEqual(code, 0)
+                self.assertIn("unrecognized arguments: " + named, err)
+
+    def refused(self, *argv):
+        """main's exit status, stdout and stderr, where argparse may exit on its own."""
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            try:
+                code = ga.main(list(argv))
+            except SystemExit as e:
+                code = e.code
+        return code, out.getvalue(), err.getvalue()
 
 
 class KeychainFixture(RelayFixture):

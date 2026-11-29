@@ -10,17 +10,18 @@
       setting makes every identity a relay identity*)
 - [x] 1.2 The refusals (github-app spec: *No github-app command hands a
       relay identity's token to a program*)
-- [ ] 1.3 The `api` command (github-app spec: *The api command makes a
+- [x] 1.3 The `api` command (github-app spec: *The api command makes a
       GitHub request with the installation token and prints only the
       response*; *The api command accepts only gh api's method, field and
       input options*)
-- [ ] 1.4 github-app's SKILL.md and README: which commands a relay
+- [x] 1.4 github-app's SKILL.md and README: which commands a relay
       identity can run (github-app spec: *No github-app command hands a
       relay identity's token to a program*), `api`'s options, and the
       one form of an `api` post the post hooks read, `api <endpoint> -X
       <method> --input <file>` (gh-post spec: *The reader reads the
-      github-app skill's api command as gh api*)
-- [ ] 1.5 Every command, `api` included, refuses an abbreviated option
+      github-app skill's api command as gh api*; the reader itself is task
+      2.1)
+- [x] 1.5 Every command, `api` included, refuses an abbreviated option
       (github-app spec: *github-app refuses an abbreviated option*)
 - [x] 1.6 A relay identity's token cached in the keychain; on a host
       with no keychain tool, or a failing one, minted for each command

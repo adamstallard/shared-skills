@@ -9,6 +9,7 @@ for the RS256 signature.
 
 import argparse
 import base64
+import codecs
 import contextlib
 import datetime
 import hashlib
@@ -18,6 +19,7 @@ import re
 import shlex
 import shutil
 import stat
+import string
 import subprocess
 import sys
 import tempfile
@@ -1266,33 +1268,362 @@ def cmd_forget(args, config):
     return forgotten
 
 
+# --- the api command ---------------------------------------------------------------
+#
+# `api` makes one GitHub request in this process, so the token reaches no other
+# program. It takes gh api's method, field and input options with gh's forms and
+# meanings, since the post hooks read an `api` call as the gh api call with the
+# same words (gh-post spec), and refuses everything else.
+
+API_HOST = "api.github.com"
+# gh fills these from the local repository; api fills none, so it refuses them
+# wherever gh would fill one: in the endpoint and in a -F value typed in the
+# command (not read with @).
+PLACEHOLDER = re.compile(r"\{(?:owner|repo|branch)\}|:(?:owner|repo|branch)\b", re.ASCII)  # gh's regex is Go's, whose \b is ASCII
+API_SHORT = {"-X": "method", "-f": "raw", "-F": "field"}
+API_LONG = {"--method": "method", "--raw-field": "raw", "--field": "field", "--input": "input"}
+INT = re.compile(r"[+-]?[0-9]+")
+INT_LIMIT = 2 ** 63  # gh reads a -F integer with Go's strconv.Atoi, which takes the int64 range
+
+
+def parse_api_args(rest):
+    """(endpoint, method or None, [(kind, field)], input file or None) from api's
+    words, read as gh's flag parser reads them: an option anywhere, its value as
+    the next word, joined with `=` for a long option, or joined to a short one
+    (`-XPOST`, `-X=POST`); `--` ends the options. Any other option is refused,
+    an abbreviated one included."""
+    positional, fields = [], []
+    method = input_file = None
+    i = 0
+    while i < len(rest):
+        word = rest[i]
+        if word == "--":
+            positional += rest[i + 1:]
+            break
+        if word.startswith("--"):
+            name, eq, joined = word.partition("=")
+            kind = API_LONG.get(name)
+            if kind is None:
+                raise Failure(f"api does not accept the option {name}; it takes only -X/--method, "
+                              "-f/--raw-field, -F/--field and --input")
+            value = joined if eq else None
+        elif word.startswith("-") and word != "-":
+            name = word[:2]
+            kind = API_SHORT.get(name)
+            if kind is None:
+                raise Failure(f"api does not accept the option {name}; it takes only -X/--method, "
+                              "-f/--raw-field, -F/--field and --input")
+            tail = word[2:]
+            # gh's flag parser, pflag, reads `-X=POST` as POST, but `-X=` as the value `=`.
+            value = (tail[1:] if tail.startswith("=") and len(tail) > 1 else tail) if tail else None
+        else:
+            positional.append(word)
+            i += 1
+            continue
+        if value is None:
+            if i + 1 >= len(rest):
+                raise Failure(f"api's {name} needs a value")
+            value = rest[i + 1]
+            i += 1
+        i += 1
+        if kind == "method":
+            method = value
+        elif kind == "input":
+            input_file = value
+        else:
+            fields.append((kind, value))
+    if len(positional) != 1:
+        raise Failure("api takes exactly one endpoint, such as repos/OWNER/REPO/issues/5/comments"
+                      if not positional else f"api takes one endpoint, not {len(positional)}: {' '.join(positional)}")
+    return positional[0], method, fields, input_file
+
+
+def read_user_file(name, stdin):
+    """A file's bytes, or standard input's for `-`, as gh's ReadUserFile reads them."""
+    if name == "-":
+        raw = getattr(stdin, "buffer", None)
+        return raw.read() if raw is not None else stdin.read().encode()
+    try:
+        with open(name, "rb") as f:
+            return f.read()
+    except OSError as e:
+        raise Failure(f"cannot read {name}: {e}")
+
+
+def magic_value(value, stdin):
+    """A -F value as gh reads it: @file's text, an integer, true, false, null, else the string."""
+    if value.startswith("@"):
+        return read_user_file(value[1:], stdin).decode("utf-8", errors="surrogateescape")
+    if INT.fullmatch(value) and -INT_LIMIT <= int(value) < INT_LIMIT:
+        return int(value)
+    return {"true": True, "false": False, "null": None}.get(value, value)
+
+
+# gh holds every value as bytes, as typed or read: a byte that is not part of
+# valid UTF-8 reaches a query or path as a %XX of its own, and Go's JSON gives
+# each such byte a U+FFFD of its own.
+# Here such a byte is a surrogate escape, as Python gives it in sys.argv, until
+# the request is built.
+codecs.register_error("github-app-per-byte", lambda e: ("\ufffd", e.start + 1))  # type: ignore[arg-type,return-value]
+
+
+def as_go_json(value):
+    """value with each byte that is no UTF-8 replaced by U+FFFD, as Go's JSON encoder replaces it."""
+    if isinstance(value, str):
+        return value.encode("utf-8", "surrogateescape").decode("utf-8", "github-app-per-byte")
+    if isinstance(value, dict):
+        return {as_go_json(k): as_go_json(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [as_go_json(v) for v in value]
+    return value
+
+
+def parse_fields(fields, stdin):
+    """gh's parseFields: the -f fields, then the -F ones, into one parameter map, keys
+    nesting as `a[b]` for an object and `a[]` for an array."""
+    params: dict[str, typing.Any] = {}
+    for kind, field in sorted(fields, key=lambda f: f[0] != "raw"):  # sorted() keeps each kind's order
+        add_field(params, field, kind == "field", stdin)
+    return params
+
+
+def add_field(params, field, magic, stdin):
+    """One field into params, read character by character as gh reads it."""
+    keystack, key_start, value_at = [], 0, 0
+    for i, ch in enumerate(field):
+        if ch == "[":
+            if key_start == 0:
+                keystack.append(field[:i])
+            key_start = i + 1
+        elif ch == "]":
+            keystack.append(field[key_start:i])
+        elif ch == "=":
+            if key_start == 0:
+                keystack.append(field[:i])
+            value_at = i + 1
+            break
+    if not keystack:
+        raise Failure(f"invalid key: {field!r}")
+    value = None
+    if value_at == 0:
+        if keystack[-1] != "":
+            raise Failure(f"field {field!r} requires a value separated by an '=' sign")
+    else:
+        value = field[value_at:]
+        if magic:
+            value = magic_value(value, stdin)
+    dest, is_array, subkey = params, False, ""
+    for k in keystack:
+        if k == "":
+            is_array = True
+            continue
+        if subkey:
+            if is_array:
+                dest = object_in_array(dest, subkey, k)
+                is_array = False
+            else:
+                child = dest.setdefault(subkey, {})
+                if not isinstance(child, dict):
+                    raise Failure(f"expected map type under {subkey!r}")
+                dest = child
+        subkey = k
+    if is_array:
+        if value is None:
+            dest[subkey] = []
+        elif subkey in dest:
+            if not isinstance(dest[subkey], list):
+                raise Failure(f"expected array type under {subkey!r}")
+            dest[subkey].append(value)
+        else:
+            dest[subkey] = [value]
+        return
+    if subkey in dest:
+        raise Failure(f"unexpected override existing field under {subkey!r}")
+    dest[subkey] = value
+
+
+def object_in_array(dest, key, next_key):
+    """gh's addParamsSlice: the object in dest[key]'s array that next_key goes into:
+    the last item when it is an object lacking next_key or holding an array
+    under it, else a new object appended."""
+    items = dest.setdefault(key, [])
+    if not isinstance(items, list):
+        raise Failure(f"expected array type under {key!r}")
+    if items and isinstance(items[-1], dict) and (
+            next_key not in items[-1] or isinstance(items[-1][next_key], list)):
+        return items[-1]
+    items.append({})
+    return items[-1]
+
+
+def add_query(path, params):
+    """path with params added as gh's addQuery adds them, sorted by key: an
+    object's entries by their own keys, its name dropped (`a[b]=1` goes as
+    `b=1`), and an array's items by its key plus `[]`."""
+    if not params:
+        return path
+    pairs: dict[str, list[str]] = {}
+
+    def add(key, value):
+        if isinstance(value, dict):
+            for sub, item in value.items():
+                add(sub, item)
+        elif isinstance(value, list):
+            for item in value:
+                add(key + "[]", item)
+        else:
+            text = "" if value is None else ("true" if value else "false") if isinstance(value, bool) else str(value)
+            pairs.setdefault(key, []).append(text)
+
+    add("", params)
+    query = urllib.parse.urlencode([(k, v) for k in sorted(pairs) for v in pairs[k]], errors="surrogateescape")
+    return path + ("&" if "?" in path else "?") + query
+
+
+METHOD = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]*")  # an HTTP token; Go sends an empty method as GET
+
+
+def api_request(args, stdin):
+    """The (method, url, body bytes or None) an api call sends, as gh api would send
+    it, refusing what api does not accept."""
+    endpoint, method, fields, input_file = parse_api_args(args.rest)
+    if "://" in endpoint or endpoint.startswith("//"):
+        raise Failure(f"api does not accept an endpoint naming a host: {endpoint}")
+    sent, _, fragment = endpoint.partition("#")
+    path_part, _, query_part = sent.partition("?")
+    # Go's url.Parse refuses a control character, and a space in the query
+    # makes a request line GitHub refuses.
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in endpoint) or " " in query_part:
+        raise Failure(f"api does not accept a control character, or a space in the query: {endpoint!r}")
+    if re.search(r"%(?![0-9A-Fa-f]{2})", path_part + "#" + fragment):
+        raise Failure(f"api does not accept a % in the endpoint's path or fragment that starts no escape: "
+                      f"{endpoint!r}")
+    for where, text in [("the endpoint", endpoint)] + [
+            ("-F " + v, v) for kind, v in fields if kind == "field" and not v.partition("=")[2].startswith("@")]:
+        found = PLACEHOLDER.search(text)
+        if found:
+            raise Failure(f"api does not fill gh's placeholder {found.group()} in {where}; write the value itself")
+    if method is not None and not METHOD.fullmatch(method):
+        raise Failure(f"api does not accept the method {method!r}")
+    input_file = input_file or None  # gh reads `--input ''` as no --input
+    params = parse_fields(fields, stdin)
+    if method is None:
+        method = "POST" if params or input_file is not None else "GET"
+    method = method.upper()
+    graphql = endpoint == "graphql"
+    path = "graphql" if graphql else endpoint[1:] if endpoint.startswith("/") else endpoint
+    body = None
+    if input_file is not None:
+        path = add_query(path, params)
+        body = read_user_file(input_file, stdin)
+    elif params and method == "GET":
+        path = add_query(path, params)
+    elif params:
+        if graphql:
+            top = {k: params.pop(k) for k in ("query", "operationName") if k in params}
+            if params:
+                top["variables"] = params
+            params = top
+        body = json.dumps(as_go_json(params)).encode()
+    # An empty method is no GET, so a JSON body was built above, as gh builds
+    # one; the request then goes out as GET.
+    return method or "GET", f"https://{API_HOST}/{go_escaped(path)}", body
+
+
+GO_PATH_KEPT = frozenset(string.ascii_letters + string.digits + "-._~!$&'()*+,;=:@[]%/")
+
+
+def go_escaped(path):
+    """path and query as Go's net/url sends them: the path as typed if every
+    character in it is one an escaped path may hold, else rebuilt from its
+    decoded bytes; nothing from a `#` on, which Go reads as a fragment and does
+    not send; and the query as typed, except that each byte that is not
+    printable ASCII goes as %XX. Go sends such bytes raw, which no request line
+    may hold, and GitHub decodes either to the same bytes."""
+    raw_path, mark, query = path.partition("#")[0].partition("?")
+    if not set(raw_path) <= GO_PATH_KEPT:
+        decoded = urllib.parse.unquote_to_bytes(raw_path.encode("utf-8", "surrogateescape"))
+        raw_path = urllib.parse.quote_from_bytes(decoded, safe="$&+,/:;=@")
+    printable = "".join(chr(c) for c in range(0x21, 0x7f))
+    return raw_path + mark + urllib.parse.quote(query, safe=printable, errors="surrogateescape")
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None  # urllib then raises the 3xx as an HTTPError
+
+
+def cmd_api(args, config, stdin=None, opener=None, signer=sign):
+    """One GitHub request with the installation token, never the App's key, printing the response body."""
+    stdin = stdin or sys.stdin
+    method, url, body = api_request(args, stdin)
+    token, _ = current_token(args.identity, config, signer=signer, relay=relay_of(args).is_relay)
+    headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": API_VERSION,
+               "Authorization": "Bearer " + token, "User-Agent": "github-app-skill"}
+    if body is not None:
+        headers["Content-Type"] = "application/json; charset=utf-8"
+    req = urllib.request.Request(url, data=body, headers=headers, method=method)
+    opener = opener or urllib.request.build_opener(NoRedirect).open
+    try:
+        with opener(req, timeout=30) as resp:
+            return resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as e:
+        with contextlib.closing(e):
+            raise api_failure(e, method, url) from None
+    except (urllib.error.URLError, OSError) as e:
+        raise Failure(f"cannot reach GitHub: {getattr(e, 'reason', e)}")
+
+
+def api_failure(e, method, url):
+    """The Failure that an HTTP error answering an api request becomes."""
+    if 300 <= e.code < 400:
+        return Failure(f"GitHub answered {e.code}, a redirect to {e.headers.get('Location')}; api follows no "
+                       "redirect", status=e.code)
+    try:
+        message = json.loads(e.read() or b"{}").get("message") or e.reason
+    except (ValueError, OSError, AttributeError):
+        message = e.reason
+    return Failure(f"GitHub answered {e.code} to {method} {url}: {message}", status=e.code)
+
+
 # --- command line ------------------------------------------------------------------
 
 
 def parser():
-    p = argparse.ArgumentParser(prog="github_app.py", description="Act on GitHub as a GitHub App.")
+    # No option is read by a prefix of its name. The post hooks skip only a
+    # whole `--identity` to find `api`, so `--iden` between the script and `api`
+    # would hide an api post from them (github-app spec).
+    p = argparse.ArgumentParser(prog="github_app.py", description="Act on GitHub as a GitHub App.",
+                                allow_abbrev=False)
     p.add_argument("--identity", help="which App to act as (default: $GITHUB_APP_ACT_AS, else "
                                          "$GITHUB_APP_IDENTITY, else 'default')")
     sub = p.add_subparsers(dest="command", required=True)
-    sub.add_parser("token", help="print a valid installation token, minting one if needed")
-    sub.add_parser("check", help="show which App and installation this is, and what it may do")
-    s = sub.add_parser("store-credentials", help="store the App's ID and a copy of its private key")
+
+    def command(name: str, **kw: typing.Any) -> argparse.ArgumentParser:
+        return sub.add_parser(name, allow_abbrev=False, **kw)
+
+    command("token", help="print a valid installation token, minting one if needed")
+    command("check", help="show which App and installation this is, and what it may do")
+    s = command("store-credentials", help="store the App's ID and a copy of its private key")
     s.add_argument("--app-id", required=True, help="the App's numeric ID, from its settings page")
     s.add_argument("--key-file", required=True, help="the .pem file GitHub generated")
     s.add_argument("--owner", help="the account the App is installed on, if it is installed on several")
-    sub.add_parser("run", help="run one command as the App, e.g. 'run -- git push'; everything after 'run' is the command")
-    sub.add_parser("gh", help="run gh as the App, e.g. 'gh pr create ...'; everything after 'gh' goes to gh")
-    w = sub.add_parser("wire", help="make Claude Code sessions in one project act as the App, through its "
+    command("run", help="run one command as the App, e.g. 'run -- git push'; everything after 'run' is the command")
+    command("gh", help="run gh as the App, e.g. 'gh pr create ...'; everything after 'gh' goes to gh")
+    command("api", help="make one GitHub API request as the App, printing the response body, e.g. "
+                               "'api repos/OWNER/REPO/issues/5/comments -X POST -F body=@-'; takes gh api's "
+                               "-X/--method, -f/--raw-field, -F/--field and --input")
+    w = command("wire", help="make Claude Code sessions in one project act as the App, through its "
                                     ".claude/settings.local.json")
     w.add_argument("--project", required=True, help="the project folder Claude Code is started in")
-    u = sub.add_parser("unwire", help="undo 'wire' in one project")
+    u = command("unwire", help="undo 'wire' in one project")
     u.add_argument("--project", required=True, help="the project folder that was wired")
-    e = sub.add_parser("env", help="print environment-file lines that make a server process act as the App")
+    e = command("env", help="print environment-file lines that make a server process act as the App")
     e.add_argument("--offset", type=int, help="number the GIT_CONFIG_* lines after the N the target "
                                               "environment already has")
-    c = sub.add_parser("credential", help="git credential helper; git runs this itself")
+    c = command("credential", help="git credential helper; git runs this itself")
     c.add_argument("operation", choices=["get", "store", "erase"])
-    sub.add_parser("forget", help="delete this identity's stored key and cached token")
+    command("forget", help="delete this identity's stored key and cached token")
     return p
 
 
@@ -1306,17 +1637,19 @@ COMMANDS = {
     "credential": cmd_credential,
     "run": cmd_run,
     "gh": cmd_gh,
+    "api": cmd_api,
     "forget": cmd_forget,
 }
-RAW_OUTPUT = {"token", "env", "credential", "run", "gh"}  # printed bare, for $(...), env files, git and gh
-PASS_THROUGH = {"run", "gh"}  # commands whose remaining arguments belong to another program
+RAW_OUTPUT = {"token", "env", "credential", "run", "gh", "api"}  # printed bare, for $(...), env files, git and gh
+PASS_THROUGH = {"run", "gh", "api"}  # commands whose remaining arguments argparse does not read
 
 
 def split_rest(argv):
-    """The command line up to and including `run` or `gh`, and the other program's arguments after it.
+    """The command line up to and including `run`, `gh` or `api`, and the arguments after it.
 
     argparse can't pass on arguments that begin with an option, such as
-    `gh -R owner/repo pr list`, so everything after `run` or `gh` skips it.
+    `gh -R owner/repo pr list`, so argparse never sees what follows `run` or
+    `gh`; api reads its own arguments, by gh's rules.
     """
     i = 0
     while i < len(argv):

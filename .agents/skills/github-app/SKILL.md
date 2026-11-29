@@ -63,6 +63,35 @@ python3 $G run -- git push -u origin my-branch
 Never export `GH_TOKEN` yourself, and never run plain `gh`: it acts as the
 person who logged it in.
 
+## Relay identities and `api`
+
+The inquisitor's answer service posts a person's answers as its GitHub relay
+identity, the one `answer_service.github.relay` names in
+`shared-skills/inquisitor.json` under `${XDG_CONFIG_HOME:-$HOME/.config}`,
+beside github-app's own config folder. Every identity holding the relay's
+App ID is a relay identity too, since it posts as the relay's bot. For a relay
+identity, `token`, `gh`, `run`, `wire`, `env` and git's credential helper
+refuse: each would hand its token to a program that can print it. It acts
+only through `api`; `check`, `unwire`, `store-credentials` and `forget` keep
+working. `check`'s `relay` field says whether an identity is one, and why.
+
+`api` makes one request to `https://api.github.com` with the identity's
+installation token, in the script's own process, and prints the response
+body:
+
+```bash
+python3 $G --identity <name> api <endpoint> -X <method> --input <file.json>
+```
+
+It takes only `gh api`'s method, field and input options, in gh's forms:
+`-X`/`--method`, `-f`/`--raw-field`, `-F`/`--field` (with `@<file>`, or
+`@-` for standard input) and `--input <file>` (or `-`). It refuses any
+other option, an endpoint naming a host, and gh's placeholders such as
+`{owner}`, which it does not fill. It follows no redirect. Write every
+option whole: `--inp` for `--input` is refused. The inquisitor's post
+hooks, which vet an agent's posts, read an `api` post only in the form
+above, the way they read `gh api`, and block one written any other way.
+
 ## When something fails
 
 Run `python3 $G check`.
