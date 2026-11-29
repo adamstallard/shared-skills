@@ -108,10 +108,10 @@ remove the question from design.md.
 - [ ] 3.6 `order --json`, which edits nothing, naming each item by
       repository and number, and printing a change's files only where a
       writer opened its pull request
-- [ ] 3.7 Stop a pull request awaiting a reviewer once their review's
-      `commit_id` is its head commit, and awaiting a team once a
-      review with that `commit_id` comes from any writer other than the
-      pull request's author
+- [ ] 3.7 End a pull request's wait for a reviewer or a team as *A pull
+      request awaits a reviewer until they review its current head*
+      says, counting only a review that approves, requests changes, has
+      its own body, or starts a comment thread
 - [ ] 3.8 Write outside text inert, as *Text from a pull request or the
       model is written inert* says
 - [ ] 3.9 Fall back where the token cannot read permissions or "blocked by" relations, and say so; where the repository has the

@@ -1667,12 +1667,12 @@ order.
 ### Requirement: A pull request awaits a reviewer until they review its current head
 
 A pull request SHALL stop awaiting a reviewer once that reviewer submits
-a review of any kind on its current head commit, as the review's
-`commit_id` in GitHub's pull request reviews API shows. It SHALL stop
-awaiting a team once any writer other than the pull request's author
-submits such a review, because GitHub records reviews from users, never
-from teams, and the script reads no team's members. When a push changes
-its head, it SHALL await that reviewer or team again.
+a counting review whose `commit_id`, in GitHub's reviews API, is its
+current head commit. A review SHALL count only if it approves, requests
+changes, has its own body, or starts a comment thread. The pull request
+SHALL stop awaiting a team once any writer other than its author submits
+such a review, because GitHub records reviews from users, never from
+teams. A push that changes its head SHALL make it await them again.
 
 #### Scenario: A review of the current head takes a pull request off the queue
 
@@ -1699,6 +1699,13 @@ its head, it SHALL await that reviewer or team again.
   workflow's `trusted-apps` setting lists `octo-agent`, and
   `octo-agent[bot]` submits a review of #96's head commit
 - **THEN** #96 no longer awaits `@octo/docs`
+
+#### Scenario: A reply in an existing thread does not end a wait
+
+- **WHEN** #97 requests review from `maya`, a later push gives #97 a new
+  head commit, and `maya` replies "thanks" in a review thread opened
+  before that push
+- **THEN** #97 still awaits `maya`
 
 ### Requirement: Reviewers come from the repository's config, else from GitHub's requests
 
