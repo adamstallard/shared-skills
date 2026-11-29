@@ -1213,6 +1213,22 @@ SHALL edit no item's body, call no model, and remove the issue's label
   is full.` just below `# Order`; no item's block changes; the label
   `sequencer: check code` is removed; and the script makes no model call
 
+### Requirement: A full order's issue with no order to keep is left as it is
+
+Where the order's issue is full, as the previous requirement defines,
+and its body holds no order to keep, the script SHALL edit no body, call
+no model, and remove the issue's label `sequencer: check code` if it has
+one, and the script's output SHALL say that the order's issue is full.
+
+#### Scenario: A full order's issue with no order publishes nothing
+
+- **WHEN** the order's issue holds no published order yet, and 320 open
+  items would make its body hold 65,500 characters, so 65,554 with the
+  out-of-date line and its line break
+- **THEN** the script edits no body, makes no model call, removes the
+  label `sequencer: check code` from the order's issue, and its output
+  says that the order's issue is full
+
 ### Requirement: The order says plainly what it did not check
 
 The order's issue SHALL say `Build dependencies between changes' code were
