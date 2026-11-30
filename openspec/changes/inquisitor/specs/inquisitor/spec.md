@@ -1569,9 +1569,11 @@ another bot's or an Igor's message may.
 - **AND** the question tags each member of `o/devs`, or of role `789`
 - **AND** on a questions branch, where only a tagged person's answer to
   a logged question counts, an answer file naming the question counts
-  when GitHub shows its `answered_by` in `o/devs`; none counts under the
-  role tag, whose members a GitHub login can't be matched to, nor from a
-  member GitHub won't show
+  only when GitHub confirms its `answered_by` is in `o/devs`
+- **AND** on a questions branch a role tag is ignored, since a GitHub
+  login can't be matched to a role's members, so for a question tagged
+  only with a role the newest answer from an account with write access
+  counts, as for one that tags no one
 
 ### Requirement: A question another skill requires carries a person-required line
 

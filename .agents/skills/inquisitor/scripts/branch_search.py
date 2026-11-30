@@ -135,14 +135,13 @@ class Checks:
         return self._access[key]
 
     def tagged(self, tags: list[str], login: str) -> bool:
-        """Whether a question whose tag lines name tags tags login: one of
-        tags is login itself, or a GitHub team GitHub shows login in. A
-        role tag never makes this True, since a GitHub login can't be
-        matched to a Discord role's members; nor does a team whose
-        membership can't be read, since only a confirmed member's answer
-        counts. label_branch calls this only for an answer file that
-        counts, which needs write access; offline, write access reads as
-        unknown, so this is never called offline."""
+        """Whether a question with the tag names `tags` tags login: one of
+        them is login itself, or a GitHub team GitHub shows login in. A team
+        whose membership can't be read never makes this True, since only a
+        confirmed member's answer counts. label_branch calls this only for
+        an answer file whose author has write access. Offline, write access
+        reads as unknown, so this is never called offline, where the
+        membership lookup could not reach GitHub."""
         if login in tags:
             return True
         for team in (t for t in tags if "/" in t):
@@ -188,9 +187,12 @@ def file_visibility(f: LogFile | MissFile | Unreadable, branch_repo: str,
 
 
 def _tags(question: str) -> list[str] | None:
-    """The logins, teams (`org/team`) and Discord roles (`&id`) a logged
-    question's tag lines name, or None when no line names one."""
-    names = [name for name in map(tag_name, question.split("\n")[1:]) if name is not None]
+    """The logins and teams (`org/team`) a logged question's tag lines
+    name, or None when no line names one. A Discord role's tag is left out:
+    a GitHub login can't be matched to its members, so for a question tagged
+    only with roles, whose answer counts is decided as for an untagged one."""
+    names = [name for name in map(tag_name, question.split("\n")[1:])
+             if name is not None and not name.startswith("&")]
     return names or None
 
 
