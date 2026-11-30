@@ -1469,6 +1469,23 @@ class RelayRegressions(RelayFixture):
         self.assertEqual(result["relay"], {"isRelay": True, "reason": "named"})
         self.assertIn("--identity maya-relay store-credentials", " ".join(result.get("warnings") or []))
 
+    # @scenario github-app: A relay named in another letter case is the relay
+    def test_a_relay_named_in_another_case_is_the_relay(self):
+        # The relay setting's name, the identity asked about and the sharers'
+        # names are all compared ignoring case. The fixture's maya-relay.json
+        # goes, and the relay's file is stored as Maya-Relay.json, the
+        # setting's own spelling: a lookup by that spelling then finds it on a
+        # case-sensitive file system too, and only the name comparisons are
+        # tested.
+        self.inquisitor({"answer_service": {"github": {"relay": "Maya-Relay"}}})
+        os.remove(ga.config_path("maya-relay"))
+        self.store_identity("Maya-Relay", "123")
+        self.store_identity("maya-relay-acme", "123")
+        self.assertEqual(ga.relay_status("maya-relay", {})[:2], (True, "named"))
+        warnings = ga.sharer_warnings("maya-relay")
+        self.assertEqual([w.split()[0] for w in warnings], ["maya-relay-acme"])
+        self.assertEqual(ga.sharer_warnings("MAYA-RELAY-ACME"), warnings)
+
     @unittest.skipUnless(os.path.exists(__file__.upper()) or os.path.exists(__file__.lower()),
                          "needs a case-insensitive file system")
     def test_a_relay_named_in_another_case_is_no_sharer_of_itself(self):

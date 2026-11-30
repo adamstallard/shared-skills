@@ -37,6 +37,25 @@ below say when it widens.
   `answer_service.github.relay`
 - **THEN** github-app treats no identity as a relay identity
 
+### Requirement: Identity names match ignoring case
+
+When github-app decides which identity is the GitHub relay and which
+are sharers (*store-credentials and check warn when the relay's App backs
+another stored identity*), it SHALL match identity names ignoring case,
+as they match on a case-insensitive file system, so the same identities
+count on any file system. On a case-sensitive one, two config files
+whose names differ only in case then count as one identity.
+
+#### Scenario: A relay named in another letter case is the relay
+
+- **WHEN** `inquisitor.json` names `Maya-Relay` as the GitHub relay, and
+  `maya-relay-acme` holds the relay's App ID
+- **THEN** github-app treats the identity `maya-relay` as the relay that
+  `inquisitor.json` names
+- **AND** `check`, run for `maya-relay` or for `MAYA-RELAY-ACME`, warns
+  that `maya-relay-acme` shares the relay's App, and warns of no other
+  identity
+
 ### Requirement: github-app finds inquisitor.json by the rule that finds its own config
 
 github-app SHALL read `inquisitor.json` from

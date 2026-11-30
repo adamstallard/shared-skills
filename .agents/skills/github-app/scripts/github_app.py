@@ -397,6 +397,17 @@ def client_id_app_id(identity, client_id, config, env, opener, signer):
     return app_id
 
 
+def same_identity(a, b):
+    """Whether two identity names name one identity, ignoring case. On a
+    case-insensitive file system, such as macOS's default, two names that
+    differ only in case open the same config file, github-app/<identity>.json.
+    Ignoring case on every file system makes the same identities the relay
+    and its sharers on any file system. The accepted cost: on a case-sensitive
+    one, two config files whose names differ only in case count as one
+    identity."""
+    return a.lower() == b.lower()
+
+
 def relay_status(identity, config, env=None, opener=urllib.request.urlopen, signer=sign):
     """Whether `identity` is a relay identity, and why (github-app spec)."""
     env = os.environ if env is None else env
@@ -418,7 +429,7 @@ def relay_status(identity, config, env=None, opener=urllib.request.urlopen, sign
     problem = "" if relay_app_id.isdigit() else (
         f"cannot read the App ID of the GitHub relay {relay!r} ({detail}); run 'github_app.py --identity {relay} "
         f"store-credentials'{EVERYONE}")
-    if identity == relay:
+    if same_identity(identity, relay):
         # The reason is named, as the spec orders it, but the warning still says
         # the App ID is unreadable: the relay's own check is where the person
         # learns why every other identity is refused.
@@ -463,12 +474,7 @@ def sharer_warnings(identity, env=None):
     except OSError:
         return []
     def is_relay(name):
-        # A name differing from the relay's only in case is the relay on a
-        # case-insensitive file system, where both open maya-relay.json.
-        try:
-            return name == relay or os.path.samefile(config_path(name, env), config_path(relay, env))
-        except OSError:
-            return False
+        return same_identity(name, relay)
 
     sharers = []
     for name in names:
@@ -479,7 +485,7 @@ def sharer_warnings(identity, env=None):
                 sharers.append(name)
         except Failure:
             continue
-    if not is_relay(identity) and identity not in sharers:
+    if not is_relay(identity) and not any(same_identity(identity, s) for s in sharers):
         return []
     return [f"{s} uses the relay's App, so it counts as a relay identity and can't run gh, github-app's run or git "
             "push; use a different App for agent work." for s in sharers]
