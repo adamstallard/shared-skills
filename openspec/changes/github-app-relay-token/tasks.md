@@ -43,10 +43,10 @@
         `find-generic-password` for a missing entry exited 44 in 0.01
         seconds. github-app's 10-second limit on a keychain tool sits
         between those two timings, leaving a slow host ample room.
-- [x] 1.7 `store-credentials` and `check` warn when another stored
-      identity holds the relay's App ID (github-app spec:
-      *store-credentials and check warn when the relay's App backs
-      another stored identity*)
+- [x] 1.7 `store-credentials` and `check`, run for the relay or a
+      sharer, warn of each sharer (github-app spec: *A sharer is
+      an identity that uses the relay's App ID*; *store-credentials and
+      check warn of each sharer*)
 - [x] 1.8 `check`'s `relay` field (github-app spec: *check reports
       whether the identity is a relay identity, and why*)
 - [x] 1.9 github-app reads `inquisitor.json` from

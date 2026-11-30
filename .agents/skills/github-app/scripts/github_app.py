@@ -117,7 +117,7 @@ def env_identity(env):
 
 def env_for(identity, env):
     """The environment's GITHUB_APP_* settings if they belong to `identity`, else none of them."""
-    return env if identity == env_identity(env) else {}
+    return env if same_identity(identity, env_identity(env)) else {}
 
 
 def env_credentials_set(env):
@@ -129,7 +129,7 @@ def app_credentials(identity, config, env=None):
     """(app ID, private key bytes): the environment first, for its own identity only, then the config and key file."""
     env = os.environ if env is None else env
     present = env_credentials_set(env)
-    if present and identity == env_identity(env):
+    if present and same_identity(identity, env_identity(env)):
         app_id = env.get("GITHUB_APP_ID", "").strip()
         key = env.get("GITHUB_APP_PRIVATE_KEY", "")
         key_file = env.get("GITHUB_APP_PRIVATE_KEY_FILE", "").strip()
@@ -354,7 +354,7 @@ def own_app_id(identity, config, env):
     """The App ID this identity's credentials hold: GITHUB_APP_ID when the
     environment's credentials belong to this identity (GITHUB_APP_IDENTITY),
     else its config's appId; "" when it has none. It may be a client ID."""
-    if env_credentials_set(env) and identity == env_identity(env):
+    if env_credentials_set(env) and same_identity(identity, env_identity(env)):
         return env.get("GITHUB_APP_ID", "").strip()
     return str(config.get("appId") or "").strip()
 
@@ -398,13 +398,15 @@ def client_id_app_id(identity, client_id, config, env, opener, signer):
 
 
 def same_identity(a, b):
-    """Whether two identity names name one identity, ignoring case. On a
+    """Whether two identity names name one identity, ignoring case, wherever
+    github-app matches names: the relay, sharers, and the identity the
+    environment's credentials belong to (GITHUB_APP_IDENTITY). On a
     case-insensitive file system, such as macOS's default, two names that
     differ only in case open the same config file, github-app/<identity>.json.
-    Ignoring case on every file system makes the same identities the relay
-    and its sharers on any file system. The accepted cost: on a case-sensitive
-    one, two config files whose names differ only in case count as one
-    identity."""
+    Ignoring case on every file system gives a set of names the same relay
+    and sharers whatever the file system. The accepted cost: on a
+    case-sensitive one, a Maya-Relay.json beside the relay's maya-relay.json
+    counts as the relay, so it is refused and never listed as a sharer."""
     return a.lower() == b.lower()
 
 
@@ -455,9 +457,20 @@ def relay_status(identity, config, env=None, opener=urllib.request.urlopen, sign
 
 
 def sharer_warnings(identity, env=None):
-    """check's and store-credentials' sharer warnings: one for each identity
-    other than the relay whose stored appId is the relay's, when `identity` is
-    the relay or one of them, else none."""
+    """check's and store-credentials' sharer warnings (github-app spec: *A sharer
+    is an identity that uses the relay's App ID*). An identity's App ID is
+    what own_app_id returns; for a client ID, this function reads the App ID
+    an earlier GET /app lookup stored for it, and makes no request itself.
+    relay_status asks GitHub instead and judges a failed lookup a relay
+    identity, so an identity judged a relay identity through a client ID
+    never stored may get no sharer warning here. When the environment holds
+    credentials, the identity GITHUB_APP_IDENTITY names is judged too; a
+    missing config file loads as empty. There is one warning per sharer when
+    `identity` is the relay or a sharer. There are none for any other
+    identity, nor while the relay setting is missing, malformed or an
+    invalid name, or the relay's config cannot be read or holds no numeric
+    appId. Any other name that is not a valid identity, or whose config
+    cannot be read, is skipped."""
     env = os.environ if env is None else env
     relay, problem = configured_relay()
     if problem or relay is None or not IDENTITY_RE.fullmatch(relay):
@@ -472,7 +485,9 @@ def sharer_warnings(identity, env=None):
     try:
         names = sorted(n[:-len(".json")] for n in os.listdir(folder) if n.endswith(".json"))
     except OSError:
-        return []
+        names = []
+    if env_credentials_set(env) and not any(same_identity(env_identity(env), n) for n in names):
+        names.append(env_identity(env))
     def is_relay(name):
         return same_identity(name, relay)
 
@@ -481,7 +496,16 @@ def sharer_warnings(identity, env=None):
         if is_relay(name) or not IDENTITY_RE.fullmatch(name):
             continue
         try:
-            if str(load_config(name, env).get("appId") or "").strip() == relay_app_id:
+            config = load_config(name, env)
+            own = own_app_id(name, config, env)
+            # A client ID counts by the App ID a lookup stored for it
+            # (relay_status stores one when it asks GitHub). One never looked
+            # up counts as no sharer, since sharer_warnings makes no request;
+            # relay_status may still judge that identity a relay identity.
+            stored = config.get(CLIENT_IDS_KEY)
+            if own and not own.isdigit() and isinstance(stored, dict):
+                own = str(stored.get(own) or "").strip()
+            if own == relay_app_id:
                 sharers.append(name)
         except Failure:
             continue
@@ -867,7 +891,7 @@ def cmd_store_credentials(args, config, signer=sign):
     warnings = []
     if os.path.abspath(source) != os.path.abspath(target):
         warnings.append(f"the key is now copied to {target}; delete {source}")
-    if env_credentials_set(os.environ) and args.identity == env_identity(os.environ):
+    if env_credentials_set(os.environ) and same_identity(args.identity, env_identity(os.environ)):
         warnings.append("GITHUB_APP_* in the environment overrides the stored key for this identity; "
                         "unset it for the stored key to take effect")
     warnings += sharer_warnings(args.identity)
@@ -1275,7 +1299,7 @@ def cmd_forget(args, config):
             warnings.append(f"could not delete the token cached in the keychain: {e}")
     env = os.environ
     present = env_credentials_set(env)
-    if present and args.identity == env_identity(env):
+    if present and same_identity(args.identity, env_identity(env)):
         warnings.append("GITHUB_APP_* is still set in the environment, so this identity keeps working from it; "
                         "unset " + ", ".join(present))
     if "keptKeyFile" in forgotten and os.path.exists(forgotten["keptKeyFile"]) and config.get("appId"):

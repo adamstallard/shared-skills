@@ -1290,6 +1290,63 @@ class Sharers(RelayFixture):
             self.assertFalse(any("uses the relay's App" in w for w in found), found)
 
 
+class SharersByTheAppTheyUse(RelayFixture):
+    # @scenario github-app: A sharer is judged by the App ID its credentials hold
+    def test_a_sharer_is_judged_by_the_app_id_its_credentials_hold(self):
+        self.store_identity("acme", "123")
+        key = os.path.join(self.tmp.name, "env.pem")
+        with open(key, "wb") as f:
+            f.write(b"ENVKEY")
+        os.environ.update({"GITHUB_APP_IDENTITY": "acme", "GITHUB_APP_ID": "999",
+                           "GITHUB_APP_PRIVATE_KEY_FILE": key})
+        for identity in ("acme", "maya-relay"):
+            with self.subTest(identity=identity):
+                _, result = self.check(identity)
+                self.assertFalse(any(w.startswith("acme uses") for w in result.get("warnings", [])), result)
+        self.assertEqual(self.check("acme")[1]["relay"], {"isRelay": False, "reason": None})
+        # The environment's credentials now name envbot, which has no config file,
+        # and hold GITHUB_APP_ID=123, the relay's App ID: envbot is a sharer. acme is judged again by its
+        # stored 123, so it is one too.
+        os.environ.update({"GITHUB_APP_IDENTITY": "envbot", "GITHUB_APP_ID": "123"})
+        _, result = self.check("maya-relay")
+        self.assertTrue(any(w.startswith("envbot uses") for w in result.get("warnings", [])), result)
+        self.assertTrue(any(w.startswith("acme uses") for w in result.get("warnings", [])), result)
+
+
+class SharerRegressions(RelayFixture):
+    """Bugs that the bug-hunter skill's review found while the sharer rule
+    changed, in name-case matching and client IDs; each test failed before
+    its fix."""
+
+    def test_the_environments_identity_named_in_another_case_is_judged_by_the_environment(self):
+        self.store_identity("bot", "999")
+        os.environ.update({"GITHUB_APP_IDENTITY": "Bot", "GITHUB_APP_ID": "123",
+                           "GITHUB_APP_PRIVATE_KEY_FILE": ga.default_key_path("bot")})
+        self.assertEqual(self.status("Bot")[:2], (True, "same-app-id"))
+        self.assertEqual(self.status("bot")[:2], (True, "same-app-id"))
+        self.assertTrue(any(w.split()[0].lower() == "bot" for w in ga.sharer_warnings("maya-relay")))
+
+    def test_store_credentials_warns_of_the_environment_named_in_another_case(self):
+        os.environ.update({"GITHUB_APP_IDENTITY": "bot", "GITHUB_APP_ID": "555",
+                           "GITHUB_APP_PRIVATE_KEY_FILE": ga.default_key_path("worker")})
+        source = os.path.join(self.tmp.name, "downloaded.pem")
+        with open(source, "wb") as f:
+            f.write(b"NEWKEY")
+        args = types.SimpleNamespace(identity="Bot", app_id="999", key_file=source, owner="acme")
+        result = ga.cmd_store_credentials(args, {}, signer=fake_signer)
+        self.assertIn("overrides the stored key", " ".join(result.get("warnings", [])))
+
+    def test_an_empty_app_id_is_no_sharer_whatever_client_ids_are_stored(self):
+        ga.write_config("w", {"clientIdAppIds": {"": "123"}})
+        self.assertEqual(self.status("w")[:2], (False, None))
+        self.assertFalse(any(w.startswith("w uses") for w in ga.sharer_warnings("maya-relay")))
+
+    def test_a_client_id_whose_stored_app_is_the_relays_is_a_sharer(self):
+        self.store_identity("worker", "Iv23liAbCdEf", clientIdAppIds={"Iv23liAbCdEf": "123"})
+        self.assertEqual(self.status("worker")[:2], (True, "client-id"))
+        self.assertTrue(any(w.startswith("worker uses") for w in ga.sharer_warnings("maya-relay")))
+
+
 class MalformedRelaySetting(RelayFixture):
     # @scenario github-app: An unreadable configuration refuses token commands for every identity
     # (the spec's scenario name: inquisitor.json holds no JSON, and github-app refuses)

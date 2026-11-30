@@ -129,9 +129,9 @@ and unrun checks.
 #### Scenario: Setup shows the warnings a relay's check returns
 
 - **WHEN** github-app's `check` for the GitHub relay `maya-relay` passes,
-  and its `warnings` hold the warning that github-app's *store-credentials and
-  check warn when the relay's App backs another stored identity* returns
-  for `maya-relay-acme`, which stores the relay's App ID
+  and its `warnings` hold the sharer warning for `maya-relay-acme`, which
+  stores the relay's App ID (github-app spec: *store-credentials and check
+  warn of each sharer*)
 - **THEN** setup shows that warning beside the check's result, and the
   check still counts as passed
 

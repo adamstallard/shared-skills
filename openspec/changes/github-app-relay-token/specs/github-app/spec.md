@@ -39,12 +39,12 @@ below say when it widens.
 
 ### Requirement: Identity names match ignoring case
 
-When github-app decides which identity is the GitHub relay and which
-are sharers (*store-credentials and check warn when the relay's App backs
-another stored identity*), it SHALL match identity names ignoring case,
-as they match on a case-insensitive file system, so the same identities
-count on any file system. On a case-sensitive one, two config files
-whose names differ only in case then count as one identity.
+When github-app decides which identity is the GitHub relay, which are
+sharers, and which identity `GITHUB_APP_IDENTITY` gives the environment's
+credentials to, it SHALL match identity names ignoring case, as a
+case-insensitive file system does, so the answers are the same on any
+file system. On a case-sensitive one, a `Maya-Relay.json` beside the
+relay's `maya-relay.json` then counts as the relay.
 
 #### Scenario: A relay named in another letter case is the relay
 
@@ -156,11 +156,34 @@ lookup, or a file that can't be written, SHALL store nothing.
   again
 - **THEN** the second run calls `GET /app` again
 
-### Requirement: store-credentials and check warn when the relay's App backs another stored identity
+### Requirement: A sharer is an identity that uses the relay's App ID
 
-A **sharer**, a relay identity, is an identity other than the GitHub
-relay whose `appId`, stored by `store-credentials`, is the relay's App ID.
-`store-credentials` and `check`, run for the relay or for a sharer,
+A **sharer** SHALL be an identity, other than the GitHub relay, whose App
+ID is the relay's stored `appId`. Its App ID is `GITHUB_APP_ID` when the
+environment holds credentials and `GITHUB_APP_IDENTITY` names it, else its
+stored `appId`; a client ID counts as the App ID stored for it after a
+lookup (*A client ID's App ID is stored after its first lookup*), and one
+with none stored makes no sharer, since finding sharers makes no request.
+A sharer is a relay identity.
+
+#### Scenario: A sharer is judged by the App ID its credentials hold
+
+- **WHEN** `inquisitor.json` names `maya-relay`, whose stored App ID is
+  `123`, as the GitHub relay, and `acme` stores `123`, but the
+  environment's credentials name `acme` (`GITHUB_APP_IDENTITY=acme`) and
+  hold `GITHUB_APP_ID=999`
+- **THEN** `check` for `acme` reports it as no relay identity, and
+  neither `check` for `acme` nor `check` for `maya-relay` warns that
+  `acme` uses the relay's App
+- **AND** when the environment's credentials name `envbot` instead,
+  which has no stored config, with `GITHUB_APP_ID=123` and a key, `check` for
+  `maya-relay` warns that `envbot` uses the relay's App, and that `acme`,
+  judged again by its stored `123`, does too
+
+### Requirement: store-credentials and check warn of each sharer
+
+`store-credentials` and `check`, run for the relay or for a sharer
+(*A sharer is an identity that uses the relay's App ID*),
 SHALL warn in `warnings`, for each sharer, `<identity> uses the relay's
 App, so it counts as a relay identity and can't run gh, github-app's run
 or git push; use a different App for agent work.`, with the sharer's
