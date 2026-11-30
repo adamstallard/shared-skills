@@ -17,21 +17,10 @@ if the fact does not hold.
   vulnerability question only of the person, through the picker, records
   the question and answer nowhere, uses the answer only in the fix's code,
   and reports only that a vulnerability question is blocking.
-- **Can an advisory's private-fork pull request merge before the advisory
-  is published?** (task 0.13) A merge would put the fork's commits on a
-  public branch. So whatever task 0.13 finds, the agent commits the
-  regression test to the fork, or describes the weakness there, only once
-  the advisory's publisher says the fork merges only at publication.
 - **Does an Igor's host have Python and this skill for the Igor's own
   process?** (task 0.29) If not, the Igor's `branch-search` call for its
   worker fails, and the worker's search names the questions branches as not
   searched.
-- **Can an Igor worker pass the question to `igor lore-search` on standard
-  input?** (task 0.40) If not, the worker's inquisitor script passes it the
-  way igor PR #216 gives, and the spec scenario *The question reaches
-  igor's command on standard input* is rewritten to that way before it is built. Either way,
-  a failed call leaves filter 1, the search for an answer already
-  recorded, searching no lore in an Igor's run and saying so.
 
 ### Facts the answer service relies on
 
@@ -85,6 +74,11 @@ it before its rule is built.
   pull request, #216 included, defines it; this repository's owner decides
   which igor change will. The answer service's *A handback is an Igor's
   comment holding igor's marker* is built from that form, and not before.
+- **Does an Igor worker pass the question to `igor lore-search` on
+  standard input?** (task 0.40) igor PR #216's decision 23 sets standard
+  input, and the scenario *The question reaches igor's command on
+  standard input* is written for that form. Task 0.40 records the form
+  once #216 merges.
 - **At what path does igor's scribe write its decision records?** (task
   8.0) igor PR #202 will set the path, once merged. Filter 1 searches the scribe's records in the
   question's repository and in the lore repository, so it is built for that
