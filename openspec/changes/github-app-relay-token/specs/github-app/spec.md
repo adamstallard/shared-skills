@@ -326,7 +326,6 @@ reusing the token until it is halfway through its life. It SHALL never
 cache that token in github-app's state folder, nor put it in the
 arguments of any program it starts. Whenever any command runs for the
 identity, github-app SHALL delete any token that folder holds for it.
-github-app's `forget` SHALL also remove that keychain entry.
 
 #### Scenario: A relay identity's token is cached in the keychain
 
@@ -349,9 +348,18 @@ github-app's `forget` SHALL also remove that keychain entry.
   runs for it
 - **THEN** that folder holds no token for the identity
 
-#### Scenario: forget deletes a relay identity's cached token
+### Requirement: forget deletes any identity's token from the keychain
 
-- **WHEN** `forget` runs for a relay identity
+github-app's `forget` SHALL delete the token cached in the keychain
+under the account `<identity>:token` for any identity, relay identity or
+not. A token cached while the identity was a relay identity stays in the
+keychain after `inquisitor.json` stops naming it, so deleting only a
+current relay identity's token would leave that one behind.
+
+#### Scenario: forget deletes any identity's cached token
+
+- **WHEN** `forget` runs for an identity, relay identity or not, whose
+  token the keychain holds
 - **THEN** the keychain holds no cached token for it
 
 ### Requirement: A host with no keychain tool mints a relay identity's token for each command

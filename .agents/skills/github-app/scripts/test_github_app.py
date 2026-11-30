@@ -1943,8 +1943,8 @@ class Keychain(KeychainFixture):
         self.main("--identity", "worker", "unwire", "--project", self.tmp.name)
         self.no_state_token("worker")
 
-    # @scenario github-app: forget deletes a relay identity's cached token
-    def test_forget_deletes_a_relay_identitys_cached_token(self):
+    # @scenario github-app: forget deletes any identity's cached token
+    def test_forget_deletes_any_identitys_cached_token(self):
         for tool in ("security", "secret-tool"):
             with self.subTest(tool=tool):
                 self.setUp()
@@ -1954,6 +1954,13 @@ class Keychain(KeychainFixture):
                 self.assertEqual(code, 0, out)
                 self.assertNotIn(("github-app", "maya-relay:token"), fake.entries)
                 self.assertNotIn("warnings", json.loads(out))
+                # forget also deletes a token cached while the identity was a relay
+                # identity, after inquisitor.json stops naming the identity.
+                fake.entries[("github-app", "maya-relay:token")] = '{"token": "ghs_old"}'
+                self.inquisitor({})
+                code, out, _ = self.main("--identity", "maya-relay", "forget")
+                self.assertEqual(code, 0, out)
+                self.assertNotIn(("github-app", "maya-relay:token"), fake.entries)
 
     def test_forget_with_no_cached_token_warns_of_nothing(self):
         for tool in ("security", "secret-tool"):

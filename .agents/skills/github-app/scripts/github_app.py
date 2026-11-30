@@ -1264,7 +1264,10 @@ def cmd_forget(args, config):
             os.remove(p)
         except FileNotFoundError:
             pass
-    tool = keychain_tool() if relay_of(args).is_relay else None
+    # Delete the keychain token for any identity, not only a relay identity:
+    # a token cached while the identity was one stays there after
+    # inquisitor.json stops naming it, and today's relay check would miss it.
+    tool = keychain_tool()
     if tool:
         try:
             keychain_delete(tool, args.identity)
