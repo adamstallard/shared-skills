@@ -107,6 +107,8 @@ role, as a worker on an item or as the Igor itself running the inquisitor's
 filters on a question that stopped its work. In either case the skill's
 script runs in *Igor-worker mode*, as *The script tells an Igor's run by
 IGOR_RUN* says.
+An Igor's *role*, as igor defines it, is its job, such as `reviewer`,
+and sets the repositories it works.
 
 *An answer service* is where a person answers the questions asked of them,
 in a Claude Code session the `answer` command starts, and *a relay* the bot
@@ -3325,21 +3327,23 @@ push SHALL leave the question in the run's report.
 
 ### Requirement: A worker's question on a more private repository tags someone who can answer it
 
-The question file a worker's question on a more private repository puts
-on that repository's questions branch SHALL tag the person whom a
-handback asking the question would have mentioned; or else the item's assignee;
-or, on an unassigned item, the person who started the Igor's run; or
-else the Igor's configured login.
+In the question file it pushes for a worker's question on a more private
+repository, the Igor SHALL tag the person *A question in a post tags one
+person who can decide, if there is one* names for a question about that
+repository. When that rule names no one, the file SHALL tag no one, the
+Igor's own login included, and carry the fixed untagged tag line of *A
+question no candidate can decide turns to the session's login*.
 
-#### Scenario: The private question's file tags someone
+#### Scenario: The private question's file tags someone with write access to the private repository
 
-- **WHEN** an Igor worker on an issue of the public `o/web` has a question
-  about the private `o/api`
-- **THEN** the file's question tags the person a handback asking the
-  question would mention for it, or the issue's assignee if that handback
-  would mention no one
-- **AND** on an unassigned issue, it tags the person who started the
-  Igor's run, or the Igor's configured login when no person did
+- **WHEN** an Igor worker on an issue of the public `o/web` that is
+  assigned to `zed` has a question about the private `o/api`, `zed`
+  cannot write to `o/api`, and the `.inquisitor/reviewers` file of
+  `o/api` lists `alice`, who can write to it
+- **THEN** the file's question tags `alice`, never `zed`
+- **AND** when neither the approver of a related decision, nor a listed
+  reviewer, nor the last committer to the files it concerns can write to
+  `o/api`, the question tags no one, with the fixed untagged tag line
 
 ### Requirement: A later run gets only the answer to its Igor's question on a more private repository
 
@@ -4653,12 +4657,13 @@ confirmation option.
 ### Requirement: A lore pull request goes to a more visible lore repository only once confirmed
 
 Unless given its confirmation option, the script SHALL refuse a pull
-request adding an entry to a lore repository more visible than the
-entry's **source**: for a new entry, the repository the question
-concerns; for a promotion, its questions-branch file (*A log or miss file
-is as private as its more private repository*); for a lesson from misses,
-any miss file it draws on. The agent SHALL give the script that source,
-and tell the person in the session why it refused, if one is there.
+request adding an entry to a lore repository more visible than the most
+private of the entry's sources, as the agent passes them: for a new
+entry, the repository its question concerns and its question's log
+file's source (*No record goes somewhere more visible than its source*);
+for a promotion, its questions-branch file; for a lesson, each miss
+file it draws on. The agent SHALL tell any person present why
+the script refused.
 
 #### Scenario: With no person in the session, a private answer never reaches a public lore repository
 
@@ -4666,6 +4671,15 @@ and tell the person in the session why it refused, if one is there.
   an answer to a question about a private repository, and the lore
   repository is public
 - **THEN** no pull request is opened, since only a person can confirm one
+
+#### Scenario: An entry from a question asked in a private repository needs confirmation
+
+- **WHEN** an agent working in the private `o/api`, with a person in the
+  session, asks about the public `o/web` and judges the answer
+  lore-worthy, the lore repository is public, and the person declines to
+  confirm the entry
+- **THEN** no pull request is opened, since the question's log file has
+  `o/api`, the repository it was asked from, as a source
 
 #### Scenario: An unconfirmed promotion of a more private file opens nothing
 
