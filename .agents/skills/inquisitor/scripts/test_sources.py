@@ -175,6 +175,15 @@ class QuestionsBranches(unittest.TestCase):
                 out = poll()
             self.assertEqual([j["message"] for j in out["judge"]], [f"file:o/api:{path}"] if shown else [])
 
+    def test_a_log_file_tagging_a_linear_profile_is_no_question_for_a_login(self) -> None:
+        # A Linear profile's tag names no GitHub login, even the person's own.
+        w = World(self, GH_ONLY)
+        w.lock()
+        path = "questions/2026-10-01-should-retries-back-off-abcdef.md"
+        w.branch_files["o/api"] = [branches.BranchFile(
+            path, log_file("Should retries back off?\nhttps://linear.app/o/profiles/adam"), "c1")]
+        self.assertEqual(poll()["judge"], [])
+
     def test_a_file_follows_the_message_it_links(self) -> None:
         # @scenario answer-service: A questions-branch file follows the message it links
         # @scenario answer-service: Each item's file follows only its own item

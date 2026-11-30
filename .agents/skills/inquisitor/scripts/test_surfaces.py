@@ -120,8 +120,8 @@ class LinearReads(unittest.TestCase):
     # Comments posted through Linear's API on 2026-11-29 (task 0.47 in the
     # inquisitor change's tasks.md), keyed `<case>-at` where the mention was
     # written as `@<displayName>` and `<case>-url` where it was the user's
-    # profile URL. Each holds `sent`, the markdown posted, and `bodyData`,
-    # what Linear stored.
+    # profile URL. Each holds `sent`, the markdown posted, and `body` and
+    # `bodyData`, what Linear gave back.
     MEASURED: dict[str, dict[str, str]] = json.loads(
         (Path(__file__).parent / "fixtures" / "service" / "linear-mentions.json").read_text())
     USER = "ce78bb10-1c74-4878-87cb-b992ad7d4199"
@@ -131,6 +131,97 @@ class LinearReads(unittest.TestCase):
         for form in ("at", "url"):
             with self.subTest(form=form):
                 self.assertEqual(surfaces.linear_mentions(self.MEASURED[f"plain-{form}"]["bodyData"]), [self.USER])
+
+    def test_a_linear_comment_reads_its_author_bot_flag_and_parent(self) -> None:
+        # The poll (linear_items) and read_thread build a comment alike: its
+        # author, whether a bot wrote it, and what it replies to.
+        def node(cid: str, user: Any, actor: Any, parent: Any) -> dict[str, Any]:
+            return {"id": cid, "body": "x", "bodyData": None, "createdAt": "2026-11-29T09:00:00Z",
+                    "url": f"https://linear.app/o/issue/ENG-1#comment-{cid}", "user": user,
+                    "botActor": actor, "parent": parent}
+        nodes = [node("c1", {"id": "u-app", "name": "agent", "app": True}, None, {"id": "p1"}),
+                 node("c2", {"id": "u-h", "name": "Hana", "app": False}, None, None),
+                 node("c3", None, {"id": "b-1", "name": "bot"}, None)]
+        want = [("u-app", "agent", True, "p1"), ("u-h", "Hana", False, None), ("b-1", "bot", True, None)]
+
+        def thread(query: str, variables: dict[str, Any], key: str) -> tuple[Any, str]:
+            return {"issue": {"comments": {"nodes": nodes}}}, ""
+
+        def issues(query: str, variables: dict[str, Any], key: str) -> tuple[Any, str]:
+            return {"issues": {"nodes": [{"id": "i1", "identifier": "ENG-1", "url": "https://linear.app/o/issue/ENG-1",
+                                          "description": "d", "createdAt": "2026-11-29T08:00:00Z",
+                                          "creator": {"id": "u-h", "name": "Hana", "app": False},
+                                          "assignee": None, "comments": {"nodes": nodes}}]}}, ""
+        with mock.patch.object(host, "linear", thread):
+            msgs = surfaces.read_thread({"surface": "linear", "issue": "ENG-1"}, None, "key")
+        assert isinstance(msgs, list)
+        with mock.patch.object(host, "linear", issues):
+            items = surfaces.linear_items("ENG", "2026-11-29T00:00:00Z", "key")
+        assert isinstance(items, list)
+        polled = items[0].msgs
+        self.assertEqual([m["kind"] for m in polled], ["description", "comment", "comment", "comment"])
+        for got in (msgs, polled[1:]):
+            self.assertEqual([(m["author"], m["name"], m["bot"], m["reply_to"]) for m in got], want)
+
+    def test_a_tag_line_in_a_measured_linear_body_reaches_its_user(self) -> None:
+        # @scenario answer-service: Each item of a bot's post reaches the person its tag line names
+        # Linear gives `body` back as it was sent, in both forms of the mention,
+        # so the tag line the agent wrote is the line the service reads.
+        from service import threads
+        me = threads.Me(login="adam", linear=self.USER)
+        for form in ("at", "url"):
+            with self.subTest(form=form):
+                case = self.MEASURED[f"plain-{form}"]
+                self.assertEqual(case["body"], case["sent"])
+                com = {"id": "c1", "body": "Should we cache the index?\n" + case["body"].removeprefix("hello "),
+                       "bodyData": case["bodyData"], "createdAt": "2026-11-29T09:00:00Z",
+                       "url": "https://linear.app/o/issue/ENG-1#comment-c1",
+                       "user": {"id": "app-1", "name": "agent", "app": True}}
+
+                def linear(query: str, variables: dict[str, Any], key: str,
+                           com: dict[str, Any] = com) -> tuple[Any, str]:
+                    return {"issue": {"comments": {"nodes": [com]}}}, ""
+                with mock.patch.object(host, "linear", linear):
+                    msgs = surfaces.read_thread({"surface": "linear", "issue": "ENG-1"}, None, "key")
+                assert isinstance(msgs, list)
+                found = threads.read_thread("linear:ENG-1", msgs, me, set(), False,
+                                            "https://linear.app/o/issue/ENG-1")
+                self.assertEqual([f.reach for f in found], ["me"])
+                self.assertEqual(len(found[0].asked.tags), 1)
+
+    def test_a_measured_linear_mention_labels_its_display_name(self) -> None:
+        # @scenario answer-service: Each item of a bot's post reaches the person its tag line names
+        # Both forms of the mention store the display name as the node's
+        # label, which is how a Linear tag line finds its user.
+        for form in ("at", "url"):
+            with self.subTest(form=form):
+                self.assertEqual(surfaces.linear_labels(self.MEASURED[f"plain-{form}"]["bodyData"]),
+                                 {"aura-agent-adam": self.USER})
+                self.assertEqual(surfaces.linear_labels(self.MEASURED[f"quote-{form}"]["bodyData"]), {})
+        node = {"type": "suggestion_userMentions", "attrs": {"id": "u-bob", "label": 7}}
+        self.assertEqual(surfaces.linear_labels({"type": "doc", "content": [node]}), {})
+        self.assertEqual(surfaces.linear_mentions({"type": "doc", "content": [node]}), ["u-bob"])
+
+    def test_a_linear_thread_read_again_keeps_its_tag_lines_names(self) -> None:
+        # @scenario answer-service: Each item of a bot's post reaches the person its tag line names
+        # read_thread, which reads a thread again before a relay post, must
+        # route a tagged question as the poll did, so it reads each comment's
+        # mentions and their display names too.
+        from service import threads
+        from test_state import ME
+        body_data = {"type": "doc", "content": [{"type": "paragraph", "content": [
+            {"type": "suggestion_userMentions", "attrs": {"id": "lin-adam", "label": "adam-l"}}]}]}
+        node = {"id": "c1", "body": "Should we cache the index?\n@adam-l", "bodyData": json.dumps(body_data),
+                "createdAt": "2026-10-20T09:00:00Z", "url": "https://linear.app/o/issue/ENG-1#comment-c1",
+                "user": {"id": "app-1", "name": "agent", "app": True}, "botActor": None, "parent": None}
+        def linear(query: str, variables: dict[str, Any], key: str) -> tuple[Any, str]:
+            return {"issue": {"comments": {"nodes": [node]}}}, ""
+        with mock.patch.object(host, "linear", linear):
+            msgs = surfaces.read_thread({"surface": "linear", "issue": "ENG-1"}, None, "key")
+        assert isinstance(msgs, list)
+        found = threads.read_thread("linear:ENG-1", msgs, ME, set(), False, "https://linear.app/o/issue/ENG-1")
+        self.assertEqual([f.reach for f in found], ["me"])
+        self.assertEqual(msgs[0]["mentions"], ["lin-adam"])
 
     def test_a_measured_linear_quote_holds_its_mention_in_a_blockquote(self) -> None:
         # @scenario answer-service: A Linear mention inside a blockquote does not count

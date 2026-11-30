@@ -4,6 +4,7 @@ reaches, and which questions a thread asks the person, with what state."""
 import unittest
 from typing import Any
 
+from qtext import Tag
 from service import threads
 from test_state import ME, msg
 
@@ -121,6 +122,14 @@ class Reach(unittest.TestCase):
                 self.assertEqual(len(read([msg("1", "b[bot]", text, bot=True, surface="discord")])), 1)
                 self.assertEqual(read([msg("1", "b[bot]", text.replace("900", "111").replace("222", "900"),
                                            bot=True, surface="discord")]), [])
+
+    def test_a_tag_line_takes_an_untagged_discord_message_from_its_first_mention(self) -> None:
+        # @scenario answer-service: A bot's untagged Discord message reaches a mention pasted in code first
+        # The scenario's last step: once the question has a tag line, the tag
+        # line decides whom it reaches, not the mention in code.
+        text = "`<@111>`, should <@222> cache it?\n<@{}>"
+        self.assertEqual(len(read([msg("1", "b[bot]", text.format(900), bot=True, surface="discord")])), 1)
+        self.assertEqual(read([msg("1", "b[bot]", text.format(222), bot=True, surface="discord")]), [])
 
     def test_a_bot_message_mentioning_no_one_reaches_writers(self) -> None:
         # @scenario answer-service: A bot's message that mentions no one reaches whoever can decide it
@@ -407,6 +416,50 @@ class Lines(unittest.TestCase):
         self.assertEqual(len(read([msg("2", "bob", "@answers should we?", mentions=["answers[bot]"])])), 1)
 
 
+class SurfaceTagReach(unittest.TestCase):
+    """A tag line names the person by their account on the message's own
+    surface, or by their GitHub login on any surface."""
+
+    def reach(self, text: str, surface: Any, labels: dict[str, str] | None = None) -> list[str]:
+        m = msg("1", "b[bot]", text, bot=True, surface=surface)
+        m["place"] = "111"
+        if labels is not None:
+            m["labels"] = labels
+        return [threads.reaches(m, ME, a, False, False) for a in threads.asked(m)]
+
+    def test_a_discord_user_tag_line_names_the_discord_id(self) -> None:
+        # @scenario answer-service: Each item of a bot's post reaches the person its tag line names
+        text = "<@222> first.\n\nOpen questions:\n\n- Should we cache?\n  <@{}>\n- Should we retry?\n  <@!{}>\n"
+        self.assertEqual(self.reach(text.format(900, 900), "discord"), ["me", "me"])
+        self.assertEqual(self.reach(text.format(222, 222), "discord"), ["other", "other"])
+        # Off Discord a Discord user's tag names no one, so the item falls to whom
+        # its message would reach if it mentioned no one.
+        self.assertEqual(self.reach(text.format(900, 900), "github"), ["writers", "writers"])
+
+    def test_a_linear_tag_line_names_the_linear_account(self) -> None:
+        # @scenario answer-service: Each item of a bot's post reaches the person its tag line names
+        labels = {"adam-l": "lin-adam", "maya": "lin-maya", "relay": "lin-relay"}
+        labels["adam.l_x"] = "lin-adam"
+        for tag in ("@adam-l", "https://linear.app/o/profiles/Adam-L", "@relay", "@adam", "@Adam.L_x"):
+            with self.subTest(tag=tag):
+                text = f"Open questions:\n\n- Should we cache?\n  {tag}\n"
+                self.assertEqual(self.reach(text, "linear", labels), ["me"])
+        for tag in ("@maya", "https://linear.app/o/profiles/maya", "@nobody"):
+            with self.subTest(tag=tag):
+                text = f"Open questions:\n\n- Should we cache?\n  {tag}\n"
+                self.assertEqual(self.reach(text, "linear", labels), ["other"])
+        # A profile link that the comment holds no mention for names no one, as
+        # does one off Linear, where it is no mention.
+        link = "Open questions:\n\n- Should we cache?\n  https://linear.app/o/profiles/adam-l\n"
+        self.assertEqual(self.reach(link, "linear", {}), ["writers"])
+        self.assertEqual(self.reach(link, "linear"), ["writers"])
+        self.assertEqual(self.reach(link, "github"), ["writers"])
+        # On GitHub `@adam-l` is read as the GitHub login adam-l, someone
+        # else, not as the person's Linear display name.
+        self.assertEqual(self.reach("Open questions:\n\n- Should we cache?\n  @adam-l\n", "github", labels),
+                         ["other"])
+
+
 class GroupReach(unittest.TestCase):
     def me(self, held: set[str] | None, calls: list[tuple[str, str | None]] | None = None) -> threads.Me:
         def groups(surface: Any, place: str | None) -> set[str] | None:
@@ -429,14 +482,14 @@ class GroupReach(unittest.TestCase):
         # @scenario inquisitor: A team or role tag line tags its members
         text = "Open questions:\n\n- Should we cache?\n  @o/devs\n- Should we retry?\n  @maya\n"
         found = threads.asked(msg("1", "b[bot]", text, bot=True))
-        self.assertEqual([a.tags for a in found], [("o/devs",), ("maya",)])
+        self.assertEqual([a.tags for a in found], [(Tag("github", "o/devs"),), (Tag("github", "maya"),)])
         self.assertEqual(threads.reaches(found[0].msg, self.me({"o/devs"}), found[0], False, False), "me")
         self.assertEqual(threads.reaches(found[0].msg, self.me({"o/core"}), found[0], False, False), "other")
         m = msg("2", "b[bot]", "Open questions:\n\n- Should we cache?\n  <@&789>\n- Should we retry?\n  <@1>\n",
                 bot=True, surface="discord")
         m["place"] = "111"
         found = threads.asked(m)
-        self.assertEqual(found[0].tags, ("&789",))
+        self.assertEqual(found[0].tags, (Tag("role", "&789"),))
         self.assertEqual(threads.reaches(m, self.me({"&789"}), found[0], False, False), "me")
         self.assertEqual(threads.reaches(m, self.me({"&790"}), found[0], False, False), "other")
 
@@ -474,7 +527,7 @@ class GroupReach(unittest.TestCase):
                      surface="discord")
         tagged["place"] = "111"
         asked = threads.asked(tagged)
-        self.assertEqual(asked[0].tags, ("adam",))
+        self.assertEqual(asked[0].tags, (Tag("github", "adam"),))
         self.assertEqual(threads.reaches(tagged, self.me(set()), asked[0], False, False), "me")
 
     def test_a_login_or_a_role_on_github_is_no_group(self) -> None:

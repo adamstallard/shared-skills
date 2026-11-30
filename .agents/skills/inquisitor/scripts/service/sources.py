@@ -24,7 +24,7 @@ import config
 import github
 from common import VERSION
 from formats import HandledFile, LogFile, parse
-from qtext import Question, question_hash, question_text, tag_name
+from qtext import Question, question_hash, question_text, read_tag
 from service import host, record, setup, state, surfaces, threads
 from service.protocol import JudgeRequest, Notice, PollResponse, QuestionView, Reply, SessionRequest, Surface
 
@@ -769,12 +769,13 @@ def stamp(at: str) -> datetime.datetime:
 
 def _tags(question: str, person: threads.Me) -> bool:
     """Whether a logged question's tag lines name the person: their GitHub
-    login, a team they are in, or a team whose members can't be read,
-    since a missed mention leaves a question unanswered (answer-service
-    spec: *A team or role mention reaches its members*). Me.named matches
-    a Discord role's `&id` to no one on GitHub."""
-    names = (tag_name(line) for line in question.split("\n")[1:])
-    return any(person.named(name, "github") for name in names if name is not None)
+    login, a team they are in, or a team whose members can't be read. The
+    last counts because a missed mention leaves a question unanswered
+    (answer-service spec: *A team or role mention reaches its members*).
+    In a log file a Discord or Linear tag names no one, since the person
+    is matched by their GitHub login alone."""
+    tags = (read_tag(line) for line in question.split("\n")[1:])
+    return any(person.named(tag.name, "github") for tag in tags if tag is not None and tag.kind == "github")
 
 
 # -- questions branches ---------------------------------------------------------------------------

@@ -32,7 +32,7 @@ from credentials import matches_credentials
 from formats import is_repository
 from private_files import read_private, write_private
 from qtext import (NOT_RECORDED_PREFIX, PERSON_REQUIRED_FORMAT, RECORDED_PREFIX, RELATED_PREFIX,
-                   FoundQuestion, Question, find_questions, question_hash, question_text,
+                   FoundQuestion, Question, find_questions, line_kind, question_hash, question_text,
                    reduce_markup)
 
 # A verdict, and the token that leads to it, last 2 hours (inquisitor spec:
@@ -276,17 +276,24 @@ def _read_post(path: str, repository: str | None,
         concerns = _concerns_line(f) or dict(default)
         questions.append({"kind": "post", "question": f.question.question,
                           "concerns": cast(Concerns, concerns)})
-    # Each line starting `Related:` or `@`, after any indent, is scanned,
-    # wherever it is (inquisitor spec: *The credential scan reads raw
-    # markdown*). One that follows a statement rather than a question
-    # belongs to no question, so the scan above misses it. The test is the
-    # line's start, not qtext.line_kind, which reads a line holding a
-    # credential as neither a Related nor a tag line.
+    # A line scanned_line names that follows a statement rather than a
+    # question belongs to no question, so the scan above misses it.
     for line in body.splitlines():
-        if line.strip().startswith((RELATED_PREFIX.strip(), "@")) and matches_credentials(line):
+        if scanned_line(line) and matches_credentials(line):
             raise Refused("a Related or tag line of the post holds a string shaped like a "
                           "credential; take it out of the post")
     return found, questions
+
+
+def scanned_line(line: str) -> bool:
+    """Whether the credential scan reads `line` wherever it is in a post,
+    here and again in the post hook (inquisitor spec: *The credential scan
+    reads raw markdown*): a line starting `Related:` or `@` after any
+    indent, or any tag line. The startswith test catches a line holding a
+    credential that qtext.line_kind reads as neither kind, such as
+    `@alice ghp_…`. The line_kind test catches a Linear profile link, whose
+    path can hold a credential."""
+    return line.strip().startswith((RELATED_PREFIX.strip(), "@")) or line_kind(line) == "tag"
 
 
 def _plain_only(found: FoundQuestion | None) -> bool:
