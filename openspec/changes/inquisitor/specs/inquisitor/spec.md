@@ -1320,18 +1320,21 @@ labelled as superseded.
 ### Requirement: A file the run's item's visibility hides still supersedes
 
 A file the run's item's visibility hides SHALL still count and supersede
-as any other file does. The search SHALL show nothing of it, and a file
-it names SHALL count as answered with no answer shown. An older visible
-answer it supersedes SHALL be shown as input, labelled as superseded;
-that label shows only that a newer answer exists, never its words.
+as any other file does, and the search SHALL show nothing of it. A file
+whose answer it is SHALL show as unanswered, because the hidden answer
+can't be used on the run's item, while asking again on that item gets
+one that can. An older visible file in its hash group SHALL be shown as
+input, labelled as superseded; the label alone shows that a newer answer
+exists.
 
 #### Scenario: A hidden newer answer supersedes a visible older one
 
 - **WHEN** a branch search for the public item `o/web` finds two
   `decision` files with the same question that would each count, the
-  older asked from `o/web` and the newer from the private `o/priv`
-- **THEN** it shows the older as input, labelled as superseded, and shows
-  nothing of the newer, nor gives its answer to any file it names
+  older asked from `o/web` and the newer from the private `o/priv`, and
+  the newer names in `answers` an unanswered file asked from `o/web`
+- **THEN** it shows the older as input, labelled as superseded, shows
+  nothing of the newer, and shows the named file as unanswered
 
 ### Requirement: A file is as new as the commit that added it, and supersedes only if it would count
 
