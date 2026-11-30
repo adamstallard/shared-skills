@@ -84,6 +84,22 @@ class WriteAccess(unittest.TestCase):
             self.assertIs(github.write_access("o/api", "alice"), True)
             self.assertIs(github.write_access("o/api", "bob"), False)
 
+    def test_team_membership_counts_only_when_active(self) -> None:
+        # @scenario inquisitor: A team or role tag line tags its members
+        gh = fake({"api orgs/o/teams/devs/memberships/bob": {"state": "active"},
+                   "api orgs/o/teams/devs/memberships/carol": {"state": "pending"},
+                   "api orgs/o/teams/devs/memberships/dan": (1, "", "gh: Not Found (HTTP 404)")})
+        with mock.patch.object(github, "run_gh", gh):
+            self.assertIs(github.team_member("o/devs", "bob"), True)
+            self.assertIsNone(github.team_member("o/devs", "carol"))
+            self.assertIsNone(github.team_member("o/devs", "dan"))
+        none = fake({})
+        with mock.patch.object(github, "run_gh", none):
+            self.assertIsNone(github.team_member("o/../x", "bob"))
+            self.assertIsNone(github.team_member("o/devs", "x[bot]"))
+            self.assertIsNone(github.team_member("o", "bob"))
+        self.assertEqual(none.calls, [])
+
     def test_malformed_login_makes_no_call(self) -> None:
         # @scenario inquisitor: A malformed login is skipped
         # @scenario inquisitor: An answer whose author's login is malformed is input

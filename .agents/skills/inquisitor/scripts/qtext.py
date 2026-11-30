@@ -481,7 +481,14 @@ def reduce_markup(text: str) -> str:
 # A GitHub login: letters, digits and single inner hyphens, at most 39.
 LOGIN = r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}"
 _RELATED = re.compile(r"Related: https?://\S+")
-_TAG = re.compile(r"@" + LOGIN)
+# A tag line's one mention: a login, a GitHub team `@org/team`, or a Discord
+# role `<@&id>` (inquisitor spec: *A tag line names the person a posted
+# question tags*). A line holding only a scoped package such as
+# `@types/node` is a team tag too, so it leaves the question's text and hash
+# like any tag line. GitHub reads it as a team, and so does _MENTION, the
+# pattern every mention is read with; if _TAG read it otherwise, one line
+# would be a team mention but not a tag.
+_TAG = re.compile(r"@(" + LOGIN + r"(?:/[A-Za-z0-9_-]*[A-Za-z0-9-])?)|<@(&\d+)>")
 _PERSON_REQUIRED = re.compile(r"Inquisitor: a person must decide this \(required by [^()\s]+\)\.")
 _CONCERNS = re.compile(r"Concerns: (?:lore )?(\S+)")
 _VISIBILITY = r"\((?:private|internal|public)\)"
@@ -495,11 +502,20 @@ NOT_RECORDED_LINES = frozenset(NOT_RECORDED_PREFIX + reason for reason in (
     "no GitHub login configured", "asked outside any repository"))
 
 
+def tag_name(line: str) -> str | None:
+    """The name a tag line names: a login, `org/team`, or `&` and a
+    Discord role's id; None for any other line, UNTAGGED_LINE
+    included."""
+    m = _TAG.fullmatch(line.strip())
+    return (m.group(1) or m.group(2)) if m else None
+
+
 def line_kind(line: str) -> LineKind | None:
     """Which of the left-out lines `line` is, matched trimmed, or None.
 
     - related: RELATED_PREFIX and one URL with no spaces.
-    - tag: only one `@login` mention, or UNTAGGED_LINE.
+    - tag: only one `@login`, `@org/team` or `<@&id>` mention, or
+      UNTAGGED_LINE.
     - person-required: PERSON_REQUIRED_FORMAT with a skill's name.
     - concerns: CONCERNS_PREFIX, an optional `lore `, and one `owner/repo`.
     - record: a line `vet`'s second call prints, `Recorded: ` in the form

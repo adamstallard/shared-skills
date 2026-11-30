@@ -147,6 +147,18 @@ class QuestionsBranches(unittest.TestCase):
         self.assertTrue(rec.get("no_thread"))
         self.assertEqual(rec.get("asked_at"), state.iso(w.now))
 
+    def test_a_log_file_tagging_a_team_is_a_question_for_its_members(self) -> None:
+        # @scenario inquisitor: A team or role tag line tags its members
+        from unittest import mock
+        path = "questions/2026-10-01-should-retries-back-off-abcdef.md"
+        for teams, shown in (({"o/devs"}, True), ({"o/core"}, False), (None, True)):
+            w = World(self, GH_ONLY)
+            w.lock()
+            w.branch_files["o/api"] = [branches.BranchFile(path, log_file("Should retries back off?\n@o/devs"), "c1")]
+            with mock.patch("github.user_teams", lambda teams=teams: teams):
+                out = poll()
+            self.assertEqual([j["message"] for j in out["judge"]], [f"file:o/api:{path}"] if shown else [])
+
     def test_a_file_follows_the_message_it_links(self) -> None:
         # @scenario answer-service: A questions-branch file follows the message it links
         # @scenario answer-service: Each item's file follows only its own item

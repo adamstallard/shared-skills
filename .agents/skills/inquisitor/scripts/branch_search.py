@@ -28,7 +28,7 @@ from common import VERSION, Refused, print_json
 from contracts import BranchHit, BranchSearchResult, FileAnswerResult, MissCheckResult
 from formats import (HandledFile, HashOnlyMiss, LogFile, MissFile, Unreadable, is_login,
                      is_repository, miss_hash, parse)
-from qtext import Question, line_kind, question_hash, question_text, terms
+from qtext import Question, question_hash, question_text, tag_name, terms
 
 # Words too common to say what a question is about: a hit matching only
 # these matches nothing. Filter 1's matching is plain text (inquisitor spec:
@@ -113,6 +113,7 @@ class Checks:
 
     offline: bool = False
     _access: dict[tuple[str, str], bool | None] = field(default_factory=lambda: {})
+    _member: dict[tuple[str, str], bool | None] = field(default_factory=lambda: {})
     _vis: dict[str, github.Visibility | None] = field(default_factory=lambda: {})
 
     def access(self, repository: str | None, login: str) -> bool | None:
@@ -132,6 +133,25 @@ class Checks:
         if key not in self._access:
             self._access[key] = github.write_access(repository, login)
         return self._access[key]
+
+    def tagged(self, tags: list[str], login: str) -> bool:
+        """Whether a question whose tag lines name tags tags login: one of
+        tags is login itself, or a GitHub team GitHub shows login in. A
+        role tag never makes this True, since a GitHub login can't be
+        matched to a Discord role's members; nor does a team whose
+        membership can't be read, since only a confirmed member's answer
+        counts. label_branch calls this only for an answer file that
+        counts, which needs write access; offline, write access reads as
+        unknown, so this is never called offline."""
+        if login in tags:
+            return True
+        for team in (t for t in tags if "/" in t):
+            key = (team.lower(), login.lower())
+            if key not in self._member:
+                self._member[key] = github.team_member(team, login)
+            if self._member[key]:
+                return True
+        return False
 
     def visibility(self, repository: str) -> github.Visibility | None:
         if self.offline or not is_repository(repository):
@@ -168,11 +188,10 @@ def file_visibility(f: LogFile | MissFile | Unreadable, branch_repo: str,
 
 
 def _tags(question: str) -> list[str] | None:
-    """The logins a logged question's tag lines name, or None when it tags
-    no one."""
-    logins = [line.strip()[1:] for line in question.split("\n")[1:]
-              if line_kind(line) == "tag" and line.strip().startswith("@")]
-    return logins or None
+    """The logins, teams (`org/team`) and Discord roles (`&id`) a logged
+    question's tag lines name, or None when no line names one."""
+    names = [name for name in map(tag_name, question.split("\n")[1:]) if name is not None]
+    return names or None
 
 
 def _group_hash(question: str) -> str:
@@ -299,7 +318,7 @@ def label_branch(files: list[branches.BranchFile], branch_repo: str, lore_branch
             target = parsed[t]
             assert isinstance(target, LogFile)
             tags = _tags(target.question)
-            ok = (f.answer.answered_by in tags if tags is not None
+            ok = (checks.tagged(tags, f.answer.answered_by) if tags is not None
                   else checks.access(concerned(target), f.answer.answered_by) is True)
             if ok:
                 named_answer[t] = i  # later files overwrite: the newest wins

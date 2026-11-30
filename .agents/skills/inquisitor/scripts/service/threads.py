@@ -14,7 +14,8 @@ from dataclasses import dataclass, field
 from typing import Literal, NotRequired, TypedDict
 
 import qtext
-from qtext import FoundQuestion, Question, find_questions, line_kind, question_hash, question_text, reduce_markup
+from qtext import (FoundQuestion, Question, find_questions, line_kind, question_hash, question_text, reduce_markup,
+                   tag_name)
 from service.protocol import Surface
 
 PREFIXES = ("User says: ", "User asks: ", "Recorded answer: ", "Inquisitor: ")
@@ -256,9 +257,9 @@ def _hash(q: FoundQuestion) -> str:
 
 
 def _tags(lines: tuple[str, ...]) -> tuple[str, ...]:
-    """The logins a question's tag lines name."""
-    return tuple(line.strip()[1:] for line in lines
-                 if line_kind(line) == "tag" and line.strip().startswith("@"))
+    """The logins, teams (`org/team`) and Discord roles (`&id`) a
+    question's tag lines name."""
+    return tuple(name for name in map(tag_name, lines) if name is not None)
 
 
 def splits(msg: Msg) -> bool:
@@ -351,8 +352,10 @@ def reaches(msg: Msg, me: Me, asked_q: Asked | None, replies_to_my_relay: bool, 
     relayed = msg["bot"] and msg["text"].startswith(("User says: ", "User asks: "))
     if not msg["bot"] or msg["crosspost"] or relayed:
         return "me" if any(me.named(m, surface, place) for m in msg["mentions"]) else "other"
-    if asked_q is not None and asked_q.tags:
-        return "me" if any(me.named(t, surface, place, me.login) for t in asked_q.tags) else "other"
+    # A Discord role notifies no one elsewhere, so off Discord its tag tags no one.
+    tags = [t for t in asked_q.tags if surface == "discord" or not t.startswith("&")] if asked_q else []
+    if tags:
+        return "me" if any(me.named(t, surface, place, me.login) for t in tags) else "other"
     first = first_mention(msg)
     if first is not None and not (asked_q is not None and asked_q.split):
         return "me" if me.named(first, surface, place) else "other"

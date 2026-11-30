@@ -1553,6 +1553,26 @@ login*. An agent's Linear or Discord question SHALL carry none.
 - **WHEN** an agent's bot account asks a question in a Linear comment
 - **THEN** no tag line follows the question, not even the fixed line
 
+### Requirement: A team or role tag line tags its members
+
+A tag line in a bot's message naming a GitHub team, `@org/team`, or, on
+Discord, a role, `<@&id>`, in place of a login SHALL tag the team's or
+role's members. An agent's own Discord question carries no tag line, but
+another bot's or an Igor's message may.
+
+#### Scenario: A team or role tag line tags its members
+
+- **WHEN** a question in an agent's post has the tag line `@o/devs`, or,
+  in a Discord message, `<@&789>`
+- **THEN** the question's text and hash leave that line out, as they
+  leave out `@alice`
+- **AND** the question tags each member of `o/devs`, or of role `789`
+- **AND** on a questions branch, where only a tagged person's answer to
+  a logged question counts, an answer file naming the question counts
+  when GitHub shows its `answered_by` in `o/devs`; none counts under the
+  role tag, whose members a GitHub login can't be matched to, nor from a
+  member GitHub won't show
+
 ### Requirement: A question another skill requires carries a person-required line
 
 When the second call's `ask` for a question names the skill that

@@ -82,6 +82,11 @@ class Fake:
         self.writers = writers if writers is not None else {"o/api": {"alice", "bob"}, "o/lore": {"alice"}}
         self.vis: dict[str, github.Visibility] = visibility or {}
         self.calls: list[tuple[str, str]] = []
+        self.teams: dict[str, set[str]] = {}
+
+    def team_member(self, team: str, login: str) -> bool | None:
+        self.calls.append((team, login))
+        return True if login in self.teams.get(team, set()) else None
 
     def write_access(self, repository: str, login: str) -> bool | None:
         self.calls.append((repository, login))
@@ -99,7 +104,7 @@ class Base(unittest.TestCase):
 
     def setUp(self) -> None:
         self.fake = Fake()
-        for target, attr in ((github, "write_access"), (github, "visibility")):
+        for target, attr in ((github, "write_access"), (github, "visibility"), (github, "team_member")):
             p = mock.patch.object(target, attr, getattr(self.fake, attr))
             p.start()
             self.addCleanup(p.stop)
@@ -326,6 +331,24 @@ class Named(Base):
         self.assertEqual(hits[first.path].get("reason"), "superseded")
         self.assertEqual(hits[second.path]["label"], "decision")
         self.assertEqual(hits[older.path].get("reason"), "superseded")
+
+    def test_a_team_tag_tags_its_members(self) -> None:
+        # @scenario inquisitor: A team or role tag line tags its members
+        self.fake.teams = {"o/devs": {"bob"}}
+        q = bf(question_file(1, text="Should retries back off?\n@o/devs"))
+        a1 = bf(answer_file(2, by="alice", text="Alice says yes.", answers=(name(1),)))
+        a2 = bf(answer_file(3, by="bob", text="Bob says no.", answers=(name(1),)))
+        out = run_command(branch_search.run_file_answer,
+                          branch_search.FileAnswerArgs("o/api", "2026-10-01", "000001"), [q, a2, a1])
+        self.assertEqual(out, {"version": 1, "answer": "Bob says no."})
+        # The answer doesn't count from someone GitHub doesn't show in the team,
+        # nor under a role tag.
+        self.fake.teams = {}
+        for tag in ("@o/devs", "<@&789>"):
+            q = bf(question_file(1, text=f"Should retries back off?\n{tag}"))
+            out = run_command(branch_search.run_file_answer,
+                              branch_search.FileAnswerArgs("o/api", "2026-10-01", "000001"), [q, a2])
+            self.assertEqual(out, {"version": 1, "answer": None})
 
     def test_file_answer_takes_the_tagged_person(self) -> None:
         # @scenario inquisitor: The file answer prints the named file's answer and nothing else

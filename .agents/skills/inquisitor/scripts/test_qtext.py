@@ -61,6 +61,14 @@ class QuestionText(unittest.TestCase):
         # @scenario inquisitor: A `Concerns:` line holding more than a repository is part of the question
         self.assertIsNone(line_kind("Concerns: o/api and o/web"))
         self.assertIsNone(line_kind("Concerns: o/../../user"))
+        # @scenario inquisitor: A team or role tag line tags its members
+        self.assertEqual(line_kind(" @o/devs "), "tag")
+        self.assertEqual(line_kind("@o/a"), "tag")
+        self.assertEqual(line_kind("<@&789>"), "tag")
+        self.assertIsNone(line_kind("<@789>"))
+        self.assertIsNone(line_kind("@o/devs @alice"))
+        self.assertEqual(question_text(Question("post", "Should we cache?\n@o/devs")),
+                         question_text(Question("post", "Should we cache?\n@alice")))
         self.assertEqual(line_kind(" Concerns: o/api "), "concerns")
         self.assertEqual(line_kind("Concerns: lore o/lore"), "concerns")
         q = Question("post", "Should retries back off?\nConcerns: o/api and o/web")

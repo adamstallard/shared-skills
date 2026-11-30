@@ -434,6 +434,27 @@ class GroupReach(unittest.TestCase):
         person = msg("2", "maya", "@o/devs should retries back off?")
         self.assertEqual(threads.reaches(person, self.me({"o/devs"}), None, False, False), "me")
 
+    def test_a_team_or_role_tag_line_reaches_members(self) -> None:
+        # @scenario inquisitor: A team or role tag line tags its members
+        text = "Open questions:\n\n- Should we cache?\n  @o/devs\n- Should we retry?\n  @maya\n"
+        found = threads.asked(msg("1", "b[bot]", text, bot=True))
+        self.assertEqual([a.tags for a in found], [("o/devs",), ("maya",)])
+        self.assertEqual(threads.reaches(found[0].msg, self.me({"o/devs"}), found[0], False, False), "me")
+        self.assertEqual(threads.reaches(found[0].msg, self.me({"o/core"}), found[0], False, False), "other")
+        m = msg("2", "b[bot]", "Open questions:\n\n- Should we cache?\n  <@&789>\n- Should we retry?\n  <@1>\n",
+                bot=True, surface="discord")
+        m["place"] = "111"
+        found = threads.asked(m)
+        self.assertEqual(found[0].tags, ("&789",))
+        self.assertEqual(threads.reaches(m, self.me({"&789"}), found[0], False, False), "me")
+        self.assertEqual(threads.reaches(m, self.me({"&790"}), found[0], False, False), "other")
+
+    def test_a_role_tag_line_off_discord_tags_no_one(self) -> None:
+        # @scenario inquisitor: A team or role tag line tags its members
+        m = msg("5", "b[bot]", "Open questions:\n\n- Should we cache?\n  <@&789>\n- Should we retry?\n", bot=True)
+        found = threads.asked(m)
+        self.assertEqual(threads.reaches(m, self.me({"&789"}), found[0], False, False), "writers")
+
     def test_a_role_mention_reaches_holders_and_unread_roles(self) -> None:
         # @scenario answer-service: A team or role mention reaches its members and any person whose membership cannot be read
         m = msg("3", "b[bot]", "<@&789> should retries back off?", bot=True, surface="discord")
