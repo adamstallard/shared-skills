@@ -619,8 +619,9 @@ through the answer file that service pushed.
 `github_pat_`), Anthropic API keys (`sk-ant-`), AWS access key IDs
 (`AKIA` and 16 capital letters or digits), Slack tokens (`xox`, a
 letter, then `-`), Linear API keys (`lin_api_`,
-`lin_oauth_`), and Discord bot tokens (three dot-separated URL-safe
-base64 parts of 24 or more, exactly 6, and 27 or more characters).
+`lin_oauth_`), and Discord bot tokens (three dot-separated unpadded
+URL-safe base64 parts, in order of at least 23, exactly 6 and at least
+27 characters).
 
 #### Scenario: The credential patterns
 
@@ -637,7 +638,8 @@ base64 parts of 24 or more, exactly 6, and 27 or more characters).
 
 - **WHEN** a string holds `1.15.0`, `www.example.com` or `spec.md.bak`
 - **THEN** it does not match the credential patterns
-- **AND** three dot-separated base64 parts of 24, 6 and 27 characters do
+- **AND** three dot-separated URL-safe base64 parts of 23, 6 and 27
+  characters match them
 
 ### Requirement: Filter 1 searches every place an answer is recorded
 

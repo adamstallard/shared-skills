@@ -1,16 +1,17 @@
 """The credential patterns: a closed list of token shapes (inquisitor spec:
 *The credential patterns are a closed list of token shapes*). The script's
 `vet` command, the picker hook, the post hook and the log command all scan
-with this one function, over raw markdown with link targets included (*The
-credential scan reads raw markdown*).
+with matches_credentials, over raw markdown with link targets included
+(*The credential scan reads raw markdown*).
 
-Each prefix pattern (GitHub, Anthropic, Slack, Linear) counts only at the
-start of a word and with at least one token character after it, so prose
-naming a prefix, such as `ghp_` in backticks, is no token. The Discord
-pattern's bounds are the spec's; task 0.33 found that they match
-discord-bot's real token, whose parts are 26, 6 and 38 characters.
+A pattern that starts with a fixed prefix (GitHub, Anthropic, Slack,
+Linear) counts only where no letter, digit, `_` or `-` comes before it,
+and only with at least one token character after it, so prose naming a
+prefix, such as `ghp_` in backticks, is no token; the AWS and private-key
+patterns carry bounds of their own. The Discord pattern's part lengths are
+the spec's, and the inquisitor's decision record gives their evidence.
 
-Owned by build part P2 of the implementation plan. Standard library only.
+Standard library only.
 """
 
 import re
@@ -31,9 +32,10 @@ CREDENTIAL_PATTERN = re.compile("|".join([
     _START + r"xox[A-Za-z]-[A-Za-z0-9-]",
     # Linear API keys.
     _START + r"lin_(?:api|oauth)_[A-Za-z0-9]",
-    # Discord bot tokens: three base64 parts of 24 or more, exactly 6, and
-    # 27 or more characters, separated by dots.
-    _START + _B64 + r"{24,}\." + _B64 + r"{6}\." + _B64 + r"{27,}(?![A-Za-z0-9_-])",
+    # Discord bot tokens: three parts of unpadded URL-safe base64 joined by
+    # dots, the first of 23 characters or more, the second of exactly 6 and
+    # the third of 27 or more.
+    _START + _B64 + r"{23,}\." + _B64 + r"{6}\." + _B64 + r"{27,}(?![A-Za-z0-9_-])",
 ]))
 
 

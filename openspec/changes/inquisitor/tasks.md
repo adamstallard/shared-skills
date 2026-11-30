@@ -336,7 +336,13 @@ each is left unused so that the other tasks keep their numbers.
       whether it matched and each part's length, never the token. If it
       does not match, record the shape measured. Done 2026-11-26 on the
       token in discord-bot's keychain entry: the pattern matched it
-      whole, as three parts of 26, 6 and 38 URL-safe base64 characters
+      whole, as three parts of 26, 6 and 38 URL-safe base64 characters.
+      On 2026-11-29, a script decoded the token without writing it out
+      and printed only lengths and whether each check held: the first
+      part is the unpadded base64 of the bot's user id as 19 decimal
+      digits, the id `GET /users/@me` gave, and the second part decodes
+      to 4 bytes; the inquisitor's decision record derives the bounds
+      from these
 - [x] 0.34 How Claude Code restricts a session's tools so that its model
       has only its conversation, `propose_reply`, `record_verdict` and
       Read, Grep and Glob: permission settings, a startup option such as

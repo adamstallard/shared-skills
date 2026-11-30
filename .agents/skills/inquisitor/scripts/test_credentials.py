@@ -22,10 +22,11 @@ class CredentialPatterns(unittest.TestCase):
         # @scenario inquisitor: Dotted ordinary text is no Discord bot token
         for text in ("1.15.0", "www.example.com", "spec.md.bak"):
             self.assertFalse(matches_credentials(text), text)
-        self.assertTrue(matches_credentials("A" * 24 + "." + "b-_c9z" + "." + "C" * 27))
+        self.assertTrue(matches_credentials("A" * 23 + "." + "b-_c9z" + "." + "C" * 27))
         self.assertTrue(matches_credentials("x " + "A" * 26 + "." + "B" * 6 + "." + "C" * 38))
-        self.assertFalse(matches_credentials("A" * 23 + "." + "B" * 6 + "." + "C" * 27))
+        self.assertFalse(matches_credentials("A" * 22 + "." + "B" * 6 + "." + "C" * 27))
         self.assertFalse(matches_credentials("A" * 24 + "." + "B" * 7 + "." + "C" * 27))
+        self.assertFalse(matches_credentials("A" * 23 + "." + "B" * 6 + "." + "C" * 26))
 
 
 if __name__ == "__main__":
