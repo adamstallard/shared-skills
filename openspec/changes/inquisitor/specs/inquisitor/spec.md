@@ -64,8 +64,8 @@ the repository it was asked from* defines that repository, and *The team's
 lore repository is the most specific one that serves* picks among
 several). When the answer service reads a collective's question on Linear
 or Discord, where no repository holds the thread, the `answer-service`
-spec's *A channel's repositories place its questions* and *A Linear or
-Discord question is placed by what it concerns* pick the team's lore
+spec's *A channel's repositories place its questions* and *A question
+is placed by what it concerns* pick the team's lore
 repository.
 
 *A session with a person in it* is an interactive Claude Code session,

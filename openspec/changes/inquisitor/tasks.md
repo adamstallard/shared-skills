@@ -1141,9 +1141,8 @@ each is left unused so that the other tasks keep their numbers.
       - Built in this task:
         - filter 1 on every incoming question not placed `other`, except an item question, run through the script's
           `search` command, and the `Recorded answer: ` post;
-        - placing a question asked on Linear or Discord (answer-service
-          spec: *A Linear or Discord question is placed by what it
-          concerns*; *A channel's repositories place its questions*), and placing an agent's question by its concerns line
+        - placing a question (answer-service
+          spec: *A question is placed by what it concerns*; *A channel's repositories place its questions*), and placing an agent's question by its concerns line
           (*A concerns line settles what an agent's question concerns*);
         - filters 2 to 4 and the three fixed `Inquisitor: ` texts, and a
           question carrying a person-required line always shown to the

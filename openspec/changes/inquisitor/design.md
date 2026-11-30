@@ -127,9 +127,11 @@ The answer service's spec leaves each of these to the owner.
   edits to that thread's messages still read?
 - Should a thread stuck on a transient error hold back posts in its
   channel?
-- A message's text stays on disk until the model's first judging turn says
-  whether it is a `secret`, `personal` or `vulnerability` question, though
-  such a question is otherwise kept by hash only: is that acceptable?
+- A `secret`, `personal` or `vulnerability` question is otherwise kept
+  by hash only, yet its text stays on disk in two places: in the service's
+  own files until the model's first judging turn finds it is such a
+  question, and in the Claude Code session transcript, which `answer
+  --resume` reloads. Is that acceptable?
 - *An agent's question offers the options its numbered list gives* takes a
   question's options from its numbered list. When the asker later posts a
   reply holding a new numbered list, does the service offer the new
