@@ -155,3 +155,7 @@
 - **Rationale: A Discord thread is read with its first message.**
   A thread started on a message keeps that message in its parent channel, at the parent channel's address, and shows it inside the thread only as a placeholder whose `message_reference` points at it, so a reader of the thread alone misses the message that started it.
   Evidence: the 2026-11-19 measurement on a test Discord thread, recorded in task 0.23, [tasks.md](../../changes/inquisitor/tasks.md)
+
+- **Rationale: A message awaits judgement until its turn ends.**
+  This entry explains how the answer mod learns that a judging prompt was dropped, so it can put the next listed message before the model: a prompt a settings hook refuses starts no turn, and the mod's `$.prompt.submit` call resolves with `drop`.
+  Evidence: the 2026-11-29 measurement in Claude Code 2.1.332 with a `UserPromptSubmit` hook that exits 2, recorded in task 0.46, [tasks.md](../../changes/inquisitor/tasks.md)

@@ -29,8 +29,7 @@ CONCERNS_PREFIX = "Concerns: "
 RECORDED_PREFIX = "Recorded: "
 NOT_RECORDED_PREFIX = "Not recorded: "
 PERSON_REQUIRED_FORMAT = "Inquisitor: a person must decide this (required by {skill})."
-UNTAGGED_LINE = ("Inquisitor: no one with authority to decide this could be tagged; "
-                 "name deciders in .inquisitor/reviewers.")
+UNTAGGED_LINE = "Inquisitor: no one could be tagged; name deciders in .inquisitor/reviewers."
 
 LineKind = Literal["related", "tag", "person-required", "concerns", "record"]
 
@@ -482,7 +481,14 @@ def reduce_markup(text: str) -> str:
 # A GitHub login: letters, digits and single inner hyphens, at most 39.
 LOGIN = r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}"
 _RELATED = re.compile(r"Related: https?://\S+")
-_TAG = re.compile(r"@" + LOGIN)
+# A tag line's one mention: a login, a GitHub team `@org/team`, or a Discord
+# role `<@&id>` (inquisitor spec: *A tag line names the person a posted
+# question tags*). A line holding only a scoped package such as
+# `@types/node` is a team tag too, so it leaves the question's text and hash
+# like any tag line. GitHub reads it as a team, and so does _MENTION, the
+# pattern every mention is read with; if _TAG read it otherwise, one line
+# would be a team mention but not a tag.
+_TAG = re.compile(r"@(" + LOGIN + r"(?:/[A-Za-z0-9_-]*[A-Za-z0-9-])?)|<@(&\d+)>")
 _PERSON_REQUIRED = re.compile(r"Inquisitor: a person must decide this \(required by [^()\s]+\)\.")
 _CONCERNS = re.compile(r"Concerns: (?:lore )?(\S+)")
 _VISIBILITY = r"\((?:private|internal|public)\)"
@@ -496,11 +502,20 @@ NOT_RECORDED_LINES = frozenset(NOT_RECORDED_PREFIX + reason for reason in (
     "no GitHub login configured", "asked outside any repository"))
 
 
+def tag_name(line: str) -> str | None:
+    """The name a tag line names: a login, `org/team`, or `&` and a
+    Discord role's id; None for any other line, UNTAGGED_LINE
+    included."""
+    m = _TAG.fullmatch(line.strip())
+    return (m.group(1) or m.group(2)) if m else None
+
+
 def line_kind(line: str) -> LineKind | None:
     """Which of the left-out lines `line` is, matched trimmed, or None.
 
     - related: RELATED_PREFIX and one URL with no spaces.
-    - tag: only one `@login` mention, or UNTAGGED_LINE.
+    - tag: only one `@login`, `@org/team` or `<@&id>` mention, or
+      UNTAGGED_LINE.
     - person-required: PERSON_REQUIRED_FORMAT with a skill's name.
     - concerns: CONCERNS_PREFIX, an optional `lore `, and one `owner/repo`.
     - record: a line `vet`'s second call prints, `Recorded: ` in the form
@@ -987,80 +1002,29 @@ def mentions(body: str, discord: bool = False, linear: bool = False) -> list[Men
     fences, indented code blocks and HTML comments filling whole lines.
     `>` lines are skipped too, since the inquisitor spec reads a quote as
     someone else's words, not a tag. The post hook reads every post's
-    mentions with this, and the answer service a GitHub or Discord
+    mentions with this, and the answer service reads a GitHub or Discord
     message's.
 
-    With discord, mentions on `>` lines count, since Discord pings them,
-    and only a backtick fence hides lines, since Discord shows HTML
-    comments, indented text and `~~~` blocks as plain text. When Discord
-    would pair any ``` in the post differently from GitHub, no backtick
-    fence in the post hides anything (_discord_open_fences).
+    With discord, every line counts, `>` lines and code included: counting
+    too many is the same lean as above, and needs no fact about how
+    Discord shows a message.
 
     With linear, a link to a Linear profile counts too, on the lines where
     an `@` mention counts, as a mention of the user it names, since Linear
-    stores it as the same mention as `@<user>`. No caller sets both discord
-    and linear."""
+    stores it as the same mention as `@<user>`."""
     lines = body.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     hidden: dict[int, _Hidden] = {}
-    _read(lines, False, True, hidden)
-    shown: set[int] = set()
-    if discord:
-        shown = {i for i, what in hidden.items() if what != "fence"}
-        shown |= _discord_open_fences(lines, hidden)
+    if not discord:
+        _read(lines, False, True, hidden)
     out: list[Mention] = []
     for i, line in enumerate(lines):
-        if (i in hidden and i not in shown) or (not discord and _QUOTE.match(line)):
+        if i in hidden or (not discord and _QUOTE.match(line)):
             continue
         found = [(m.start(), m.group(1) or m.group(2)) for m in _MENTION.finditer(line)]
         if linear:
             found += [(m.start(), m.group(1)) for m in _LINEAR_PROFILE.finditer(line)]
         out += [Mention(name, i) for _, name in sorted(found)]
     return out
-
-
-# A list item's marker line that opens a backtick fence.
-_MARKER_FENCE = re.compile(r"\s*(?:[-*+]|\d{1,9}[.)])\s+`{3,}[^`]*")
-
-
-def _discord_open_fences(lines: list[str], hidden: dict[int, _Hidden]) -> set[int]:
-    """The lines of the backtick fences Discord shows as text: all of them,
-    or none. Discord ends a code block at the first ``` after its opening
-    one, even mid-line. It does not end a block at a ``` when only blank
-    lines stand between it and the opening one; the next ``` ends it
-    instead. So a stray ```, or a fence holding only blank lines, makes
-    Discord pair every later ``` with a different one than GitHub does.
-    All fences show when a ``` stands anywhere but a fence's opening or
-    closing line, when one of those lines holds two, or when a fence holds
-    only blank lines.
-
-    A fence's lines are a run of consecutive lines hidden by "fence":
-    find_questions marks a fence's opening line and the lines inside it,
-    but not its closing line, so the closing line ends the run. The
-    opening line is the run's first line, or, for a fence opened on a list
-    item's marker line as in `- ```sh`, the line before the run. When the
-    run's first line itself starts with ```, it is the opening line even
-    after a marker line: there the marker line's fence never closed, so
-    it opened no fence."""
-    runs: list[list[int]] = []
-    for i in sorted(k for k, what in hidden.items() if what == "fence"):
-        if runs and runs[-1][-1] == i - 1:
-            runs[-1].append(i)
-        else:
-            runs.append([i])
-    shown = {i for run in runs for i in run}
-    edges: set[int] = set()
-    for run in runs:
-        first = run[0]
-        opener = (first - 1 if first and _MARKER_FENCE.fullmatch(lines[first - 1])
-                  and not lines[first].lstrip().startswith("```") else first)
-        edges |= {opener, run[-1] + 1}
-        inside = [lines[k] for k in run if k != opener]
-        if not any(line.strip() for line in inside) or any("```" in line for line in inside):
-            return shown
-    for i, line in enumerate(lines):
-        if line.count("```") != (1 if i in edges else 0):
-            return shown
-    return set()
 
 
 def find_questions(body: str, in_code: bool = False) -> list[FoundQuestion]:

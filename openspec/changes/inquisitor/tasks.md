@@ -17,7 +17,7 @@ Evidence in the decision record of each capability it bears on; task
 about igor's host. In the same commit, write the requirements the result
 supports, and drop the task's Open Question unless the result leaves a
 choice to the repository's owner. No task, in this section or another,
-has the number 0.14, 0.22, 0.24, 0.26, 0.27, 0.32, 0.36, 0.42 or 5.9:
+has the number 0.13, 0.14, 0.22, 0.24, 0.26, 0.27, 0.32, 0.36, 0.42 or 5.9:
 each is left unused so that the other tasks keep their numbers.
 
 - [x] 0.1 A `PreToolUse` hook with matcher `AskUserQuestion` fires before the
@@ -131,8 +131,6 @@ each is left unused so that the other tasks keep their numbers.
       check. The implementation builds
       everything except Igor-worker mode, which waits for what igor issue
       #247 lists
-- [ ] 0.13 Whether GitHub lets a security advisory's private-fork pull
-      request be merged before the advisory is published
 - [x] 0.15 That a conditional request answered `304`, sent with the
       person's `gh` login, does not count against the rate limit, as
       GitHub documents (answer-service spec: *The poll reads every GitHub
@@ -338,7 +336,13 @@ each is left unused so that the other tasks keep their numbers.
       whether it matched and each part's length, never the token. If it
       does not match, record the shape measured. Done 2026-11-26 on the
       token in discord-bot's keychain entry: the pattern matched it
-      whole, as three parts of 26, 6 and 38 URL-safe base64 characters
+      whole, as three parts of 26, 6 and 38 URL-safe base64 characters.
+      On 2026-11-29, a script decoded the token without writing it out
+      and printed only lengths and whether each check held: the first
+      part is the unpadded base64 of the bot's user id as 19 decimal
+      digits, the id `GET /users/@me` gave, and the second part decodes
+      to 4 bytes; the inquisitor's decision record derives the bounds
+      from these
 - [x] 0.34 How Claude Code restricts a session's tools so that its model
       has only its conversation, `propose_reply`, `record_verdict` and
       Read, Grep and Glob: permission settings, a startup option such as
@@ -443,10 +447,17 @@ each is left unused so that the other tasks keep their numbers.
       judging turn runs starts a turn of its own (answer-service spec:
       *The answer mod takes record_verdict only in a judging turn it
       started*)
-- [ ] 0.46 Whether the answer mod learns that a judging prompt it sent
+- [x] 0.46 Whether the answer mod learns that a judging prompt it sent
       was dropped before it reached the model, as when a hook in Claude
       Code's settings refuses it, and how (answer-service spec: *A message
-      awaits judgement until its turn ends*)
+      awaits judgement until its turn ends*). Measured 2026-11-29 in
+      Claude Code 2.1.332, with `claude -p`, a mod loaded by
+      `--plugin-dir` and a `--settings` file holding a `UserPromptSubmit`
+      hook that exits 2 on a test string: the mod's `$.prompt.submit` of
+      a prompt holding the string resolved `{ drop }` holding the hook's
+      refusal text, and started no turn. Without the hook, the same
+      submit resolved with the prompt's `text` and started a turn. The
+      interactive session was not measured
 - [x] 0.47 What `bodyData` Linear gives for a mention in markdown posted
       through its API, in a quote, on an unquoted line right after a `>`
       line, and in code (answer-service spec: *A Linear mention is a user
@@ -837,7 +848,9 @@ each is left unused so that the other tasks keep their numbers.
       test that checks SKILL.md states the rule. An expected gap is a
       scenario only igor's unbuilt work can make pass, or one whose rule
       waits on an open measuring task. It gets no test, not even a skipped
-      one, and is listed by name under this task
+      one, and is listed by name under this task, as this one is so far:
+      - inquisitor: *In an Igor's run, igor's lore hits share the ranking
+        and the cap*
 - [ ] 4.3 Once igor provides `igor lore-search` and a role's `commands`
       can list the skill's script, build Igor-worker mode, write a tagged
       test for each expected gap, and remove it from task 4.2's list;
@@ -879,8 +892,8 @@ each is left unused so that the other tasks keep their numbers.
       when the inquisitor's hooks block a picker or post. For each of
       these tasks still open when the README is written, the README
       states the limit it leaves, and whoever closes the task removes
-      that line: task 0.38, no comment counts as an Igor's handback;
-      task 0.16, Linear stays off; task 0.17, Discord stays off.
+      that line: until tasks 0.6 and 0.38 are both done, no comment
+      counts as an Igor's handback; task 0.16, Linear stays off; task 0.17, Discord stays off.
 - [ ] 5.3 A row in the README's skills table, and `inquisitor` in its list of
       skills that turn on a hook
 - [ ] 5.4 `manage-skills` installs it and wires its hooks: check with
@@ -1141,9 +1154,8 @@ each is left unused so that the other tasks keep their numbers.
       - Built in this task:
         - filter 1 on every incoming question not placed `other`, except an item question, run through the script's
           `search` command, and the `Recorded answer: ` post;
-        - placing a question asked on Linear or Discord (answer-service
-          spec: *A Linear or Discord question is placed by what it
-          concerns*; *A channel's repositories place its questions*), and placing an agent's question by its concerns line
+        - placing a question (answer-service
+          spec: *A question is placed by what it concerns*; *A channel's repositories place its questions*), and placing an agent's question by its concerns line
           (*A concerns line settles what an agent's question concerns*);
         - filters 2 to 4 and the three fixed `Inquisitor: ` texts, and a
           question carrying a person-required line always shown to the

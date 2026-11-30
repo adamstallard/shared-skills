@@ -2,7 +2,7 @@
 closed questions and pending answers (answer-service spec: *Local state is
 per machine, in the state folder*; *One answer service runs on each
 machine*; *Reopening shows the question last on screen*; *A question with
-a category leaves no readable record on disk*).
+a category keeps no file of its own*).
 
 Everything the answer service keeps between commands is in the state
 folder, `common.service_state_dir()`: `lock`, `state.json` (the Store
@@ -580,8 +580,10 @@ def close(request: SessionRequest) -> DoneResponse | ErrorResponse:
 
 
 def append_discussion(request: DiscussionRequest) -> DoneResponse | ErrorResponse:
-    """Append one message to a question's discussion record; nothing for a
-    question with a category, which leaves no readable record on disk."""
+    """Append one message to a question's discussion record. Append
+    nothing for an unknown or settled question, whose record is gone (*Local
+    state is per machine, in the state folder*), or for one with a category,
+    which keeps no file of its own."""
     if not check_lock(request["session_id"]):
         return lost()
     store = load()

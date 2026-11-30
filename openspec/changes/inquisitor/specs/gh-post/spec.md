@@ -71,22 +71,6 @@ closed list of word sequences*) SHALL send no post.
 - **THEN** the reader reports that each line sends no post, since neither
   command clearly posts
 
-### Requirement: A command another program runs is no command of the line
-
-A command that another program runs from its arguments, such as `bash
--c`, `xargs`, `time` or `python3 -c`, SHALL count as no command of the
-line, so the reader reports that it sends no post, because the hooks
-guard against honest mistakes, and an honest agent posts plainly.
-
-#### Scenario: A command run through another command passes unread
-
-- **WHEN** a hook asks about `bash -c 'gh pr comment 5 --body x'`, `xargs
-  gh pr comment 5 -b x`, `echo 'gh pr comment 5 -b x' | sh`, `time gh pr
-  comment 5 --body x`, `python3 -c 'import os; os.system("gh pr comment 5
-  -b x")'`, `git -c 'alias.p=!gh pr comment 5 -b x' p`, and `sh -c
-  'python3 /abs/discord_bot.py post --message-file m.md'`
-- **THEN** the reader reports that each line sends no post
-
 ### Requirement: A command clearly posts only in a closed list of forms
 
 A simple command, past any leading assignments and the leading keywords
@@ -102,6 +86,17 @@ as the command would* names.
 - **WHEN** a hook asks about `cd x && GH_REPO=o/r gh pr comment 5 --body
   x` and `if FOO=1 gh pr comment 5 --body x; then :; fi`
 - **THEN** the reader reports each line as unreadable
+
+#### Scenario: A command run through another command passes unread
+
+- **WHEN** a hook asks about `bash -c 'gh pr comment 5 --body x'`, `xargs
+  gh pr comment 5 -b x`, `echo 'gh pr comment 5 -b x' | sh`, `time gh pr
+  comment 5 --body x`, `python3 -c 'import os; os.system("gh pr comment 5
+  -b x")'`, `git -c 'alias.p=!gh pr comment 5 -b x' p`, and `sh -c
+  'python3 /abs/discord_bot.py post --message-file m.md'`, each of which
+  hands the post to another program to run
+- **THEN** the reader reports each line as sending no post, though it may
+  post, so the post hooks let it through unread
 
 ### Requirement: A command run by a variable clearly posts as the command would
 
@@ -119,14 +114,13 @@ command that clearly posts.
 
 ### Requirement: A skill's script clearly posts by its subcommand
 
-discord-bot's script or module SHALL clearly post (*A command clearly
-posts only in a closed list of forms*) when its subcommand, its first
-word after the script's options and their values, is a **discord-bot
-post word**, `post`, `edit` or `thread`; linear-app's script or module
-SHALL clearly post when its subcommand, found the same way, is `post` or
-`edit`. github-app's script,
-or any script `python3` runs, SHALL clearly post when its arguments hold
-a `gh` command that clearly posts.
+A script's subcommand is the first word after its path or module name
+that is neither an option the script takes nor that option's value, as
+`--identity relay` is. discord-bot's script or module SHALL clearly post
+when its subcommand is a **discord-bot post word**: `post`, `edit` or
+`thread`; linear-app's, when it is `post` or `edit`. Any other script,
+run alone or by python, or module SHALL clearly post when `gh` or
+`run [--]` follows it, past any `--identity` options, and starts a post.
 
 #### Scenario: A discord-bot post outside the reader's form is unreadable
 
@@ -140,12 +134,24 @@ a `gh` command that clearly posts.
   the first runs pytest, not discord-bot, and the second's subcommand,
   `read`, is no discord-bot post word
 
+#### Scenario: A script's argument ending in /gh starts no gh command
+
+- **WHEN** a hook asks about `python3 /x/prose.py check --goals-for cmd/gh
+  "$GOALS" -F msg.txt`
+- **THEN** the reader reports that it sends no post, since no `gh`
+  follows the script
+- **AND** it reports `python3 -I /abs/github_app.py --identity b gh pr
+  comment 5 --body x` as unreadable, since it clearly posts and, with
+  `-I` before the script, is no canonical form
+
 #### Scenario: A linear-app post outside the reader's form is unreadable
 
 - **WHEN** a hook asks about `/abs/linear_app.py post --issue ENG-5
-  --body-file c.md`, run without `python3`
-- **THEN** the reader reports the command as unreadable, since it
-  clearly posts and is no canonical form, so the post hooks block it
+  --body-file c.md`, run without `python3`, which the reader needs to
+  find linear-app's script (*The reader reads linear-app's post and edit
+  only from a body file*)
+- **THEN** the reader reports the command as unreadable, so the post
+  hooks block it
 
 ### Requirement: A gh pr or gh issue command clearly posts when it may send text
 
@@ -246,21 +252,6 @@ and otherwise the reader SHALL report that it sends no post.
 - **AND** it reports that `git commit -F msg.txt`, ``echo `date`; gh pr
   view 5`` and `gh pr merge 5 --body "$(cat c)"` send no post
 
-### Requirement: A command that only runs prose's script sends no post
-
-A line that is one simple command, whose command is `prose.py` or a path
-ending in `/prose.py`, run directly or by `python3`, SHALL send no post,
-whatever its arguments.
-
-#### Scenario: A command that only runs prose is no post
-
-- **WHEN** a hook asks about `/abs/prose.py sign --goals 'approve the gh
-  pr create body'`
-- **THEN** the reader reports that the command sends no post
-- **AND** the reader reports no post for `python3 /x/prose.py check
-  --goals-for cmd/gh "$GOALS" -F msg.txt` either, though its arguments
-  hold a word ending in `/gh` and a variable
-
 ### Requirement: The reader reads a post only in a canonical form
 
 For a Bash command, the reader SHALL return a body only for a
@@ -340,7 +331,7 @@ takes a value as the next word.
 The reader SHALL return `--title`'s value in a canonical `gh pr` or `gh
 issue` form as a title. A `gh pr edit` or `gh issue edit` giving
 `--title <word>` and no body SHALL be canonical too, though other forms
-need a body, and return only its title; a `create` still needs one.
+need a body, and return only its title; a `create` still needs a body.
 
 #### Scenario: A gh post's title is read
 
@@ -349,6 +340,8 @@ need a body, and return only its title; a `create` still needs one.
   it?'`
 - **THEN** the reader returns `t` as the first's title, beside its body,
   and `Rename it?` as the second's only title
+- **AND** it reports `gh pr create --title t`, with no body, as
+  unreadable
 
 ### Requirement: The reader reads a GitHub MCP tool's body and comment keys
 

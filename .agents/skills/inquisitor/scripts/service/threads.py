@@ -9,12 +9,13 @@ Standard library only.
 
 import datetime
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Literal, NotRequired, TypedDict
 
 import qtext
-from qtext import FoundQuestion, Question, find_questions, line_kind, question_hash, question_text, reduce_markup
+from qtext import (FoundQuestion, Question, find_questions, line_kind, question_hash, question_text, reduce_markup,
+                   tag_name)
 from service.protocol import Surface
 
 PREFIXES = ("User says: ", "User asks: ", "Recorded answer: ", "Inquisitor: ")
@@ -87,6 +88,10 @@ class Me:
     linear: str | None = None
     discord: str | None = None
     relays: dict[str, str] = field(default_factory=lambda: {})
+    # The teams (`org/team`) or Discord roles (`&id`) the person is in, read
+    # for a surface and, on Discord, a channel; None when they cannot be read.
+    groups: Callable[[Surface, str | None], set[str] | None] = lambda surface, place: set()
+    _groups: dict[tuple[Surface, str | None], set[str] | None] = field(default_factory=lambda: {})
 
     def person(self, surface: Surface) -> str | None:
         return {"github": self.login, "linear": self.linear, "discord": self.discord}[surface]
@@ -97,21 +102,62 @@ class Me:
     def same(self, a: str | None, b: str | None) -> bool:
         return a is not None and b is not None and a.lower() == b.lower()
 
+    def named(self, name: str, surface: Surface, place: str | None = None, login: str | None = None) -> bool:
+        """Whether a mention of name reaches the person. It does when name
+        is the person's account on surface, or login when given, or their
+        relay there. It also does when name is a GitHub team (`org/team`)
+        or a Discord role (`&id`) and the person's groups hold it or cannot
+        be read; the groups are read once per surface, and on Discord once
+        per channel (answer-service spec: *A team or role mention reaches
+        its members*)."""
+        if self.same(name, login or self.person(surface)) or self.same(name, self.relay(surface)):
+            return True
+        if not ("/" in name if surface == "github" else surface == "discord" and name.startswith("&")):
+            return False
+        key = (surface, place if surface == "discord" else None)
+        if key not in self._groups:
+            self._groups[key] = self.groups(*key)
+        held = self._groups[key]
+        return held is None or name.lower() in held
+
 
 # -- mentions -------------------------------------------------------------------------
 
 def mentions(text: str, surface: Surface) -> list[str]:
     """Whom a GitHub or Discord message mentions, in order, each once, as
-    qtext.mentions reads them: logins and teams on GitHub, user ids on
-    Discord. On Discord a typed `@name` is not a mention, so only ids
-    count."""
+    qtext.mentions reads them: logins and teams on GitHub, user ids and
+    `&` role ids on Discord. On Discord a typed `@name` is not a mention,
+    so only ids count."""
     out: list[str] = []
     for m in qtext.mentions(text, discord=surface == "discord"):
-        if surface == "discord" and not m.name.isdigit():
+        if surface == "discord" and not m.name.removeprefix("&").isdigit():
             continue
         if m.name.lower() not in (o.lower() for o in out):
             out.append(m.name)
     return out
+
+
+def _unfenced(text: str) -> str:
+    """text without what its code fences hold: each run between a ``` mark
+    and the next one, on one line or across lines. The pieces left are
+    joined by line breaks, so text on either side of a fence never runs
+    together into a mention. A last mark with no partner hides nothing."""
+    parts = text.split("```")
+    last = len(parts) - 1
+    return "\n".join(p for i, p in enumerate(parts) if i % 2 == 0 or i == last)
+
+
+def first_mention(msg: Msg) -> str | None:
+    """The mention the first-mention rule routes msg by. On Discord it
+    reads the mentions again from the text outside code fences, and keeps
+    only names msg's mention list holds, so it never routes by a name that
+    list leaves out, such as in a relay post the store rebuilt with none.
+    It is None when every mention is fenced (answer-service spec: *On
+    Discord the first-mention rule skips mentions in code fences*)."""
+    if msg["surface"] != "discord":
+        return msg["mentions"][0] if msg["mentions"] else None
+    known = {m.lower() for m in msg["mentions"]}
+    return next((m for m in mentions(_unfenced(msg["text"]), "discord") if m.lower() in known), None)
 
 
 # -- relay posts ------------------------------------------------------------------------
@@ -211,9 +257,9 @@ def _hash(q: FoundQuestion) -> str:
 
 
 def _tags(lines: tuple[str, ...]) -> tuple[str, ...]:
-    """The logins a question's tag lines name."""
-    return tuple(line.strip()[1:] for line in lines
-                 if line_kind(line) == "tag" and line.strip().startswith("@"))
+    """The logins, teams (`org/team`) and Discord roles (`&id`) a
+    question's tag lines name."""
+    return tuple(name for name in map(tag_name, lines) if name is not None)
 
 
 def splits(msg: Msg) -> bool:
@@ -284,26 +330,35 @@ Reach = Literal["me", "other", "writers", "assignee", "no one"]
 def reaches(msg: Msg, me: Me, asked_q: Asked | None, replies_to_my_relay: bool, handback: bool) -> Reach:
     """Whom a message, or one question of it, reaches (answer-service spec:
     *Whom a message reaches is set by its mentions*, and the spec's
-    requirements after that one). A mention of the person's relay counts as one of the person.
-    A person's message, a crosspost or a relayed post reaches the person
-    when any of its mentions is the person. A bot's message reaches whom
-    its question's tag lines name. Failing that, an unsplit message reaches
-    whom its first mention names. Failing that, it reaches the person when
-    it replies to the person's relay, the assignee when it is a handback,
-    and otherwise "writers": each subscriber with write access to what it
-    concerns. Who those subscribers are is worked out later, once the
-    question is placed; this returns only "writers"."""
+    requirements after that one). A mention of the person's relay counts
+    as a mention of the person.
+
+    - A message no bot posted, a crosspost, or a bot's post starting
+      `User says: ` or `User asks: ` reaches the person when any of its
+      mentions names them, and otherwise someone else ("other").
+    - A bot's question with tag lines reaches whom they name; a tag
+      `@login` names the person by their GitHub login on every surface.
+    - Failing that, a message whose open-questions items are not each a
+      question of their own (splits) reaches whom its first mention
+      names, skipping mentions in a Discord code fence.
+    - Failing that, it reaches the person when it replies to their relay
+      post; the issue's or pull request's assignee when the caller marks
+      the message as a handback, the comment an Igor agent hands the item
+      back in; and otherwise "writers": each subscriber with write access
+      to the repository its question concerns, whom the caller works out
+      once it has placed the question in a repository."""
     surface = msg["surface"]
-    person = me.person(surface)
-    relay = me.relay(surface)
+    place = msg.get("place")
     relayed = msg["bot"] and msg["text"].startswith(("User says: ", "User asks: "))
     if not msg["bot"] or msg["crosspost"] or relayed:
-        return "me" if any(me.same(m, person) or me.same(m, relay) for m in msg["mentions"]) else "other"
-    if asked_q is not None and asked_q.tags:
-        return "me" if any(me.same(t, me.login) or me.same(t, relay) for t in asked_q.tags) else "other"
-    if msg["mentions"] and not (asked_q is not None and asked_q.split):
-        first = msg["mentions"][0]
-        return "me" if me.same(first, person) or me.same(first, relay) else "other"
+        return "me" if any(me.named(m, surface, place) for m in msg["mentions"]) else "other"
+    # A Discord role notifies no one elsewhere, so off Discord its tag tags no one.
+    tags = [t for t in asked_q.tags if surface == "discord" or not t.startswith("&")] if asked_q else []
+    if tags:
+        return "me" if any(me.named(t, surface, place, me.login) for t in tags) else "other"
+    first = first_mention(msg)
+    if first is not None and not (asked_q is not None and asked_q.split):
+        return "me" if me.named(first, surface, place) else "other"
     if replies_to_my_relay:
         return "me"
     if handback:

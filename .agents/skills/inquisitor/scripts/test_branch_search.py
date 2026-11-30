@@ -1,6 +1,8 @@
 """Tests for branch_search: labelling a questions branch's files, and the
 branch-search, miss-check and file-answer commands, whose JSON is compared
-field for field with the igor contract's stored copies in fixtures/json/."""
+field for field with the igor contract's stored copies in fixtures/json/.
+A test's `@scenario` lines name the OpenSpec scenarios it checks; the
+spec-trace skill's checker fails CI on a tag that names no scenario."""
 
 import io
 import json
@@ -80,6 +82,11 @@ class Fake:
         self.writers = writers if writers is not None else {"o/api": {"alice", "bob"}, "o/lore": {"alice"}}
         self.vis: dict[str, github.Visibility] = visibility or {}
         self.calls: list[tuple[str, str]] = []
+        self.teams: dict[str, set[str]] = {}
+
+    def team_member(self, team: str, login: str) -> bool | None:
+        self.calls.append((team, login))
+        return True if login in self.teams.get(team, set()) else None
 
     def write_access(self, repository: str, login: str) -> bool | None:
         self.calls.append((repository, login))
@@ -97,7 +104,7 @@ class Base(unittest.TestCase):
 
     def setUp(self) -> None:
         self.fake = Fake()
-        for target, attr in ((github, "write_access"), (github, "visibility")):
+        for target, attr in ((github, "write_access"), (github, "visibility"), (github, "team_member")):
             p = mock.patch.object(target, attr, getattr(self.fake, attr))
             p.start()
             self.addCleanup(p.stop)
@@ -325,6 +332,24 @@ class Named(Base):
         self.assertEqual(hits[second.path]["label"], "decision")
         self.assertEqual(hits[older.path].get("reason"), "superseded")
 
+    def test_a_team_tag_tags_its_members(self) -> None:
+        # @scenario inquisitor: A team or role tag line tags its members
+        self.fake.teams = {"o/devs": {"bob"}}
+        q = bf(question_file(1, text="Should retries back off?\n@o/devs"))
+        a1 = bf(answer_file(2, by="alice", text="Alice says yes.", answers=(name(1),)))
+        a2 = bf(answer_file(3, by="bob", text="Bob says no.", answers=(name(1),)))
+        out = run_command(branch_search.run_file_answer,
+                          branch_search.FileAnswerArgs("o/api", "2026-10-01", "000001"), [q, a2, a1])
+        self.assertEqual(out, {"version": 1, "answer": "Bob says no."})
+        # The answer doesn't count from someone GitHub doesn't show in the team,
+        # nor under a role tag.
+        self.fake.teams = {}
+        for tag in ("@o/devs", "<@&789>"):
+            q = bf(question_file(1, text=f"Should retries back off?\n{tag}"))
+            out = run_command(branch_search.run_file_answer,
+                              branch_search.FileAnswerArgs("o/api", "2026-10-01", "000001"), [q, a2])
+            self.assertEqual(out, {"version": 1, "answer": None})
+
     def test_file_answer_takes_the_tagged_person(self) -> None:
         # @scenario inquisitor: The file answer prints the named file's answer and nothing else
         q = bf(question_file(1, text="Should retries back off?\n@alice"))
@@ -393,14 +418,17 @@ class Run(Base):
 
     def test_hidden_newer_answer_supersedes_a_visible_one(self) -> None:
         # @scenario inquisitor: Given a run's item, the branch search applies the run's rules
-        # @scenario inquisitor: The newest answer to a question counts
+        # @scenario inquisitor: A hidden newer answer supersedes a visible older one
         self.fake.vis = {"o/lore": "public", "o/web": "public", "o/priv": "private"}
         self.fake.writers = {"o/lore": {"alice"}}
+        named = bf(question_file(6, text="Back off how?", repository=None, asked_from="o/web"))
         old = bf(answer_file(1, repository=None, asked_from="o/web", text="Old public answer."))
-        new = bf(answer_file(2, repository=None, asked_from="o/priv", text="SECRET newer answer"))
-        hits = self.labels([old, new], branch="o/lore", lore=True, item="o/web")
-        self.assertEqual(set(hits), {old.path})
+        new = bf(answer_file(2, repository=None, asked_from="o/priv", text="SECRET newer answer",
+                             answers=(name(6),)))
+        hits = self.labels([named, old, new], branch="o/lore", lore=True, item="o/web")
+        self.assertEqual(set(hits), {named.path, old.path})
         self.assertEqual((hits[old.path]["label"], hits[old.path].get("reason")), ("input", "superseded"))
+        self.assertEqual((hits[named.path]["answer"], hits[named.path].get("reason")), (None, "unanswered"))
         self.assertNotIn("SECRET", json.dumps(hits))
         # A hidden newer answer naming a file replaces an older visible answer to it, and the
         # named file shows unanswered rather than taking either answer.
@@ -415,8 +443,9 @@ class Run(Base):
         self.assertEqual((hits[q.path]["answer"], hits[q.path].get("reason")), (None, "unanswered"))
         self.assertNotIn("SECRET", json.dumps(hits))
         # Seen from a private item, nothing is hidden and the newer answer counts.
-        hits = self.labels([old, new], branch="o/lore", lore=True, item="o/web", item_private=True)
+        hits = self.labels([named, old, new], branch="o/lore", lore=True, item="o/web", item_private=True)
         self.assertEqual(hits[new.path]["label"], "decision")
+        self.assertEqual(hits[named.path]["answer"], "SECRET newer answer")
         self.assertEqual(hits[old.path].get("reason"), "superseded")
 
     def test_asked_from_private_file_is_private(self) -> None:
