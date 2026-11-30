@@ -114,9 +114,9 @@ remove the question from design.md.
 - [ ] 3.8 Write outside text inert, as *Text from a pull request or the
       model is written inert* says
 - [ ] 3.9 Fall back where the token cannot read permissions or "blocked by" relations, and say so; where the repository has the
-      workflow, also apply in a session, or in an Igor's run of `order`,
-      each fallback the order's issue names, as *Other callers follow the
-      fallbacks the workflow wrote* says
+      workflow, also apply in a session, or in an Igor's run,
+      each fallback the order's issue names, as *Sessions and Igors apply the
+      fallbacks for reads the order's issue says were not made* says
 
 ## 4. Cycle overrides
 

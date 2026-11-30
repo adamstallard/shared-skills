@@ -594,7 +594,8 @@ association.`
 
 The script SHALL count as a writer the bot account `<slug>[bot]` of each
 App whose slug the workflow's `trusted-apps` setting lists, for the issues
-and pull requests that bot opens and the reviews it submits. It SHALL
+and pull requests that bot opens and the reviews it submits, and SHALL
+let it pass `setup-ci`'s writer check. It SHALL
 count no other App's bot account. Where GitHub's GraphQL API gives an
 author's login without `[bot]`, the script SHALL take the author as the
 bot account `<login>[bot]` only when its `__typename` is `Bot`.
@@ -712,14 +713,14 @@ into `trusted-apps`.
   github-app gives that reason when the relay setting is not an identity
   name, and then counts every identity as a relay identity
 
-### Requirement: Other callers follow the fallbacks the workflow wrote
+### Requirement: Sessions and Igors apply the fallbacks for reads the order's issue says were not made
 
 Where the default branch holds
 `.github/workflows/sequencer.yml`, a run in a session, or an Igor's run,
-SHALL apply the fallback of each statement of a read not made that
-the order's issue holds, and any fallback its own token needs, so that, while the workflow's
-token has the limits the workflow noted, a session's publish and the
-workflow run that publish triggers give the same order.
+SHALL apply the fallback for each read that the order's issue says was
+not made, such as `Permissions were not read: …`, and any fallback the
+caller's own token needs, so that a session's publish and the workflow run that
+publish triggers give the same order.
 
 #### Scenario: A session counts writers as the workflow did
 
@@ -853,12 +854,10 @@ opened the item setting it.
 
 ### Requirement: The order's issue lists at most 10 links not counted for each item no writer opened
 
-Where no writer opened an item, the order's issue SHALL list at most 10
-of the links not counted that the item sets (`Depends on` references,
+Where no writer opened an item, the order's issue SHALL list at most 10 of the links not counted that the item sets (`Depends on` references,
 ties, `Builds on:` references and links to outside items), in the order
-its text names them, then, when more remain, `and <n> more`: on the
-item's line where the order holds the item, else in the list of edges
-not counted. Its other edges not counted, and a writer's links to
+its text names them, then `and <n> more` for any rest: on the
+item's line if the order holds it, else in the list of edges not counted. No other rule lifts this limit. Its file, model-step and blocked-by edges not counted, and a writer's links to
 outside items, SHALL be listed in full.
 
 #### Scenario: An outside author's pull request lists 10 of its links
@@ -1131,7 +1130,7 @@ list.
 
 The record SHALL sit in a code fence longer than any run of backticks in
 it, and each name and reason in it SHALL have its line breaks written as
-spaces. Every row starts with a key, so no row forms a marker line.
+spaces.
 
 #### Scenario: A reason holding a marker stays in its row
 
@@ -1202,7 +1201,7 @@ The order's issue SHALL count as full where its new body, with the line
 order leaves room for that line. On a full order's issue the script SHALL leave the
 last published order in place, record included, and add that line. It
 SHALL edit no item's body, call no model, and remove the issue's label
-`sequencer: check code`.
+`sequencer: check code` if it has one.
 
 #### Scenario: Too many open items leave the last order marked out of date
 
@@ -1216,9 +1215,8 @@ SHALL edit no item's body, call no model, and remove the issue's label
 ### Requirement: A full order's issue with no order to keep is left as it is
 
 Where the order's issue is full, as the previous requirement defines,
-and its body holds no order to keep, the script SHALL edit no body, call
-no model, and remove the issue's label `sequencer: check code` if it has
-one, and the script's output SHALL say that the order's issue is full.
+and its body holds no order to keep, the script SHALL edit no body and, as the previous requirement says,
+SHALL call no model and remove the label `sequencer: check code`, and the script's output SHALL say that the order's issue is full.
 
 #### Scenario: A full order's issue with no order publishes nothing
 
@@ -1446,6 +1444,20 @@ create the order's issue, labelled and holding the order's markers and
   markers and heading, and the workflow it writes holds
   `SEQUENCER_ORDER_ISSUE: 200`
 
+#### Scenario: setup-ci pins the only labelled issue a writer opened
+
+- **WHEN** no workflow pins an issue, and the only open issue labelled
+  `sequencer` is #150, which a writer opened
+- **THEN** the workflow `setup-ci` writes holds `SEQUENCER_ORDER_ISSUE: 150`,
+  and it opens no issue
+
+#### Scenario: setup-ci does not pin an issue a non-writer opened
+
+- **WHEN** no workflow pins an issue, and the only open issue labelled
+  `sequencer` is #150, which `zed`, without write access, opened
+- **THEN** `setup-ci` opens #200 as the order's issue, and the workflow it
+  writes holds `SEQUENCER_ORDER_ISSUE: 200`
+
 ### Requirement: An App in a session without the workflow is told to run setup-ci
 
 Where the default branch holds no `.github/workflows/sequencer.yml` and the
@@ -1609,8 +1621,8 @@ the order is kept.
 ### Requirement: A block is rewritten only when its text changes
 
 The script SHALL edit a body only when the text between its markers would
-change, and that text SHALL hold no date or time but each cycle's
-`since` time.
+change, and that text SHALL hold no date or time except each cycle's
+`since` time and the date of each ` failed` mark in the record's `unchecked:` rows.
 
 #### Scenario: An unchanged order edits nothing
 
