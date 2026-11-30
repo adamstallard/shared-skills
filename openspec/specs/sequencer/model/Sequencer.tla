@@ -2,16 +2,18 @@
 (***************************************************************************)
 (* The order's issue as state that several writers share.                  *)
 (*                                                                         *)
-(* Two kinds of writer publish:                                            *)
-(* - The workflow. Its runs share one concurrency group: at most one runs  *)
-(*   and one waits. A newer event cancels the waiting run; when that run   *)
-(*   is a dispatch, its edges file is lost.                                *)
-(* - Sessions, which publish outside that group.                           *)
-(* A Sequencer Igor writes nothing itself. While the issue carries the     *)
-(* label `sequencer: check code`, the Igor checks the pair of changes and  *)
-(* dispatches an edges file to the workflow.                               *)
+(* Where the repository has the workflow, only its runs write. They share  *)
+(* one concurrency group: at most one runs and one waits. A newer event    *)
+(* cancels the waiting run; when that run is a dispatch, its edges file is *)
+(* lost. A session's publish dispatches the workflow, carrying the edges   *)
+(* file of its own model step when it ran one. A Sequencer Igor writes     *)
+(* nothing itself either: while the issue carries the label                *)
+(* `sequencer: check code`, it checks the pair of changes and dispatches   *)
+(* an edges file to the workflow.                                          *)
+(* Where the repository has no workflow, sessions write the issue directly *)
+(* and nothing else writes.                                                *)
 (*                                                                         *)
-(* A writer's run reads the issue, reads the repository, computes, then    *)
+(* A run that writes reads the issue, reads the repository, computes, then *)
 (* writes the issue, the label and one item's block, as separate steps.    *)
 (* Other writers and repository events can fall between any two steps.     *)
 (*                                                                         *)
@@ -28,8 +30,10 @@
 EXTENDS Integers, FiniteSets
 
 CONSTANTS
+    Workflow,       \* TRUE where the default branch holds the workflow
     Sessions,       \* the sessions that publish, e.g. {"s1"}; {} for none
-    MODE,           \* "igor" or "api": how the repository runs the model step
+    MODE,           \* "igor", "api" or "none": how the workflow runs the
+                    \* model step
     MaxVer,         \* how many hashes a change can have
     MaxTime,        \* the last minute modelled
     MinutesPerDay,  \* minutes in a day, so a few minutes cross a date
@@ -37,12 +41,14 @@ CONSTANTS
     MaxSessionRuns, \* how many times each session publishes
     MaxIgorChecks   \* how many model steps the Igor runs
 
-ASSUME MODE \in {"igor", "api"}
+ASSUME MODE \in {"igor", "api", "none"} /\ (~Workflow => MODE = "none")
 
 NONE == -1
 C == {"c1", "c2"}
 WF == "wf"
-Writers == {WF} \cup Sessions
+\* Whoever takes the steps of a run. A session in a workflow repository
+\* writes nothing: after its model step it only dispatches.
+Writers == (IF Workflow THEN {WF} ELSE {}) \cup Sessions
 Ver == 1..MaxVer
 Cyc == 0..2          \* 0: no cycle; 1 and 2: cycles with different members
 Day(t) == t \div MinutesPerDay
@@ -74,8 +80,9 @@ VARIABLES
     retried,    \* history: an API call repeated a failed one the same day
     pc,         \* each writer's step
     loc,        \* each writer's reads: rec, the issue; rv, rc and rfull,
-                \* the hashes, cycle and fullness; edges, the dispatch it
-                \* took; and new, the record it computed
+                \* the hashes, cycle and fullness; edges, the dispatch the
+                \* workflow's run took, or the edges file a session's
+                \* dispatch carries; and new, the record it computed
     sessLeft, igorLeft
 
 vars == <<ver, present, cyc, full, now, envLeft, body, label, block, pending,
@@ -90,9 +97,10 @@ PlainRun == [k |-> "run", e |-> <<0, 0>>]
 Dispatch(p) == p.k = "edges"
 Derived(b) == [has |-> TRUE, edge |-> b.edge, cyc |-> b.cyc]
 
-\* A repository event or a session's edit queues a workflow run, cancelling
-\* a waiting one; a waiting dispatch's edges file is lost with it.
-Trigger == pending' = PlainRun
+\* A repository event queues a workflow run, cancelling a waiting one; a
+\* waiting dispatch's edges file is lost with it. Without the workflow,
+\* nothing runs.
+Trigger == pending' = IF Workflow THEN PlainRun ELSE NoRun
 
 -----------------------------------------------------------------------------
 (* What a run computes from the issue it read (r) and the repository it    *)
@@ -132,7 +140,7 @@ Init ==
     /\ body = EmptyBody
     /\ label = FALSE
     /\ block = [has |-> FALSE, edge |-> FALSE, cyc |-> 0]
-    /\ pending = PlainRun
+    /\ pending = IF Workflow THEN PlainRun ELSE NoRun
     /\ results = {}
     /\ failures = {}
     /\ retried = FALSE
@@ -192,14 +200,26 @@ Model(w) ==
           \/ /\ w \in Sessions /\ canCall                   \* a session checks
              /\ results' = results \cup {v}
              /\ loc' = [loc EXCEPT ![w].new =
-                           Take(u, [k |-> "edges", e |-> v])]
+                           Take(u, [k |-> "edges", e |-> v]),
+                                 ![w].edges = [k |-> "edges", e |-> v]]
              /\ UNCHANGED <<failures, retried>>
           \/ /\ ~(w = WF /\ MODE = "api" /\ canCall /\ ~Excluded(u))
              /\ loc' = [loc EXCEPT ![w].new = u]            \* no model step
              /\ UNCHANGED <<results, failures, retried>>
-    /\ pc' = [pc EXCEPT ![w] = "write"]
+    /\ pc' = [pc EXCEPT ![w] = IF w \in Sessions /\ Workflow THEN "dispatch"
+                                ELSE "write"]
     /\ UNCHANGED <<ver, present, cyc, full, now, envLeft, body, label, block,
                    pending, sessLeft, igorLeft>>
+
+\* Where the repository has the workflow, a session's publish writes
+\* nothing: it dispatches the workflow, with its edges file when it ran a
+\* model step. The dispatch cancels a waiting run, as any newer run does.
+SessionDispatch(w) ==
+    /\ pc[w] = "dispatch"
+    /\ pending' = IF Dispatch(loc[w].edges) THEN loc[w].edges ELSE PlainRun
+    /\ pc' = [pc EXCEPT ![w] = "idle"]
+    /\ UNCHANGED <<ver, present, cyc, full, now, envLeft, body, label, block,
+                   results, failures, retried, loc, sessLeft, igorLeft>>
 
 \* The run rereads the order's issue and writes the text between its
 \* markers. On a full issue it keeps the reread order and marks it out of
@@ -214,12 +234,11 @@ WriteBody(w) ==
            nb == IF l.rfull
                  THEN IF body.has THEN [body EXCEPT !.ood = TRUE] ELSE body
                  ELSE [l.new EXCEPT !.since = since]
-       IN /\ body' = nb
-          /\ IF w \in Sessions /\ nb # body THEN Trigger
-             ELSE UNCHANGED pending
+       IN body' = nb
     /\ pc' = [pc EXCEPT ![w] = "label"]
     /\ UNCHANGED <<ver, present, cyc, full, now, envLeft, label, block,
-                   results, failures, retried, loc, sessLeft, igorLeft>>
+                   pending, results, failures, retried, loc, sessLeft,
+                   igorLeft>>
 
 \* The workflow, where the repository chose an Igor, adds or removes the
 \* label.
@@ -240,8 +259,7 @@ WriteItem(w) ==
     /\ IF loc[w].rfull
        THEN UNCHANGED <<block, pending>>
        ELSE /\ block' = Derived(loc[w].new)
-            /\ IF w \in Sessions /\ block' # block THEN Trigger
-               ELSE UNCHANGED pending
+            /\ UNCHANGED pending
     /\ pc' = [pc EXCEPT ![w] = "idle"]
     /\ UNCHANGED <<ver, present, cyc, full, now, envLeft, body, label,
                    results, failures, retried, loc, sessLeft, igorLeft>>
@@ -293,6 +311,7 @@ Tick ==
 Next ==
     \/ \E w \in Writers : Start(w) \/ ReadRepo(w) \/ Model(w) \/ WriteBody(w)
                           \/ WriteLabel(w) \/ WriteItem(w)
+                          \/ SessionDispatch(w)
     \/ IgorCheck \/ Env \/ Tick
 
 Spec == Init /\ [][Next]_vars
@@ -306,7 +325,8 @@ Quiescent == (\A w \in Writers : pc[w] = "idle") /\ pending = NoRun
 TypeOK ==
     /\ body.since \in {NONE} \cup (0..MaxTime)
     /\ body.failed \in {NONE} \cup (0..Day(MaxTime))
-    /\ pc \in [Writers -> {"idle", "repo", "model", "write", "label", "item"}]
+    /\ pc \in [Writers -> {"idle", "repo", "model", "dispatch", "write",
+                              "label", "item"}]
 
 \* *A checked pair is kept while both its changes are unchanged*, and
 \* *The script rereads a body just before writing it* with the lost update
@@ -355,8 +375,8 @@ FailedMarkOnUncheckedRow ==
 
 \* *With an API key, a pair whose call failed waits for a revision or the
 \* next day*: a call that keeps failing is retried at most once a day at the
-\* same hashes. Holds where no session writes; a session's lost
-\* update can drop a mark and so cost one more call.
+\* same hashes. Holds because, where the workflow exists, only its runs
+\* write the issue, and only they make the API calls that write a mark.
 FailedCallRetriedOnceADay == ~retried
 
 \* *A cycle's members are ordered by rule*: the since time is when the cycle

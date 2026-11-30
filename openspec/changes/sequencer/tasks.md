@@ -121,6 +121,9 @@ it.
       reads the order's issue says were not made* says. After a refused
       read that no requirement gives a fallback, publish nothing, as *A
       refused read with no fallback publishes nothing* says
+- [ ] 3.10 Where the default branch holds the workflow, have a session's
+      `publish` dispatch it instead of editing, as *Where the workflow
+      exists, a session's publish dispatches it* says
 
 ## 4. Cycle overrides
 
@@ -139,8 +142,8 @@ it.
       requests as data, the sequencer script fetched from the shared-skills commit `setup-ci`
       writes into the template, and OpenSpec's CLI installed with
       `npm ci` from a lockfile the skill holds beside the script, which
-      pins a CLI version of 1.16.1 or later. The workflow also takes an
-      edges file as a `workflow_dispatch` input, as *The workflow
+      pins a CLI version of 1.16.1 or later. The workflow also takes a
+      `workflow_dispatch` run, with an edges file as its input or none, as *The workflow
       publishes an edges file a dispatched run carries* says
 - [ ] 5.2 The three model-step choices: none; `ANTHROPIC_API_KEY` through
       `publish --model api`, one API call with no tools, made in every

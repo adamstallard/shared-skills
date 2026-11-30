@@ -92,7 +92,8 @@ These terms hold throughout this spec:
   already on the default branch is not placed*), is in no pair, and
   neither is one belonging to a pull request no writer opened; and **a code edge** is an edge the model step found.
 - **`order`** is the script's command that prints the order,
-  **`publish`** the one that edits bodies, and **`setup-ci`** the one that
+  **`publish`** the one that edits bodies, itself or through the
+  workflow, and **`setup-ci`** the one that
   writes the workflow and pins the order's issue.
 - **A change's key** is two lowercase letters or digits that stand for
   the change in the order's issue's record of checked pairs, kept while
@@ -700,27 +701,26 @@ Where the default branch holds
 `.github/workflows/sequencer.yml`, a run in a session, or an Igor's run,
 SHALL apply the fallback for each read that the order's issue says was
 not made, such as `Permissions were not read: …`, and any fallback the
-caller's own token needs, so that a session's publish and the workflow run that
-publish triggers give the same order.
+caller's own token needs, so that its `order` gives the order the
+workflow publishes, but for what its own token cannot read.
 
 #### Scenario: A session counts writers as the workflow did
 
 - **WHEN** the default branch holds `.github/workflows/sequencer.yml`, the
   order's issue says `Permissions were not read: writers are counted by
   author association.`, and a session whose token can read permissions
-  publishes
-- **THEN** the session counts writers by author association, and the
-  workflow run its edit triggers changes nothing
+  runs `order`
+- **THEN** the session counts writers by author association, as the
+  workflow does
 
 #### Scenario: A session with no statements uses its own token
 
 - **WHEN** the default branch holds the workflow, the order's issue holds
   no statement of a read not made (no line such as `Permissions were not
   read: …`), and a session whose token cannot read
-  permissions publishes
-- **THEN** it counts writers by author association, the order's issue says
-  `Permissions were not read: writers are counted by author association.`,
-  and the next workflow run replaces that with its own token's results
+  permissions runs `order`
+- **THEN** it counts writers by author association, and its order says
+  `Permissions were not read: writers are counted by author association.`
 
 ### Requirement: The workflow, and callers without it, read with their own token
 
@@ -791,10 +791,9 @@ of this repository, including those who cannot read the other one.
 - **WHEN** the default branch holds the workflow, GitHub records #15 as
   blocked by `octo/secret#4`, a private repository's issue, and counts
   one blocker for #15, and a session
-  whose token can read `octo/secret` publishes
-- **THEN** the order's issue does not name `octo/secret#4` and says
-  `Items with "blocked by" relations not listed: #15.`, and the workflow
-  run that the session's edit triggers changes nothing
+  whose token can read `octo/secret` runs `order`
+- **THEN** its order, like the workflow's, does not name `octo/secret#4`
+  and says `Items with "blocked by" relations not listed: #15.`
 
 ### Requirement: Only edges set by writers count
 
@@ -1840,8 +1839,8 @@ closed, reopened or commented on, a comment on a pull request included; when a
 pull request is opened, edited, marked
 ready for review, converted to draft, reviewed, given or relieved of a
 review request, reopened, closed without merging, or merged; when a push reaches the default branch or an open
-pull request's branch; when a Sequencer Igor dispatches it; and once a
-day.
+pull request's branch; when a Sequencer Igor or a session's `publish`
+dispatches it; and once a day.
 
 #### Scenario: Pull request events trigger through pull_request_target
 
@@ -2015,9 +2014,9 @@ full order's issue, where the label is removed.
 
 ### Requirement: The workflow publishes an edges file a dispatched run carries
 
-The workflow SHALL accept a `workflow_dispatch` run whose input is an edges
-file, and publish it with `publish --code-edges`, which SHALL take an
-edges file from any caller as it does from a dispatched run.
+The workflow SHALL accept a `workflow_dispatch` run, with an edges file
+as its input or none, and run `publish`, passing the file with
+`--code-edges` where the run has one.
 
 #### Scenario: A dispatched edges file is published
 
@@ -2025,6 +2024,44 @@ edges file from any caller as it does from a dispatched run.
   are unchanged, and GitHub does not cancel it while it waits behind
   another run in the concurrency group
 - **THEN** the run publishes its edges
+
+### Requirement: Where the workflow exists, a session's publish dispatches it
+
+Where the default branch holds `.github/workflows/sequencer.yml`, a
+session's `publish` SHALL edit no body but dispatch the workflow, with
+its model step's edges file if any, so that only the workflow's runs
+write the order's issue. It SHALL split a long file as a Sequencer Igor
+does, wait for each dispatch's run, and resend the file when GitHub
+cancels that run. When GitHub refuses the dispatch, it SHALL edit nothing
+and say so. Without the workflow, `publish` SHALL edit bodies itself.
+
+#### Scenario: A session publishes without the workflow
+
+- **WHEN** a repository has no `.github/workflows/sequencer.yml`, and an
+  agent runs `publish` in a session
+- **THEN** the script edits the bodies directly, dispatching no workflow
+
+#### Scenario: A session's edges reach the order through a dispatch
+
+- **WHEN** the default branch holds the workflow, and an agent runs
+  `publish --code-edges` in a session with an edges file that checks the
+  pair of #82's and #90's changes
+- **THEN** the script edits no body and dispatches the workflow with that
+  edges file, and the dispatched run publishes its edges
+
+#### Scenario: A session's cancelled dispatch is sent again
+
+- **WHEN** a session's `publish` dispatches the workflow with an edges
+  file, and GitHub cancels that run while it waits, because someone's
+  comment on an issue started a newer run
+- **THEN** `publish` dispatches the same edges file again
+
+#### Scenario: A refused dispatch edits nothing
+
+- **WHEN** the default branch holds the workflow, and GitHub refuses the
+  `workflow_dispatch` that a session's `publish` sends
+- **THEN** the script edits no body and says that GitHub refused the
+  dispatch
 
 ### Requirement: A Sequencer Igor dispatches again when GitHub cancels its run
 
@@ -2157,14 +2194,7 @@ item's place, its edges with reasons, the explicit links to outside items,
 the cycles, the shared names for the model step, each open change's hash
 or, where the change holds an entry but a file or directory, why it has
 none, and each change's files where a writer opened its pull request.
-`order` SHALL edit nothing, and `publish` SHALL edit bodies itself,
-dispatching no workflow, in a session as in the workflow.
-
-#### Scenario: A session publishes without the workflow
-
-- **WHEN** a repository has no `.github/workflows/sequencer.yml`, and an
-  agent runs `publish` in a session
-- **THEN** the script edits the bodies directly, dispatching no workflow
+`order` SHALL edit nothing.
 
 #### Scenario: An Igor reads places without editing
 

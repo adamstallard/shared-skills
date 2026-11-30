@@ -3,14 +3,16 @@
 `Sequencer.tla` models everything that writes the order's issue:
 
 - **Workflow runs**, which share one concurrency group.
-- **Sessions**, which publish outside that group.
+- **Sessions**. Where the default branch holds the workflow, a session's
+  `publish` writes nothing: it dispatches the workflow, carrying its own
+  model step's edges file where it ran one. Without the workflow,
+  sessions write the issue themselves.
 - **A Sequencer Igor**, which writes nothing itself. While the issue
   carries `sequencer: check code`, it checks the pair of changes and
   dispatches an edges file to the workflow.
 
-A workflow run or a session's run reads the issue, reads the repository,
-computes, then writes the issue, the label and one item's block, as
-separate steps. Pushes, merges, new changes, cycle changes, the issue
+A run that writes reads the issue, reads the repository, computes, then
+writes the issue, the label and one item's block, as separate steps. Pushes, merges, new changes, cycle changes, the issue
 filling up, the date changing and other writers can fall between any two
 steps.
 
@@ -29,9 +31,10 @@ The model leaves out what does not interleave:
 The record's legend gives each change's hash at the time the record was
 written. Three invariants hold only once the runs settle, meaning no run is
 in progress and none waits: `UncheckedNeverPresentedAsChecked`,
-`LabelExactlyWhileUnchecked` and `BlockAgreesWithOrder`. They hold because
-a session's edit to a body starts a workflow run, so the last write is
-always a workflow run's, made from a fresh read.
+`LabelExactlyWhileUnchecked` and `BlockAgreesWithOrder`. They hold where
+the workflow exists, because every event starts a workflow run and only
+those runs write, so the last write is a workflow run's, made from a
+fresh read.
 
 | Invariant | Requirement it proves | What it says |
 |---|---|---|
@@ -42,7 +45,7 @@ always a workflow run's, made from a fresh read.
 | `BlockAgreesWithOrder` | *Each item's body carries a block giving its place* | Once the runs settle, the item's block agrees with the order's issue, unless the issue holds a last order kept under the out-of-date line. |
 | `FailedMarkOnUncheckedRow` | *With an API key, a pair whose call failed waits for a revision or the next day* | A ` failed` mark sits only on an unchecked row, dated no later than today. |
 | `FailedCallRetriedOnceADay` | the same | A failed call is not repeated at the same hashes on the same day. |
-| `SinceNeverMovesForUnchangedCycle` (property) | *A cycle's members are ordered by rule*; *A cycle override is read from the order's issue* | A write that keeps a cycle's members keeps its `since` time. |
+| `SinceNeverMovesForUnchangedCycle` (property) | *A cycle's members are ordered by rule*; *A cycle override is read from the order's issue*; *Where the workflow exists, a session's publish dispatches it* | A write that keeps a cycle's members keeps its `since` time. |
 
 ## Configurations
 
@@ -51,28 +54,29 @@ only extends `Sequencer`. Each configuration checks only what its model
 step can break: the label exists only with an Igor, and ` failed` marks
 only with an API key.
 
-All four check `TypeOK`, a type check, and `NoFalseChecked`,
-`CodeEdgeOnlyFromCheck`, `UncheckedNeverPresentedAsChecked` and
-`BlockAgreesWithOrder`.
+All five check `TypeOK`, a type check, and `NoFalseChecked` and
+`CodeEdgeOnlyFromCheck`. The four with the workflow also check
+`UncheckedNeverPresentedAsChecked`, `BlockAgreesWithOrder` and the
+property.
 
-| File | Who writes | Model step | Also checks |
-|---|---|---|---|
-| `GroupIgor.cfg` | workflow runs only | an Igor | `LabelExactlyWhileUnchecked`, the property |
-| `GroupApi.cfg` | workflow runs only | API key | both failed-call invariants, the property |
-| `SessionIgor.cfg` | workflow runs and one session | an Igor | `LabelExactlyWhileUnchecked` |
-| `SessionApi.cfg` | workflow runs and one session | API key | `FailedMarkOnUncheckedRow` |
+| File | Workflow | Sessions | Model step | Also checks |
+|---|---|---|---|---|
+| `GroupIgor.cfg` | yes | none | an Igor | `LabelExactlyWhileUnchecked` |
+| `GroupApi.cfg` | yes | none | API key | both failed-call invariants |
+| `SessionIgor.cfg` | yes | one, dispatching | an Igor | `LabelExactlyWhileUnchecked` |
+| `SessionApi.cfg` | yes | one, dispatching | API key | both failed-call invariants |
+| `NoWorkflow.cfg` | no | two, writing | a session's own | nothing more |
 
-With a session writing, TLC finds a lost update that breaks
-`SinceNeverMovesForUnchangedCycle` and `FailedCallRetriedOnceADay`, so the
-session configurations leave them out:
-
-- A cycle's `since` time is stamped by the first run that publishes it,
-  from its own clock. When a session and a workflow run both read the issue
-  before the cycle was listed, each stamps its own minute, and the later
-  write wins with the later time. An override counts only when posted after
-  the `since` time, so a writer's `#<n> first` comment posted between the
-  two times stops counting.
-- A lost ` failed` mark lets one more call run that day.
+Without the workflow, nothing runs after an event, so the order can lag
+the repository and the invariants that hold once runs settle are not
+checked. Two sessions writing there can also lose an update. TLC finds
+one that breaks `SinceNeverMovesForUnchangedCycle`, which
+`NoWorkflow.cfg` therefore leaves out: when both sessions read the issue
+before the cycle was listed, each stamps its own minute as the cycle's
+`since` time, and the later write wins with the later time. An override
+counts only when posted after the `since` time, so a writer's `#<n>
+first` comment posted between the two times stops counting. The
+sequencer's decision record accepts that cost.
 
 ## Running TLC
 
