@@ -158,7 +158,8 @@ class PostVerbs(Reader):
     # @scenario gh-post: A command that only runs prose is no post
     def test_a_command_that_only_runs_prose(self):
         self.assert_no_post("/abs/prose.py sign --goals 'approve the gh pr create body'",
-                            "python3 /x/prose.py sign --pass abc < body.md > signed.md")
+                            "python3 /x/prose.py sign --pass abc < body.md > signed.md",
+                            'python3 /x/prose.py check --goals-for cmd/gh "$GOALS" -F msg.txt')
         self.assert_unreadable("/abs/prose.py sign --goals g; gh pr create --body x")
 
 
