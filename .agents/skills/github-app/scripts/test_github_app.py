@@ -1547,12 +1547,18 @@ class FakeKeychain:
         self.calls = []
         self.fail = False
         self.fail_clear = None  # (exit code, standard error) for a clear that fails
+        # security -i stores nothing and still exits 0, as the real tool does when
+        # the command it reads fails.
+        self.interactive_fails = False
         self.hang = None
 
     def __call__(self, cmd, input=None, capture_output=False, text=False, timeout=None):
         self.calls.append((list(cmd), input, timeout))
         done = lambda code, out="", err="": types.SimpleNamespace(returncode=code, stdout=out, stderr=err)  # noqa: E731
         if self.tool == "security":
+            if cmd[1] == "-i" and self.interactive_fails:
+                return done(0, err="security: SecKeychainItemCreateFromContent: The user name or passphrase you "
+                                   "entered is not correct.")
             if cmd[1] == "-i":
                 words = input.split()
                 sub, service, account, value = words[0], words[3], words[5], bytes.fromhex(words[7]).decode()
@@ -1904,6 +1910,15 @@ class Keychain(KeychainFixture):
                 cached["renewAt"] = 0
                 fake.entries[("github-app", "maya-relay:token")] = json.dumps(cached)
                 self.assertEqual(self.api_token()[0], "ghs_2")
+
+    def test_a_store_that_security_i_reports_as_done_is_read_back(self):
+        # security -i exits 0 even when the command it reads fails.
+        fake = self.keychain("security")
+        fake.interactive_fails = True
+        token, err = self.api_token()
+        self.assertEqual(token, "ghs_1")
+        self.assertIn("did not read back", err)
+        self.assertEqual(fake.entries, {})
 
     # @scenario github-app: A relay identity's token is on no command line
     def test_a_relay_identitys_token_is_on_no_command_line(self):

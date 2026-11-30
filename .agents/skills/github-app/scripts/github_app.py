@@ -684,6 +684,11 @@ def keychain_write(tool, identity, value):
     if result.returncode != 0:
         raise KeychainFailed(f"'{tool}' failed storing the token (exit {result.returncode}: "
                              f"{result.stderr.strip() or 'no message'})")
+    # security -i exits 0 even when the add-generic-password command this code
+    # sends on its standard input fails, so the entry is read back to check it.
+    if tool == "security" and keychain_read(tool, identity) != value.strip():
+        raise KeychainFailed(f"the token 'security -i' stored did not read back "
+                             f"({result.stderr.strip() or 'no message'})")
 
 
 def keychain_delete(tool, identity):
