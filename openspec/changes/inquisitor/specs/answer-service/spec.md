@@ -620,11 +620,12 @@ the person there, with a token that skill holds.
 
 Setup SHALL check, showing failures and fixes: each relay identity by
 its skill's check; on Discord, that `messageContent` is `true`; and
-posting in each subscribed channel. A channel is **on** while its identity and
-posting checks last passed, else **off**. As an exception, a channel whose posting check could not run SHALL
-stay on, shown not checked, until a post there is refused for permission. An off
-channel SHALL not be read or posted in; each opening SHALL rerun failed
-and unrun checks.
+posting in each channel. A channel is **on** while its
+identity and posting checks last passed, else **off**, but one whose
+posting check could not run SHALL stay on, shown not checked,
+until a post there is refused for permission. An off channel SHALL NOT
+be read or posted in; each opening of the service SHALL rerun each check
+that failed or could not run.
 
 #### Scenario: Refused member search does not fail setup
 
@@ -659,12 +660,13 @@ and unrun checks.
 
 - **WHEN** setup's read of the teams the Linear relay can see fails, and
   the relay's own check passes
-- **THEN** setup shows the team's posting check as not checked, never as
-  passed, and the team counts as on
-- **AND** once Linear refuses a relay post there for lack of permission,
-  the refusal counts as a failed posting check: the post is handled as *A failed relay post is
-  reported to the person* says, and the team stays off until the next
-  opening
+- **THEN** setup shows each team's posting check as not checked, never
+  as passed, and each team counts as on
+- **AND** once Linear refuses a relay post in one of those teams for lack
+  of permission, the post is handled as *A failed relay post is reported
+  to the person* says, and that team alone turns off until the next
+  opening of the service reruns its check, which turns the team on again
+  if it passes or again cannot run
 
 #### Scenario: An opening reruns a failed check
 
@@ -1841,8 +1843,9 @@ are a closed list of token shapes* lists, and post none that matches.
 
 #### Scenario: A relay post carries no prose footer and is not vetted
 
-- **WHEN** the person relays an answer that holds a question
-- **THEN** the post holds the person's words as confirmed, with no prose
+- **WHEN** the person relays an answer holding a question, which in an
+  agent's post the inquisitor's post hook would vet
+- **THEN** the post holds the words the person confirmed, with no prose
   footer, and no hook blocks it
 
 #### Scenario: A post's text file is private
