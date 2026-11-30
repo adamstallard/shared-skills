@@ -106,9 +106,6 @@ These terms hold throughout this spec:
   X. A row covers the pairs it holds. A row's length is its characters, less any
   ` failed <date>` mark.
 - **A Sequencer Igor** is an Igor in the Sequencer role.
-- **A relay identity** is a github-app identity whose `check` output
-  gives `relay.isRelay` as true, as github-app's requirement *check
-  reports whether the identity is a relay identity, and why* defines.
 
 ## ADDED Requirements
 
@@ -638,8 +635,8 @@ head, and with no such file SHALL trust no App.
 
 `setup-ci` SHALL fill the workflow's `trusted-apps` setting with the
 slug, from the `<slug>[bot]` name in `<identity>.bot.json`, of each
-github-app identity on the machine that is no relay identity and whose
-installation token can read the repository setup-ci runs in. Each
+github-app identity on the machine where that identity's
+installation token can read the repository that setup-ci runs in. Each
 `--trust-app <slug>` SHALL add that slug. It SHALL also keep each slug
 the default branch's workflow lists, so only a hand edit of the workflow
 removes an App.
@@ -676,42 +673,6 @@ removes an App.
   `setup-ci --force` runs on a machine whose only identity that can read
   the repository is `agent`, named `octo-agent[bot]`
 - **THEN** the workflow it writes lists `octo-igor` and `octo-agent`
-
-### Requirement: setup-ci takes no App from a relay identity
-
-`setup-ci` SHALL take no App from a relay identity. It SHALL learn
-whether each identity is a relay identity from the `relay` field of
-github-app's `check` output, a field whose reasons github-app's
-requirement *check reports whether the identity is a relay identity, and
-why* defines. setup-ci SHALL print each relay identity it leaves out by its
-name, such as `relay`, with the field's `reason`.
-The slugs from `--trust-app` and from the default branch's list still go
-into `trusted-apps`.
-
-#### Scenario: setup-ci leaves out the relay's App
-
-- **WHEN** `inquisitor.json` names `relay` as the answer service's GitHub
-  relay, github-app's state directory holds `agent.bot.json`, whose name
-  is `octo-agent[bot]`, and `relay.bot.json`, whose name is
-  `relay-app[bot]`; `agent`'s installation token can read the
-  repository; and `setup-ci` runs
-- **THEN** the workflow it writes lists `octo-agent`, and not `relay-app`,
-  in `trusted-apps`, and `setup-ci` prints that it left `relay` out as a
-  relay identity, with the reason `named`, which github-app gives the
-  identity the relay setting names
-
-#### Scenario: A malformed relay setting leaves out every identity
-
-- **WHEN** `inquisitor.json` names `a/b`, which is not an identity name,
-  as the GitHub relay, github-app's state directory holds
-  `agent.bot.json`, the default branch holds no
-  `.github/workflows/sequencer.yml`, and `setup-ci --trust-app octo-igor`
-  runs
-- **THEN** the workflow it writes lists only `octo-igor` in
-  `trusted-apps`, and `setup-ci` prints that it left
-  `agent` out as a relay identity, with the reason `invalid-name`;
-  github-app gives that reason when the relay setting is not an identity
-  name, and then counts every identity as a relay identity
 
 ### Requirement: Sessions and Igors apply the fallbacks for reads the order's issue says were not made
 

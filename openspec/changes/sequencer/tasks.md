@@ -145,17 +145,14 @@ remove the question from design.md.
       for a revision or the next day* says
 - [ ] 5.3 `setup-ci [--model-step none|api-key|igor] [--trust-app <slug>]...
       [--force]`, where `igor` is task 5.2's third choice. It refuses an
-      existing file without `--force`. It pins the order's issue: the one
+      existing file without `--force`. It pins the order's issue in the workflow's
+      `SEQUENCER_ORDER_ISSUE`: the one
       the default branch's workflow pins, while that issue is open and
       labelled `sequencer`; else the only open labelled issue, when a
       writer opened it; else a new one. It fills the template's
-      `trusted-apps` setting from three sources: the github-app identities whose tokens can read the
-      repository, each `--trust-app`, and the list in the default
-      branch's workflow. It takes no App from a relay identity, and
-      prints each relay identity it leaves out with github-app's reason,
-      learning which identities are relay identities from github-app's
-      `check` output, as *setup-ci takes no App from a relay identity*
-      says
+      `trusted-apps` setting from three sources: the github-app identities whose installation tokens can
+      read the repository it runs in, each `--trust-app`, and the list in the default
+      branch's workflow
 - [ ] 5.4 Run the workflow in this repository
 
 ## 6. Docs
