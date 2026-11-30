@@ -72,8 +72,8 @@ remove the question from design.md.
       sets it, counting each issue or pull request that a trusted App's
       bot opened as opened by a writer, as *Only the Apps the workflow
       trusts count as writers* says, and list the rest as not counted,
-      listing at most 10 links of each item no writer opened, as *The
-      order's issue lists at most 10 links not counted for each item no
+      and cap each listing for an item no writer opened, as *The order's
+      issue lists at most 10 entries of each listing for an item no
       writer opened* says
 - [ ] 2.10 List links to outside items, as *A link to an outside item is
       listed as not counted* says, within task 2.9's limit, leaving out each private blocker in

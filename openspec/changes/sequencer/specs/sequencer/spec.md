@@ -813,13 +813,15 @@ opened the item setting it.
 - **THEN** #82 does not come after #121, and the order's issue lists that
   edge as not counted, opened by `zed`
 
-### Requirement: The order's issue lists at most 10 links not counted for each item no writer opened
+### Requirement: The order's issue lists at most 10 entries of each listing for an item no writer opened
 
-Where no writer opened an item, the order's issue SHALL list at most 10 of the links not counted that the item sets (`Depends on` references,
-ties, `Builds on:` references and links to outside items), in the order
-its text names them, then `and <n> more` for any rest: on the
-item's line if the order holds it, else in the list of edges not counted. No other rule lifts this limit. Its file, model-step and blocked-by edges not counted, and a writer's links to
-outside items, SHALL be listed in full.
+Where no writer opened an item, these listings for it are capped: the
+edges not counted that it sets, on its line if the order holds it, else
+in the list of edges not counted; its changes listed as not checked; its
+changes listed as checked by no model step; and the files in common that
+its own merge wait names. Each SHALL hold at most 10 entries, in the
+order its text or diff names them, then `and <n> more` when any are left
+out.
 
 #### Scenario: An outside author's pull request lists 10 of its links
 
@@ -844,6 +846,15 @@ outside items, SHALL be listed in full.
   #142
 - **THEN** the list of edges not counted lists #142's edge after #9 and
   its link to `octo/lib#7`, opened by `zed`, and no `and <n> more`
+
+#### Scenario: An outside author's pull request names 10 of its changes
+
+- **WHEN** `zed`, without write access, opens #143, which adds 3,000
+  new changes, `import-0001` to `import-3000`
+- **THEN** the order's issue names, after the line `Build dependencies of
+  these changes' code were not checked: no writer opened their pull
+  requests.`, #143's changes `import-0001` through `import-0010`,
+  followed by `and 2990 more`
 
 ### Requirement: Pull requests that change the same files merge one after another
 
