@@ -2154,13 +2154,14 @@ asker when the asker is a person. The question then waits for the asker.
 
 ### Requirement: A question's state changes only by a relay post or a new message
 
-The answer service SHALL keep each question's state in its state folder
-and change it only by a relay post, a new message about it, or a rule
-that closes it. A relay post naming the question, from any
-machine, sets it: `User says: ` and `Recorded answer: ` answered,
-`Inquisitor: ` handled, `User asks: ` waiting for the asker. A poll SHALL
-add only messages newer than the last one seen in each place, and SHALL
-never rebuild a known question's state from what a page holds or lacks.
+The answer service SHALL keep each question's state in the state folder.
+Only a new message about the question, a rule that closes it, or its
+answer going on the pending list SHALL change that state. The newest
+relay post naming the question sets the state:
+`User says: ` or `Recorded answer: ` to answered, `Inquisitor: ` to
+handled, `User asks: ` to waiting for the asker. A poll SHALL record
+only messages newer than the last it saw in each thread, never
+rebuilding a known state from a page.
 
 #### Scenario: A relay reply marks the question answered on every machine
 
