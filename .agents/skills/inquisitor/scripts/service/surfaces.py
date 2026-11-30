@@ -165,12 +165,12 @@ def github_item(repository: str, number: int) -> Item | GhAnswer:
 
 # -- Linear ---------------------------------------------------------------------------------
 
+_LINEAR_COMMENT = "id body bodyData createdAt url user { id name app } botActor { id name } parent { id }"
 _LINEAR_ISSUES = """query($team: String!, $since: DateTimeOrDuration!) {
   issues(first: 50, filter: {team: {key: {eq: $team}}, updatedAt: {gt: $since}}) {
     nodes { id identifier url description createdAt
       creator { id name app } assignee { id }
-      comments(first: 100) { nodes { id body bodyData createdAt url
-        user { id name app } botActor { id name } parent { id } } } } } }"""
+      comments(first: 100) { nodes { """ + _LINEAR_COMMENT + """ } } } } }"""
 
 _LINEAR_SLUG = re.compile(r"(https://linear\.app/[^/]+/issue/[A-Z][A-Z0-9]*-[0-9]+)(?:/[^#?]*)?((?:#comment-[0-9a-f]{8})?)")
 
@@ -202,6 +202,27 @@ def linear_mentions(body_data: Any) -> list[str]:
     through. This function follows Linear, which decides whom a comment
     notifies."""
     out: list[str] = []
+    for uid, _ in _linear_mention_nodes(body_data):
+        if uid not in out:
+            out.append(uid)
+    return out
+
+
+def linear_labels(body_data: Any) -> dict[str, str]:
+    """The user id each display name stands for in the mentions
+    linear_mentions counts, keyed by the display name in lower case. A
+    mention node's
+    `attrs.label` is the display name, whether the mention was sent as
+    `@<name>` or as the user's profile link (task 0.47 in the inquisitor
+    change's tasks.md); a node with no string label is left out."""
+    return {label.lower(): uid for uid, label in _linear_mention_nodes(body_data) if label is not None}
+
+
+def _linear_mention_nodes(body_data: Any) -> list[tuple[str, str | None]]:
+    """Each user mention node outside a blockquote in a Linear `bodyData`,
+    an object or its JSON string, in order: its `attrs.id` and its
+    `attrs.label` when that is a string."""
+    out: list[tuple[str, str | None]] = []
 
     def walk(node: Any) -> None:
         if isinstance(node, dict):
@@ -211,8 +232,8 @@ def linear_mentions(body_data: Any) -> list[str]:
                 return
             attrs = cast(dict[str, Any], n.get("attrs") or {})
             if "mention" in kind.lower() and "user" in kind.lower() and isinstance(attrs.get("id"), str):
-                if attrs["id"] not in out:
-                    out.append(attrs["id"])
+                label = attrs.get("label")
+                out.append((attrs["id"], label if isinstance(label, str) else None))
             for v in n.values():
                 walk(v)
         elif isinstance(node, list):
@@ -226,6 +247,20 @@ def linear_mentions(body_data: Any) -> list[str]:
             data = None
     walk(data)
     return out
+
+
+def _linear_comment(com: dict[str, Any]) -> Msg:
+    """A Linear comment, read with the fields _LINEAR_COMMENT names, as a
+    Msg. The poll and read_thread, which reads a thread again, both build
+    it here, so they route a comment alike."""
+    user = cast(dict[str, Any], com.get("user") or com.get("botActor") or {})
+    parent = cast(dict[str, Any], com.get("parent") or {}).get("id")
+    return {"surface": "linear", "id": str(com.get("id")), "url": linear_url(str(com.get("url", ""))),
+            "author": str(user.get("id", "")), "name": str(user.get("name", "")),
+            "bot": user.get("app") is True or com.get("botActor") is not None, "crosspost": False,
+            "text": str(com.get("body") or ""), "at": str(com.get("createdAt", "")),
+            "reply_to": str(parent) if parent else None, "mentions": linear_mentions(com.get("bodyData")),
+            "kind": "comment", "labels": linear_labels(com.get("bodyData"))}
 
 
 def linear_items(team: str, since: str, key: str) -> list[Item] | str:
@@ -244,17 +279,8 @@ def linear_items(team: str, since: str, key: str) -> list[Item] | str:
                             "name": str(creator.get("name", "")), "bot": creator.get("app") is True,
                             "crosspost": False, "text": desc, "at": str(issue.get("createdAt", "")),
                             "reply_to": None, "mentions": [], "kind": "description"}]
-        for c in cast(list[Any], cast(dict[str, Any], issue.get("comments") or {}).get("nodes") or []):
-            com = cast(dict[str, Any], c)
-            user = cast(dict[str, Any], com.get("user") or com.get("botActor") or {})
-            bot = user.get("app") is True or com.get("botActor") is not None
-            parent = cast(dict[str, Any], com.get("parent") or {}).get("id")
-            msgs.append({"surface": "linear", "id": str(com.get("id")), "url": linear_url(str(com.get("url", ""))),
-                         "author": str(user.get("id", "")), "name": str(user.get("name", "")), "bot": bot,
-                         "crosspost": False, "text": str(com.get("body") or ""),
-                         "at": str(com.get("createdAt", "")),
-                         "reply_to": str(parent) if parent else None,
-                         "mentions": linear_mentions(com.get("bodyData")), "kind": "comment"})
+        msgs += [_linear_comment(cast(dict[str, Any], c))
+                 for c in cast(list[Any], cast(dict[str, Any], issue.get("comments") or {}).get("nodes") or [])]
         assignee = cast(dict[str, Any], issue.get("assignee") or {}).get("id")
         items.append(Item(f"linear:{issue.get('identifier')}", url, msgs,
                           [str(assignee)] if assignee else []))
@@ -467,19 +493,9 @@ def read_thread(thread: state.Thread, relay: str | None, linear_key: str | None)
     if linear_key is None:
         return "the Linear key is not in the keychain"
     data, why = host.linear(
-        "query($id: String!) { issue(id: $id) { comments(first: 100) { nodes { id body createdAt url "
-        "user { id name app } botActor { id name } parent { id } } } } }", {"id": thread.get("issue", "")},
-        linear_key)
+        "query($id: String!) { issue(id: $id) { comments(first: 100) { nodes { " + _LINEAR_COMMENT + " } } } }",
+        {"id": thread.get("issue", "")}, linear_key)
     if data is None:
         return why
-    msgs: list[Msg] = []
-    for c in cast(list[Any], cast(dict[str, Any], cast(dict[str, Any], data.get("issue") or {}).get("comments") or {}).get("nodes") or []):
-        com = cast(dict[str, Any], c)
-        user = cast(dict[str, Any], com.get("user") or com.get("botActor") or {})
-        parent = cast(dict[str, Any], com.get("parent") or {}).get("id")
-        msgs.append({"surface": "linear", "id": str(com.get("id")), "url": linear_url(str(com.get("url", ""))),
-                     "author": str(user.get("id", "")), "name": str(user.get("name", "")),
-                     "bot": user.get("app") is True or com.get("botActor") is not None, "crosspost": False,
-                     "text": str(com.get("body") or ""), "at": str(com.get("createdAt", "")),
-                     "reply_to": str(parent) if parent else None, "mentions": [], "kind": "comment"})
-    return msgs
+    return [_linear_comment(cast(dict[str, Any], c)) for c in cast(list[Any], cast(dict[str, Any], cast(
+        dict[str, Any], data.get("issue") or {}).get("comments") or {}).get("nodes") or [])]

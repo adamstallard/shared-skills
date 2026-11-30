@@ -1530,12 +1530,13 @@ string matching the credential patterns.
 
 ### Requirement: A tag line names the person a posted question tags
 
-After the second call gives an `ask` verdict to a question in a GitHub post, the agent SHALL
-add its **tag line** under any related-decision, person-required and
-concerns lines, in that order: `@` and the login *A question in a post
+Once the second call vets a question `ask`, the agent SHALL add its
+**tag line** last, below any related-decision, person-required and
+concerns lines: in a GitHub post `@` and the login *A question in a post
 tags one person who can decide, if there is one* finds, else the fixed
 line of *A question no candidate can decide turns to the session's
-login*. An agent's Linear or Discord question SHALL carry none.
+login*; on Discord or Linear, a mention of whom *An agent picks whom a
+Linear or Discord question tags* picks.
 
 #### Scenario: Adding the tag line keeps the vetted hash
 
@@ -1548,17 +1549,40 @@ login*. An agent's Linear or Discord question SHALL carry none.
 - **AND** so it does when the fixed line of *A question no candidate can
   decide turns to the session's login* takes the place of `@alice`
 
-#### Scenario: A question in a Linear message carries no tag line
+#### Scenario: A question in a Discord or Linear message tags with a mention there
 
-- **WHEN** an agent's bot account asks a question in a Linear comment
-- **THEN** no tag line follows the question, not even the fixed line
+- **WHEN** an agent's bot account asks a question in a Discord message,
+  tagging the user whose Discord id is `222`
+- **THEN** the agent adds the line `<@222>` under the question, and the
+  post hook finds its text and hash unchanged
+- **AND** in a Linear comment the line is `@` and the user's Linear
+  display name, or their Linear profile link
+
+### Requirement: An agent picks whom a Linear or Discord question tags
+
+An agent's Linear or Discord question SHALL tag, by `<@id>` or a role's
+`<@&id>` on Discord and by `@` and a display name or a profile link on
+Linear, the person *A question in a post tags one person who can decide,
+if there is one* finds when the agent knows their account there, and
+otherwise a person the question's thread points to, such as whoever
+answered similar questions there or owns what it concerns. When it can
+pick no one, the question SHALL carry no tag line.
+
+#### Scenario: A Discord question tags the decider the agent knows there
+
+- **WHEN** an agent asks a question in a Discord message, the inquisitor
+  script finds `alice`, and the agent knows that her Discord user id is
+  `222`
+- **THEN** the question's tag line is `<@222>`
+- **AND** a question for which the agent can pick no one carries no tag
+  line, not even the fixed line, and reaches whom a bot's untagged message
+  reaches
 
 ### Requirement: A team or role tag line tags its members
 
 A tag line in a bot's message naming a GitHub team, `@org/team`, or, on
 Discord, a role, `<@&id>`, in place of a login SHALL tag the team's or
-role's members. An agent's own Discord question carries no tag line, but
-another bot's or an Igor's message may.
+role's members.
 
 #### Scenario: A team or role tag line tags its members
 

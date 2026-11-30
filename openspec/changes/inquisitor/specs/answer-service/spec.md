@@ -626,7 +626,7 @@ identity and posting checks last passed, else **off**, but one whose
 posting check could not run SHALL be on, shown not checked, until a
 post there is refused for lack of permission. An off channel SHALL NOT
 be read or posted in; each opening of the service SHALL rerun every
-check that failed or did not run.
+check that failed or could not run.
 
 #### Scenario: Refused member search does not fail setup
 
@@ -1156,6 +1156,20 @@ reach each person it mentions.
 - **WHEN** a person's comment mentions `@maya` and then the person
 - **THEN** the person's answer service shows it as a question
 
+#### Scenario: A bot's untagged Discord message reaches a mention pasted in code first
+
+- **WHEN** an agent's bot account posts on Discord ``` `<@111>`, should
+  <@222> cache it? ```, the first mention in a code span and no tag line
+  under the question
+- **THEN** the message reaches the answer service of the user whose
+  Discord id is `111`, and not that of the user whose id is `222`, since
+  a Discord mention counts on every line (*A Discord mention counts on
+  every line*)
+- **AND** with the tag line `<@222>` under the question, it reaches only
+  the answer service of the user whose id is `222`, since a tag line takes
+  the place of the first mention (*A bot's one-question message reaches
+  each person its tag lines mention*)
+
 ### Requirement: Each item of a bot's message reaches the person its tag line mentions
 
 In a bot account's message (*Whom a message reaches is set by its
@@ -1178,6 +1192,10 @@ one SHALL reach whom its message would reach if it mentioned no one.
 - **AND** an untagged third item reaches each subscriber with write
   access to what it concerns, or, in a handback, the assignee of the
   handed-back issue or pull request
+- **AND** on Discord an item with the tag line `<@222>` reaches only the
+  person whose Discord user id is `222`, and in a Linear comment one with
+  the tag line `@maya`, Maya's Linear display name, or her profile link,
+  reaches only Maya
 
 ### Requirement: A bot's one-question message reaches each person its tag lines mention
 
@@ -1302,31 +1320,11 @@ and counting too many needs no fact about how Discord shows a message.
 #### Scenario: A Discord mention counts on every line
 
 - **WHEN** Discord messages read `> <@1>`, `<@&789>` and `<!-- <@2> -->`,
-  and one holds `<@3>` inside a closed backtick fence
-- **THEN** each counts its id as a mention
+  one holds `<@3>` inside a closed backtick fence, and one reads ``Run ```
+  then`` followed by a fence holding `<@4>`
+- **THEN** each mentions its id, however its backtick marks pair
 - **AND** the answer service routes a Discord message only by its ids,
-  since Discord notifies no one of a typed `@maya`, and routes a bot's
-  message by the first id outside code
-
-### Requirement: On Discord the first-mention rule skips mentions in code
-
-In a Discord message, the rule routing a bot's message to the first
-person it mentions (*Whom a message reaches is set by its mentions*)
-SHALL skip each mention in code: from a ``` mark to the next, or in a
-span of single or double backticks, the one whose mark comes first
-winning, since a mention written as code shows an id, not a call to its
-owner. A message whose every mention is in code SHALL reach whom it
-would if it mentioned no one.
-
-#### Scenario: A Discord message routes past a mention in code
-
-- **WHEN** an agent's bot account posts on Discord `<@111>` between two
-  ``` marks on one line, followed by `, then <@222> should we cache it?`
-- **THEN** the message reaches the person whose Discord user id is `222`,
-  and not the one whose id is `111`
-- **AND** so it does when `<@111>` is between two single or two double
-  backticks
-- **AND** the post hook counts both `111` and `222` as mentioned
+  since Discord notifies no one of a typed `@maya`
 
 ### Requirement: A Linear mention is a user mention node outside a blockquote
 

@@ -6,8 +6,8 @@ import random
 import time
 import unittest
 
-from qtext import (UNTAGGED_LINE, FoundQuestion, Mention, Question, find_questions, line_kind,
-                   mentions, question_hash, question_text, reduce_markup, sentences, terms)
+from qtext import (UNTAGGED_LINE, FoundQuestion, Mention, Question, Tag, find_questions, line_kind,
+                   mentions, question_hash, question_text, read_tag, reduce_markup, sentences, terms)
 
 
 class QuestionText(unittest.TestCase):
@@ -65,7 +65,6 @@ class QuestionText(unittest.TestCase):
         self.assertEqual(line_kind(" @o/devs "), "tag")
         self.assertEqual(line_kind("@o/a"), "tag")
         self.assertEqual(line_kind("<@&789>"), "tag")
-        self.assertIsNone(line_kind("<@789>"))
         self.assertIsNone(line_kind("@o/devs @alice"))
         self.assertEqual(question_text(Question("post", "Should we cache?\n@o/devs")),
                          question_text(Question("post", "Should we cache?\n@alice")))
@@ -73,6 +72,26 @@ class QuestionText(unittest.TestCase):
         self.assertEqual(line_kind("Concerns: lore o/lore"), "concerns")
         q = Question("post", "Should retries back off?\nConcerns: o/api and o/web")
         self.assertEqual(question_text(q), "Should retries back off? Concerns: o/api and o/web")
+
+    def test_a_discord_or_linear_tag_line_leaves_the_hash(self) -> None:
+        # @scenario inquisitor: A question in a Discord or Linear message tags with a mention there
+        bare = Question("post", "Should we cache?")
+        for line, tag in (("<@222>", Tag("discord", "222")), ("<@!222>", Tag("discord", "222")),
+                          ("<@&789>", Tag("role", "&789")), ("@alice", Tag("github", "alice")),
+                          ("@o/devs", Tag("github", "o/devs")),
+                          ("https://linear.app/acme/profiles/alice.l", Tag("linear", "alice.l")),
+                          ("http://Linear.app/acme/profiles/alice", Tag("linear", "alice")),
+                          ("@alice.l", Tag("linear", "alice.l")), ("@alice_l", Tag("linear", "alice_l"))):
+            with self.subTest(line=line):
+                self.assertEqual(read_tag(f"  {line} "), tag)
+                self.assertEqual(line_kind(line), "tag")
+                full = Question("post", bare.question + "\n" + line)
+                self.assertEqual(question_hash(question_text(full)), question_hash(question_text(bare)))
+        for line in ("<@222> <@333>", "<@x>", "https://linear.app/acme/profiles/", "see <@222>",
+                     "https://linear.app/acme/issue/ENG-1", "https://example.com/acme/profiles/alice",
+                     UNTAGGED_LINE):
+            with self.subTest(line=line):
+                self.assertIsNone(read_tag(line))
 
     def test_related_line_with_more_is_part_of_the_question(self) -> None:
         # @scenario inquisitor: A `Related:` line holding more than a URL is part of the question

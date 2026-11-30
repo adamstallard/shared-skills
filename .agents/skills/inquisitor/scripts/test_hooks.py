@@ -376,6 +376,20 @@ class Post(Base):
                 self.assertIn("needs an ask verdict", err)
                 self.assertEqual(self.post(body)[0], 0)
 
+    # A Linear tag line tags its user in a post to Linear even where the
+    # mention reading finds no `@` mention on it: it finds none in `@_maya`
+    # or `@maya--k`, and does find one in `@maya.k`.
+    # @scenario inquisitor: A deferred question that tags a person, team or role is blocked
+    def test_deferred_linear_name_tag_line(self) -> None:
+        for line in ("@_maya", "@maya--k", "@maya.k"):
+            with self.subTest(line=line):
+                body = f"Not in this change:\n\n- Should retries back off?\n  {line}\n"
+                for found in find_questions(body, in_code=True):
+                    self.record(question_hash(question_text(found.question)), "deferred")
+                code, err = self.tool("mcp__linear__save_comment", issueId="X-1", body=body)
+                self.assertEqual(code, 2)
+                self.assertIn("needs an ask verdict", err)
+
     # An `@alice` inside the URL of an item's `Related:` line tags alice:
     # the answer service counts that mention too.
     # @scenario inquisitor: A mention on a related-decision line tags
@@ -668,7 +682,8 @@ class Post(Base):
 
     # @scenario inquisitor: A Related or tag line after a line ending no question is scanned
     def test_related_after_no_question(self) -> None:
-        for line in (f"Related: https://x/?t={TOKEN}", f"@alice {TOKEN}"):
+        for line in (f"Related: https://x/?t={TOKEN}", f"@alice {TOKEN}",
+                     f"https://linear.app/acme/profiles/{TOKEN}"):
             with self.subTest(line=line):
                 self.assertEqual(self.post(f"We retry.\n{line}\n")[0], 2)
 

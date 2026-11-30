@@ -178,7 +178,8 @@ class FirstCall(Base):
         # A line starting `Related:` or `@` that holds a credential is refused in three
         # places: after a statement with a question later, after a statement at the post's
         # end, and indented in a list. Such lines without a credential pass.
-        for line in (f"Related: https://x/?token={TOKEN}", f"@{TOKEN}"):
+        for line in (f"Related: https://x/?token={TOKEN}", f"@{TOKEN}",
+                     f"https://linear.app/acme/profiles/{TOKEN}"):
             post = self.file(f"We chose backoff.\n{line}\n\nShould retries cap?\n")
             with self.assertRaises(Refused) as cm:
                 calls.run(calls.VetArgs(post=post, repository="o/api"))

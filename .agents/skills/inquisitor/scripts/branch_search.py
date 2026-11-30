@@ -28,7 +28,7 @@ from common import VERSION, Refused, print_json
 from contracts import BranchHit, BranchSearchResult, FileAnswerResult, MissCheckResult
 from formats import (HandledFile, HashOnlyMiss, LogFile, MissFile, Unreadable, is_login,
                      is_repository, miss_hash, parse)
-from qtext import Question, question_hash, question_text, tag_name, terms
+from qtext import Question, question_hash, question_text, read_tag, terms
 
 # Words too common to say what a question is about: a hit matching only
 # these matches nothing. Filter 1's matching is plain text (inquisitor spec:
@@ -188,11 +188,13 @@ def file_visibility(f: LogFile | MissFile | Unreadable, branch_repo: str,
 
 def _tags(question: str) -> list[str] | None:
     """The logins and teams (`org/team`) a logged question's tag lines
-    name, or None when no line names one. A Discord role's tag is left out:
-    a GitHub login can't be matched to its members, so for a question tagged
-    only with roles, whose answer counts is decided as for an untagged one."""
-    names = [name for name in map(tag_name, question.split("\n")[1:])
-             if name is not None and not name.startswith("&")]
+    name, or None when they name none. Discord and Linear tags are left
+    out, since an answer file's `answered_by` login can't be matched to a
+    role's members or to a Discord or Linear account. A question with only
+    such tags gets None, so the caller decides whose answer counts as for
+    an untagged question."""
+    names = [tag.name for tag in map(read_tag, question.split("\n")[1:])
+             if tag is not None and tag.kind == "github"]
     return names or None
 
 
