@@ -218,22 +218,6 @@ def _mentions(text: str) -> bool:
     return _post_words(text) or _discord_words(text)
 
 
-def runs_only_prose(command: str) -> bool:
-    """Whether the line is one simple command that runs prose.py, so text in
-    its arguments (such as a --goals value that mentions `gh pr create`) is
-    not a post (gh-post spec: *A command that only runs prose's script sends
-    no post*). Redirections are allowed; a substitution, a newline or a
-    second command could run more."""
-    if "`" in command or "$(" in command or "\n" in command:
-        return False
-    read = _commands(command)
-    if read is None or len(read[0]) != 1:
-        return False
-    words = [text for text, _ in read[0][0][0]]
-    program = words[1] if words[0] in PYTHONS and len(words) > 1 else words[0]
-    return program == "prose.py" or program.endswith("/prose.py")
-
-
 def literal(source: str) -> bool:
     """Whether a word, as written, is one the shell does not expand: no `$`,
     backtick or backslash outside single quotes, and no `*`, `?`, `[`, `{`
@@ -978,25 +962,54 @@ def _discord_posts(words: list[Word]) -> bool:
 
 
 def _python_posts(words: list[Word]) -> bool:
-    """Whether a python command, or github-app's script run directly,
-    clearly posts (see _posts). It does when it runs discord-bot's script,
-    the command's first word after python's options and the values of -X
-    and -W, or its module, after -m or joined to it, with post, edit or
-    thread. Otherwise it does when the first word gh in the command starts
-    a gh command that posts, as when github-app's script runs one."""
+    """Whether a command clearly posts (see _posts) whose first word is
+    python, github-app's script or no literal word, as its callers pass
+    it. It posts when python runs discord-bot's script or module with the
+    subcommand post, edit or thread. Otherwise it posts in github-app's
+    form: right after the script or module python runs, of any name, or
+    after the first word when it is not python, come any `--identity`
+    options and then `gh`, or `run` and one optional `--`, starting a
+    command that posts. A first word that is no literal word is tried as
+    both python and the script."""
+    if not PYTHON.fullmatch(_names(words[:1])[0]):
+        return _app_form_posts(words, 0) or (not literal(words[0][1]) and _python_args_post(words))
+    return _python_args_post(words)
+
+
+def _python_args_post(words: list[Word]) -> bool:
+    """Whether words[1:], read as python's arguments, clearly post (see
+    _python_posts): python's options and the values of -X and -W come
+    first, then the script, or the module after -m or joined to it."""
     k = 1
     while k < len(words) and words[k][0].startswith("-") and not words[k][0].startswith("-m"):
         k += 2 if words[k][0] in ("-X", "-W") else 1
     if k < len(words) and words[k][0].startswith("-m"):
         joined = words[k][0] != "-m"
-        if joined or k + 1 < len(words):
-            module = words[k][0][2:] if joined else words[k + 1][0]
-            if module.removesuffix(".__main__").split(".")[-1] == DISCORD_MODULE:
-                return _discord_posts(words[k + (1 if joined else 2):])
-    elif k < len(words) and words[k][0].endswith(DISCORD_SCRIPT):
+        if not joined and k + 1 >= len(words):
+            return False
+        module = words[k][0][2:] if joined else words[k + 1][0]
+        if module.removesuffix(".__main__").split(".")[-1] == DISCORD_MODULE:
+            return _discord_posts(words[k + (1 if joined else 2):])
+        return _app_form_posts(words, k if joined else k + 1)
+    if k < len(words) and words[k][0].endswith(DISCORD_SCRIPT):
         return _discord_posts(words[k + 1:])
-    gh = next((j for j, name in enumerate(_names(words)) if name == "gh"), None)
-    return gh is not None and _starts_post(words[gh:])
+    return _app_form_posts(words, k)
+
+
+def _app_form_posts(words: list[Word], script: int) -> bool:
+    """Whether the words after index script, where a script or module of
+    any name stands, start a command that posts in github-app's form (see
+    _python_posts)."""
+    i = script + 1
+    while i < len(words) and (words[i][0] == "--identity" or words[i][0].startswith("--identity=")):
+        i += 2 if words[i][0] == "--identity" else 1
+    if i >= len(words):
+        return False
+    if words[i][0] == "run":
+        rest = words[i + 1:]
+        rest = rest[1:] if rest[:1] and rest[0][0] == "--" else rest
+        return bool(rest) and _starts_post(rest)
+    return _names(words[i:i + 1])[0] == "gh" and _starts_post(words[i:])
 
 
 def _starts_post(words: list[Word]) -> bool:
@@ -1078,7 +1091,7 @@ def read_command(command: str, cwd: str | None) -> Result:
     whole-line canonical post; unreadable when a command in the line clearly
     posts and is no canonical whole-line post, or when the line cannot be
     split and mentions a post command or a gh api call; otherwise no post."""
-    if not (_names_gh(command) or _discord_words(command)) or runs_only_prose(command):
+    if not (_names_gh(command) or _discord_words(command)):
         return NoPost()
     split = _split(command)
     if split is None:

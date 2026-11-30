@@ -123,9 +123,9 @@ A script's subcommand is the first word after its path or module name
 that is neither an option the script takes nor that option's value, as
 `--identity relay` is. discord-bot's script or module SHALL clearly post
 when its subcommand is a **discord-bot post word**: `post`, `edit` or
-`thread`; linear-app's, when it is `post` or `edit`. Any script
-`python3` runs, github-app's included, SHALL also clearly post when its
-arguments hold a `gh` command that clearly posts.
+`thread`; linear-app's, when it is `post` or `edit`. Any other script,
+run alone or by python, or module SHALL clearly post when `gh` or
+`run [--]` follows it, past any `--identity` options, and starts a post.
 
 #### Scenario: A discord-bot post outside the reader's form is unreadable
 
@@ -138,6 +138,16 @@ arguments hold a `gh` command that clearly posts.
   `python3 /abs/discord_bot.py read --channel post` send no post, since
   the first runs pytest, not discord-bot, and the second's subcommand,
   `read`, is no discord-bot post word
+
+#### Scenario: A script's argument ending in /gh starts no gh command
+
+- **WHEN** a hook asks about `python3 /x/prose.py check --goals-for cmd/gh
+  "$GOALS" -F msg.txt`
+- **THEN** the reader reports that it sends no post, since no `gh`
+  follows the script
+- **AND** it reports `python3 -I /abs/github_app.py --identity b gh pr
+  comment 5 --body x` as unreadable, since it clearly posts and, with
+  `-I` before the script, is no canonical form
 
 #### Scenario: A linear-app post outside the reader's form is unreadable
 
@@ -246,21 +256,6 @@ and otherwise the reader SHALL report that it sends no post.
   mentions a post command and runs none
 - **AND** it reports that `git commit -F msg.txt`, ``echo `date`; gh pr
   view 5`` and `gh pr merge 5 --body "$(cat c)"` send no post
-
-### Requirement: A command that only runs prose's script sends no post
-
-A line that is one simple command, whose command is `prose.py` or a path
-ending in `/prose.py`, run directly or by `python3`, SHALL send no post,
-whatever its arguments.
-
-#### Scenario: A command that only runs prose is no post
-
-- **WHEN** a hook asks about `/abs/prose.py sign --goals 'approve the gh
-  pr create body'`
-- **THEN** the reader reports that the command sends no post
-- **AND** the reader reports no post for `python3 /x/prose.py check
-  --goals-for cmd/gh "$GOALS" -F msg.txt` either, though its arguments
-  hold a word ending in `/gh` and a variable
 
 ### Requirement: The reader reads a post only in a canonical form
 

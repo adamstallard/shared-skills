@@ -155,12 +155,23 @@ class PostVerbs(Reader):
         self.assert_no_post(f"gh api repos/o/r/pulls/5 | {script}",
                             f"python3 /abs/github_app.py gh api repos/o/r/pulls/5 | {script}")
 
-    # @scenario gh-post: A command that only runs prose is no post
-    def test_a_command_that_only_runs_prose(self):
-        self.assert_no_post("/abs/prose.py sign --goals 'approve the gh pr create body'",
-                            "python3 /x/prose.py sign --pass abc < body.md > signed.md",
-                            'python3 /x/prose.py check --goals-for cmd/gh "$GOALS" -F msg.txt')
-        self.assert_unreadable("/abs/prose.py sign --goals g; gh pr create --body x")
+    # @scenario gh-post: A script's argument ending in /gh starts no gh command
+    def test_only_a_gh_after_the_script_starts_a_gh_command(self):
+        self.assert_no_post('python3 /x/prose.py check --goals-for cmd/gh "$GOALS" -F msg.txt',
+                            "python3 -I /x/tool.py --identity b x gh pr comment 5 --body x",
+                            '"$T" check --goals-for cmd/gh "$GOALS" -F msg.txt')
+        self.assert_unreadable("/abs/prose.py sign --goals g; gh pr create --body x",
+                               "python3 -I /abs/github_app.py --identity b gh pr comment 5 --body x",
+                               "python3 -I /abs/github_app.py --identity=b run -- gh pr comment 5 --body x",
+                               "/abs/github_app.py --identity b gh pr comment 5 --body x",
+                               '"$PY" /abs/github_app.py gh pr comment 5 --body x',
+                               "python3 -I /x/tool.py --identity b /opt/bin/gh pr comment 5 --body x",
+                               "python3 -m github_app gh pr comment 5 --body x")
+        # python's -m with no module, or github-app's run with no command after
+        # it and its optional --, runs nothing.
+        self.assert_no_post("python3 /abs/github_app.py run; gh pr view 5",
+                            "python3 /abs/github_app.py run --; gh pr view 5",
+                            "python3 -m; gh pr view 5", '"$PY" -I -m; gh pr view 5')
 
 
 class Canonical(Reader):
@@ -1134,6 +1145,16 @@ class ClearlyPosts(Reader):
                             'python3 "$X" gh pr list --search thread',
                             'gh pr view $(git branch --show-current) --comments',
                             'python3 /p/discord_bot.py read --channel post; echo')
+
+    # A first word that is a variable may hold python; the words after it,
+    # read as python's arguments, then post.
+    # @scenario gh-post: A command run by a variable clearly posts as the command would
+    def test_a_variable_holding_python_posts_as_python_would(self):
+        self.assert_unreadable('"$PY" -I /abs/github_app.py gh pr comment 5 --body x',
+                               '"$PY" -u /abs/github_app.py --identity b gh pr comment 5 --body x',
+                               '"$PY" /abs/discord_bot.py post --message-file m.md',
+                               '"$PY" -I /abs/discord_bot.py post --message-file m.md',
+                               '"$PY" -m discord_bot post --message-file m.md')
 
     def test_a_substitution_is_shown_in_the_block(self):
         found = self.read('gh pr comment $(cat n) --body hi')
