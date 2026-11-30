@@ -62,17 +62,16 @@ a word that:
 
 ### Requirement: A skill's script clearly posts by its subcommand
 
-A script's subcommand is its first word after the script's options and
-their values, such as `--identity relay`. discord-bot's script or module
-SHALL clearly post (*A command clearly posts only in a closed list of
-forms*) when its subcommand is a **discord-bot post word**: `post`,
-`edit` or `thread`. linear-app's script or module SHALL clearly post
-when its subcommand is `post` or `edit`. github-app's script, or any
-script `python3` runs, whatever it is, SHALL clearly post when its
-arguments hold a `gh` command that clearly posts. A command holding an
-api word (*An api word is an api after a word that may name
-github-app*) SHALL clearly post when its call, read as `gh api`, clearly
-posts.
+A script's subcommand is the first word after its path or module name
+that is neither an option the script takes nor that option's value, as
+`--identity relay` is. discord-bot's script or module SHALL clearly post
+when its subcommand is a **discord-bot post word**: `post`, `edit` or
+`thread`; linear-app's, when it is `post` or `edit`. Any other script,
+run alone or by python, or module SHALL clearly post when `gh` or
+`run [--]` follows it, past any `--identity` options, and starts a post.
+A command holding an api word (*An api word is an api after a word that
+may name github-app*) SHALL clearly post when the call that word starts,
+read as `gh api`, clearly posts.
 
 #### Scenario: A discord-bot post outside the reader's form is unreadable
 
@@ -86,12 +85,22 @@ posts.
   the first runs pytest, not discord-bot, and the second's subcommand,
   `read`, is no discord-bot post word
 
+#### Scenario: A script's argument ending in /gh starts no gh command
+
+- **WHEN** a hook asks about `python3 /x/prose.py check --goals-for cmd/gh
+  "$GOALS" -F msg.txt`
+- **THEN** the reader reports that it sends no post, since no `gh`
+  follows the script
+- **AND** it reports `python3 -I /abs/github_app.py --identity b gh pr
+  comment 5 --body x` as unreadable, since it clearly posts and, with
+  `-I` before the script, is no canonical form
+
 #### Scenario: A linear-app post outside the reader's form is unreadable
 
 - **WHEN** a hook asks about `/abs/linear_app.py post --issue ENG-5
-  --body-file c.md`, run without `python3`, a form that the requirement
-  *The reader reads linear-app's post and edit only from a body file*
-  does not read
+  --body-file c.md`, run without `python3`, which the reader needs to
+  find linear-app's script (*The reader reads linear-app's post and edit
+  only from a body file*)
 - **THEN** the reader reports the command as unreadable, so the post
   hooks block it
 
