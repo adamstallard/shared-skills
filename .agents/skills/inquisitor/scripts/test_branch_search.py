@@ -341,20 +341,29 @@ class Named(Base):
         out = run_command(branch_search.run_file_answer,
                           branch_search.FileAnswerArgs("o/api", "2026-10-01", "000001"), [q, a2, a1])
         self.assertEqual(out, {"version": 1, "answer": "Bob says no."})
-        # The answer doesn't count from someone GitHub doesn't show in the team,
-        # nor under a role tag.
+        # The answer doesn't count from someone GitHub doesn't show in the team.
         self.fake.teams = {}
-        for tag in ("@o/devs", "<@&789>"):
-            q = bf(question_file(1, text=f"Should retries back off?\n{tag}"))
-            out = run_command(branch_search.run_file_answer,
-                              branch_search.FileAnswerArgs("o/api", "2026-10-01", "000001"), [q, a2])
-            self.assertEqual(out, {"version": 1, "answer": None})
+        q = bf(question_file(1, text="Should retries back off?\n@o/devs"))
+        out = run_command(branch_search.run_file_answer,
+                          branch_search.FileAnswerArgs("o/api", "2026-10-01", "000001"), [q, a2])
+        self.assertEqual(out, {"version": 1, "answer": None})
+        # The file answer ignores a role tag: write access decides, as untagged.
+        self.fake.writers = {"o/api": {"bob"}}
+        q = bf(question_file(1, text="Should retries back off?\n<@&789>"))
+        out = run_command(branch_search.run_file_answer,
+                          branch_search.FileAnswerArgs("o/api", "2026-10-01", "000001"), [q, a1, a2])
+        self.assertEqual(out, {"version": 1, "answer": "Bob says no."})
 
     def test_file_answer_takes_the_tagged_person(self) -> None:
         # @scenario inquisitor: The file answer prints the named file's answer and nothing else
         q = bf(question_file(1, text="Should retries back off?\n@alice"))
         a1 = bf(answer_file(2, text="Alice says yes.", answers=(name(1),)))
         a2 = bf(answer_file(3, by="bob", text="Bob says no.", answers=(name(1),)))
+        out = run_command(branch_search.run_file_answer,
+                          branch_search.FileAnswerArgs("o/api", "2026-10-01", "000001"), [q, a1, a2])
+        self.assertEqual(out, {"version": 1, "answer": "Alice says yes."})
+        # The question's own first line is never a tag line, even a lone @login.
+        q = bf(question_file(1, text="@bob\nShould retries back off?\n@alice"))
         out = run_command(branch_search.run_file_answer,
                           branch_search.FileAnswerArgs("o/api", "2026-10-01", "000001"), [q, a1, a2])
         self.assertEqual(out, {"version": 1, "answer": "Alice says yes."})

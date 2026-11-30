@@ -137,27 +137,33 @@ def mentions(text: str, surface: Surface) -> list[str]:
     return out
 
 
-def _unfenced(text: str) -> str:
-    """text without what its code fences hold: each run between a ``` mark
-    and the next one, on one line or across lines. The pieces left are
-    joined by line breaks, so text on either side of a fence never runs
-    together into a mention. A last mark with no partner hides nothing."""
-    parts = text.split("```")
-    last = len(parts) - 1
-    return "\n".join(p for i, p in enumerate(parts) if i % 2 == 0 or i == last)
+# Code in a Discord message: a fence from a ``` mark to the next, or an
+# inline span opened by one or two backticks and closed by a run of the same
+# length. Either may cross lines. The pass runs from the left, and a span
+# that opens first takes in any ``` inside it, so that ``` opens no fence. A
+# backslash-escaped backtick opens nothing.
+_CODE = re.compile(r"(?<!\\)```.*?```|(?<![\\`])(`{1,2})(?!`)(.+?)(?<!`)\1(?!`)", re.S)
+
+
+def _outside_code(text: str) -> str:
+    """text without its code. Each piece removed becomes a line break, so
+    text on either side of it never runs together into a mention. A mark
+    with no partner hides nothing."""
+    return _CODE.sub("\n", text)
 
 
 def first_mention(msg: Msg) -> str | None:
-    """The mention the first-mention rule routes msg by. On Discord it
-    reads the mentions again from the text outside code fences, and keeps
-    only names msg's mention list holds, so it never routes by a name that
-    list leaves out, such as in a relay post the store rebuilt with none.
-    It is None when every mention is fenced (answer-service spec: *On
-    Discord the first-mention rule skips mentions in code fences*)."""
+    """The mention the first-mention rule routes msg by. msg's mention
+    list was read from its whole text, code included. On Discord this reads
+    the text outside code again and keeps only names that list holds, so it
+    never routes by a name the list leaves out, as in a relay post rebuilt
+    from the service's records, whose list is empty. It is None when every
+    mention is in code (answer-service spec: *On Discord
+    the first-mention rule skips mentions in code*)."""
     if msg["surface"] != "discord":
         return msg["mentions"][0] if msg["mentions"] else None
     known = {m.lower() for m in msg["mentions"]}
-    return next((m for m in mentions(_unfenced(msg["text"]), "discord") if m.lower() in known), None)
+    return next((m for m in mentions(_outside_code(msg["text"]), "discord") if m.lower() in known), None)
 
 
 # -- relay posts ------------------------------------------------------------------------
@@ -337,14 +343,16 @@ def reaches(msg: Msg, me: Me, asked_q: Asked | None, replies_to_my_relay: bool, 
       `User says: ` or `User asks: ` reaches the person when any of its
       mentions names them, and otherwise someone else ("other").
     - A bot's question with tag lines reaches whom they name; a tag
-      `@login` names the person by their GitHub login on every surface.
-    - Failing that, a message whose open-questions items are not each a
-      question of their own (splits) reaches whom its first mention
-      names, skipping mentions in a Discord code fence.
+      `@login` names the person by their GitHub login on every surface,
+      and a Discord role's tag counts only on Discord, so a question whose
+      only tags are roles elsewhere falls to the next rule.
+    - Failing that, a question not asked as an item of its own (asked_q's
+      split unset) reaches whom its message's first mention names,
+      skipping mentions in Discord code.
     - Failing that, it reaches the person when it replies to their relay
       post; the issue's or pull request's assignee when the caller marks
-      the message as a handback, the comment an Igor agent hands the item
-      back in; and otherwise "writers": each subscriber with write access
+      the message as a handback (the comment in which an Igor agent hands
+      the item back); and otherwise "writers": each subscriber with write access
       to the repository its question concerns, whom the caller works out
       once it has placed the question in a repository."""
     surface = msg["surface"]
