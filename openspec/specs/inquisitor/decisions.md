@@ -14,11 +14,11 @@
   Holds while: igor has published no release.
   Paths: openspec/specs/inquisitor/spec.md, openspec/specs/answer-service/spec.md
 
-- **Constraint: An Igor passes its worker the whole answer to the worker's question on a more private repository, kept out of the more visible item only by the instruction not to quote it there.**
-  Because: the person confirming the answer through the answer service is told that the answer also reaches a run on a more visible item, so they choose what that run gets, and a worker following the instruction never quotes it, leaving only a worker steered by text in the item to do so.
-  Evidence: no hook could hold back such a quote, since the worker's handback reaches the item through its Igor's own code, and a `PreToolUse` hook sees only the input of a tool call, https://docs.anthropic.com/en/docs/claude-code/hooks
+- **Constraint: When an Igor's worker asks about a repository more private than the worker's item, the Igor passes the worker the whole answer, kept out of the item only by the instruction not to quote it there.**
+  Because: a person confirming the answer through the answer service is warned that it also reaches a run on that item, so they choose what the run gets, and a worker that follows the instruction never quotes it, leaving only a worker turned by text someone planted in the item.
+  Evidence: the Igor pushes such a question file to the private repository's questions branch with no `asked_in`, the link to a post the question was asked in, and passes its answer to the worker as not to be quoted in the item, [the inquisitor spec](spec.md) (*A worker's question about a more private repository is asked on that repository's questions branch*, *A later run gets only the answer to its Igor's question on a more private repository*); the answer service's preview adds the warning for a file with no `asked_in` whose `asked_from`, the repository it was asked from, is more visible than the repository whose questions branch holds it, [the answer-service spec](../answer-service/spec.md) (*The preview says when an answer also reaches a more visible item's run*), in `_reaches_run`, [relay.py](../../../.agents/skills/inquisitor/scripts/service/relay.py)
   Holds while: a worker gets its private question's answer as text in its run's input.
-  Paths: openspec/specs/inquisitor/spec.md, openspec/specs/answer-service/spec.md
+  Paths: openspec/specs/inquisitor/spec.md, openspec/specs/answer-service/spec.md, .agents/skills/inquisitor/scripts/service/relay.py
 
 ## Rationale
 
