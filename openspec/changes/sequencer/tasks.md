@@ -4,18 +4,13 @@ the implementation, built on this branch once the spec is approved. Every test t
 
 ## 0. Measure before building
 
-Each task answers one of design.md's open questions. Write each result into the requirement or term it bears on, with its evidence in
-`openspec/specs/sequencer/decisions.md` where a rule rests on it, and
-remove the question from design.md.
+Each result goes into the requirement or term it bears on, with its
+evidence in `openspec/specs/sequencer/decisions.md` where a rule rests on
+it.
 
-- [ ] 0.1 Whether a pull request can carry GitHub's "blocked by"
-      relation
-- [x] 0.2 The largest input a `workflow_dispatch` run accepts, against the
+- [x] 0.1 The largest input a `workflow_dispatch` run accepts, against the
       size of an edges file for a large repository
-- [ ] 0.3 Whether a pull request's timeline tells apart the two ways a
-      review request ends: GitHub clearing it when the reviewer reviews,
-      and a person removing it
-- [x] 0.4 How GitHub answers a "blocked by" read it refuses (a 404, as
+- [x] 0.2 How GitHub answers a "blocked by" read it refuses (a 404, as
       for a missing item), and whether it refuses or leaves out a blocker
       the token cannot see (it leaves it out, and only the issue's
       `totalBlockedBy` counts it)
@@ -25,7 +20,7 @@ remove the question from design.md.
 - [ ] 1.1 `.agents/skills/sequencer/scripts/sequencer.py`, checked by
       `pyright --strict`: read the open issues and pull requests through
       `gh`, with creation times, closing references, `Part of` lines,
-      blocked-by relations, requested reviewers, the review-request events
+      issues' blocked-by relations, requested reviewers, the review-request events
       in each pull request's timeline, drafts and changed files
 - [ ] 1.2 Find each open change on the default branch and on each open pull
       request's head, and the pull request it belongs to
@@ -43,8 +38,8 @@ remove the question from design.md.
 - [ ] 2.2 `Depends on` lines, outside code fences, with `#<number>` and
       `<owner>/<repo>#<number>` references whose owner and repository
       names hold only the characters *A Depends on line names items by
-      number, with or without their repository* allows; blocked-by
-      relations, read as task 0.1 finds; `Builds on:` lines in a
+      number, with or without their repository* allows; issues'
+      blocked-by relations; `Builds on:` lines in a
       change's `proposal.md`; and a base branch that is another open
       pull request's head branch
 - [ ] 2.3 Merge waits between pull requests that change a file in common,

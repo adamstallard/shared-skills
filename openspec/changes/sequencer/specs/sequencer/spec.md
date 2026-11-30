@@ -48,8 +48,9 @@ These terms hold throughout this spec:
 - **A change's requirement** is a requirement that the change's delta adds,
   or renames onto a new name, and that no spec on its repository's default
   branch holds.
-- **An explicit link** is a GitHub "blocked by" relation, a `Depends on`
-  line in a body, or a `Builds on:` line in a change's `proposal.md`, as *Explicit links order the items they connect*
+- **An explicit link** is a `Depends on` line in a body, a `Builds on:`
+  line in a change's `proposal.md`, or a GitHub "blocked by" relation,
+  which GitHub records only between two issues, as *Explicit links order the items they connect*
   and *A Depends on line names items by number, with or without their
   repository* define.
 - **A pull request is tied to an issue** when GitHub's closing
@@ -451,8 +452,9 @@ come after that change.
 
 ### Requirement: Explicit links order the items they connect
 
-An item SHALL come after each item that a GitHub "blocked by" relation or a
-`Depends on` line in its body says it waits on, the pull request a change
+An item SHALL come after each item that a `Depends on` line in its body
+says it waits on, an issue after each issue that a GitHub "blocked by"
+relation says it waits on, the pull request a change
 belongs to after the pull request each `Builds on:` line in the change's
 `proposal.md` names,
 and a pull request after the open pull request whose head branch is its
@@ -486,7 +488,7 @@ listed as not counted.
 - **THEN** #64 gains no edge from it, and #64's line says
   `not counted: builds on #43, an issue`
 
-#### Scenario: A blocked-by relation orders two items
+#### Scenario: A blocked-by relation orders two issues
 
 - **WHEN** GitHub records #14 as blocked by #11
 - **THEN** #14 comes after #11, with the reason `after #11: blocked by it`
@@ -1751,10 +1753,11 @@ teams. A push that changes its head SHALL make it await them again.
 
 A non-draft pull request's reviewers SHALL be every login in the
 `reviewers` list of `.github/sequencer.json` on the default branch, other
-than its author's. With no such list, they SHALL be each reviewer whose
-request on it is open or has ended, whether by a review or by a
-person removing it, and it SHALL await each until *A pull request awaits a reviewer until they review its
-current head* ends the wait. A team SHALL count as one reviewer.
+than its author's. With no such list, they SHALL be each reviewer
+requested on it, other than one whose latest request a person removed,
+which its timeline records as a `review_request_removed` event. It SHALL
+await each, as *A pull request awaits a reviewer until they review its
+current head* says. A team SHALL count as one reviewer.
 
 #### Scenario: A team is one reviewer
 
@@ -1769,6 +1772,12 @@ current head* ends the wait. A team SHALL count as one reviewer.
   and `li` authored #97
 - **THEN** #97 awaits `maya`'s review, and every other non-draft open pull
   request awaits both
+
+#### Scenario: A reviewer a person removed is not awaited
+
+- **WHEN** `.github/sequencer.json` does not exist, #98 requested `li`
+  and `maya`, and a person removed `li`'s request
+- **THEN** #98 awaits `maya` and not `li`
 
 #### Scenario: A requested reviewer who has reviewed stays a reviewer
 
