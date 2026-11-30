@@ -26,9 +26,14 @@ it.
       request's head, and the pull request it belongs to
 - [ ] 1.3 Read each change's deltas through OpenSpec's CLI, 1.16.1 or later,
       and report a missing or older CLI as *The script reads OpenSpec
-      changes only through the OpenSpec CLI* says
-- [ ] 1.4 List a change the CLI refuses as not checked, with the CLI's
-      reason
+      changes only through the OpenSpec CLI* says. The script runs the
+      CLI with the default branch's OpenSpec settings, as *The CLI reads
+      the default branch's OpenSpec settings* says
+- [ ] 1.4 List as not checked a change the CLI refuses, with the CLI's
+      reason. List as not checked, too, a change whose directory holds a
+      symlink or anything else but regular files and directories, and read
+      none of that change's files, as *A change holding anything but files
+      and directories is not checked* says
 - [ ] 1.5 Select the issues the order holds, as *The order holds every
       open pull request and the issues linked to the work* says
 
@@ -110,9 +115,12 @@ it.
 - [ ] 3.8 Write outside text inert, as *Text from a pull request or the
       model is written inert* says
 - [ ] 3.9 Fall back where the token cannot read permissions or "blocked by" relations, and say so; where the repository has the
-      workflow, also apply in a session, or in an Igor's run,
-      each fallback the order's issue names, as *Sessions and Igors apply the
-      fallbacks for reads the order's issue says were not made* says
+      workflow, whose runs name in the order's issue each fallback they
+      applied, have the script apply each named fallback in a session or
+      an Igor's run too, as *Sessions and Igors apply the fallbacks for
+      reads the order's issue says were not made* says. After a refused
+      read that no requirement gives a fallback, publish nothing, as *A
+      refused read with no fallback publishes nothing* says
 
 ## 4. Cycle overrides
 
@@ -131,7 +139,9 @@ it.
       requests as data, the sequencer script fetched from the shared-skills commit `setup-ci`
       writes into the template, and OpenSpec's CLI installed with
       `npm ci` from a lockfile the skill holds beside the script, which
-      pins a CLI version of 1.16.1 or later
+      pins a CLI version of 1.16.1 or later. The workflow also takes an
+      edges file as a `workflow_dispatch` input, as *The workflow
+      publishes an edges file a dispatched run carries* says
 - [ ] 5.2 The three model-step choices: none; `ANTHROPIC_API_KEY` through
       `publish --model api`, one API call with no tools, made in every
       run that can publish an order while a pair is unchecked, whose
@@ -140,8 +150,10 @@ it.
       covered wait, as *With an API key, a pair whose call failed waits
       for a revision or the next day* says
 - [ ] 5.3 `setup-ci [--model-step none|api-key|igor] [--trust-app <slug>]...
-      [--force]`, where `igor` is task 5.2's third choice. It refuses an
-      existing file without `--force`. It pins the order's issue in the workflow's
+      [--force]`, where `igor` is task 5.2's third choice. It first
+      checks that whoever runs it is a writer, as *setup-ci runs only as
+      a writer* says. It refuses an existing workflow file without
+      `--force`. It pins the order's issue in the workflow's
       `SEQUENCER_ORDER_ISSUE`: the one
       the default branch's workflow pins, while that issue is open and
       labelled `sequencer`; else the only open labelled issue, when a
