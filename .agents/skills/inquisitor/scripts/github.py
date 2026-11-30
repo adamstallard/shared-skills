@@ -93,6 +93,19 @@ def gh_login() -> str | None:
     return login if isinstance(login, str) and is_login(login) else None
 
 
+def user_teams() -> set[str] | None:
+    """The teams of the person's own gh login, each `org/team` in lower
+    case, or None when gh cannot list them, as without the `read:org`
+    scope. GH_TOKEN and GITHUB_TOKEN are left out, as in gh_login, so an
+    App's token in the environment cannot answer with the App's teams."""
+    env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
+    code, out, _ = run_gh(["api", "--paginate", "user/teams",
+                           "--jq", '.[] | .organization.login + "/" + .slug'], env)
+    if code != 0:
+        return None
+    return {line.strip().lower() for line in out.splitlines() if line.strip()}
+
+
 def session_login(configured: str | None) -> str | None:
     """The configured login when gh is logged in as it, else None
     (inquisitor spec: *A configured login counts only when gh is logged in

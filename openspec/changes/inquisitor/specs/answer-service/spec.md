@@ -1193,6 +1193,27 @@ first person it mentions, so no tagged person's question is lost.
 - **THEN** both the person's answer service and Maya's show it, as one
   question, if she subscribes to that repository
 
+### Requirement: A team or role mention reaches its members
+
+A mention of a GitHub team or a Discord role SHALL count as a mention of
+the person, for *Whom a message reaches is set by its mentions*, when
+the person's own service reads them as its member: in the teams of their
+`gh` login, or in the roles their Discord relay reads for them in the
+message's server. So SHALL one whose membership the service cannot
+read, since a missed mention leaves a question unanswered.
+
+#### Scenario: A team or role mention reaches its members and any person whose membership cannot be read
+
+- **WHEN** an agent's bot account asks a question mentioning `@o/devs`
+  first, the person's `gh` login is in `o/devs`, Bob's is not, and
+  Maya's service cannot read her teams, all three subscribing to that
+  repository
+- **THEN** the person's answer service and Maya's show it, and Bob's
+  does not
+- **AND** in a Discord message, `<@&789>` reaches the person when the
+  relay reads role `789` on them, and also when it cannot read their
+  roles
+
 ### Requirement: A bot's message to a relay reaches the relay's person
 
 In a bot account's message, a mention of a person's relay identity, the

@@ -175,6 +175,18 @@ python3 $D delete --channel agents --message-id <id>
 message's header and replaces the rest; to fix a wrong header, delete and post
 again.
 
+## A member's roles
+
+```bash
+python3 $D roles --channel agents --user <userId>
+python3 $D roles --thread <threadId> --user <userId>
+```
+
+Prints `user`, `member` and `roles`: whether the user is in the server of the
+channel or thread, and the role ids they hold there. Use it to tell whether a
+`<@&roleId>` mention reaches that user. A user outside the server gets
+`member` false and no roles.
+
 ## How to behave on Discord
 
 - **Answer on Discord.** If a message you read needs a reply, reply in that

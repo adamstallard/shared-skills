@@ -9,7 +9,7 @@ Standard library only.
 
 import datetime
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Literal, NotRequired, TypedDict
 
@@ -87,6 +87,10 @@ class Me:
     linear: str | None = None
     discord: str | None = None
     relays: dict[str, str] = field(default_factory=lambda: {})
+    # The teams (`org/team`) or Discord roles (`&id`) the person is in, read
+    # for a surface and, on Discord, a channel; None when they cannot be read.
+    groups: Callable[[Surface, str | None], set[str] | None] = lambda surface, place: set()
+    _groups: dict[tuple[Surface, str | None], set[str] | None] = field(default_factory=lambda: {})
 
     def person(self, surface: Surface) -> str | None:
         return {"github": self.login, "linear": self.linear, "discord": self.discord}[surface]
@@ -97,17 +101,35 @@ class Me:
     def same(self, a: str | None, b: str | None) -> bool:
         return a is not None and b is not None and a.lower() == b.lower()
 
+    def named(self, name: str, surface: Surface, place: str | None = None, login: str | None = None) -> bool:
+        """Whether a mention of name reaches the person. It does when name
+        is the person's account on surface, or login when given, or their
+        relay there. It also does when name is a GitHub team (`org/team`)
+        or a Discord role (`&id`) and the person's groups hold it or cannot
+        be read; the groups are read once per surface, and on Discord once
+        per channel (answer-service spec: *A team or role mention reaches
+        its members*)."""
+        if self.same(name, login or self.person(surface)) or self.same(name, self.relay(surface)):
+            return True
+        if not ("/" in name if surface == "github" else surface == "discord" and name.startswith("&")):
+            return False
+        key = (surface, place if surface == "discord" else None)
+        if key not in self._groups:
+            self._groups[key] = self.groups(*key)
+        held = self._groups[key]
+        return held is None or name.lower() in held
+
 
 # -- mentions -------------------------------------------------------------------------
 
 def mentions(text: str, surface: Surface) -> list[str]:
     """Whom a GitHub or Discord message mentions, in order, each once, as
-    qtext.mentions reads them: logins and teams on GitHub, user ids on
-    Discord. On Discord a typed `@name` is not a mention, so only ids
-    count."""
+    qtext.mentions reads them: logins and teams on GitHub, user ids and
+    `&` role ids on Discord. On Discord a typed `@name` is not a mention,
+    so only ids count."""
     out: list[str] = []
     for m in qtext.mentions(text, discord=surface == "discord"):
-        if surface == "discord" and not m.name.isdigit():
+        if surface == "discord" and not m.name.removeprefix("&").isdigit():
             continue
         if m.name.lower() not in (o.lower() for o in out):
             out.append(m.name)
@@ -294,16 +316,14 @@ def reaches(msg: Msg, me: Me, asked_q: Asked | None, replies_to_my_relay: bool, 
     concerns. Who those subscribers are is worked out later, once the
     question is placed; this returns only "writers"."""
     surface = msg["surface"]
-    person = me.person(surface)
-    relay = me.relay(surface)
+    place = msg.get("place")
     relayed = msg["bot"] and msg["text"].startswith(("User says: ", "User asks: "))
     if not msg["bot"] or msg["crosspost"] or relayed:
-        return "me" if any(me.same(m, person) or me.same(m, relay) for m in msg["mentions"]) else "other"
+        return "me" if any(me.named(m, surface, place) for m in msg["mentions"]) else "other"
     if asked_q is not None and asked_q.tags:
-        return "me" if any(me.same(t, me.login) or me.same(t, relay) for t in asked_q.tags) else "other"
+        return "me" if any(me.named(t, surface, place, me.login) for t in asked_q.tags) else "other"
     if msg["mentions"] and not (asked_q is not None and asked_q.split):
-        first = msg["mentions"][0]
-        return "me" if me.same(first, person) or me.same(first, relay) else "other"
+        return "me" if me.named(msg["mentions"][0], surface, place) else "other"
     if replies_to_my_relay:
         return "me"
     if handback:

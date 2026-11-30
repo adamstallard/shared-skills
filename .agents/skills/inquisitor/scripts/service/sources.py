@@ -51,8 +51,24 @@ def me(cfg: config.Config, store: state.Store) -> threads.Me:
     """The person and their relays' accounts, as setup's checks read them."""
     accounts = store.get("relay_accounts", {})
     discord = cfg.answer_service.get("discord", {}).get("user")
+    relay = cfg.answer_service.get("discord", {}).get("relay", "default")
+
+    def groups(surface: Surface, place: str | None) -> set[str] | None:
+        """The person's GitHub teams; or, on Discord, their roles in the
+        server of the channel whose id is place, read by the Discord relay.
+        None when they cannot be read."""
+        if surface == "github":
+            return github.user_teams()
+        if surface != "discord" or not (place and discord and relay):
+            return None
+        result, _ = host.skill_json("discord-bot", "discord_bot.py",
+                                    ["--identity", relay, "roles", "--channel", place, "--user", discord])
+        roles = result.get("roles") if result else None
+        return {"&" + str(r) for r in cast(list[Any], roles)} if isinstance(roles, list) else None
+
     return threads.Me(login=github.session_login(cfg.login), linear=accounts.get("linear-person"),
-                      discord=discord, relays={k: v for k, v in accounts.items() if k in ("github", "linear", "discord")})
+                      discord=discord, relays={k: v for k, v in accounts.items() if k in ("github", "linear", "discord")},
+                      groups=groups)
 
 
 # -- merging a thread's questions into the store ---------------------------------------------

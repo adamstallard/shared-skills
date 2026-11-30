@@ -14,6 +14,33 @@ from test_state import CONFIG, ME, World, msg
 GH_ONLY = {**CONFIG, "answer_service": {"github": CONFIG["answer_service"]["github"]}}
 
 
+class Groups(unittest.TestCase):
+    def test_the_relay_reads_the_persons_roles_in_the_channels_server(self) -> None:
+        # @scenario answer-service: A team or role mention reaches its members and any person whose membership cannot be read
+        from unittest import mock
+        World(self)
+        calls: list[list[str]] = []
+        answers: list[Any] = [{"ok": True, "roles": ["789"]}, None]
+
+        def skill_json(name: str, script: str, args: list[str], stdin: str | None = None) -> tuple[Any, str]:
+            calls.append([name, *args])
+            return answers.pop(0), "no"
+        me = sources.me(config.load(), state.load())
+        with mock.patch("service.host.skill_json", skill_json):
+            self.assertEqual(me.groups("discord", "111"), {"&789"})
+            self.assertIsNone(me.groups("discord", "111"))
+            self.assertIsNone(me.groups("discord", None))
+        self.assertEqual(calls[0], ["discord-bot", "--identity", "dbot", "roles", "--channel", "111", "--user", "900"])
+        self.assertEqual(len(calls), 2)
+
+    def test_github_groups_are_the_persons_teams(self) -> None:
+        from unittest import mock
+        World(self)
+        me = sources.me(config.load(), state.load())
+        with mock.patch("github.user_teams", lambda: {"o/core"}):
+            self.assertEqual(me.groups("github", None), {"o/core"})
+
+
 def poll() -> dict[str, Any]:
     return cast(dict[str, Any], sources.poll({"command": "poll", "session_id": "s1"}))
 

@@ -47,6 +47,15 @@ class Logins(unittest.TestCase):
         with mock.patch.object(github, "run_gh", fake({})):
             self.assertIsNone(github.session_login("alice"))
 
+    def test_user_teams_are_read_with_the_persons_own_login(self) -> None:
+        # @scenario answer-service: A team or role mention reaches its members and any person whose membership cannot be read
+        gh = fake({"api --paginate user/teams": (0, "O/Devs\no/core\n", "")})
+        with mock.patch.dict("os.environ", {"GH_TOKEN": "x"}), mock.patch.object(github, "run_gh", gh):
+            self.assertEqual(github.user_teams(), {"o/devs", "o/core"})
+        self.assertNotIn("GH_TOKEN", gh.envs[0] or {})
+        with mock.patch.object(github, "run_gh", fake({})):
+            self.assertIsNone(github.user_teams())
+
     def test_app_token_in_environment_is_ignored(self) -> None:
         # @scenario inquisitor: An agent posting as a GitHub App keeps the configured login
         gh = fake({"api user": {"login": "alice"}})

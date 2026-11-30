@@ -782,6 +782,24 @@ def invite_url(application_id):
     return f"{AUTHORIZE}?{urllib.parse.urlencode(query)}"
 
 
+def cmd_roles(api, config, args):
+    """The role ids a server member holds, in the server of the channel or thread."""
+    if not is_id(args.user):
+        raise Failure("--user must be a user id")
+    _, guild_id = target(api, config, args)
+    if not guild_id:
+        raise Failure("the channel is in no server")
+    try:
+        member = api.request("GET", f"/guilds/{guild_id}/members/{args.user}")
+    except Failure as e:
+        # Discord answers 404 for a user outside this server or for no user
+        # at all; either way the user holds none of its roles.
+        if e.status == 404:
+            return {"user": args.user, "roles": [], "member": False}
+        raise
+    return {"user": args.user, "roles": [str(r) for r in member.get("roles", [])], "member": True}
+
+
 def cmd_invite_url(api, config, args):
     """The link that adds the bot to a server, and a warning for each setting that would stop it working.
 
@@ -1092,6 +1110,10 @@ def parser():
     c.add_argument("--message-id", required=True)
     c.add_argument("--name", required=True, help=f"thread title, cut to {MAX_THREAD_NAME} characters")
 
+    c = sub.add_parser("roles", help="list the role ids a member holds in the channel's server")
+    where(c)
+    c.add_argument("--user", required=True, help="the member's user id")
+
     c = sub.add_parser("check", help="show who the bot is and what it may do")
     where(c, threads=False)
 
@@ -1109,6 +1131,7 @@ COMMANDS = {
     "delete": cmd_delete,
     "thread": cmd_thread,
     "check": cmd_check,
+    "roles": cmd_roles,
     "invite-url": cmd_invite_url,
 }
 
