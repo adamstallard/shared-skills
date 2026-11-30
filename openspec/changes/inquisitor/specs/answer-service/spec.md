@@ -1207,13 +1207,12 @@ relay post usually mentions no one.
 ### Requirement: A mention is read one way by the post hook and the answer service
 
 The post hook and the answer service SHALL read **mentions** one way,
-save on Linear, below. In a message's text, a mention is each `@login`
-or `@org/team` on no `>` line and in nothing the hiding reading of
-*Questions in a post are found by two readings* hides. A mention in a
-code span, link or inline HTML comment counts, since the hook would
-rather block a post wrongly than miss a tag. On Discord, `>` lines
-count, only backtick fences hide, and each `<@id>`, `<@!id>` or `<@&id>`
-counts.
+save that on Linear the hook alone counts a mention in a code span or on
+a line right after a `>` line. In a message's text, a mention is each
+`@` mention, such as `@login` or `@org/team`, on no `>` line and in
+nothing the hiding reading of *Questions in a post are found by two
+readings* hides, even in a code span, link or inline HTML comment.
+Discord differs, below.
 
 #### Scenario: A GitHub mention counts outside quote lines and hidden text
 
@@ -1223,6 +1222,28 @@ counts.
   filling its own lines
 - **THEN** the first mentions `alice`, `bob`, `carol`, `dave` and the team
   `o/devs`, and the second mentions no one
+
+#### Scenario: On Linear a mention right after a quote line counts for the post hook alone
+
+- **WHEN** an agent posts to Linear `> quoted line` and, on the next
+  line, `@maya next line`
+- **THEN** the post hook counts `maya` as mentioned
+- **AND** the answer service does not, since the comment's `bodyData`
+  holds that mention inside the blockquote node
+
+#### Scenario: On Linear a mention in a code span counts for the post hook alone
+
+- **WHEN** an agent posts to Linear `` `@maya` ``
+- **THEN** the post hook counts `maya` as mentioned
+- **AND** the answer service does not, since the comment's `bodyData`
+  holds the name as text marked as code, with no mention node
+
+### Requirement: A Discord mention counts on a quote line
+
+In a Discord message, the post hook and the answer service SHALL count a
+mention on a `>` line, let only backtick fences hide one, and count each
+`<@id>`, `<@!id>` or `<@&id>`, since Discord pings a quote line's mention
+and shows HTML comments, indented text and `~~~` blocks as plain text.
 
 #### Scenario: A Discord mention counts on a quote line and in a broken fence
 
@@ -1237,23 +1258,15 @@ counts.
 - **AND** the answer service routes a Discord message only by its ids,
   since Discord notifies no one of a typed `@maya`
 
-#### Scenario: On Linear a mention right after a quote line counts for the post hook alone
-
-- **WHEN** an agent posts to Linear `> quoted line` and, on the next
-  line, `@maya next line`
-- **THEN** the post hook counts `maya` as mentioned
-- **AND** the answer service does not, since the comment's `bodyData`
-  holds that mention inside the blockquote node
-
 ### Requirement: A Linear mention is a user mention node outside a blockquote
 
 In place of the text rule, the answer service SHALL count as a Linear
 comment's mentions, in node order, the `attrs.id` of each node in its
 `bodyData` whose type holds both `mention` and `user`, such as
 `suggestion_userMentions`, except inside a node of type `blockquote`.
-Linear puts two kinds of line in a blockquote: a `>` line, which the post
-hook skips, and an unquoted line right after a `>` line, whose mention the
-post hook still counts.
+Linear makes no such node for a mention in a code span, and puts an
+unquoted line right after a `>` line in the blockquote, so the post hook
+alone counts those two.
 
 #### Scenario: A Linear mention follows the user, not the name
 

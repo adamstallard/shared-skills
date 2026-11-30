@@ -158,6 +158,18 @@ class LinearReads(unittest.TestCase):
                 self.assertEqual(surfaces.linear_mentions(case["bodyData"]), [])
         self.assertEqual([m.name for m in qtext.mentions(self.MEASURED["lazy-at"]["sent"])], ["aura-agent-adam"])
 
+    def test_a_mention_in_a_code_span_counts_for_the_hook_alone(self) -> None:
+        # @scenario answer-service: On Linear a mention in a code span counts for the post hook alone
+        # The post hook counts a mention in a code span, while Linear makes
+        # no mention node there. The spec accepts this difference, as it
+        # does the one after a quote line, above.
+        for form in ("at", "url"):
+            with self.subTest(form=form):
+                case = self.MEASURED[f"code_span-{form}"]
+                self.assertEqual(surfaces.linear_mentions(case["bodyData"]), [])
+                self.assertEqual([m.name for m in qtext.mentions(case["sent"], linear=True)],
+                                 ["aura-agent-adam"])
+
     def test_a_measured_profile_link_is_a_mention_for_the_hook(self) -> None:
         # @scenario answer-service: A Linear profile link in a post to Linear is a mention
         # The URL's last segment is the user's display name, and Linear
