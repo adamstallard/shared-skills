@@ -115,12 +115,13 @@ command that clearly posts.
 ### Requirement: A skill's script clearly posts by its subcommand
 
 A script's subcommand is the first word after its path or module name
-that is neither an option the script takes nor that option's value, as
+that is not an option the script takes or its value, as
 `--identity relay` is. discord-bot's script or module SHALL clearly post
 when its subcommand is a **discord-bot post word**: `post`, `edit` or
-`thread`; linear-app's, when it is `post` or `edit`. Any other script,
-run alone or by python, or module SHALL clearly post when `gh` or
-`run [--]` follows it, past any `--identity` options, and starts a post.
+`thread`, and linear-app's when it is `post` or `edit`. Any other script
+or module, run alone or by python, SHALL clearly post when followed, past
+any `--identity` options, by a `gh` command that posts, alone or after
+`run [--]`.
 
 #### Scenario: A discord-bot post outside the reader's form is unreadable
 
@@ -147,8 +148,8 @@ run alone or by python, or module SHALL clearly post when `gh` or
 #### Scenario: A linear-app post outside the reader's form is unreadable
 
 - **WHEN** a hook asks about `/abs/linear_app.py post --issue ENG-5
-  --body-file c.md`, run without `python3`, which the reader needs to
-  find linear-app's script (*The reader reads linear-app's post and edit
+  --body-file c.md`, run without `python3`, though the reader finds
+  linear-app's script only after `python3` (*The reader reads linear-app's post and edit
   only from a body file*)
 - **THEN** the reader reports the command as unreadable, so the post
   hooks block it

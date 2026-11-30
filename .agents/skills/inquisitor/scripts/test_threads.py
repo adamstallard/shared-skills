@@ -112,19 +112,43 @@ class Reach(unittest.TestCase):
         self.assertEqual(len(read([msg("1", "b[bot]", "@answers @maya should we?", bot=True,
                                        mentions=["answers[bot]", "maya"])])), 1)
 
-    def test_discord_routing_skips_fenced_mentions(self) -> None:
-        # @scenario answer-service: A Discord message routes past a mention in a fence
+    def test_discord_routing_skips_mentions_in_code(self) -> None:
+        # @scenario answer-service: A Discord message routes past a mention in code
         def d(text: str) -> threads.Msg:
             return msg("1", "b[bot]", text, bot=True, surface="discord")
         self.assertEqual(len(read([d("```<@111>```, then <@900> should we cache it?")])), 1)
         self.assertEqual(read([d("```<@900>```, then <@222> should we cache it?")]), [])
         self.assertEqual(read([d("```\n<@900>\n```\n<@222> should we cache it?")]), [])
-        # Only ``` marks a fence: a mention in double-backtick code still routes.
-        self.assertEqual(len(read([d("`` <@900> `` then <@222> should we cache it?")])), 1)
+        # An inline code span, of single or double backticks, hides a mention too.
+        self.assertEqual(read([d("`` <@900> `` then <@222> should we cache it?")]), [])
+        self.assertEqual(read([d("Set `<@900>` then <@222>: should we cache it?")]), [])
+        self.assertEqual(len(read([d("`<@222>` and ``<@333>``, then <@900> should we cache it?")])), 1)
+        # A fence mark shown inside a code span opens no fence.
+        self.assertEqual(len(read([d("Wrap it in `` ``` `` marks, <@900>: should we cache it?\n```\nx = 1  # <@222>\n```")])), 1)
+        # A span of double backticks may hold a single one.
+        self.assertEqual(read([d("``a ` <@900> `` then <@222> should we cache it?")]), [])
+        # A mention between two fences is outside code.
+        self.assertEqual(len(read([d("```a``` <@900> ```b``` should we cache it?")])), 1)
+        # Removed code leaves a break, so text around it never joins into a mention.
+        self.assertEqual(read([d("<@`x`900> <@111> then <@900> should we cache it?")]), [])
+        # A mention on a quote line routes, since Discord notifies one there.
+        self.assertEqual(len(read([d("> <@900> said\n<@222> should we cache it?")])), 1)
+        # A single-backtick span closes only at a single backtick, so a ``` inside it opens no fence.
+        self.assertEqual(len(read([d("Wrap it in ` ``` `, then <@900>: should we cache it?\n```\nx = 1\n```\ncc <@222>")])), 1)
+        # An escaped backtick opens no span.
+        self.assertEqual(len(read([d("Use \\` to quote, <@900>: should we cache it? See `x`, cc <@222>")])), 1)
+        # A fence hides the spans inside it, and may hold a lone backtick across lines.
+        self.assertEqual(read([d("``` `` <@900> `` ``` <@222> should we cache it?")]), [])
+        self.assertEqual(read([d("```\na ` b\n<@900>\n``` <@222> should we cache it?")]), [])
+        # An escaped fence mark opens no fence.
+        self.assertEqual(len(read([d("\\``` <@900> ``` <@222> should we cache it?")])), 1)
+        # A lone backtick opens no span.
+        self.assertEqual(len(read([d("Run ` then <@900> and <@222>: should we cache it?")])), 1)
         # A mention after a last, unpartnered mark is not in a fence.
         self.assertEqual(read([d("Run ``` <@900> then <@222>: should we cache it?")])[0].reach, "me")
-        # Every mention fenced: it reaches whom a message mentioning no one would.
+        # Every mention in code: it reaches whom a message mentioning no one would.
         self.assertEqual(read([d("```<@222>``` Should we ship o/web today?")])[0].reach, "writers")
+        self.assertEqual(read([d("`<@222>` Should we ship o/web today?")])[0].reach, "writers")
         # Counting still takes every mention: qtext.mentions, which the post
         # hook counts with, and the message's mention list both hold the fenced one.
         text = "```<@111>```, then <@222> should we cache it?"
