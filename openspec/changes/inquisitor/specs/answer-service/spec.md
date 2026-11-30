@@ -625,7 +625,7 @@ posting in each channel. A channel is **on** while its
 identity and posting checks last passed, else **off**, but one whose
 posting check could not run SHALL be on, shown not checked, until a
 post there is refused for lack of permission. An off channel SHALL NOT
-be read or posted in; each launch of the service SHALL rerun every
+be read or posted in; each opening of the service SHALL rerun every
 check that failed or did not run.
 
 #### Scenario: Refused member search does not fail setup
@@ -1902,8 +1902,9 @@ shapes* lists.
 
 #### Scenario: A relay post carries no prose footer and is not vetted
 
-- **WHEN** the person relays an answer holding a question, which the
-  inquisitor's post hook would vet in an agent's post
+- **WHEN** the service relays an answer the person confirmed, and the
+  answer holds a question, text the inquisitor's post hook vets in an
+  agent's post
 - **THEN** the post holds the words the person confirmed in the preview,
   with no prose footer, and no hook blocks it: only the service's own
   credential scan applies
