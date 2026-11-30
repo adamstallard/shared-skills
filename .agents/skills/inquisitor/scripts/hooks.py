@@ -30,7 +30,7 @@ from contracts import VerdictRecord
 from credentials import matches_credentials
 from qtext import (PERSON_REQUIRED_FORMAT, FoundQuestion, Question,
                    find_questions, line_kind, mentions, question_hash, question_text,
-                   read_tag, reduce_markup)
+                   reduce_markup)
 from service.relay import RESERVED_PREFIXES
 
 # The shared post reader lives in this repository's .agents/lib/gh-shell/,
@@ -260,36 +260,32 @@ def _verdict_problem(post: post_reader.Post, q: _Vetted, record: VerdictRecord |
                 "the repository's private security advisory")
     verdict = record["verdict"]
     found = q.found
-    # Whether the question tags anyone (inquisitor spec, Purpose: *A question
-    # tags*) matters only for a deferred question, which is always a list
-    # item. A list item tags whom any line of its span (_item_span)
-    # mentions, and whom each of its tag lines, found.lines, names. The tag
-    # lines count on their own because the mention reading finds no `@`
-    # mention in some Linear display names, such as `@_maya`. UNTAGGED_LINE
-    # names no one (inquisitor spec: *A question no one can decide is posted
-    # untagged*). A Linear user's tag names no one in a post to GitHub or
-    # Discord, since only Linear makes it a mention (answer-service spec:
-    # *In a post to Linear a profile link is a mention*). A Discord tag
-    # counts on every surface, as the mention reading counts `<@id>` on
-    # every surface.
+    # Only a deferred question listed under a deferral label passes or is
+    # blocked by whether it tags anyone (inquisitor spec, Purpose: *A
+    # question tags*). Such a question is a list item, and it tags whom any
+    # line of its span (_item_span) mentions; mentioned holds those lines.
+    # A deferred question anywhere else, and a not asked one outside code,
+    # is blocked whoever it tags, so its refusal names the untagging fix
+    # beside the others without checking.
     body_lines = post.body.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    tags = [read_tag(line) for line in found.lines]
-    tagged = (any(t is not None and (t.kind != "linear" or post.surface == "linear") for t in tags)
-              or any(i in mentioned for i in _item_span(body_lines, found.at)))
+    untag = "take out any tag line and other mention (vet it again if that changes its text)"
     if verdict == "ask":
         if found.deferred:
             return (f"{name} is listed under a deferral label with an ask verdict: a question "
                     "the post asks belongs under a question label such as \"Open questions\"")
     elif verdict == "deferred":
         if not found.deferred:
-            return (f"{name} has a deferred verdict but is asked outside a deferral label such as "
-                    "\"Not in this change\": it needs an ask verdict")
-        if tagged:
-            return f"{name} is listed as deferred but tags someone: it needs an ask verdict"
+            return (f"{name} was vetted deferred, so it must be listed under a deferral label "
+                    f"such as \"Not in this change\" and tag no one: list it there and {untag}, "
+                    "or it needs an ask verdict")
+        if any(i in mentioned for i in _item_span(body_lines, found.at)):
+            return (f"{name} was vetted deferred, so it must tag no one: {untag}, or it needs an "
+                    "ask verdict")
     elif verdict == "not asked":
         if not found.in_code:
-            return (f"{name} was recorded not asked, which passes only in code or an HTML "
-                    "comment, and here it is in running text: it needs an ask verdict")
+            return (f"{name} was vetted not asked, so it is asked of no one and passes only in "
+                    f"code or an HTML comment: put it there and {untag}, or it needs an ask "
+                    "verdict")
     else:
         return f"{name}: its latest verdict is {verdict}{_field(record)}, so it is not asked"
     requires = record.get("requires")

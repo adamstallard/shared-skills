@@ -2313,6 +2313,9 @@ verdict.
   `@o/devs`, or, in a Discord message, the role `<@&789>`
 - **THEN** the hook blocks the post, and says the question needs an `ask`
   verdict
+- **AND** the refusal offers the other fix too: the question was vetted
+  deferred, so the agent may instead take out its tag line and any other
+  mention
 
 #### Scenario: A mention on a related-decision line tags
 

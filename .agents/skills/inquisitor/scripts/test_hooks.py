@@ -376,20 +376,6 @@ class Post(Base):
                 self.assertIn("needs an ask verdict", err)
                 self.assertEqual(self.post(body)[0], 0)
 
-    # A Linear tag line tags its user in a post to Linear even where the
-    # mention reading finds no `@` mention on it: it finds none in `@_maya`
-    # or `@maya--k`, and does find one in `@maya.k`.
-    # @scenario inquisitor: A deferred question that tags a person, team or role is blocked
-    def test_deferred_linear_name_tag_line(self) -> None:
-        for line in ("@_maya", "@maya--k", "@maya.k"):
-            with self.subTest(line=line):
-                body = f"Not in this change:\n\n- Should retries back off?\n  {line}\n"
-                for found in find_questions(body, in_code=True):
-                    self.record(question_hash(question_text(found.question)), "deferred")
-                code, err = self.tool("mcp__linear__save_comment", issueId="X-1", body=body)
-                self.assertEqual(code, 2)
-                self.assertIn("needs an ask verdict", err)
-
     # An `@alice` inside the URL of an item's `Related:` line tags alice:
     # the answer service counts that mention too.
     # @scenario inquisitor: A mention on a related-decision line tags
@@ -450,7 +436,55 @@ class Post(Base):
         self.record(post_hash("Should retries back off?"), "deferred")
         code, err = self.post("Not in this change:\n\n- Should retries back off?\n  @alice\n")
         self.assertEqual(code, 2)
-        self.assertIn("needs an ask verdict", err)
+        self.assertIn("was vetted deferred, so it must tag no one: take out any tag line and "
+                      "other mention", err)
+        # A mention on an ordinary line of the item, not a tag or `Related:`
+        # line, is part of the question's text, so the refusal says to vet
+        # it again once the mention is out.
+        self.record(post_hash("Should retries back off?\nAsk @alice first."), "deferred")
+        code, err = self.post("Not in this change:\n\n- Should retries back off?\n"
+                              "  Ask @alice first.\n")
+        self.assertEqual(code, 2)
+        self.assertIn("vet it again if that changes its text", err)
+
+    # An MCP tool's body can hold a lone carriage return, which a gh body
+    # file read as text cannot. It ends a line, so the tag line after it is
+    # in the item.
+    # @scenario inquisitor: A deferred question that tags a person, team or role is blocked
+    def test_deferred_tag_line_after_a_carriage_return(self) -> None:
+        body = "Not in this change:\n\n- Should we X?\r  @alice\n"
+        for found in find_questions(body, in_code=True):
+            self.record(question_hash(question_text(found.question)), "deferred")
+        code, err = self.tool("mcp__linear__save_comment", issueId="X-1", body=body)
+        self.assertEqual(code, 2)
+        self.assertIn("take out any tag line", err)
+
+    # A deferred question outside a deferral label's list is blocked
+    # whatever it tags, and its refusal names every fix.
+    # @scenario inquisitor: A deferred question outside a deferral label's list is blocked
+    def test_deferred_outside_a_deferral_label_names_every_fix(self) -> None:
+        self.record(post_hash("Should retries back off?"), "deferred")
+        for body in ("Should retries back off?\n@alice\n",
+                     "Open questions:\n\n- Should retries back off?\n  @alice\n",
+                     "Should retries back off?\n"):
+            with self.subTest(body=body):
+                code, err = self.post(body)
+                self.assertEqual(code, 2)
+                self.assertIn("so it must be listed under a deferral label such as \"Not in this "
+                              "change\" and tag no one: list it there and take out any tag line "
+                              "and other mention", err)
+                self.assertIn("or it needs an ask verdict", err)
+
+    # In a body whose lines end in lone carriage returns, the hook numbers
+    # lines as the mention reading does. Misnumbered, the @bob line would
+    # fall inside the item and block it; numbered right, the untagged
+    # deferred item passes.
+    # @scenario inquisitor: A deferred question may be listed in a post
+    def test_deferred_listed_in_a_body_of_carriage_returns(self) -> None:
+        body = "Not in this change:\r\r- Should we X?\r\rOther text @bob\r"
+        for found in find_questions(body, in_code=True):
+            self.record(question_hash(question_text(found.question)), "deferred")
+        self.assertEqual(self.tool("mcp__linear__save_comment", issueId="X-1", body=body)[0], 0)
 
     # @scenario inquisitor: A post with a stale verdict is blocked
     def test_stale(self) -> None:
@@ -671,6 +705,11 @@ class Post(Base):
         code, err = self.post("Should we run retry --why?\n\nretry --why?\n")
         self.assertEqual(code, 2)
         self.assertIn("needs an ask verdict", err)
+        code, err = self.post("Should we run retry --why?\n\nretry --why?\n@alice\n")
+        self.assertEqual(code, 2)
+        self.assertIn("was vetted not asked, so it is asked of no one and passes only in code "
+                      "or an HTML comment: put it there and take out any tag line and other "
+                      "mention", err)
 
     # @scenario inquisitor: A token added to a link target after vetting is blocked
     def test_token_in_link_target(self) -> None:
