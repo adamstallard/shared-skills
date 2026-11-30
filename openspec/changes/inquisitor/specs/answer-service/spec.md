@@ -1286,8 +1286,8 @@ alone counts those two.
 In a post to Linear, the post hook SHALL count each link to a Linear
 profile, `https://linear.app/<workspace>/profiles/<user>`, as a mention of
 the user whose display name is `<user>`, wherever it would count
-`@<user>` and even as a related-decision line's URL, since Linear makes
-the link a mention node that notifies the user. In a post to GitHub or
+`@<user>`, since Linear makes the link a mention node that notifies the
+user. In a post to GitHub or
 Discord such a link SHALL be no mention, since only Linear reads it as
 one.
 

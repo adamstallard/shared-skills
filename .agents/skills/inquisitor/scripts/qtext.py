@@ -966,16 +966,14 @@ def _fenced(fence: str) -> _Hidden:
 
 @dataclass(frozen=True)
 class Mention:
-    """One mention in a post. name is what follows the `@`: a login, or a
-    team's `org/team`; for Discord, a user's id, or `&` and a role's id;
-    for a Linear profile link, the name its path ends in. line is the
-    index of the post's line the mention is on. link is true for a Linear
-    profile link, which the post hook counts even on a Related line, where
-    it skips an `@` mention."""
+    """One mention in a post. name is the login, or a team's `org/team`,
+    that follows the `@`; for Discord, a user's id, or `&` and a role's
+    id; for a Linear profile link, which has no `@`, the name its path
+    ends in. line is the
+    index of the post's line the mention is on."""
 
     name: str
     line: int
-    link: bool = False
 
 
 def mentions(body: str, discord: bool = False, linear: bool = False) -> list[Mention]:
@@ -1013,10 +1011,10 @@ def mentions(body: str, discord: bool = False, linear: bool = False) -> list[Men
     for i, line in enumerate(lines):
         if (i in hidden and i not in shown) or (not discord and _QUOTE.match(line)):
             continue
-        found = [(m.start(), m.group(1) or m.group(2), False) for m in _MENTION.finditer(line)]
+        found = [(m.start(), m.group(1) or m.group(2)) for m in _MENTION.finditer(line)]
         if linear:
-            found += [(m.start(), m.group(1), True) for m in _LINEAR_PROFILE.finditer(line)]
-        out += [Mention(name, i, link) for _, name, link in sorted(found)]
+            found += [(m.start(), m.group(1)) for m in _LINEAR_PROFILE.finditer(line)]
+        out += [Mention(name, i) for _, name in sorted(found)]
     return out
 
 

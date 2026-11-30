@@ -2264,6 +2264,15 @@ verdict.
 - **THEN** the hook blocks the post, and says the question needs an `ask`
   verdict
 
+#### Scenario: A mention on a related-decision line tags
+
+- **WHEN** a post lists, under "Not in this change", an item whose
+  question's most recent verdict is `deferred`, and the item's
+  related-decision line (*A related-decision line is one URL on a line of
+  its own*) is `Related: https://x/?u=@alice`
+- **THEN** the hook blocks the post, since the item mentions `alice`: a
+  mention counts even inside a link
+
 #### Scenario: A post with a stale verdict is blocked
 
 - **WHEN** a post holds a question whose most recent verdict, an `ask` or a

@@ -361,8 +361,8 @@ class Post(Base):
                                                     command), 2)
 
     # Posted to Linear, a deferred item holding a profile link is blocked,
-    # even when the link is its Related line, where `@<user>` would tag no
-    # one. Posted through gh (self.post), the same item passes.
+    # whether the link stands alone or is its `Related:` line. Posted
+    # through gh (self.post), the same item passes.
     # @scenario inquisitor: A deferred question that tags a person, team or role is blocked
     # @scenario answer-service: A Linear profile link in a post to Linear is a mention
     def test_deferred_linear_profile_link(self) -> None:
@@ -376,6 +376,12 @@ class Post(Base):
                 self.assertEqual(code, 2)
                 self.assertIn("needs an ask verdict", err)
                 self.assertEqual(self.post(body)[0], 0)
+
+    # An `@alice` inside the URL of an item's `Related:` line tags alice:
+    # the answer service counts that mention too.
+    # @scenario inquisitor: A mention on a related-decision line tags
+    def test_deferred_mention_on_a_related_line(self) -> None:
+        self.assertEqual(self.deferred_item("Should retries back off?\n  Related: https://x/?u=@alice"), 2)
 
     # Naming a team tags its members.
     # @scenario inquisitor: A deferred question that tags a person, team or role is blocked
