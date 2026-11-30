@@ -1618,8 +1618,10 @@ def cmd_api(args, config, stdin=None, opener=None, signer=sign):
 def api_failure(e, method, url):
     """The Failure that an HTTP error answering an api request becomes."""
     if 300 <= e.code < 400:
-        return Failure(f"GitHub answered {e.code}, a redirect to {e.headers.get('Location')}; api follows no "
-                       "redirect", status=e.code)
+        # No part of any redirect's location is shown, since a location may
+        # carry a token: a repository archive redirects to codeload.github.com
+        # with a short-lived download token in the query.
+        return Failure(f"GitHub answered {e.code}, a redirect, which api does not follow", status=e.code)
     try:
         message = json.loads(e.read() or b"{}").get("message") or e.reason
     except (ValueError, OSError, AttributeError):

@@ -1720,10 +1720,14 @@ class ApiCommand(ApiFixture):
 
     # @scenario github-app: api follows no redirect
     def test_api_follows_no_redirect(self):
-        self.answers = [(302, "", {"Location": "https://codeload.example/o/r/tar.gz/main"})]
+        self.answers = [(302, "", {"Location": "https://codeload.example/o/r/tar.gz/main?token=SECRET1"})]
         code, out, err = self.api("repos/o/r/tarball/main")
         self.assertNotEqual(code, 0)
-        self.assertIn("https://codeload.example/o/r/tar.gz/main", err)
+        self.assertIn("302", err)
+        self.assertIn("redirect", err)
+        # The redirect's location may hold a short-lived token, so no part of it is shown.
+        self.assertNotIn("codeload", out + err)
+        self.assertNotIn("SECRET1", out + err)
         self.assertEqual(len(self.requests), 1)
 
     def test_the_redirect_handler_sends_nothing_to_the_new_location(self):

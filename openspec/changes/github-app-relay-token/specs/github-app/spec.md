@@ -445,11 +445,11 @@ count as failing, and github-app SHALL kill it.
 
 `github_app.py api <endpoint>` SHALL make a request to
 `https://api.github.com`, for any identity, with the identity's
-installation token and never the App's own key, in its own process, so
-the token reaches no program but a relay identity's keychain tool. It SHALL follow no redirect, exiting
-non-zero and naming the redirect's location instead. It SHALL print the
-response body on success, and on an HTTP error, instead, the HTTP status
-and GitHub's error `message`, exiting non-zero.
+installation token and never the App's own key, in its own process. It
+SHALL print the response body on success. On an HTTP error it SHALL
+print the status and GitHub's `message`; on a redirect, which it SHALL
+not follow, the status and that it was a redirect, never the location,
+which may hold a token. On either it SHALL exit non-zero.
 
 #### Scenario: A relay posts, edits and deletes a comment through api
 
@@ -464,9 +464,10 @@ and GitHub's error `message`, exiting non-zero.
 #### Scenario: api follows no redirect
 
 - **WHEN** an agent runs `api repos/o/r/tarball/main`, and GitHub answers
-  with a redirect to another host
-- **THEN** `api` exits non-zero naming the redirect's location, and sends
-  no request there, so the token reaches no other host
+  302 with a redirect to another host whose location holds `?token=`
+- **THEN** `api` exits non-zero, saying GitHub answered 302 with a
+  redirect, shows no part of the location, and sends no request there,
+  so the token reaches no other host
 
 #### Scenario: api cannot mint a token
 
