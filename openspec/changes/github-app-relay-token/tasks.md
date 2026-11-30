@@ -8,8 +8,9 @@
       relay identity when its App is the relay's*; *A client ID's App ID
       is stored after its first lookup*; *A malformed relay
       setting makes every identity a relay identity*)
-- [x] 1.2 The refusals (github-app spec: *No github-app command hands a
-      relay identity's token to a program*)
+- [x] 1.2 The refusals of each command that would hand a relay
+      identity's token to a program (github-app spec: *No github-app
+      command hands a relay identity's token to a program*)
 - [x] 1.3 The `api` command (github-app spec: *The api command makes a
       GitHub request with the installation token and prints only the
       response*; *The api command accepts only gh api's method, field and
@@ -18,7 +19,9 @@
       identity can run (github-app spec: *No github-app command hands a
       relay identity's token to a program*), `api`'s options, and the
       one form of an `api` post the post hooks read, `api <endpoint> -X
-      <method> --input <file>` (gh-post spec: *The reader reads the
+      <method> --input <file>`. The answer service passes `-F body=@-`
+      instead, the text on standard input, which no hook needs to read
+      since the service runs its commands on the host (gh-post spec: *The reader reads the
       github-app skill's api command as gh api*; the reader itself is task
       2.1)
 - [x] 1.5 Every command, `api` included, refuses an abbreviated option
@@ -36,6 +39,9 @@
         lookup` exits 1 with nothing on standard error for a missing entry
         under a running gnome-keyring. With no secret service running it
         exits 1, printing `Cannot autolaunch D-Bus without X11 $DISPLAY`.
+        So github-app takes `secret-tool`'s exit 1 with empty standard
+        error as a missing entry, and any other `secret-tool` failure as a
+        failing tool.
       - On macOS 26.6.2, with a throwaway keychain locked, `security
         find-generic-password -w` for an entry the keychain held and
         `security add-generic-password -U` each showed macOS's unlock
@@ -71,13 +77,7 @@
         `page` in the endpoint, since `api` refuses `--paginate`
         (answer-service spec: *A posting check reads what each surface
         grants*)
-- [x] 2.3 The inquisitor's README drops its warning that a relay's
-      token can be printed, for the GitHub and Linear relays
-      (answer-service spec: the removed *The README warns that a relay's
-      token can be printed*). Nothing to drop: the inquisitor has no
-      README. Inquisitor's task 5.2, which writes it, still cites the
-      removed requirement, and must drop that citation
-- [x] 2.4 Setup shows the warnings each relay identity's check returns
+- [x] 2.3 Setup shows the warnings each relay identity's check returns
       (answer-service spec: *Setup checks each relay identity before its
       channels are used*, its scenario *Setup shows the warnings a
       relay's check returns*)
@@ -88,8 +88,9 @@
       `.agents/skills/prose/scripts/prose.py`, count a command that may
       hold an api call as one that may post, as it counts
       `discord_bot.py`, with a test. Such a command holds `api` after
-      `github_app`, or after a python word and then any `$` or backtick,
-      as a script named by a variable has.
+      `github_app`, or after a word starting `python` and then a later
+      word holding `$` or a backtick: the shape of a command that runs a
+      script whose path is in a variable.
       `_may_post` judges a call when the shared post reader is missing,
       and without this it would let an `api` call through, since such a
       call holds no `gh` word. Say in

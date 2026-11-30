@@ -43,14 +43,15 @@ When github-app decides which identity is the GitHub relay, which are
 sharers, and which identity `GITHUB_APP_IDENTITY` gives the environment's
 credentials to, it SHALL match identity names ignoring case, as a
 case-insensitive file system does, so the answers are the same on any
-file system. On a case-sensitive one, a `Maya-Relay.json` beside the
-relay's `maya-relay.json` then counts as the relay.
+file system.
 
 #### Scenario: A relay named in another letter case is the relay
 
-- **WHEN** `inquisitor.json` names `Maya-Relay` as the GitHub relay, and
-  `maya-relay-acme` holds the relay's App ID
-- **THEN** github-app treats the identity `maya-relay` as the relay that
+- **WHEN** `inquisitor.json` names `Maya-Relay` as the GitHub relay, whose
+  credentials are stored as `Maya-Relay`, and `maya-relay-acme` holds the
+  relay's App ID
+- **THEN** github-app treats the stored `Maya-Relay`, asked for as
+  `maya-relay`, as the relay that
   `inquisitor.json` names
 - **AND** `check`, run for `maya-relay` or for `MAYA-RELAY-ACME`, warns
   that `maya-relay-acme` shares the relay's App, and warns of no other
@@ -58,12 +59,13 @@ relay's `maya-relay.json` then counts as the relay.
 
 ### Requirement: github-app finds inquisitor.json by the rule that finds its own config
 
-github-app SHALL read `inquisitor.json` from
-`${XDG_CONFIG_HOME:-$HOME/.config}/shared-skills/`, by the same rule
-that finds its own config folder under
-`${XDG_CONFIG_HOME:-$HOME/.config}`, so that a changed `HOME` cannot
-hide the relay setting while the relay's credentials stay readable,
-which would let github-app hand out the relay's token.
+github-app SHALL read `inquisitor.json` where the inquisitor spec's *The
+inquisitor's configuration is found under the XDG config home* puts it,
+by the same rule that finds its own config folder under
+`${XDG_CONFIG_HOME:-$HOME/.config}`. A changed `HOME` then moves both
+files together, so it cannot hide the relay setting while the relay's
+credentials stay readable, a state that would let github-app hand out
+the relay's token.
 
 #### Scenario: A changed HOME does not hide the relay setting
 

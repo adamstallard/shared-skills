@@ -44,6 +44,7 @@ post no text that matches one.
 
 - **WHEN** the person relays an answer to a GitHub question, later edits
   it, and the service deletes one of its own automatic GitHub posts
+  (*An automatic post is deleted when another relay post came first*)
 - **THEN** the answer service posts, edits and deletes through
   github-app's `api` as the relay identity, passing the post's and the
   edit's text on standard input, and the relay's token reaches no
@@ -57,9 +58,9 @@ post no text that matches one.
   and edits it with `edit`, each text in a private file named by
   `--body-file`, and no request the service makes itself holds the
   relay's token
-- **AND** the service records as the log file's `answer_link` the `url`
-  that `post` prints, with the issue's title slug removed and the
-  `#comment-` anchor kept, since a Linear `answer_link` is a slugless URL
+- **AND** the service takes the `url` that `post` prints, removes the
+  issue's title slug, keeps the `#comment-` anchor, and records the result
+  as the `answer_link` of the question's log file, since a Linear `answer_link` is a slugless URL
   (the inquisitor's scenario *Where an answer_link may be written*)
 
 #### Scenario: An automatic Linear post is deleted through linear-app
@@ -129,21 +130,8 @@ and unrun checks.
 #### Scenario: Setup shows the warnings a relay's check returns
 
 - **WHEN** github-app's `check` for the GitHub relay `maya-relay` passes,
-  and its `warnings` hold the sharer warning for `maya-relay-acme`, which
-  stores the relay's App ID (github-app spec: *store-credentials and check
+  and its `warnings` hold the sharer warning for `maya-relay-acme`, an
+  identity that stores the relay's App ID (github-app spec: *store-credentials and check
   warn of each sharer*)
 - **THEN** setup shows that warning beside the check's result, and the
   check still counts as passed
-
-## REMOVED Requirements
-
-### Requirement: The README warns that a relay's token can be printed
-
-**Reason**: Neither relay skill hands a relay identity's token to a
-command that can print it: github-app refuses (github-app spec: *No
-github-app command hands a relay identity's token to a program*), and so
-does linear-app (linear-app spec: *No command prints a relay identity's
-token*).
-
-**Migration**: The inquisitor's README gives no such warning for either
-relay.

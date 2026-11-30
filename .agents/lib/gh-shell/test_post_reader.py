@@ -472,16 +472,19 @@ class GithubAppApi(Reader):
     # is read.
     def test_an_api_call_outside_the_skills_form_is_unreadable(self):
         self.assert_unreadable(
-            'python3 -u "$G" api repos/o/r/issues/5/comments -X POST --input c.json',
+            'G=/abs/github_app.py; python3 -u "$G" api repos/o/r/issues/5/comments -X POST --input c.json',
             "/abs/github_app.py --identity maya-relay api repos/o/r/issues/5/comments -X POST --input c.json",
             "python3 -m github_app --identity=a --identity=maya-relay api repos/o/r/issues/5/comments "
             "-X POST --input c.json")
 
     # @scenario gh-post: The gh post verbs are a closed list
+    # @scenario gh-post: A line the reader can't split is judged by what it mentions
     # The closed list includes a github-app api call's words (gh-post spec: *A
     # command mentions a gh post verb by one of a closed list of word
-    # sequences*): the coarse match finds them, and a split line holding them
-    # is judged exactly, so a read or a mere mention is no post.
+    # sequences*). _api_word_text, the text check for a line the reader cannot
+    # split, finds those words. A line the reader can split is judged exactly
+    # instead, so a read, or a commit message that only names the words, is no
+    # post; a line it cannot split that holds them is unreadable.
     def test_an_api_word_mentions_a_post_verb_unless_its_call_is_a_read(self):
         self.assertTrue(post_reader._api_word_text("python3 /abs/github_app.py api x"))
         self.assertFalse(post_reader._api_word_text("echo the api is down; python3 x.py"))
@@ -489,6 +492,8 @@ class GithubAppApi(Reader):
         # A line the splitter cannot read is matched coarsely, as a gh api line is.
         self.assertIsNone(post_reader._split("python3 /abs/github_app.py api repos/o/r/pulls/`x`"))
         self.assert_unreadable("python3 /abs/github_app.py api repos/o/r/pulls/`x`")
+        self.assert_unreadable("echo `date`; python3 /abs/github_app.py api repos/o/r/issues/5/comments "
+                               "-X POST --input c.json")
 
 
 class Discord(Reader):

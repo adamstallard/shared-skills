@@ -5,9 +5,10 @@
 The shared post reader SHALL read a github-app `api` call as the `gh api`
 call with the same arguments, under every rule of this spec for a `gh
 api` call, so a github-app `api` call is a canonical post exactly when
-that `gh api` call is one. The reader finds such a call as it finds any
-github-app call (*The reader reads posts sent through the github-app
-skill*).
+that `gh api` call is one. The reader finds such a call in one form:
+`python` or `python3`, then github-app's script by its path or by a
+variable assigned it earlier in the line, then any `--identity` options,
+each as `--identity <value>` or `--identity=<value>`, then `api`.
 
 #### Scenario: A canonical post through the api command is read
 
@@ -96,19 +97,17 @@ posts.
 
 #### Scenario: An api call outside the github-app skill's form is unreadable
 
-- **WHEN** a hook asks about `python3 -u "$G" api
-  repos/o/r/issues/5/comments -X POST --input c.json` where the command
-  assigns `G` nowhere, about `/abs/github_app.py --identity
-  maya-relay api repos/o/r/issues/5/comments -X POST --input c.json`, and
+- **WHEN** a hook asks about `G=/abs/github_app.py; python3 -u "$G" api
+  repos/o/r/issues/5/comments -X POST --input c.json`, about
+  `/abs/github_app.py --identity maya-relay api repos/o/r/issues/5/comments -X POST --input c.json`, and
   about `python3 -m github_app --identity=a --identity=maya-relay api
   repos/o/r/issues/5/comments -X POST --input c.json`, where `c.json`
   exists, so a missing file is not what blocks any of them
 - **THEN** the reader reports each command as unreadable, so the post
-  hooks block it: each clearly posts, and none is in the form that the
-  requirement *The reader reads posts sent through the github-app skill*
-  reads, a script's path run by `python3`: the first because `$G` is
-  assigned nowhere, the second because it runs without `python3`, and the
-  third because it names a module
+  hooks block it: each clearly posts, and none is in the form that *The
+  reader reads the github-app skill's api command as gh api* reads. The
+  first has an option before the script, the second runs without
+  `python3`, and the third names a module
 
 ### Requirement: A command mentions a gh post verb by one of a closed list of word sequences
 
@@ -159,3 +158,5 @@ and otherwise the reader SHALL report that it sends no post.
   mentions a post command and runs none
 - **AND** it reports that `git commit -F msg.txt`, ``echo `date`; gh pr
   view 5`` and `gh pr merge 5 --body "$(cat c)"` send no post
+- **AND** it reports ``echo `date`; python3 /abs/github_app.py api
+  repos/o/r/issues/5/comments -X POST --input c.json`` as unreadable
