@@ -158,6 +158,18 @@ class LinearReads(unittest.TestCase):
                 self.assertEqual(surfaces.linear_mentions(case["bodyData"]), [])
         self.assertEqual([m.name for m in qtext.mentions(self.MEASURED["lazy-at"]["sent"])], ["aura-agent-adam"])
 
+    def test_a_measured_profile_link_is_a_mention_for_the_hook(self) -> None:
+        # @scenario answer-service: A Linear profile link in a post to Linear is a mention
+        # The URL's last segment is the user's display name, and Linear
+        # stored each profile link as the same mention node as
+        # `@<displayName>` (none in a code block). So for each measured case,
+        # the hook finds the same names in the link's body as in the `@` one.
+        for case in ("plain", "quote", "lazy", "code_block"):
+            with self.subTest(case=case):
+                hook = [m.name for m in qtext.mentions(self.MEASURED[f"{case}-url"]["sent"], linear=True)]
+                at = [m.name for m in qtext.mentions(self.MEASURED[f"{case}-at"]["sent"])]
+                self.assertEqual(hook, at)
+
 
 if __name__ == "__main__":
     unittest.main()

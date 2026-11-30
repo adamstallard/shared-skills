@@ -1268,6 +1268,27 @@ post hook still counts.
   blockquote node and a mention of Bob outside it
 - **THEN** the comment mentions Bob and not Maya
 
+### Requirement: In a post to Linear a profile link is a mention
+
+In a post to Linear, the post hook SHALL count each link to a Linear
+profile, `https://linear.app/<workspace>/profiles/<user>`, as a mention of
+the user whose display name is `<user>`, wherever it would count
+`@<user>` and even as a related-decision line's URL, since Linear makes
+the link a mention node that notifies the user. In a post to GitHub or
+Discord such a link SHALL be no mention, since only Linear reads it as
+one.
+
+#### Scenario: A Linear profile link in a post to Linear is a mention
+
+- **WHEN** an agent's post to Linear reads
+  `Ask https://linear.app/acme/profiles/maya.`, the link ending a
+  sentence, and holds the same link on a `>` line and in a closed fence
+- **THEN** the post hook counts `maya`, without the period, as mentioned
+  once
+- **AND** a deferred list item whose related-decision line is that link
+  tags `maya`
+- **AND** in a post to GitHub, the same text mentions no one
+
 ### Requirement: A handback is an Igor's comment holding igor's marker
 
 The answer service SHALL count as a **handback** only a comment that an

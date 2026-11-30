@@ -245,9 +245,10 @@ def _item_span(lines: list[str], at: tuple[int, ...]) -> list[int]:
 
 
 def _verdict_problem(post: post_reader.Post, q: _Vetted, record: VerdictRecord | None,
-                     mentioned: set[int]) -> str | None:
-    """Why one question blocks the post, or None. mentioned holds the
-    index of each line of the post's body that mentions a user."""
+                     mentioned: set[tuple[int, bool]]) -> str | None:
+    """Why one question blocks the post, or None. mentioned holds, for
+    each mention in the post's body, the index of its line and whether it
+    is a Linear profile link (qtext.Mention.link)."""
     name = f"{post.where}: the question {_first_line(q.text)!r}"
     if record is None:
         return (f"{name} has no verdict from the last 2 hours: vet it with {FIRST_CALL_POST}, or "
@@ -258,18 +259,22 @@ def _verdict_problem(post: post_reader.Post, q: _Vetted, record: VerdictRecord |
                 "the repository's private security advisory")
     verdict = record["verdict"]
     found = q.found
-    # The fixed untagged line is a tag line that tags no one (inquisitor spec:
-    # *A question no one can decide is posted untagged*).
+    # UNTAGGED_LINE, the fixed line of an untagged question, is a tag line
+    # that tags no one (inquisitor spec: *A question no one can decide is
+    # posted untagged*).
     # An item tags the login on each of its tag lines, and whom any other
     # line of its span mentions (inquisitor spec, Purpose: *A question
-    # tags*), except that a mention on a Related, person-required or
-    # Concerns line tags no one.
+    # tags*), except that an `@` mention on a Related, person-required or
+    # Concerns line tags no one. A Linear profile link, which mentions()
+    # finds only in a post to Linear, tags its user on any of those lines
+    # too, since Linear makes the link a mention.
     body_lines = post.body.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    span = set(_item_span(body_lines, found.at))
     tagged = (any(line_kind(line) == "tag" and line.strip() != UNTAGGED_LINE
                   for line in found.lines)
-              or any(i in mentioned
-                     and line_kind(body_lines[i]) not in ("related", "person-required", "concerns")
-                     for i in _item_span(body_lines, found.at)))
+              or any(i in span and (link or line_kind(body_lines[i])
+                                    not in ("related", "person-required", "concerns"))
+                     for i, link in mentioned))
     if verdict == "ask":
         if found.deferred:
             return (f"{name} is listed under a deferral label with an ask verdict: a question "
@@ -305,9 +310,10 @@ def _verdict_problem(post: post_reader.Post, q: _Vetted, record: VerdictRecord |
 def _body_problems(posts: list[post_reader.Post]) -> list[str]:
     problems: list[str] = []
     pending: list[tuple[post_reader.Post, _Vetted]] = []
-    mentioned: dict[int, set[int]] = {}
+    mentioned: dict[int, set[tuple[int, bool]]] = {}
     for post in posts:
-        mentioned[id(post)] = {m.line for m in mentions(post.body, post.surface == "discord")}
+        mentioned[id(post)] = {(m.line, m.link) for m in mentions(
+            post.body, discord=post.surface == "discord", linear=post.surface == "linear")}
         found = find_questions(post.body, in_code=True)
         problems += _credential_problems(post, found)
         for f in found:

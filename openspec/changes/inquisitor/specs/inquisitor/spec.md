@@ -90,8 +90,9 @@ open-questions sections and items as a post does (*A question in a post is a lis
 or a sentence ending in a question mark*). *A question tags* a
 person when its tag line (*A tag line names the person a posted question
 tags*), list item or sentence mentions them, a team they are in or a
-Discord role they hold, as the `answer-service` spec's *A mention is read
-one way by the post hook and the answer service* reads a mention. An Igor's Linear
+Discord role they hold, by the mention rules of the `answer-service`
+spec's *A mention is read one way by the post hook and the answer
+service* and *In a post to Linear a profile link is a mention*. An Igor's Linear
 handback puts a tag line under its questions too: a line holding only
 one mention.
 
