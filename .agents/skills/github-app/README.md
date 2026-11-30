@@ -229,10 +229,19 @@ App ID is a relay identity too, since every installation of one App posts as
 the same bot. A relay identity acts only through `api`: `token`, `gh`, `run`,
 `wire`, `env` and git's credential helper refuse it, since each would hand
 its token to a program that can print it. `check`'s `relay` field says
-whether an identity is one, and why, and `check` and `store-credentials`
-warn when another stored identity holds the relay's App ID, since that
-identity has then lost those commands too. Use a different App for agent
-work.
+whether an identity is one, and why.
+
+An identity other than the relay whose App ID is the relay's stored App ID
+is a sharer. Its App ID is `GITHUB_APP_ID` when the environment holds
+credentials and `GITHUB_APP_IDENTITY` names it, else its stored App ID.
+Run for the relay or for a sharer, `check` and `store-credentials` warn of
+each sharer, since each, like the relay, has lost `token`, `gh`, `run`,
+`wire`, `env` and git's credential helper. An App ID may be a client ID
+(`Iv23li…`). Refusing a command, github-app asks GitHub which App a client
+ID belongs to and stores the answer, but finding sharers only reads stored
+answers, so a client ID never asked about gets no sharer warning even when
+its identity is refused.
+Use a different App for agent work.
 
 While `inquisitor.json` is malformed, or names the relay by an invalid
 name, or the relay's own stored `appId` cannot be read, every identity

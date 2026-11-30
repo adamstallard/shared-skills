@@ -108,8 +108,8 @@ each is left unused so that the other tasks keep their numbers.
 - [ ] 0.10 Whether the agent can open, and write in, a repository's private
       security advisory, and what access that needs
 - [x] 0.11 GitHub's API gives a comment's or review's text and author
-      (inquisitor spec: *The log command takes answered_by from the linked
-      comment*). Measured 2026-11-04 for an issue comment's author only: GraphQL's
+      (inquisitor spec: *The log command takes answered_by from the session
+      or the linked comment*). Measured 2026-11-04 for an issue comment's author only: GraphQL's
       `IssueComment` has `author { login }`. Measured 2026-11-23 for an
       App's issue comment: GraphQL gives `author { __typename: "Bot",
       login: "<slug>" }`, without `[bot]`, and REST's `user.login` gives
@@ -443,6 +443,24 @@ each is left unused so that the other tasks keep their numbers.
       judging turn runs starts a turn of its own (answer-service spec:
       *The answer mod takes record_verdict only in a judging turn it
       started*)
+- [ ] 0.46 Whether the answer mod learns that a judging prompt it sent
+      was dropped before it reached the model, as when a hook in Claude
+      Code's settings refuses it, and how (answer-service spec: *A message
+      awaits judgement until its turn ends*)
+- [x] 0.47 What `bodyData` Linear gives for a mention in markdown posted
+      through its API, in a quote, on an unquoted line right after a `>`
+      line, and in code (answer-service spec: *A Linear mention is a user
+      mention node outside a blockquote*). Measured 2026-11-29 as an app
+      user on a test issue, with each comment read back by GraphQL
+      `comment(id){body bodyData}`, then deleted, and each case posted
+      twice: with the mention as `@<displayName>`, and as the user's
+      profile URL. Both forms gave a node of type
+      `suggestion_userMentions` with `attrs.id`, the user's id, and
+      `attrs.label`; a `>` line gave a node of type `blockquote`, with the
+      mention node under its paragraph; `> quoted line` followed by a line
+      starting with the mention put the mention inside the blockquote; and
+      a mention in a fenced code block (a `code_block` node) or a code
+      span gave no mention node, only text
 
 ## 1. Shared post reader
 
@@ -857,16 +875,12 @@ each is left unused so that the other tasks keep their numbers.
       stopped on), describing no weakness in public text before its
       advisory is published, reviewing misses, and lessons by scope
 - [ ] 5.2 `README.md`: what the skill is for, `inquisitor.json` and
-      `.inquisitor/reviewers`, what to say to the agent, and troubleshooting a
-      blocked picker or post, and, while github-app hands a relay's token
-      to a command that can print it, the warning that any agent can
-      print it and post `User says: `, with no such warning for Linear
-      (answer-service spec:
-      *The README warns that a relay's token can be printed*). While
-      task 0.38 is open, it says no comment counts as a
-      handback; while task 0.16 is
-      not done, that Linear stays off; and while task 0.17 is not done,
-      that Discord stays off.
+      `.inquisitor/reviewers`, what to say to the agent, and what to do
+      when the inquisitor's hooks block a picker or post. For each of
+      these tasks still open when the README is written, the README
+      states the limit it leaves, and whoever closes the task removes
+      that line: task 0.38, no comment counts as an Igor's handback;
+      task 0.16, Linear stays off; task 0.17, Discord stays off.
 - [ ] 5.3 A row in the README's skills table, and `inquisitor` in its list of
       skills that turn on a hook
 - [ ] 5.4 `manage-skills` installs it and wires its hooks: check with
@@ -1159,12 +1173,6 @@ each is left unused so that the other tasks keep their numbers.
         concerns line names, named by a hash of the reply's surface and id
         and either naming a `said_by` or hash-only (inquisitor spec: *A
         hash-only miss file shows nothing but that it exists*).
-- [ ] 6.11 Decide at implementation, and add to the spec as a
-      requirement with a scenario or, if no test can check it, to the
-      answer-service decision record as an entry with evidence: how the
-      service handles an asker's reply that revises a question's options
-      (answer-service spec: *An agent's question offers the options its
-      numbered list gives*)
 ## 7. linear-app
 
 - [x] 7.1 Read the relay identity from `inquisitor.json`, and match every

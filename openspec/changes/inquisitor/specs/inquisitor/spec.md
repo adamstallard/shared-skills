@@ -18,7 +18,8 @@ pull request, or the task in hand. *A question within the current work* is
 one met while doing it that concerns the repository holding it, not another
 repository, a collective, or one person's way of working.
 
-*What a question concerns* is, as the agent judges, one of three things. The
+*What a question concerns* is, as the agent judges, one of three things,
+or none of them. The
 first is the repository the question concerns, the git repository whose
 code, docs or decisions it is about. The second, for a question that applies
 beyond one repository, is the team's lore repository: the question is about
@@ -90,8 +91,9 @@ open-questions sections and items as a post does (*A question in a post is a lis
 or a sentence ending in a question mark*). *A question tags* a
 person when its tag line (*A tag line names the person a posted question
 tags*), list item or sentence mentions them, a team they are in or a
-Discord role they hold, as the `answer-service` spec's *A mention is read
-one way by the post hook and the answer service* reads a mention. An Igor's Linear
+Discord role they hold, by the `answer-service` spec's mention rules,
+starting at *A mention is read one way by the post hook and the answer
+service*. An Igor's Linear
 handback puts a tag line under its questions too: a line holding only
 one mention.
 
@@ -319,8 +321,8 @@ capability decision record, `openspec/specs/<capability>/decisions.md`), a
 decision record igor's scribe writes at the path igor PR #202 sets, an
 issue's decision block, or a lore entry, and nothing else. An issue's
 **decision block**, stating what is decided, SHALL be the start of its body
-before its first heading, or the first of its sections whose heading starts
-with "Decision".
+before its first heading when that holds text, otherwise the first of its
+sections whose heading starts with "Decision".
 
 #### Scenario: A file outside the list is no decision document
 
@@ -615,9 +617,8 @@ through the answer file that service pushed.
 `github_pat_`), Anthropic API keys (`sk-ant-`), AWS access key IDs
 (`AKIA` and 16 capital letters or digits), Slack tokens (`xox`, a
 letter, then `-`), Linear API keys (`lin_api_`,
-`lin_oauth_`), and Discord bot tokens (three base64 parts separated by
-dots: the first of 24 or more characters, the second of exactly 6, the
-third of 27 or more).
+`lin_oauth_`), and Discord bot tokens (three dot-separated URL-safe
+base64 parts of 24 or more, exactly 6, and 27 or more characters).
 
 #### Scenario: The credential patterns
 
@@ -858,14 +859,6 @@ returns. If the command fails, the search SHALL search no lore and say so.
 - **THEN** the script runs `igor lore-search` with no argument and the
   question on standard input, as igor PR #216's decision 23 has the
   command take it
-
-#### Scenario: An Igor's own inquisitor run searches lore through igor's command
-
-- **WHEN** an Igor starts an inquisitor run itself, with no worker, and the
-  question's filter 1 runs
-- **THEN** the search reads lore only through `igor lore-search`, as
-  [*An Igor runs its worker's lore searches*](https://github.com/adamstallard/igor/blob/59e75617ad5c650986717b4603fb549ef62d5c05/openspec/changes/lore-search/specs/lore-firing/spec.md)
-  defines it, and reads no lore clone itself
 
 #### Scenario: An Igor worker whose igor search fails searches no lore
 
@@ -1222,9 +1215,7 @@ A `decision` log file SHALL count only when its `answered_by` has write
 access to what the logged question concerns at the time the search reads
 it, whatever the agent's own question concerns. What it concerns is the
 repository its `repository` key names, or, for a file with no such key on
-a lore repository's questions branch, that lore repository. A file with
-no such key on any other branch is shown as input labelled unreadable,
-since what it concerns cannot be told.
+a lore repository's questions branch, that lore repository.
 
 #### Scenario: A decision whose author lost write access is input
 
@@ -1535,8 +1526,8 @@ login*. An agent's Linear or Discord question SHALL carry none.
 #### Scenario: Adding the tag line keeps the vetted hash
 
 - **WHEN** the second call vets a list item `- Should retries back off?`,
-  followed by `Related: https://github.com/o/r/pull/3`, and finds `alice`
-  to tag
+  followed by `Related: https://github.com/o/r/pull/3`, and the
+  inquisitor script, asked whom to tag, finds `alice`
 - **THEN** the agent adds the line `@alice` after the related-decision
   line, and the post hook finds the item's text and hash unchanged, and
   lets it through without the two calls running again
@@ -1612,8 +1603,8 @@ thread counting as a private repository.
 #### Scenario: A question about another repository names it
 
 - **WHEN** an agent working in `o/web` asks, in a pull request comment
-  there, a question about the code of `o/api`, and the second call finds
-  `alice` to tag
+  there, a question about the code of `o/api`, and the inquisitor
+  script, asked whom to tag, finds `alice`
 - **THEN** the question is followed by `Concerns: o/api`, then `@alice`
 - **AND** the question's text and hash are as they would be without
   either line
@@ -2263,6 +2254,15 @@ verdict.
 - **THEN** the hook blocks the post, and says the question needs an `ask`
   verdict
 
+#### Scenario: A mention on a related-decision line tags
+
+- **WHEN** a post lists, under "Not in this change", an item whose
+  question's most recent verdict is `deferred`, and the item's
+  related-decision line (*A related-decision line is one URL on a line of
+  its own*) is `Related: https://x/?u=@alice`
+- **THEN** the hook blocks the post, since the item mentions `alice`: a
+  mention counts even inside a link
+
 #### Scenario: A post with a stale verdict is blocked
 
 - **WHEN** a post holds a question whose most recent verdict, an `ask` or a
@@ -2274,11 +2274,11 @@ verdict.
 
 The first call and post hook SHALL find a post's questions alike: each list
 item in an **open-questions section**, and each other sentence ending in
-`?` in its body. A section SHALL start at a heading, a **bold label**
-(a line all bold but for a final colon) or a plain line ending in `:`,
-any of which begins with a question or deferral label the scenarios list,
-and run to the next heading or bold label. No question SHALL be found in
-`>` lines or prose's footer.
+`?` in its body. A section SHALL run from a **section start** to the next
+heading, bold label or section start. A section start is a heading, a
+**bold label** (a line all bold but for a final colon) or a plain line
+ending in `:`, each beginning with a question or deferral label the
+scenarios list.
 
 #### Scenario: A plain line ending in a colon begins an open-questions section
 
@@ -2332,7 +2332,7 @@ The first call and the post hook SHALL take every question either of
 two readings finds, a question both find counting once by its hash: the
 **hiding reading**, which finds none in a closed fenced code block, an indented
 code block or an HTML comment that occupies whole lines, and the
-**plain reading**, which hides none of them. Neither reading finds a
+**plain reading**, which hides none of them. Neither reading SHALL find a
 question in `>` lines or prose's footer. A question only the plain
 reading finds SHALL be marked so in the first call's output.
 
@@ -2688,8 +2688,9 @@ is never tagged on their own post.
 ### Requirement: Vetting a tagged question again keeps its identity only for ask
 
 A later second call SHALL keep the identity recorded for a question's tag
-in the question's new record only when it records `ask`. Running `tag`
-again replaces the identity, or drops it when given none.
+in the question's new record only when it records `ask`. Asking the
+script whom to tag again, a call of its own, replaces the identity, or
+drops it when the agent passes none.
 
 #### Scenario: Vetting a tagged question again keeps its identity only for ask
 
@@ -2699,7 +2700,8 @@ again replaces the identity, or drops it when given none.
 - **THEN** the post hook still blocks the question posted with a plain
   `gh pr comment`
 - **AND** a later second call that records `deferred` or `not asked`
-  for it drops the identity, and so does `tag` run again without one
+  for it drops the identity, and so does asking the script whom to tag
+  again without one
 
 ### Requirement: A candidate or login that cannot be checked is skipped
 
@@ -2717,6 +2719,13 @@ form as the scenarios below say.
 - **THEN** the script skips the first candidate and tries the next
 - **AND** so it does when the pull request that added the decision has no
   approving review
+
+#### Scenario: A last commit linked to no GitHub account is skipped
+
+- **WHEN** the last commit to the files a question concerns is one GitHub
+  links to no account,
+  so its listing gives it no `author` login
+- **THEN** the script skips that candidate and tries the next
 
 #### Scenario: A malformed login is skipped
 
@@ -2980,7 +2989,8 @@ before the next file it pushes to that branch. The agent's report SHALL say the 
 ### Requirement: The answer service's files are never kept pending
 
 The answer service SHALL pass the `log` and `cite` commands' **service
-option**, which the skill's instructions let nothing else pass, on every push. With it, the command SHALL commit again when the branch moved, keep
+option** (*Only an answer service writes a handled file*) on every push.
+With it, the command SHALL commit again when the branch moved, keep
 no pending copy of a file it cannot push, and tell the service why the
 push failed, leaving the file's retry to the service's owed push, which
 the answer-service spec sets for each kind of file.
@@ -3100,12 +3110,6 @@ pass its confirmation option only then.
   source
 - **THEN** it refuses, writing nothing, as it would without the
   confirmation
-
-#### Scenario: Without the confirmation the record stays as private as its source
-
-- **WHEN** a session with no person in it holds an answer, read in a
-  private repository's thread, to a question about a public repository
-- **THEN** it pushes nothing to the public repository's questions branch
 
 ### Requirement: A question asked in the session shows where its answer will be recorded
 
@@ -3481,11 +3485,10 @@ the comment.
   comment GitHub does not return
 - **THEN** the command writes nothing and says why
 
-### Requirement: The log command takes answered_by from the linked comment
+### Requirement: The log command takes answered_by from the session or the linked comment
 
-With its service option, which the skill's instructions let only an answer service pass, the `log`
-command SHALL record as `answered_by` the login of the person running the
-session. Without it, where the command reads a linked comment, it SHALL
+With its service option, the `log` command SHALL record as `answered_by`
+the login of the person running the session. Without it, where the command reads a linked comment, it SHALL
 record as `answered_by` the comment's author login, followed by `[bot]`
 when GitHub types the author as a `Bot`, ignoring any login the agent
 passed, which a crafted thread can steer, and SHALL write `authority: input` for a bot author.
@@ -3526,9 +3529,9 @@ pushes names where it was asked from*); its Igor writes those it needs.
 
 ### Requirement: The log command fetches no Linear or Discord answer link
 
-For a Linear or Discord `answer_link`, which the skill's instructions let only an answer service pass,
-the `log` command SHALL refuse a call without its service option, since a
-link only the answer service makes would otherwise record words nothing
+For a Linear or Discord `answer_link`, the `log` command SHALL refuse a
+call without its service option, since only the answer service makes
+such a link, and an agent passing one could record words nothing
 checked. With the option it SHALL fetch nothing, and record word for word
 the answer text the answer service passes it.
 
@@ -4304,9 +4307,9 @@ id that igor PR #216 defines; and a commit by
 
 ### Requirement: Some questions are recorded by hash only
 
-A question with a category SHALL get no log or miss file, except a handled
-file closing a file logged before it got its category, nor other readable
-record: the agent
+A question with a category SHALL get no log or miss file and no other
+readable record outside a security advisory, except a handled file
+closing a file logged before a later verdict set its category: the agent
 SHALL pass it, its verdict and its picker call's questions only on
 standard input; the first call SHALL refuse any category but
 `vulnerability`, `secret` and `personal`, and search nothing off the machine for it; the calls SHALL
@@ -4421,8 +4424,8 @@ only that the question blocks.
 ### Requirement: A session with no person in it holds back a question with a category
 
 A session with no person in it SHALL ask or post no `secret` or `personal`
-question, ask a `vulnerability` one only in the advisory, defer none, stop
-only work needing the answer, and report only its category as blocking or
+question, ask a `vulnerability` one only in the advisory, list none as
+deferred, stop only work needing the answer, and report only its category as blocking or
 waiting. An Igor worker SHALL instead report its questions with a
 category only through the flag igor PR #216 defines for them. The flag
 lists each
@@ -4598,6 +4601,13 @@ it SHALL open nothing and say so.
   clone's HEAD, branches and working tree are as they were
 - **AND** when `o/lore`'s default branch already holds `entries/<id>.md`,
   it opens nothing and says the id is taken
+
+#### Scenario: A lore repository the account cannot push to gets no pull request
+
+- **WHEN** the account `gh` is logged in as cannot push a branch to
+  `o/lore`
+- **THEN** the `lore` command opens nothing, and says it could not create
+  the branch on `o/lore`
 
 ### Requirement: A leftover lore branch is reused only after its pull requests closed unmerged
 

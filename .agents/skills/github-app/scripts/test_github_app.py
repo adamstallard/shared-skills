@@ -284,6 +284,17 @@ class Check(Env):
         self.assertFalse(result["canPushAndOpenPullRequests"])
         self.assertIn("contents: write", " ".join(result["warnings"]))
 
+    # @scenario github-app: A relay identity's check gives no push-permission warning
+    def test_a_relay_identitys_check_gives_no_push_permission_warning(self):
+        self.github.permissions = {"issues": "write", "pull_requests": "write"}
+        relay = ga.cmd_check(types.SimpleNamespace(identity="default", relay=ga.Relay(True, "named")),
+                             self.config, opener=self.github, signer=fake_signer)
+        self.assertNotIn("contents: write", " ".join(relay.get("warnings", [])))
+        self.assertFalse(relay["canPushAndOpenPullRequests"])
+        worker = self.run_check()
+        self.assertIn("lacks contents: write", " ".join(worker["warnings"]))
+        self.assertFalse(worker["canPushAndOpenPullRequests"])
+
     def test_check_says_whether_the_app_can_claim_issues(self):
         for issues, can in (("write", True), ("admin", True), ("read", False), (None, False)):
             with self.subTest(issues=issues):
@@ -1279,6 +1290,63 @@ class Sharers(RelayFixture):
             self.assertFalse(any("uses the relay's App" in w for w in found), found)
 
 
+class SharersByTheAppTheyUse(RelayFixture):
+    # @scenario github-app: A sharer is judged by the App ID its credentials hold
+    def test_a_sharer_is_judged_by_the_app_id_its_credentials_hold(self):
+        self.store_identity("acme", "123")
+        key = os.path.join(self.tmp.name, "env.pem")
+        with open(key, "wb") as f:
+            f.write(b"ENVKEY")
+        os.environ.update({"GITHUB_APP_IDENTITY": "acme", "GITHUB_APP_ID": "999",
+                           "GITHUB_APP_PRIVATE_KEY_FILE": key})
+        for identity in ("acme", "maya-relay"):
+            with self.subTest(identity=identity):
+                _, result = self.check(identity)
+                self.assertFalse(any(w.startswith("acme uses") for w in result.get("warnings", [])), result)
+        self.assertEqual(self.check("acme")[1]["relay"], {"isRelay": False, "reason": None})
+        # The environment's credentials now name envbot, which has no config file,
+        # and hold GITHUB_APP_ID=123, the relay's App ID: envbot is a sharer. acme is judged again by its
+        # stored 123, so it is one too.
+        os.environ.update({"GITHUB_APP_IDENTITY": "envbot", "GITHUB_APP_ID": "123"})
+        _, result = self.check("maya-relay")
+        self.assertTrue(any(w.startswith("envbot uses") for w in result.get("warnings", [])), result)
+        self.assertTrue(any(w.startswith("acme uses") for w in result.get("warnings", [])), result)
+
+
+class SharerRegressions(RelayFixture):
+    """Bugs that the bug-hunter skill's review found while the sharer rule
+    changed, in name-case matching and client IDs; each test failed before
+    its fix."""
+
+    def test_the_environments_identity_named_in_another_case_is_judged_by_the_environment(self):
+        self.store_identity("bot", "999")
+        os.environ.update({"GITHUB_APP_IDENTITY": "Bot", "GITHUB_APP_ID": "123",
+                           "GITHUB_APP_PRIVATE_KEY_FILE": ga.default_key_path("bot")})
+        self.assertEqual(self.status("Bot")[:2], (True, "same-app-id"))
+        self.assertEqual(self.status("bot")[:2], (True, "same-app-id"))
+        self.assertTrue(any(w.split()[0].lower() == "bot" for w in ga.sharer_warnings("maya-relay")))
+
+    def test_store_credentials_warns_of_the_environment_named_in_another_case(self):
+        os.environ.update({"GITHUB_APP_IDENTITY": "bot", "GITHUB_APP_ID": "555",
+                           "GITHUB_APP_PRIVATE_KEY_FILE": ga.default_key_path("worker")})
+        source = os.path.join(self.tmp.name, "downloaded.pem")
+        with open(source, "wb") as f:
+            f.write(b"NEWKEY")
+        args = types.SimpleNamespace(identity="Bot", app_id="999", key_file=source, owner="acme")
+        result = ga.cmd_store_credentials(args, {}, signer=fake_signer)
+        self.assertIn("overrides the stored key", " ".join(result.get("warnings", [])))
+
+    def test_an_empty_app_id_is_no_sharer_whatever_client_ids_are_stored(self):
+        ga.write_config("w", {"clientIdAppIds": {"": "123"}})
+        self.assertEqual(self.status("w")[:2], (False, None))
+        self.assertFalse(any(w.startswith("w uses") for w in ga.sharer_warnings("maya-relay")))
+
+    def test_a_client_id_whose_stored_app_is_the_relays_is_a_sharer(self):
+        self.store_identity("worker", "Iv23liAbCdEf", clientIdAppIds={"Iv23liAbCdEf": "123"})
+        self.assertEqual(self.status("worker")[:2], (True, "client-id"))
+        self.assertTrue(any(w.startswith("worker uses") for w in ga.sharer_warnings("maya-relay")))
+
+
 class MalformedRelaySetting(RelayFixture):
     # @scenario github-app: An unreadable configuration refuses token commands for every identity
     # (the spec's scenario name: inquisitor.json holds no JSON, and github-app refuses)
@@ -1458,6 +1526,23 @@ class RelayRegressions(RelayFixture):
         self.assertEqual(result["relay"], {"isRelay": True, "reason": "named"})
         self.assertIn("--identity maya-relay store-credentials", " ".join(result.get("warnings") or []))
 
+    # @scenario github-app: A relay named in another letter case is the relay
+    def test_a_relay_named_in_another_case_is_the_relay(self):
+        # The relay setting's name, the identity asked about and the sharers'
+        # names are all compared ignoring case. The fixture's maya-relay.json
+        # goes, and the relay's file is stored as Maya-Relay.json, the
+        # setting's own spelling: a lookup by that spelling then finds it on a
+        # case-sensitive file system too, and only the name comparisons are
+        # tested.
+        self.inquisitor({"answer_service": {"github": {"relay": "Maya-Relay"}}})
+        os.remove(ga.config_path("maya-relay"))
+        self.store_identity("Maya-Relay", "123")
+        self.store_identity("maya-relay-acme", "123")
+        self.assertEqual(ga.relay_status("maya-relay", {})[:2], (True, "named"))
+        warnings = ga.sharer_warnings("maya-relay")
+        self.assertEqual([w.split()[0] for w in warnings], ["maya-relay-acme"])
+        self.assertEqual(ga.sharer_warnings("MAYA-RELAY-ACME"), warnings)
+
     @unittest.skipUnless(os.path.exists(__file__.upper()) or os.path.exists(__file__.lower()),
                          "needs a case-insensitive file system")
     def test_a_relay_named_in_another_case_is_no_sharer_of_itself(self):
@@ -1519,12 +1604,18 @@ class FakeKeychain:
         self.calls = []
         self.fail = False
         self.fail_clear = None  # (exit code, standard error) for a clear that fails
+        # security -i stores nothing and still exits 0, as the real tool does when
+        # the command it reads fails.
+        self.interactive_fails = False
         self.hang = None
 
     def __call__(self, cmd, input=None, capture_output=False, text=False, timeout=None):
         self.calls.append((list(cmd), input, timeout))
         done = lambda code, out="", err="": types.SimpleNamespace(returncode=code, stdout=out, stderr=err)  # noqa: E731
         if self.tool == "security":
+            if cmd[1] == "-i" and self.interactive_fails:
+                return done(0, err="security: SecKeychainItemCreateFromContent: The user name or passphrase you "
+                                   "entered is not correct.")
             if cmd[1] == "-i":
                 words = input.split()
                 sub, service, account, value = words[0], words[3], words[5], bytes.fromhex(words[7]).decode()
@@ -1629,10 +1720,14 @@ class ApiCommand(ApiFixture):
 
     # @scenario github-app: api follows no redirect
     def test_api_follows_no_redirect(self):
-        self.answers = [(302, "", {"Location": "https://codeload.example/o/r/tar.gz/main"})]
+        self.answers = [(302, "", {"Location": "https://codeload.example/o/r/tar.gz/main?token=SECRET1"})]
         code, out, err = self.api("repos/o/r/tarball/main")
         self.assertNotEqual(code, 0)
-        self.assertIn("https://codeload.example/o/r/tar.gz/main", err)
+        self.assertIn("302", err)
+        self.assertIn("redirect", err)
+        # The redirect's location may hold a short-lived token, so no part of it is shown.
+        self.assertNotIn("codeload", out + err)
+        self.assertNotIn("SECRET1", out + err)
         self.assertEqual(len(self.requests), 1)
 
     def test_the_redirect_handler_sends_nothing_to_the_new_location(self):
@@ -1877,6 +1972,15 @@ class Keychain(KeychainFixture):
                 fake.entries[("github-app", "maya-relay:token")] = json.dumps(cached)
                 self.assertEqual(self.api_token()[0], "ghs_2")
 
+    def test_a_store_that_security_i_reports_as_done_is_read_back(self):
+        # security -i exits 0 even when the command it reads fails.
+        fake = self.keychain("security")
+        fake.interactive_fails = True
+        token, err = self.api_token()
+        self.assertEqual(token, "ghs_1")
+        self.assertIn("did not read back", err)
+        self.assertEqual(fake.entries, {})
+
     # @scenario github-app: A relay identity's token is on no command line
     def test_a_relay_identitys_token_is_on_no_command_line(self):
         for tool in ("security", "secret-tool"):
@@ -1900,8 +2004,8 @@ class Keychain(KeychainFixture):
         self.main("--identity", "worker", "unwire", "--project", self.tmp.name)
         self.no_state_token("worker")
 
-    # @scenario github-app: forget deletes a relay identity's cached token
-    def test_forget_deletes_a_relay_identitys_cached_token(self):
+    # @scenario github-app: forget deletes any identity's cached token
+    def test_forget_deletes_any_identitys_cached_token(self):
         for tool in ("security", "secret-tool"):
             with self.subTest(tool=tool):
                 self.setUp()
@@ -1911,6 +2015,13 @@ class Keychain(KeychainFixture):
                 self.assertEqual(code, 0, out)
                 self.assertNotIn(("github-app", "maya-relay:token"), fake.entries)
                 self.assertNotIn("warnings", json.loads(out))
+                # forget also deletes a token cached while the identity was a relay
+                # identity, after inquisitor.json stops naming the identity.
+                fake.entries[("github-app", "maya-relay:token")] = '{"token": "ghs_old"}'
+                self.inquisitor({})
+                code, out, _ = self.main("--identity", "maya-relay", "forget")
+                self.assertEqual(code, 0, out)
+                self.assertNotIn(("github-app", "maya-relay:token"), fake.entries)
 
     def test_forget_with_no_cached_token_warns_of_nothing(self):
         for tool in ("security", "secret-tool"):

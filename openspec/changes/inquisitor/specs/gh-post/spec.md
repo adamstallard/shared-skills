@@ -249,13 +249,17 @@ and otherwise the reader SHALL report that it sends no post.
 ### Requirement: A command that only runs prose's script sends no post
 
 A line that is one simple command, whose command is `prose.py` or a path
-ending in `/prose.py`, SHALL send no post, whatever its arguments.
+ending in `/prose.py`, run directly or by `python3`, SHALL send no post,
+whatever its arguments.
 
 #### Scenario: A command that only runs prose is no post
 
 - **WHEN** a hook asks about `/abs/prose.py sign --goals 'approve the gh
   pr create body'`
 - **THEN** the reader reports that the command sends no post
+- **AND** the reader reports no post for `python3 /x/prose.py check
+  --goals-for cmd/gh "$GOALS" -F msg.txt` either, though its arguments
+  hold a word ending in `/gh` and a variable
 
 ### Requirement: The reader reads a post only in a canonical form
 

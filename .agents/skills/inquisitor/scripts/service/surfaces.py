@@ -188,11 +188,19 @@ def linear_mentions(body_data: Any) -> list[str]:
     spec: *A Linear mention is a user mention node outside a blockquote*).
     A user mention node is a node with a string `attrs.id` whose type holds
     both "mention" and "user", ignoring case, such as
-    `suggestion_userMentions`, the type measured in real comments (task
-    0.16 in the inquisitor change's tasks.md). Nothing inside a blockquote
-    node counts. A blockquote is Linear's form of a `>` line, and the
-    inquisitor's post hook skips `>` lines when it reads a post's mentions,
-    so the hook and this function read a quote alike."""
+    `suggestion_userMentions`, the type measured in real comments (tasks
+    0.16 and 0.47 in the inquisitor change's tasks.md). Nothing inside a
+    node of type `blockquote` counts. Linear puts a run of `>` lines in a
+    blockquote node, and the inquisitor's post hook skips `>` lines when it
+    reads a post's mentions. Linear and the hook differ in two places: on
+    an unquoted line right after a `>` line, which Linear carries into the
+    blockquote, and in a code span, where Linear makes no mention node. In
+    both, this function finds no mention, while the hook counts one. The
+    spec accepts both differences (answer-service spec: *A mention is read
+    one way by the post hook and the answer service*): an extra mention
+    costs only a post the hook blocks, while a missed one lets a tag
+    through. This function follows Linear, which decides whom a comment
+    notifies."""
     out: list[str] = []
 
     def walk(node: Any) -> None:
@@ -352,17 +360,17 @@ def _refusal(why: str) -> Literal["permission", "text", "failed"]:
     return "text"
 
 
-def _github_app(relay: str, method: str, path: str, payload: dict[str, Any] | None) -> tuple[Any, str]:
-    args = ["--identity", relay, "gh", "api", "-X", method, path]
-    file = None
-    if payload is not None:
-        file = state.private_input(json.dumps(payload, ensure_ascii=False))
-        args += ["--input", str(file)]
-    try:
-        done = host.skill("github-app", "github_app.py", args)
-    finally:
-        if file is not None:
-            file.unlink(missing_ok=True)
+def relay_api(relay: str, method: str, path: str, text: str | None = None) -> tuple[Any, str]:
+    """Make a GitHub request as the relay; return its JSON response, or None
+    and why. It goes through github-app's `api` command, so the token never
+    reaches this service, and github-app sends the text as given, with no
+    check of its own (answer-service spec: *A relay post is posted by a host
+    command, unvetted*). A post's or an edit's text goes as the body field,
+    on standard input."""
+    args = ["--identity", relay, "api", "-X", method, path]
+    if text is not None:
+        args += ["-F", "body=@-"]
+    done = host.skill("github-app", "github_app.py", args, text)
     if done.code != 0:
         return None, (done.err.strip() or done.out.strip() or f"github-app exited {done.code}")
     try:
@@ -379,7 +387,7 @@ def post(relay: str, thread: state.Thread, text: str) -> Sent:
         root = thread.get("review_root")
         path = (f"repos/{repo}/pulls/{number}/comments/{root}/replies" if root
                 else f"repos/{repo}/issues/{number}/comments")
-        result, why = _github_app(relay, "POST", path, {"body": text})
+        result, why = relay_api(relay, "POST", path, text)
         if result is None:
             return Sent(False, why=why, refusal=_refusal(why))
         r = cast(dict[str, Any], result)
@@ -409,8 +417,8 @@ def edit(relay: str, thread: state.Thread, post_id: str, text: str) -> Sent:
     surface = thread.get("surface")
     if surface == "github":
         kind = "pulls" if thread.get("review_root") else "issues"
-        result, why = _github_app(relay, "PATCH", f"repos/{thread.get('repository')}/{kind}/comments/{post_id}",
-                                  {"body": text})
+        result, why = relay_api(relay, "PATCH", f"repos/{thread.get('repository')}/{kind}/comments/{post_id}",
+                                text)
         if result is None:
             return Sent(False, why=why, refusal=_refusal(why))
         return Sent(True, post_id, str(cast(dict[str, Any], result).get("html_url", "")))
@@ -434,7 +442,7 @@ def delete(relay: str, thread: state.Thread, post_id: str) -> Sent:
     surface = thread.get("surface")
     if surface == "github":
         kind = "pulls" if thread.get("review_root") else "issues"
-        result, why = _github_app(relay, "DELETE", f"repos/{thread.get('repository')}/{kind}/comments/{post_id}", None)
+        result, why = relay_api(relay, "DELETE", f"repos/{thread.get('repository')}/{kind}/comments/{post_id}")
         return Sent(result is not None, post_id, why=why)
     if surface == "discord":
         result, why = host.skill_json("discord-bot", "discord_bot.py",

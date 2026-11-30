@@ -117,7 +117,7 @@ def env_identity(env):
 
 def env_for(identity, env):
     """The environment's GITHUB_APP_* settings if they belong to `identity`, else none of them."""
-    return env if identity == env_identity(env) else {}
+    return env if same_identity(identity, env_identity(env)) else {}
 
 
 def env_credentials_set(env):
@@ -129,7 +129,7 @@ def app_credentials(identity, config, env=None):
     """(app ID, private key bytes): the environment first, for its own identity only, then the config and key file."""
     env = os.environ if env is None else env
     present = env_credentials_set(env)
-    if present and identity == env_identity(env):
+    if present and same_identity(identity, env_identity(env)):
         app_id = env.get("GITHUB_APP_ID", "").strip()
         key = env.get("GITHUB_APP_PRIVATE_KEY", "")
         key_file = env.get("GITHUB_APP_PRIVATE_KEY_FILE", "").strip()
@@ -354,7 +354,7 @@ def own_app_id(identity, config, env):
     """The App ID this identity's credentials hold: GITHUB_APP_ID when the
     environment's credentials belong to this identity (GITHUB_APP_IDENTITY),
     else its config's appId; "" when it has none. It may be a client ID."""
-    if env_credentials_set(env) and identity == env_identity(env):
+    if env_credentials_set(env) and same_identity(identity, env_identity(env)):
         return env.get("GITHUB_APP_ID", "").strip()
     return str(config.get("appId") or "").strip()
 
@@ -397,6 +397,19 @@ def client_id_app_id(identity, client_id, config, env, opener, signer):
     return app_id
 
 
+def same_identity(a, b):
+    """Whether two identity names name one identity, ignoring case, wherever
+    github-app matches names: the relay, sharers, and the identity the
+    environment's credentials belong to (GITHUB_APP_IDENTITY). On a
+    case-insensitive file system, such as macOS's default, two names that
+    differ only in case open the same config file, github-app/<identity>.json.
+    Ignoring case on every file system gives a set of names the same relay
+    and sharers whatever the file system. The accepted cost: on a
+    case-sensitive one, a Maya-Relay.json beside the relay's maya-relay.json
+    counts as the relay, so it is refused and never listed as a sharer."""
+    return a.lower() == b.lower()
+
+
 def relay_status(identity, config, env=None, opener=urllib.request.urlopen, signer=sign):
     """Whether `identity` is a relay identity, and why (github-app spec)."""
     env = os.environ if env is None else env
@@ -418,7 +431,7 @@ def relay_status(identity, config, env=None, opener=urllib.request.urlopen, sign
     problem = "" if relay_app_id.isdigit() else (
         f"cannot read the App ID of the GitHub relay {relay!r} ({detail}); run 'github_app.py --identity {relay} "
         f"store-credentials'{EVERYONE}")
-    if identity == relay:
+    if same_identity(identity, relay):
         # The reason is named, as the spec orders it, but the warning still says
         # the App ID is unreadable: the relay's own check is where the person
         # learns why every other identity is refused.
@@ -444,9 +457,20 @@ def relay_status(identity, config, env=None, opener=urllib.request.urlopen, sign
 
 
 def sharer_warnings(identity, env=None):
-    """check's and store-credentials' sharer warnings: one for each identity
-    other than the relay whose stored appId is the relay's, when `identity` is
-    the relay or one of them, else none."""
+    """check's and store-credentials' sharer warnings (github-app spec: *A sharer
+    is an identity that uses the relay's App ID*). An identity's App ID is
+    what own_app_id returns; for a client ID, this function reads the App ID
+    an earlier GET /app lookup stored for it, and makes no request itself.
+    relay_status asks GitHub instead and judges a failed lookup a relay
+    identity, so an identity judged a relay identity through a client ID
+    never stored may get no sharer warning here. When the environment holds
+    credentials, the identity GITHUB_APP_IDENTITY names is judged too; a
+    missing config file loads as empty. There is one warning per sharer when
+    `identity` is the relay or a sharer. There are none for any other
+    identity, nor while the relay setting is missing, malformed or an
+    invalid name, or the relay's config cannot be read or holds no numeric
+    appId. Any other name that is not a valid identity, or whose config
+    cannot be read, is skipped."""
     env = os.environ if env is None else env
     relay, problem = configured_relay()
     if problem or relay is None or not IDENTITY_RE.fullmatch(relay):
@@ -461,25 +485,31 @@ def sharer_warnings(identity, env=None):
     try:
         names = sorted(n[:-len(".json")] for n in os.listdir(folder) if n.endswith(".json"))
     except OSError:
-        return []
+        names = []
+    if env_credentials_set(env) and not any(same_identity(env_identity(env), n) for n in names):
+        names.append(env_identity(env))
     def is_relay(name):
-        # A name differing from the relay's only in case is the relay on a
-        # case-insensitive file system, where both open maya-relay.json.
-        try:
-            return name == relay or os.path.samefile(config_path(name, env), config_path(relay, env))
-        except OSError:
-            return False
+        return same_identity(name, relay)
 
     sharers = []
     for name in names:
         if is_relay(name) or not IDENTITY_RE.fullmatch(name):
             continue
         try:
-            if str(load_config(name, env).get("appId") or "").strip() == relay_app_id:
+            config = load_config(name, env)
+            own = own_app_id(name, config, env)
+            # A client ID counts by the App ID a lookup stored for it
+            # (relay_status stores one when it asks GitHub). One never looked
+            # up counts as no sharer, since sharer_warnings makes no request;
+            # relay_status may still judge that identity a relay identity.
+            stored = config.get(CLIENT_IDS_KEY)
+            if own and not own.isdigit() and isinstance(stored, dict):
+                own = str(stored.get(own) or "").strip()
+            if own == relay_app_id:
                 sharers.append(name)
         except Failure:
             continue
-    if not is_relay(identity) and identity not in sharers:
+    if not is_relay(identity) and not any(same_identity(identity, s) for s in sharers):
         return []
     return [f"{s} uses the relay's App, so it counts as a relay identity and can't run gh, github-app's run or git "
             "push; use a different App for agent work." for s in sharers]
@@ -678,6 +708,11 @@ def keychain_write(tool, identity, value):
     if result.returncode != 0:
         raise KeychainFailed(f"'{tool}' failed storing the token (exit {result.returncode}: "
                              f"{result.stderr.strip() or 'no message'})")
+    # security -i exits 0 even when the add-generic-password command this code
+    # sends on its standard input fails, so the entry is read back to check it.
+    if tool == "security" and keychain_read(tool, identity) != value.strip():
+        raise KeychainFailed(f"the token 'security -i' stored did not read back "
+                             f"({result.stderr.strip() or 'no message'})")
 
 
 def keychain_delete(tool, identity):
@@ -801,7 +836,10 @@ def cmd_check(args, config, opener=urllib.request.urlopen, signer=sign):
             missing = [r for r in missing if not repo_visible(r, token, opener)]
         if missing:
             result["warnings"] = [f"the App cannot reach {', '.join(missing)}; add them to its installation"]
-    if not result["canPushAndOpenPullRequests"]:
+    # No push-permission warning for a relay identity: every command that
+    # would push with its token refuses it (github-app spec: *check gives a
+    # relay identity no push-permission warning*).
+    if not result["canPushAndOpenPullRequests"] and not relay_of(args).is_relay:
         lacking = [f"{k}: write" for k in NEEDED if permissions.get(k) not in ("write", "admin")]
         result.setdefault("warnings", []).append(
             "the App's installation lacks " + ", ".join(lacking) + "; grant it in the App's settings, "
@@ -853,7 +891,7 @@ def cmd_store_credentials(args, config, signer=sign):
     warnings = []
     if os.path.abspath(source) != os.path.abspath(target):
         warnings.append(f"the key is now copied to {target}; delete {source}")
-    if env_credentials_set(os.environ) and args.identity == env_identity(os.environ):
+    if env_credentials_set(os.environ) and same_identity(args.identity, env_identity(os.environ)):
         warnings.append("GITHUB_APP_* in the environment overrides the stored key for this identity; "
                         "unset it for the stored key to take effect")
     warnings += sharer_warnings(args.identity)
@@ -1250,7 +1288,10 @@ def cmd_forget(args, config):
             os.remove(p)
         except FileNotFoundError:
             pass
-    tool = keychain_tool() if relay_of(args).is_relay else None
+    # Delete the keychain token for any identity, not only a relay identity:
+    # a token cached while the identity was one stays there after
+    # inquisitor.json stops naming it, and today's relay check would miss it.
+    tool = keychain_tool()
     if tool:
         try:
             keychain_delete(tool, args.identity)
@@ -1258,7 +1299,7 @@ def cmd_forget(args, config):
             warnings.append(f"could not delete the token cached in the keychain: {e}")
     env = os.environ
     present = env_credentials_set(env)
-    if present and args.identity == env_identity(env):
+    if present and same_identity(args.identity, env_identity(env)):
         warnings.append("GITHUB_APP_* is still set in the environment, so this identity keeps working from it; "
                         "unset " + ", ".join(present))
     if "keptKeyFile" in forgotten and os.path.exists(forgotten["keptKeyFile"]) and config.get("appId"):
@@ -1577,8 +1618,10 @@ def cmd_api(args, config, stdin=None, opener=None, signer=sign):
 def api_failure(e, method, url):
     """The Failure that an HTTP error answering an api request becomes."""
     if 300 <= e.code < 400:
-        return Failure(f"GitHub answered {e.code}, a redirect to {e.headers.get('Location')}; api follows no "
-                       "redirect", status=e.code)
+        # No part of any redirect's location is shown, since a location may
+        # carry a token: a repository archive redirects to codeload.github.com
+        # with a short-lived download token in the query.
+        return Failure(f"GitHub answered {e.code}, a redirect, which api does not follow", status=e.code)
     try:
         message = json.loads(e.read() or b"{}").get("message") or e.reason
     except (ValueError, OSError, AttributeError):

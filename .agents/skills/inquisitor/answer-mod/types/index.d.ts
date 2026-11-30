@@ -50,7 +50,7 @@ export type PreviewResponse = {
   reaches_run?: string
   reword?: string
 }
-export type SetupCheck = { surface: Surface | 'login' | 'lore'; channel?: string; name: string; ok: boolean | null; fix?: string }
+export type SetupCheck = { surface: Surface | 'login' | 'lore'; channel?: string; name: string; ok: boolean | null; fix?: string; warnings?: string[] }
 export type SetupCandidate = { surface: Surface; id: string; name: string; subscribed: boolean }
 export type SetupStatusResponse = {
   version: number

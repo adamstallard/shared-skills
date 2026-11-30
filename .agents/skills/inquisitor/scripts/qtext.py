@@ -947,6 +947,12 @@ def _item_question(item: _Item, number: int) -> FoundQuestion:
 _MENTION = re.compile(r"(?<![A-Za-z0-9@/])@(" + LOGIN + r"(?:/[A-Za-z0-9_-]*[A-Za-z0-9-])?)"
                       r"(?![A-Za-z0-9-])|<@(?:!(?=\d))?(&?\d+)>")
 
+# A link to a Linear user's profile, which Linear turns into a mention of
+# that user: `https://linear.app/<workspace>/profiles/<user>`. A trailing
+# `.` ends a sentence, not the user's name.
+_LINEAR_PROFILE = re.compile(r"https?://(?i:linear\.app)/[A-Za-z0-9_-]+/profiles/"
+                             r"([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)")
+
 
 # What hides a line from the hiding reading.
 _Hidden = Literal["fence", "tilde", "indented", "comment"]
@@ -960,15 +966,17 @@ def _fenced(fence: str) -> _Hidden:
 
 @dataclass(frozen=True)
 class Mention:
-    """One mention in a post. name is what follows the `@`: a login, or a
-    team's `org/team`; for Discord, a user's id, or `&` and a role's id.
-    line is the index of the post's line the mention is on."""
+    """One mention in a post. name is the login, or a team's `org/team`,
+    that follows the `@`; for Discord, a user's id, or `&` and a role's
+    id; for a Linear profile link, which has no `@`, the name its path
+    ends in. line is the
+    index of the post's line the mention is on."""
 
     name: str
     line: int
 
 
-def mentions(body: str, discord: bool = False) -> list[Mention]:
+def mentions(body: str, discord: bool = False, linear: bool = False) -> list[Mention]:
     """The users, teams and Discord roles a post mentions, in order. The
     post hook blocks a deferred question (one listed under a label such as
     "Not in this change") whose list item mentions someone, so a missed
@@ -978,14 +986,20 @@ def mentions(body: str, discord: bool = False) -> list[Mention]:
     skipped: those GitHub shows as code or hides, meaning closed code
     fences, indented code blocks and HTML comments filling whole lines.
     `>` lines are skipped too, since the inquisitor spec reads a quote as
-    someone else's words, not a tag. The post hook and the answer service
-    both read mentions with this.
+    someone else's words, not a tag. The post hook reads every post's
+    mentions with this, and the answer service a GitHub or Discord
+    message's.
 
     With discord, mentions on `>` lines count, since Discord pings them,
     and only a backtick fence hides lines, since Discord shows HTML
     comments, indented text and `~~~` blocks as plain text. When Discord
     would pair any ``` in the post differently from GitHub, no backtick
-    fence in the post hides anything (_discord_open_fences)."""
+    fence in the post hides anything (_discord_open_fences).
+
+    With linear, a link to a Linear profile counts too, on the lines where
+    an `@` mention counts, as a mention of the user it names, since Linear
+    stores it as the same mention as `@<user>`. No caller sets both discord
+    and linear."""
     lines = body.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     hidden: dict[int, _Hidden] = {}
     _read(lines, False, True, hidden)
@@ -993,10 +1007,15 @@ def mentions(body: str, discord: bool = False) -> list[Mention]:
     if discord:
         shown = {i for i, what in hidden.items() if what != "fence"}
         shown |= _discord_open_fences(lines, hidden)
-    return [Mention(m.group(1) or m.group(2), i)
-            for i, line in enumerate(lines)
-            if (i not in hidden or i in shown) and (discord or not _QUOTE.match(line))
-            for m in _MENTION.finditer(line)]
+    out: list[Mention] = []
+    for i, line in enumerate(lines):
+        if (i in hidden and i not in shown) or (not discord and _QUOTE.match(line)):
+            continue
+        found = [(m.start(), m.group(1) or m.group(2)) for m in _MENTION.finditer(line)]
+        if linear:
+            found += [(m.start(), m.group(1)) for m in _LINEAR_PROFILE.finditer(line)]
+        out += [Mention(name, i) for _, name in sorted(found)]
+    return out
 
 
 # A list item's marker line that opens a backtick fence.

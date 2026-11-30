@@ -37,14 +37,35 @@ below say when it widens.
   `answer_service.github.relay`
 - **THEN** github-app treats no identity as a relay identity
 
+### Requirement: Identity names match ignoring case
+
+When github-app decides which identity is the GitHub relay, which are
+sharers, and which identity `GITHUB_APP_IDENTITY` gives the environment's
+credentials to, it SHALL match identity names ignoring case, as a
+case-insensitive file system does, so the answers are the same on any
+file system.
+
+#### Scenario: A relay named in another letter case is the relay
+
+- **WHEN** `inquisitor.json` names `Maya-Relay` as the GitHub relay, whose
+  credentials are stored as `Maya-Relay`, and `maya-relay-acme` holds the
+  relay's App ID
+- **THEN** github-app treats the stored `Maya-Relay`, asked for as
+  `maya-relay`, as the relay that
+  `inquisitor.json` names
+- **AND** `check`, run for `maya-relay` or for `MAYA-RELAY-ACME`, warns
+  that `maya-relay-acme` shares the relay's App, and warns of no other
+  identity
+
 ### Requirement: github-app finds inquisitor.json by the rule that finds its own config
 
-github-app SHALL read `inquisitor.json` from
-`${XDG_CONFIG_HOME:-$HOME/.config}/shared-skills/`, by the same rule
-that finds its own config folder under
-`${XDG_CONFIG_HOME:-$HOME/.config}`, so that a changed `HOME` cannot
-hide the relay setting while the relay's credentials stay readable,
-which would let github-app hand out the relay's token.
+github-app SHALL read `inquisitor.json` where the inquisitor spec's *The
+inquisitor's configuration is found under the XDG config home* puts it,
+by the same rule that finds its own config folder under
+`${XDG_CONFIG_HOME:-$HOME/.config}`. A changed `HOME` then moves both
+files together, so it cannot hide the relay setting while the relay's
+credentials stay readable, a state that would let github-app hand out
+the relay's token.
 
 #### Scenario: A changed HOME does not hide the relay setting
 
@@ -137,11 +158,34 @@ lookup, or a file that can't be written, SHALL store nothing.
   again
 - **THEN** the second run calls `GET /app` again
 
-### Requirement: store-credentials and check warn when the relay's App backs another stored identity
+### Requirement: A sharer is an identity that uses the relay's App ID
 
-A **sharer**, a relay identity, is an identity other than the GitHub
-relay whose `appId`, stored by `store-credentials`, is the relay's App ID.
-`store-credentials` and `check`, run for the relay or for a sharer,
+A **sharer** SHALL be an identity, other than the GitHub relay, whose App
+ID is the relay's stored `appId`. Its App ID is `GITHUB_APP_ID` when the
+environment holds credentials and `GITHUB_APP_IDENTITY` names it, else its
+stored `appId`; a client ID counts as the App ID stored for it after a
+lookup (*A client ID's App ID is stored after its first lookup*), and one
+with none stored makes no sharer, since finding sharers makes no request.
+A sharer is a relay identity.
+
+#### Scenario: A sharer is judged by the App ID its credentials hold
+
+- **WHEN** `inquisitor.json` names `maya-relay`, whose stored App ID is
+  `123`, as the GitHub relay, and `acme` stores `123`, but the
+  environment's credentials name `acme` (`GITHUB_APP_IDENTITY=acme`) and
+  hold `GITHUB_APP_ID=999`
+- **THEN** `check` for `acme` reports it as no relay identity, and
+  neither `check` for `acme` nor `check` for `maya-relay` warns that
+  `acme` uses the relay's App
+- **AND** when the environment's credentials name `envbot` instead,
+  which has no stored config, with `GITHUB_APP_ID=123` and a key, `check` for
+  `maya-relay` warns that `envbot` uses the relay's App, and that `acme`,
+  judged again by its stored `123`, does too
+
+### Requirement: store-credentials and check warn of each sharer
+
+`store-credentials` and `check`, run for the relay or for a sharer
+(*A sharer is an identity that uses the relay's App ID*),
 SHALL warn in `warnings`, for each sharer, `<identity> uses the relay's
 App, so it counts as a relay identity and can't run gh, github-app's run
 or git push; use a different App for agent work.`, with the sharer's
@@ -247,6 +291,24 @@ installation token.
 - **THEN** `check`'s output still holds `relay` as `{"isRelay": true,
   "reason": "named"}`
 
+### Requirement: check gives a relay identity no push-permission warning
+
+For an identity that is no relay identity, `check` SHALL warn when the
+App's installation lacks `contents: write` or `pull_requests: write`,
+naming each one missing. For a relay identity it SHALL give no such
+warning, since github-app hands a relay identity's token to no program
+that could push. `canPushAndOpenPullRequests` SHALL be `true` only when
+both are granted, for either.
+
+#### Scenario: A relay identity's check gives no push-permission warning
+
+- **WHEN** `check` runs for `maya-relay`, the named relay, and for
+  `worker`, no relay identity, each App's installation granting
+  `issues: write` and `pull_requests: write` but not `contents: write`
+- **THEN** `maya-relay`'s warnings say nothing of `contents: write`,
+  and `worker`'s warn that its installation lacks `contents: write`
+- **AND** each reports `canPushAndOpenPullRequests` as `false`
+
 ### Requirement: No github-app command hands a relay identity's token to a program
 
 For a relay identity, github-app SHALL refuse `token`, `gh`, `run`,
@@ -289,7 +351,6 @@ reusing the token until it is halfway through its life. It SHALL never
 cache that token in github-app's state folder, nor put it in the
 arguments of any program it starts. Whenever any command runs for the
 identity, github-app SHALL delete any token that folder holds for it.
-github-app's `forget` SHALL also remove that keychain entry.
 
 #### Scenario: A relay identity's token is cached in the keychain
 
@@ -312,9 +373,18 @@ github-app's `forget` SHALL also remove that keychain entry.
   runs for it
 - **THEN** that folder holds no token for the identity
 
-#### Scenario: forget deletes a relay identity's cached token
+### Requirement: forget deletes any identity's token from the keychain
 
-- **WHEN** `forget` runs for a relay identity
+github-app's `forget` SHALL delete the token cached in the keychain
+under the account `<identity>:token` for any identity, relay identity or
+not. A token cached while the identity was a relay identity stays in the
+keychain after `inquisitor.json` stops naming it, so deleting only a
+current relay identity's token would leave that one behind.
+
+#### Scenario: forget deletes any identity's cached token
+
+- **WHEN** `forget` runs for an identity, relay identity or not, whose
+  token the keychain holds
 - **THEN** the keychain holds no cached token for it
 
 ### Requirement: A host with no keychain tool mints a relay identity's token for each command
@@ -377,11 +447,11 @@ count as failing, and github-app SHALL kill it.
 
 `github_app.py api <endpoint>` SHALL make a request to
 `https://api.github.com`, for any identity, with the identity's
-installation token and never the App's own key, in its own process, so
-the token reaches no program but a relay identity's keychain tool. It SHALL follow no redirect, exiting
-non-zero and naming the redirect's location instead. It SHALL print the
-response body on success, and on an HTTP error, instead, the HTTP status
-and GitHub's error `message`, exiting non-zero.
+installation token and never the App's own key, in its own process. It
+SHALL print the response body on success. On an HTTP error it SHALL
+print the status and GitHub's `message`; on a redirect, which it SHALL
+not follow, the status and that it was a redirect, never the location,
+which may hold a token. On either it SHALL exit non-zero.
 
 #### Scenario: A relay posts, edits and deletes a comment through api
 
@@ -396,9 +466,10 @@ and GitHub's error `message`, exiting non-zero.
 #### Scenario: api follows no redirect
 
 - **WHEN** an agent runs `api repos/o/r/tarball/main`, and GitHub answers
-  with a redirect to another host
-- **THEN** `api` exits non-zero naming the redirect's location, and sends
-  no request there, so the token reaches no other host
+  302 with a redirect to another host whose location holds `?token=`
+- **THEN** `api` exits non-zero, saying GitHub answered 302 with a
+  redirect, shows no part of the location, and sends no request there,
+  so the token reaches no other host
 
 #### Scenario: api cannot mint a token
 

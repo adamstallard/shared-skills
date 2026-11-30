@@ -564,7 +564,6 @@ class Igor(Base):
     def test_run_searches_lore_through_igor(self) -> None:
         # @scenario inquisitor: A run is told by IGOR_RUN
         # @scenario inquisitor: The question reaches igor's command on standard input
-        # @scenario inquisitor: An Igor's own inquisitor run searches lore through igor's command
         self.configure([self.lore("lore", {"entries/g.md": entry("global")}, owners=["o"])])
         out = json.dumps({"hits": [{"label": "decision", "repository": "o/lore",
                                     "where": "entries/x.md", "quote": "Retries back off."}]})
