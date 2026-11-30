@@ -327,8 +327,7 @@ class Post(Base):
         command = "python3 /abs/discord_bot.py post --channel 1 --message-file m.md"
         self.assertEqual(self.deferred_item("Should we X? <@&789>", command), 2)
 
-    # Discord shows HTML comments and indented text as written, so a mention
-    # there pings.
+    # On Discord a mention counts on every line, even one an HTML comment fills.
     # @scenario inquisitor: A deferred question that tags a person, team or role is blocked
     def test_deferred_discord_mention_in_a_comment_line(self) -> None:
         command = "python3 /abs/discord_bot.py post --channel 1 --message-file m.md"
@@ -388,15 +387,14 @@ class Post(Base):
     def test_deferred_naming_a_team(self) -> None:
         self.assertEqual(self.deferred_item("Should @o/devs own the retry policy?"), 2)
 
-    # Discord pings on quote lines, and ends a code block at the first ```
-    # after its opening one, even mid-line. GitHub hides both mentions, so
-    # the same items pass through gh.
+    # On Discord a mention counts on quote lines and in code too. Through gh
+    # the same items pass, since gh's reading skips quote lines and hidden code.
     # @scenario inquisitor: A deferred question that tags a person, team or role is blocked
-    def test_deferred_discord_mention_in_a_quote_or_broken_fence(self) -> None:
+    def test_deferred_discord_mention_in_a_quote_or_fence(self) -> None:
         command = "python3 /abs/discord_bot.py post --channel 1 --message-file m.md"
         for item in ("Should we X?\n  > <@1> decides",
                      "Should we X?\n  ````\n  ```\n  <@1>\n  ````",
-                     "Should we X?\n  ```\n  x ``` <@1>\n  ```"):
+                     "Should we X?\n  ```\n  <@1>\n  ```"):
             with self.subTest(item=item):
                 self.assertEqual(self.deferred_item(item, command), 2)
                 self.assertEqual(self.deferred_item(item), 0)

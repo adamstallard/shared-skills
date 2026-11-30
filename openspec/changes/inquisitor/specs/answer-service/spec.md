@@ -1256,23 +1256,20 @@ Discord differs, below.
 - **AND** the answer service does not, since the comment's `bodyData`
   holds the name as text marked as code, with no mention node
 
-### Requirement: A Discord mention counts on a quote line
+### Requirement: A Discord mention counts on every line
 
-In a Discord message, the post hook and the answer service SHALL count a
-mention on a `>` line, let only backtick fences hide one, and count each
-`<@id>`, `<@!id>` or `<@&id>`, since Discord pings a quote line's mention
-and shows HTML comments, indented text and `~~~` blocks as plain text.
+In a Discord message, the post hook and the answer service SHALL count
+every mention on every line, `>` lines, HTML comments and code blocks
+included, a typed `@login` as well as each `<@id>`, `<@!id>` and
+`<@&id>`, since a missed mention lets through a post that tags someone,
+and counting too many needs no fact about how Discord shows a message.
 
-#### Scenario: A Discord mention counts on a quote line and in a broken fence
+#### Scenario: A Discord mention counts on every line
 
 - **WHEN** Discord messages read `> <@1>`, `<@&789>` and `<!-- <@2> -->`,
   one holds `<@3>` inside a closed backtick fence, and one reads ``Run ```
   then`` followed by a fence holding `<@4>`
-- **THEN** each mentions its id except the one holding `<@3>`
-- **AND** in the last, Discord closes the stray ``` at the fence's
-  opening line, which GitHub would not, leaving `<@4>` outside any
-  Discord code block: no backtick fence hides a mention in a Discord
-  message whose ``` marks Discord would pair otherwise than GitHub
+- **THEN** each mentions its id
 - **AND** the answer service routes a Discord message only by its ids,
   since Discord notifies no one of a typed `@maya`
 

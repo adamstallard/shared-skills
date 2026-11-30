@@ -986,80 +986,29 @@ def mentions(body: str, discord: bool = False, linear: bool = False) -> list[Men
     fences, indented code blocks and HTML comments filling whole lines.
     `>` lines are skipped too, since the inquisitor spec reads a quote as
     someone else's words, not a tag. The post hook reads every post's
-    mentions with this, and the answer service a GitHub or Discord
+    mentions with this, and the answer service reads a GitHub or Discord
     message's.
 
-    With discord, mentions on `>` lines count, since Discord pings them,
-    and only a backtick fence hides lines, since Discord shows HTML
-    comments, indented text and `~~~` blocks as plain text. When Discord
-    would pair any ``` in the post differently from GitHub, no backtick
-    fence in the post hides anything (_discord_open_fences).
+    With discord, every line counts, `>` lines and code included: counting
+    too many is the same lean as above, and needs no fact about how
+    Discord shows a message.
 
     With linear, a link to a Linear profile counts too, on the lines where
     an `@` mention counts, as a mention of the user it names, since Linear
-    stores it as the same mention as `@<user>`. No caller sets both discord
-    and linear."""
+    stores it as the same mention as `@<user>`."""
     lines = body.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     hidden: dict[int, _Hidden] = {}
-    _read(lines, False, True, hidden)
-    shown: set[int] = set()
-    if discord:
-        shown = {i for i, what in hidden.items() if what != "fence"}
-        shown |= _discord_open_fences(lines, hidden)
+    if not discord:
+        _read(lines, False, True, hidden)
     out: list[Mention] = []
     for i, line in enumerate(lines):
-        if (i in hidden and i not in shown) or (not discord and _QUOTE.match(line)):
+        if i in hidden or (not discord and _QUOTE.match(line)):
             continue
         found = [(m.start(), m.group(1) or m.group(2)) for m in _MENTION.finditer(line)]
         if linear:
             found += [(m.start(), m.group(1)) for m in _LINEAR_PROFILE.finditer(line)]
         out += [Mention(name, i) for _, name in sorted(found)]
     return out
-
-
-# A list item's marker line that opens a backtick fence.
-_MARKER_FENCE = re.compile(r"\s*(?:[-*+]|\d{1,9}[.)])\s+`{3,}[^`]*")
-
-
-def _discord_open_fences(lines: list[str], hidden: dict[int, _Hidden]) -> set[int]:
-    """The lines of the backtick fences Discord shows as text: all of them,
-    or none. Discord ends a code block at the first ``` after its opening
-    one, even mid-line. It does not end a block at a ``` when only blank
-    lines stand between it and the opening one; the next ``` ends it
-    instead. So a stray ```, or a fence holding only blank lines, makes
-    Discord pair every later ``` with a different one than GitHub does.
-    All fences show when a ``` stands anywhere but a fence's opening or
-    closing line, when one of those lines holds two, or when a fence holds
-    only blank lines.
-
-    A fence's lines are a run of consecutive lines hidden by "fence":
-    find_questions marks a fence's opening line and the lines inside it,
-    but not its closing line, so the closing line ends the run. The
-    opening line is the run's first line, or, for a fence opened on a list
-    item's marker line as in `- ```sh`, the line before the run. When the
-    run's first line itself starts with ```, it is the opening line even
-    after a marker line: there the marker line's fence never closed, so
-    it opened no fence."""
-    runs: list[list[int]] = []
-    for i in sorted(k for k, what in hidden.items() if what == "fence"):
-        if runs and runs[-1][-1] == i - 1:
-            runs[-1].append(i)
-        else:
-            runs.append([i])
-    shown = {i for run in runs for i in run}
-    edges: set[int] = set()
-    for run in runs:
-        first = run[0]
-        opener = (first - 1 if first and _MARKER_FENCE.fullmatch(lines[first - 1])
-                  and not lines[first].lstrip().startswith("```") else first)
-        edges |= {opener, run[-1] + 1}
-        inside = [lines[k] for k in run if k != opener]
-        if not any(line.strip() for line in inside) or any("```" in line for line in inside):
-            return shown
-    for i, line in enumerate(lines):
-        if line.count("```") != (1 if i in edges else 0):
-            return shown
-    return set()
 
 
 def find_questions(body: str, in_code: bool = False) -> list[FoundQuestion]:
