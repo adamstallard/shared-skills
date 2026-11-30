@@ -2039,8 +2039,8 @@ where the hiding reading does not find it.
 
 - **WHEN** a question recorded `not asked` from a code block is posted,
   within 2 hours, in a post's running text
-- **THEN** the post hook blocks the post, and says the question needs an
-  `ask` verdict
+- **THEN** the post hook blocks the post, and names the question and its
+  verdict
 
 ### Requirement: One question text keeps one record
 

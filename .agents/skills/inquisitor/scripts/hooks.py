@@ -260,13 +260,11 @@ def _verdict_problem(post: post_reader.Post, q: _Vetted, record: VerdictRecord |
                 "the repository's private security advisory")
     verdict = record["verdict"]
     found = q.found
-    # Only a deferred question listed under a deferral label passes or is
-    # blocked by whether it tags anyone (inquisitor spec, Purpose: *A
-    # question tags*). Such a question is a list item, and it tags whom any
-    # line of its span (_item_span) mentions; mentioned holds those lines.
-    # A deferred question anywhere else, and a not asked one outside code,
-    # is blocked whoever it tags, so its refusal names the untagging fix
-    # beside the others without checking.
+    # Of the deferral checks, a question vetted deferred and listed under a
+    # deferral label meets only the tag check: it is refused when a line of
+    # its list item (_item_span: the item and its continuation lines) is
+    # among mentioned, this post's line indexes that mention someone.
+    # Anywhere else it is always refused, so its refusal names every fix.
     body_lines = post.body.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     untag = "take out any tag line and other mention (vet it again if that changes its text)"
     if verdict == "ask":
@@ -283,9 +281,7 @@ def _verdict_problem(post: post_reader.Post, q: _Vetted, record: VerdictRecord |
                     "ask verdict")
     elif verdict == "not asked":
         if not found.in_code:
-            return (f"{name} was vetted not asked, so it is asked of no one and passes only in "
-                    f"code or an HTML comment: put it there and {untag}, or it needs an ask "
-                    "verdict")
+            return f"{name} was vetted not asked: it may appear only in code or an HTML comment"
     else:
         return f"{name}: its latest verdict is {verdict}{_field(record)}, so it is not asked"
     requires = record.get("requires")

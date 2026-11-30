@@ -702,14 +702,14 @@ class Post(Base):
     # @scenario inquisitor: A not asked question posted in running text is blocked
     def test_not_asked_in_running_text(self) -> None:
         self.record(post_hash("retry --why?"), "not asked")
-        code, err = self.post("Should we run retry --why?\n\nretry --why?\n")
-        self.assertEqual(code, 2)
-        self.assertIn("needs an ask verdict", err)
-        code, err = self.post("Should we run retry --why?\n\nretry --why?\n@alice\n")
-        self.assertEqual(code, 2)
-        self.assertIn("was vetted not asked, so it is asked of no one and passes only in code "
-                      "or an HTML comment: put it there and take out any tag line and other "
-                      "mention", err)
+        for body in ("Should we run retry --why?\n\nretry --why?\n",
+                     "Should we run retry --why?\n\nretry --why?\n@alice\n"):
+            with self.subTest(body=body):
+                code, err = self.post(body)
+                self.assertEqual(code, 2)
+                self.assertIn("the question 'retry --why?' was vetted not asked: it may appear "
+                              "only in code or an HTML comment", err)
+                self.assertNotIn("ask verdict", err.split("retry --why?' was vetted")[1])
 
     # @scenario inquisitor: A token added to a link target after vetting is blocked
     def test_token_in_link_target(self) -> None:
