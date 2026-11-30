@@ -402,7 +402,6 @@ class Answers(Fakes):
 
     def test_picker_question_from_private_work_needs_confirmation(self) -> None:
         # @scenario inquisitor: A picker question from private work reaches a public questions branch only once confirmed
-        # @scenario inquisitor: Without the confirmation the record stays as private as its source
         data = answer({"answered_by": "alice", "authority": "decision", "text": "Yes."},
                       branch={"repository": "o/web"}, repository="o/web")
         self.refused(data, "more visible than o/api")

@@ -122,8 +122,9 @@ The answer service's spec does not settle these; the owner decides each.
   it holds as `ignored`?
 - A reply comes after a `User asks: ` post but before an answer the
   person had not yet seen: is it a new question?
-- Should a reply chain in a Discord channel that never mentions the asker
-  hold back the next relay post until the person has seen it?
+- *In a Discord channel only a linked or mentioning message holds a post*
+  lets a reply chain that never mentions the asker pass. Should such a
+  chain hold back the next relay post until the person has seen it?
 - Do the person's own direct messages hold back a relay post?
 - Should a third person's reply to another machine's relay post, made
   since the last poll, hold the next post?
@@ -134,6 +135,10 @@ The answer service's spec does not settle these; the owner decides each.
 - A message's text is on disk until the model's first judging turn says
   whether it has a category, though a question with a category is kept
   by hash only: is that acceptable?
+- *An agent's question offers the options its numbered list gives* takes
+  a question's options from its numbered list. When the asker later
+  posts a reply holding a new numbered list, does the service offer the new options in
+  place of the old?
 - discord-bot's `check` prints no bot id, so a mention of the relay as
   `<@id>` cannot be matched to it: should `check` print it?
 - The answer-service decision record's *Rationale: The poll reads every

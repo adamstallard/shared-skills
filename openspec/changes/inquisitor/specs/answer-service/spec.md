@@ -150,9 +150,19 @@ message's id, wherever a poll reads that message.
   channel and as the thread's first message
 - **THEN** the service holds one question, relays into the thread and
   reads replies there
-- **AND** only when the relay identity cannot post in the thread does
-  the service post in the channel instead, and it then reads replies in
-  both
+
+### Requirement: A Discord relay post the thread refuses goes to its channel
+
+When Discord refuses the relay identity's post in the thread started on
+a question's message, the answer service SHALL post in the channel
+holding that message instead and read replies in both.
+
+#### Scenario: A thread closed to the relay gets its post in the channel
+
+- **WHEN** Discord refuses the relay identity's post in the thread started
+  on a question's message
+- **THEN** the service posts in the channel instead, and reads replies in
+  both the channel and the thread
 
 ### Requirement: A relayed question is a person's question
 
@@ -262,7 +272,9 @@ The answer service SHALL take as a question's **asked time** the time
 its surface gives for posting the message the question is shown from.
 For a review request, an assignment, or a questions-branch file shown as
 a question itself, not from the message its `asked_in` links, it SHALL
-take the time of the poll on this machine that first found it.
+take the time of the poll on this machine that first found it. A request's
+GitHub event date only orders it against answers (*An item that asks the person
+something is shown once*).
 
 #### Scenario: A message's asked time is its posting time
 
@@ -1251,10 +1263,10 @@ and shows HTML comments, indented text and `~~~` blocks as plain text.
   one holds `<@3>` inside a closed backtick fence, and one reads ``Run ```
   then`` followed by a fence holding `<@4>`
 - **THEN** each mentions its id except the one holding `<@3>`
-- **AND** in the last, the fence hides nothing, since Discord pairs the
-  stray ``` with the fence's opening line where GitHub would not: a
-  backtick fence hides nothing in a Discord message whose ``` marks
-  Discord would pair otherwise than GitHub
+- **AND** in the last, Discord closes the stray ``` at the fence's
+  opening line, which GitHub would not, leaving `<@4>` outside any
+  Discord code block: no backtick fence hides a mention in a Discord
+  message whose ``` marks Discord would pair otherwise than GitHub
 - **AND** the answer service routes a Discord message only by its ids,
   since Discord notifies no one of a typed `@maya`
 
@@ -1264,9 +1276,6 @@ In place of the text rule, the answer service SHALL count as a Linear
 comment's mentions, in node order, the `attrs.id` of each node in its
 `bodyData` whose type holds both `mention` and `user`, such as
 `suggestion_userMentions`, except inside a node of type `blockquote`.
-Linear makes no such node for a mention in a code span, and puts an
-unquoted line right after a `>` line in the blockquote, so the post hook
-alone counts those two.
 
 #### Scenario: A Linear mention follows the user, not the name
 
@@ -1381,7 +1390,7 @@ it (*An Igor's log file follows its own handback comment*), SHALL reach
 the item's assignee as the third source, counting an assigned pull
 request as an assigned issue. A handback that mentions
 people SHALL reach whom *Whom a message reaches is set by its mentions*
-says, igor #229 setting the order an Igor mentions people in.
+says.
 
 #### Scenario: A handback that mentions no one reaches the assignee
 
@@ -2234,21 +2243,26 @@ question unanswered.
 - **AND** had the service been about to post an automatic reply, nothing
   is posted, and the question is shown as unanswered with that reply
 
-#### Scenario: In a Discord channel only a linked or mentioning message stops a post
-
-- **WHEN** the person relays an answer to a question asked in a Discord
-  channel, and since it was shown someone wrote there an unrelated
-  message, then a message replying to the question
-- **THEN** only the reply stops the post; a later message in the channel
-  stops it only when it replies to the question's message or to a relay
-  post about it, or mentions the asker, whose question it may answer
-- **AND** in a Discord thread, every later message stops it
-
 #### Scenario: A failed fetch stops the post
 
 - **WHEN** the fetch of a thread just before a relay post fails
 - **THEN** nothing is posted, the person is told, and an answer the
   person confirmed is kept pending
+
+### Requirement: In a Discord channel only a linked or mentioning message holds a post
+
+In a Discord channel, only a message that is a Discord reply to the
+question's message or to any relay post about it, the person's or
+another's, or that mentions the
+asker, SHALL count as a reply that holds back a relay post.
+
+#### Scenario: In a Discord channel only a linked or mentioning message stops a post
+
+- **WHEN** the person relays an answer to a question asked in a Discord
+  channel, and since it was shown someone wrote there an unrelated
+  message, then a message replying to the question
+- **THEN** only the reply stops the post
+- **AND** in a Discord thread, every later message stops it
 
 ### Requirement: An automatic post is deleted when another relay post came first
 
@@ -2304,8 +2318,9 @@ outlives it.
   fetches into that repository's configured clone, it writes only to the
   state folder, which holds:
   - the questions set aside for later, the time a poll first found each
-    question, which dates it as asked, the closed questions, and each open
-    question's discussion record;
+    review request, assignment or questions-branch file shown as a
+    question itself (that time dates it as asked), the closed questions,
+    and each open question's discussion record;
   - each channel's poll position, each GitHub list's `ETag`, each setup
     check's last result, and each relay identity's user id;
   - relay post ids, the question on screen unless it has a category (*A
@@ -2582,20 +2597,6 @@ from choosing what the code does beyond a closed set.
   question that gets `place`, `place_sure`, `yes` or `no`,
   whether the model is sure of `place` (*A Linear or Discord question in
   doubt gets no automatic reply*)
-- **AND** the model judges a message in two turns: in the first, it
-  sets `question`, `category` and whichever of `place` and `place_sure`
-  the question has; the code then runs `search` with those, unless
-  `place` is `other`, and puts `search`'s `hits`, if any, before the
-  model; in the second, which follows even with no search or no hits,
-  the model, after considering any hits, sets `filter`, and for `1` `hit`
-- **AND** the code acts on a turn's fields once the model's reply in that
-  turn ends, a later
-  accepted call's value replacing an earlier one's, and a field that no
-  accepted call in its turn set counts as the cautious one: `question` as
-  `unclear`, `category` as `secret` (the
-  answer service handles every category alike), `filter` as `none` (a `1`
-  with no `hit` counts as `none` too), `place` as `none`, the value
-  for a model that cannot tell, and `place_sure` as `no`
 
 #### Scenario: A verdict call sets what the code does
 
@@ -2622,6 +2623,31 @@ from choosing what the code does beyond a closed set.
 - **THEN** the code searches for it on the machine only, as for a
   question with a category, posts nothing by itself, and shows it to the
   person as unclear
+
+### Requirement: The model judges a message in two turns
+
+The model SHALL judge a message in two turns, the second skipped for a
+message the first finds clearly not a question. The code SHALL act on
+each turn's fields once the model's reply in that turn ends, a later
+accepted call in the turn replacing an earlier one's value for each
+field it sets, and a field no
+accepted call in its turn set counting as its cautious value.
+
+#### Scenario: A message is judged in two turns
+
+- **WHEN** the model judges a message
+- **THEN** in the first turn it sets `question`, `category` and whichever
+  of `place` and `place_sure` apply to the question (*record_verdict's
+  fields are a closed list*); the code then runs
+  `search` with those, unless `place` is `other`, and puts `search`'s
+  `hits`, if any, before the model; in the second, which follows even
+  with no search or no hits, unless the first set `question` to `no`, the
+  model, after considering any hits, sets
+  `filter`, and also `hit` when `filter` is `1`
+- **AND** a field that no accepted call in its turn set counts as the
+  cautious one: `question` as `unclear`, `category` as `secret`, `filter`
+  as `none` (a `1` with no `hit` counts as `none` too), `place` as
+  `none`, the value for a model that cannot tell, and `place_sure` as `no`
 
 ### Requirement: The answer mod takes record_verdict only in a judging turn it started
 
@@ -2981,11 +3007,16 @@ itself; for Linear or Discord the service SHALL pass it the relayed text.
 
 #### Scenario: A relayed answer's file records the relay post as where it is recorded
 
-- **WHEN** an answer file is pushed for an answer the service relayed
+- **WHEN** an answer file is pushed for an answer the service relayed,
+  to a questions branch no more visible than the question's thread
 - **THEN** the file's `recorded_in` is the relay post's URL, the same URL
   as its `answer_link`
 - **AND** for an answer with no relay post, `recorded_in` is the
   answer file's own path on the questions branch, `questions/<name>`
+- **AND** a file the person confirmed for a more visible questions branch
+  takes its `recorded_in` and `answer_link` from the inquisitor's *The
+  answerer's confirmation can send a record somewhere more visible*
+  instead
 
 #### Scenario: An answer records the question the person saw
 
@@ -3129,24 +3160,6 @@ instructions.
 - **THEN** they say the person is accountable for what an agent in any
   session posts as their relay and where, and that no hook checks where a
   relay post goes, so the visibility rules bind only through instructions
-
-### Requirement: The README warns that a relay's token can be printed
-
-While github-app hands a relay identity's token to a command that can
-print it, the inquisitor's README SHALL say that any agent on the
-person's machine can print that token and, with an HTTP request the post
-hooks cannot read, post a comment starting `User says: `, which the
-answer service reads as the person's answer. It SHALL give no such warning for Linear, since no
-linear-app command prints a relay identity's token (linear-app spec: *No
-command prints a relay identity's token*).
-
-#### Scenario: The README warns that a relay's token can be printed
-
-- **WHEN** a test reads the README
-- **THEN** it says, for GitHub, that any agent on the person's machine can
-  print a relay identity's token and post a comment starting `User says: `
-  unseen by the post hooks
-- **AND** it gives no such warning for Linear
 
 ### Requirement: The person can decline to answer
 

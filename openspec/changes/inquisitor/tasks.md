@@ -1173,12 +1173,6 @@ each is left unused so that the other tasks keep their numbers.
         concerns line names, named by a hash of the reply's surface and id
         and either naming a `said_by` or hash-only (inquisitor spec: *A
         hash-only miss file shows nothing but that it exists*).
-- [ ] 6.11 Decide at implementation, and add to the spec as a
-      requirement with a scenario or, if no test can check it, to the
-      answer-service decision record as an entry with evidence: how the
-      service handles an asker's reply that revises a question's options
-      (answer-service spec: *An agent's question offers the options its
-      numbered list gives*)
 ## 7. linear-app
 
 - [x] 7.1 Read the relay identity from `inquisitor.json`, and match every
