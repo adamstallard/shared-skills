@@ -145,10 +145,3 @@ The answer service's spec leaves each of these to the owner.
   about every minute*), which no `ETag` or rate-limit rule covers. Do they get
   the `ETag` and wait-for-reset rules of *The poll reads every GitHub
   question source*, and how many repositories does the budget then allow?
-- *A message awaits judgement until its turn ends* has the answer mod
-  judge the next message only once each judging prompt it sent has ended
-  its turn or never reached the model. Whether the mod can learn that a
-  prompt never reached the model is unmeasured (task 0.46). If it cannot,
-  it waits for good on a prompt that never reached the model and judges no
-  other message: what does
-  the mod do then?
