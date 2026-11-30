@@ -1199,8 +1199,9 @@ A mention of a GitHub team or a Discord role SHALL count as a mention of
 the person, for *Whom a message reaches is set by its mentions*, when
 the person's own service reads them as its member: in the teams of their
 `gh` login, or in the roles their Discord relay reads for them in the
-message's server. So SHALL one whose membership the service cannot
-read, since a missed mention leaves a question unanswered.
+message's server. So SHALL a mention of a team or role whose
+membership the service cannot read for the person, since a missed
+mention leaves a question unanswered.
 
 #### Scenario: A team or role mention reaches its members and any person whose membership cannot be read
 
@@ -1213,6 +1214,19 @@ read, since a missed mention leaves a question unanswered.
 - **AND** in a Discord message, `<@&789>` reaches the person when the
   relay reads role `789` on them, and also when it cannot read their
   roles
+
+### Requirement: A person with no Discord user id holds no role
+
+A person with no Discord user id configured SHALL hold no role, so no
+role mention reaches them, since the service knows no Discord account of
+theirs to look up.
+
+#### Scenario: A role mention does not reach a person with no Discord user id
+
+- **WHEN** a Discord message mentions `<@&789>` and the person's
+  configuration holds no Discord user id
+- **THEN** the person's answer service does not show it, and the relay
+  is not asked for their roles
 
 ### Requirement: A bot's message to a relay reaches the relay's person
 

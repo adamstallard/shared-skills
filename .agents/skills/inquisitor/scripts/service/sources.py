@@ -56,10 +56,15 @@ def me(cfg: config.Config, store: state.Store) -> threads.Me:
     def groups(surface: Surface, place: str | None) -> set[str] | None:
         """The person's GitHub teams; or, on Discord, their roles in the
         server of the channel whose id is place, read by the Discord relay.
-        None when they cannot be read."""
+        None when they can't be read (no channel, no relay, or a failed
+        read), which Me.named counts as membership. With no Discord user id
+        configured the person holds no role: an empty set, so no role
+        mention reaches them."""
         if surface == "github":
             return github.user_teams()
-        if surface != "discord" or not (place and discord and relay):
+        if not discord:
+            return set()
+        if not (place and relay):
             return None
         result, _ = host.skill_json("discord-bot", "discord_bot.py",
                                     ["--identity", relay, "roles", "--channel", place, "--user", discord])

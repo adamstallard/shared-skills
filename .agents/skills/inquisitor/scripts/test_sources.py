@@ -33,6 +33,22 @@ class Groups(unittest.TestCase):
         self.assertEqual(calls[0], ["discord-bot", "--identity", "dbot", "roles", "--channel", "111", "--user", "900"])
         self.assertEqual(len(calls), 2)
 
+    def test_a_person_with_no_discord_user_id_holds_no_role(self) -> None:
+        # @scenario answer-service: A role mention does not reach a person with no Discord user id
+        from unittest import mock
+        discord = {k: v for k, v in CONFIG["answer_service"]["discord"].items() if k != "user"}
+        World(self, {**CONFIG, "answer_service": {**CONFIG["answer_service"], "discord": discord}})
+        calls: list[list[str]] = []
+
+        def skill_json(name: str, script: str, args: list[str], stdin: str | None = None) -> tuple[Any, str]:
+            calls.append([name, *args])
+            return None, "no"
+        me = sources.me(config.load(), state.load())
+        with mock.patch("service.host.skill_json", skill_json):
+            self.assertEqual(me.groups("discord", "111"), set())
+            self.assertFalse(me.named("&789", "discord", "111"))
+        self.assertEqual(calls, [])
+
     def test_github_groups_are_the_persons_teams(self) -> None:
         from unittest import mock
         World(self)
