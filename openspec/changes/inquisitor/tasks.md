@@ -17,7 +17,7 @@ Evidence in the decision record of each capability it bears on; task
 about igor's host. In the same commit, write the requirements the result
 supports, and drop the task's Open Question unless the result leaves a
 choice to the repository's owner. No task, in this section or another,
-has the number 0.14, 0.22, 0.24, 0.26, 0.27, 0.32, 0.36, 0.42 or 5.9:
+has the number 0.13, 0.14, 0.22, 0.24, 0.26, 0.27, 0.32, 0.36, 0.42 or 5.9:
 each is left unused so that the other tasks keep their numbers.
 
 - [x] 0.1 A `PreToolUse` hook with matcher `AskUserQuestion` fires before the
@@ -131,8 +131,6 @@ each is left unused so that the other tasks keep their numbers.
       check. The implementation builds
       everything except Igor-worker mode, which waits for what igor issue
       #247 lists
-- [ ] 0.13 Whether GitHub lets a security advisory's private-fork pull
-      request be merged before the advisory is published
 - [x] 0.15 That a conditional request answered `304`, sent with the
       person's `gh` login, does not count against the rate limit, as
       GitHub documents (answer-service spec: *The poll reads every GitHub
@@ -844,7 +842,9 @@ each is left unused so that the other tasks keep their numbers.
       test that checks SKILL.md states the rule. An expected gap is a
       scenario only igor's unbuilt work can make pass, or one whose rule
       waits on an open measuring task. It gets no test, not even a skipped
-      one, and is listed by name under this task
+      one, and is listed by name under this task, as this one is so far:
+      - inquisitor: *In an Igor's run, igor's lore hits share the ranking
+        and the cap*
 - [ ] 4.3 Once igor provides `igor lore-search` and a role's `commands`
       can list the skill's script, build Igor-worker mode, write a tagged
       test for each expected gap, and remove it from task 4.2's list;
@@ -886,8 +886,8 @@ each is left unused so that the other tasks keep their numbers.
       when the inquisitor's hooks block a picker or post. For each of
       these tasks still open when the README is written, the README
       states the limit it leaves, and whoever closes the task removes
-      that line: task 0.38, no comment counts as an Igor's handback;
-      task 0.16, Linear stays off; task 0.17, Discord stays off.
+      that line: until tasks 0.6 and 0.38 are both done, no comment
+      counts as an Igor's handback; task 0.16, Linear stays off; task 0.17, Discord stays off.
 - [ ] 5.3 A row in the README's skills table, and `inquisitor` in its list of
       skills that turn on a hook
 - [ ] 5.4 `manage-skills` installs it and wires its hooks: check with
@@ -1148,9 +1148,8 @@ each is left unused so that the other tasks keep their numbers.
       - Built in this task:
         - filter 1 on every incoming question not placed `other`, except an item question, run through the script's
           `search` command, and the `Recorded answer: ` post;
-        - placing a question asked on Linear or Discord (answer-service
-          spec: *A Linear or Discord question is placed by what it
-          concerns*; *A channel's repositories place its questions*), and placing an agent's question by its concerns line
+        - placing a question (answer-service
+          spec: *A question is placed by what it concerns*; *A channel's repositories place its questions*), and placing an agent's question by its concerns line
           (*A concerns line settles what an agent's question concerns*);
         - filters 2 to 4 and the three fixed `Inquisitor: ` texts, and a
           question carrying a person-required line always shown to the

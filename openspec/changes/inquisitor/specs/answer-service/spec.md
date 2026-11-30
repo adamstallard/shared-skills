@@ -15,9 +15,9 @@ inquisitor's, or that spec's, *Title*:
 
 - **The skill** is the inquisitor skill, and its **script** the inquisitor
   script. **The `log` command** is the script's command that writes and
-  pushes every miss and log file but those an Igor writes itself, answer and handled files
-  being log files too (stated in the inquisitor's *The log command takes
-  its input in a private file*).
+  pushes every miss and log file except those an Igor writes itself, answer and handled files
+  being log files too (the inquisitor's terms and its *The log command
+  takes its input in a private file*).
 - **Filters 1 to 4** stop a question before a person sees it: 1, already
   answered; 2, deferrable; 3, not a real question; 4, cheap to reverse
   (the inquisitor's *Every question passes four filters before a person
@@ -308,14 +308,15 @@ clones, SHALL have mode 0600.
   folder
 - **THEN** the folder has mode 0700 and the record mode 0600
 
-### Requirement: A Linear or Discord question is placed by what it concerns
+### Requirement: A question is placed by what it concerns
 
 For a Linear or Discord question that no concerns line settles and no
 mapped channel's default places, the service's model SHALL judge which
-subscribed repository it concerns or,
-for a collective's question, which configured lore repository serves it.
-Any question, on GitHub too, that the model's `place` verdict puts in none of them, as `other` does, has **no place**: the service SHALL post nothing by itself
-and, unless the person picks a place in the preview, relay their answer
+subscribed repository it concerns or, for a collective's question, which
+configured lore repository serves it. Any question, on GitHub too, that
+`place` puts in none of them, as `other` always does and
+`none` may, has **no place**: the service SHALL post nothing by itself
+and, unless the person picks a place in the preview, relay the answer
 unrecorded.
 
 #### Scenario: A question with no place gets no automatic reply and no record
@@ -1038,8 +1039,8 @@ when unanswered:
 ### Requirement: A log file named only by input answers shows the newest beside it
 
 A log file named by answer files none of which can be its answer under
-*A named file's answer is the newest answer file naming it*, because none
-would count or none is by an account that rule accepts, SHALL be shown
+the inquisitor's *A named file's answer is the newest answer file naming it*, because none
+would count as an answer or none is by an account that rule accepts, SHALL be shown
 with the newest of those answer files beside it, as input.
 
 #### Scenario: A log file named only by input answers is shown with the newest
@@ -1226,8 +1227,9 @@ The post hook and the answer service SHALL read **mentions** one way,
 save that on Linear the hook alone counts a mention in a code span or on
 a line right after a `>` line. In a message's text, a mention is each
 `@` mention, such as `@login` or `@org/team`, on no `>` line and in
-nothing the hiding reading of *Questions in a post are found by two
-readings* hides, even in a code span, link or inline HTML comment.
+nothing the hiding reading of the inquisitor's *Questions in a post are
+found by two readings* hides; a mention in a code span, link or inline
+HTML comment still counts.
 Discord differs, below.
 
 #### Scenario: A GitHub mention counts outside quote lines and hidden text
@@ -1702,6 +1704,7 @@ then on, every poll reads it again.
   open question, since the relay lost access to it
 - **THEN** the person is told once, the channel's other messages are read
   as usual, and the thread is tried again about every hour
+- **AND** once a read of the thread succeeds, every poll reads it again
 
 ### Requirement: A question asked inside a deleted Discord thread leaves the queue
 
@@ -2161,13 +2164,11 @@ asker when the asker is a person. The question then waits for the asker.
 - **THEN** the Linear relay posts, in the question's comment thread, a
   comment that starts with `User asks: ` and mentions Maya
 
-### Requirement: A question's state changes only by a relay post or a new message
+### Requirement: A question's state is kept, never rebuilt from a page
 
 The answer service SHALL keep each question's state in the state folder.
-Only a new message about the question, a rule that closes it, or its
-answer going on the pending list SHALL change that state. The newest
-relay post naming the question sets the state:
-`User says: ` or `Recorded answer: ` to answered, `Inquisitor: ` to
+The newest of the person's relay posts naming the question, from any
+machine, sets the state: `User says: ` or `Recorded answer: ` to answered, `Inquisitor: ` to
 handled, `User asks: ` to waiting for the asker. A poll SHALL record
 only messages newer than the last it saw in each thread, never
 rebuilding a known state from a page.
@@ -2261,10 +2262,10 @@ question unanswered.
 
 ### Requirement: In a Discord channel only a linked or mentioning message holds a post
 
-In a Discord channel, only a message that is a Discord reply to the
-question's message or to any relay post about it, the person's or
-another's, or that mentions the
-asker, SHALL count as a reply that holds back a relay post.
+In a Discord channel, outside its threads, only a message that is a
+Discord reply to the question's message or to any of the person's relay
+posts about it, or that mentions the asker and so may answer them, SHALL
+count as a reply that holds back a relay post.
 
 #### Scenario: In a Discord channel only a linked or mentioning message stops a post
 
@@ -2307,12 +2308,10 @@ its miss file. If the fetch or the delete fails, both posts stay.
 ### Requirement: Local state is per machine, in the state folder
 
 The answer service SHALL keep its working state per machine in the state
-folder, as *The state folder holds all working state* lists, except a
-lore repository's default branch, which it fetches into that
-repository's configured clone. A discussion
-record SHALL be deleted once its question is
-answered by the person, answered or handled for them, or closed; a pending answer
-outlives it.
+folder, except a lore repository's default branch, which it fetches into
+that repository's configured clone. A discussion record SHALL be deleted once the person confirms an answer to its
+question, the question is answered or handled for them, or it is
+closed; a pending answer outlives it.
 
 #### Scenario: A discussion record goes once its question is settled
 
@@ -2321,28 +2320,12 @@ outlives it.
 - **THEN** the discussion record is deleted, and the pending answer stays
   in the state folder
 
-#### Scenario: The state folder holds all working state
+#### Scenario: The answer service writes only to the state folder
 
 - **WHEN** the answer service saves its working state
 - **THEN** apart from a lore repository's default branch, which it
   fetches into that repository's configured clone, it writes only to the
-  state folder, which holds:
-  - the questions set aside for later, the time a poll first found each
-    review request, assignment or questions-branch file shown as a
-    question itself (that time dates it as asked), the closed questions,
-    and each open question's discussion record;
-  - each channel's poll position, each GitHub list's `ETag`, each setup
-    check's last result, and each relay identity's user id;
-  - relay post ids, the question on screen unless it has a category (*A
-    question with a category leaves no readable record on disk*), and the
-    pending answers, held as answered but not yet relayed;
-  - each answer-file, handled-file, miss-file or citation-file push still
-    owed after a failure;
-  - its clone of each subscribed repository's default branch, fetched only
-    for filter 1's search of recorded answers;
-  - the input files it passes to a relay identity's skill or to the
-    inquisitor script's `log` or `search` command, and the lock that keeps one answer service per
-    machine
+  state folder, which also holds its clones of subscribed repositories
 
 ### Requirement: Reopening shows the question last on screen
 
@@ -2358,11 +2341,11 @@ a category; then it SHALL show the next in the queue.
   queue if it was since answered from another machine, or has a category
   and so was kept only in memory
 
-### Requirement: A question with a category leaves no readable record on disk
+### Requirement: A question with a category keeps no file of its own
 
 For a question with a category, as the inquisitor's *Some questions are
 recorded by hash only* requires, the answer service SHALL write no
-discussion record or other file of its own holding its question's or answer's text, keep its question on screen and pending
+discussion record or other file of the service's holding its question's or answer's text, keep its question on screen and pending
 answer only in memory, and name it in the state folder only by its hash,
 the surface's ids for its thread and message, and the name of any
 questions-branch file already holding it, since that name is already
@@ -2385,7 +2368,7 @@ category, it SHALL write that file when the preview is made, so the post
 sends exactly the text previewed, and SHALL delete the file when the
 preview is voided, and at an opening when it finds one an earlier
 session left. Such a file SHALL be exempt from *A question with a
-category leaves no readable record on disk*'s ban on files holding the
+category keeps no file of its own*'s ban on files holding the
 text.
 
 #### Scenario: A secret question's previewed answer is on disk only until posted
@@ -2394,6 +2377,8 @@ text.
   `secret`, and confirms it
 - **THEN** the answer's text is in a private file from the preview until
   the relay's command returns, and in no file after
+- **AND** such a file that an earlier session left is deleted when the
+  answer service next opens
 
 #### Scenario: A relay post's file is gone once it is posted
 
@@ -2658,6 +2643,8 @@ accepted call in its turn set counting as its cautious value.
   cautious one: `question` as `unclear`, `category` as `secret`, `filter`
   as `none` (a `1` with no `hit` counts as `none` too), `place` as
   `none`, the value for a model that cannot tell, and `place_sure` as `no`
+- **AND** when two accepted calls in one turn set `category`, the later
+  call's value counts
 
 ### Requirement: The answer mod takes record_verdict only in a judging turn it started
 
@@ -3389,9 +3376,9 @@ The service SHALL fetch a subscribed repository's default branch only
 just before filter 1 checks a question placed in it. A question placed
 `other` SHALL go unsearched, and the service SHALL say so, because a
 `global` lore entry shown as an answer may contradict an unread
-repository's rules. A question with no place for another reason (*A Linear or Discord question is placed by
-what it concerns*), which names no repository whose rules could go
-unread, SHALL be searched in `global` lore alone.
+repository's rules. A question with no place because its `place` is `none` (*A question is
+placed by what it concerns*), naming no repository whose rules could
+go unread, SHALL be searched in `global` lore alone.
 
 #### Scenario: A question about an unsubscribed repository is not searched
 
@@ -3728,6 +3715,7 @@ unless filter 1 answers it SHALL be shown to the person.
   `Inquisitor: a person must decide this (required by spec-trace).`
 - **THEN** no miss is logged and nothing is posted by itself; the person
   is shown it as an ordinary unanswered question
+- **AND** the same holds whoever posted the line
 - **AND** if the person declines it for the inquisitor, the only filter
   offered is filter 1
 

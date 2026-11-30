@@ -7,7 +7,7 @@
   {
     "version": 1,
     "action": "untagged",
-    "line": "Inquisitor: no one with authority to decide this could be tagged; name deciders in .inquisitor/reviewers."
+    "line": "Inquisitor: no one could be tagged; name deciders in .inquisitor/reviewers."
   },
   {
     "version": 1,

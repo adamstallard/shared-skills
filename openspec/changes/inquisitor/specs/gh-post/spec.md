@@ -71,22 +71,6 @@ closed list of word sequences*) SHALL send no post.
 - **THEN** the reader reports that each line sends no post, since neither
   command clearly posts
 
-### Requirement: A command another program runs is no command of the line
-
-A command that another program runs from its arguments, such as `bash
--c`, `xargs`, `time` or `python3 -c`, SHALL count as no command of the
-line, so the reader reports that it sends no post, because the hooks
-guard against honest mistakes, and an honest agent posts plainly.
-
-#### Scenario: A command run through another command passes unread
-
-- **WHEN** a hook asks about `bash -c 'gh pr comment 5 --body x'`, `xargs
-  gh pr comment 5 -b x`, `echo 'gh pr comment 5 -b x' | sh`, `time gh pr
-  comment 5 --body x`, `python3 -c 'import os; os.system("gh pr comment 5
-  -b x")'`, `git -c 'alias.p=!gh pr comment 5 -b x' p`, and `sh -c
-  'python3 /abs/discord_bot.py post --message-file m.md'`
-- **THEN** the reader reports that each line sends no post
-
 ### Requirement: A command clearly posts only in a closed list of forms
 
 A simple command, past any leading assignments and the leading keywords
@@ -102,6 +86,17 @@ as the command would* names.
 - **WHEN** a hook asks about `cd x && GH_REPO=o/r gh pr comment 5 --body
   x` and `if FOO=1 gh pr comment 5 --body x; then :; fi`
 - **THEN** the reader reports each line as unreadable
+
+#### Scenario: A command run through another command passes unread
+
+- **WHEN** a hook asks about `bash -c 'gh pr comment 5 --body x'`, `xargs
+  gh pr comment 5 -b x`, `echo 'gh pr comment 5 -b x' | sh`, `time gh pr
+  comment 5 --body x`, `python3 -c 'import os; os.system("gh pr comment 5
+  -b x")'`, `git -c 'alias.p=!gh pr comment 5 -b x' p`, and `sh -c
+  'python3 /abs/discord_bot.py post --message-file m.md'`, each of which
+  hands the post to another program to run
+- **THEN** the reader reports each line as sending no post, though it may
+  post, so the post hooks let it through unread
 
 ### Requirement: A command run by a variable clearly posts as the command would
 
@@ -336,7 +331,7 @@ takes a value as the next word.
 The reader SHALL return `--title`'s value in a canonical `gh pr` or `gh
 issue` form as a title. A `gh pr edit` or `gh issue edit` giving
 `--title <word>` and no body SHALL be canonical too, though other forms
-need a body, and return only its title; a `create` still needs one.
+need a body, and return only its title; a `create` still needs a body.
 
 #### Scenario: A gh post's title is read
 
@@ -345,6 +340,8 @@ need a body, and return only its title; a `create` still needs one.
   it?'`
 - **THEN** the reader returns `t` as the first's title, beside its body,
   and `Rename it?` as the second's only title
+- **AND** it reports `gh pr create --title t`, with no body, as
+  unreadable
 
 ### Requirement: The reader reads a GitHub MCP tool's body and comment keys
 

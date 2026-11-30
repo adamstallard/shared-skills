@@ -29,8 +29,7 @@ CONCERNS_PREFIX = "Concerns: "
 RECORDED_PREFIX = "Recorded: "
 NOT_RECORDED_PREFIX = "Not recorded: "
 PERSON_REQUIRED_FORMAT = "Inquisitor: a person must decide this (required by {skill})."
-UNTAGGED_LINE = ("Inquisitor: no one with authority to decide this could be tagged; "
-                 "name deciders in .inquisitor/reviewers.")
+UNTAGGED_LINE = "Inquisitor: no one could be tagged; name deciders in .inquisitor/reviewers."
 
 LineKind = Literal["related", "tag", "person-required", "concerns", "record"]
 
