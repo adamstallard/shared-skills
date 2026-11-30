@@ -1306,6 +1306,26 @@ class Mentions(unittest.TestCase):
         self.assertEqual(self.names(body), [])
         self.assertEqual([m.name for m in mentions(body, discord=True)], ["1"])
 
+    def test_a_linear_profile_link_is_a_mention_in_a_post_to_linear(self) -> None:
+        # @scenario answer-service: A Linear profile link in a post to Linear is a mention
+        link = "https://linear.app/acme/profiles/maya"
+        body = f"Ask {link}.\n> {link}\n\n```\n{link}\n```"
+        self.assertEqual([m.name for m in mentions(body, linear=True)], ["maya"])
+        self.assertEqual(self.names(body), [])
+        self.assertEqual(mentions(body, discord=True), [])
+        # It counts wherever `@maya` would: in a markdown link, an autolink
+        # or a code span, in position order among other mentions. A path
+        # after the name, http, and an upper-case host change nothing.
+        for text, names in ((f"@bob, [Maya]({link}) or @carol", ["bob", "maya", "carol"]),
+                            (f"<{link}> and `{link}`", ["maya", "maya"]),
+                            ("http://LINEAR.app/a-b/profiles/m.y_z-1/activity", ["m.y_z-1"])):
+            with self.subTest(text=text):
+                self.assertEqual([m.name for m in mentions(text, linear=True)], names)
+        for text in ("https://linear.app/acme/profile/maya", "https://xlinear.app/acme/profiles/maya",
+                     "https://linear.app/profiles/maya"):
+            with self.subTest(text=text):
+                self.assertEqual(mentions(text, linear=True), [])
+
     def test_lone_carriage_returns_end_lines(self) -> None:
         self.assertEqual(mentions("a\rb\r@bob"), [Mention("bob", 2)])
 

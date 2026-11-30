@@ -188,11 +188,19 @@ def linear_mentions(body_data: Any) -> list[str]:
     spec: *A Linear mention is a user mention node outside a blockquote*).
     A user mention node is a node with a string `attrs.id` whose type holds
     both "mention" and "user", ignoring case, such as
-    `suggestion_userMentions`, the type measured in real comments (task
-    0.16 in the inquisitor change's tasks.md). Nothing inside a blockquote
-    node counts. A blockquote is Linear's form of a `>` line, and the
-    inquisitor's post hook skips `>` lines when it reads a post's mentions,
-    so the hook and this function read a quote alike."""
+    `suggestion_userMentions`, the type measured in real comments (tasks
+    0.16 and 0.47 in the inquisitor change's tasks.md). Nothing inside a
+    node of type `blockquote` counts. Linear puts a run of `>` lines in a
+    blockquote node, and the inquisitor's post hook skips `>` lines when it
+    reads a post's mentions. Linear and the hook differ in two places: on
+    an unquoted line right after a `>` line, which Linear carries into the
+    blockquote, and in a code span, where Linear makes no mention node. In
+    both, this function finds no mention, while the hook counts one. The
+    spec accepts both differences (answer-service spec: *A mention is read
+    one way by the post hook and the answer service*): an extra mention
+    costs only a post the hook blocks, while a missed one lets a tag
+    through. This function follows Linear, which decides whom a comment
+    notifies."""
     out: list[str] = []
 
     def walk(node: Any) -> None:

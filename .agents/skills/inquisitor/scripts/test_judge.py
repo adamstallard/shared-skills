@@ -81,6 +81,7 @@ class Verdicts(unittest.TestCase):
 
     def test_no_accepted_verdict_goes_to_the_person(self) -> None:
         # @scenario answer-service: A message with no accepted verdict goes to the person
+        # @scenario answer-service: A message is judged in two turns
         w = World(self)
         judging(w, surface="discord", thread={"surface": "discord", "channel": "111", "message": "11"},
                 channel_key="discord:111")

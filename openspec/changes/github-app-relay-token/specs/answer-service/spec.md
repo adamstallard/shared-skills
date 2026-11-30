@@ -3,12 +3,13 @@
 ### Requirement: A relay post is posted by a host command, unvetted
 
 The answer service SHALL post by a host command, never the model's tool
-call: the relay's skill, run as an argument vector with no shell and
-given the text on standard input or in a private file. On Linear that
-skill is linear-app, given the text in a private file, and on GitHub
-github-app's `api`, given the text on standard input; each skill holds
-the relay's token itself, so the service never does. Neither prose's pass
-nor any of the inquisitor skill's filters, its post hook among them, SHALL
+call: the skill of the surface's relay identity, run as an argument
+vector with no shell and given the text on standard input or in a
+private file. On Linear that skill is linear-app, given the text in a
+private file, and on GitHub github-app's `api`, given the text on
+standard input; each skill holds the relay's token itself, so the
+service never does. Neither prose's posting check nor any of the
+inquisitor skill's filters, the inquisitor's post hook among them, SHALL
 apply to a relay post. The answer service SHALL itself scan each relay
 post's text for the token shapes that the inquisitor spec's *The
 credential patterns are a closed list of token shapes* lists, and SHALL
@@ -16,11 +17,11 @@ post no text that matches one.
 
 #### Scenario: A relay post carries no prose footer and is not vetted
 
-- **WHEN** the person relays an answer holding a question that the
-  inquisitor's post hook would vet in an agent's post
-- **THEN** the post holds the person's words as confirmed, with no prose
-  footer, and no hook blocks it: only the service's own credential scan
-  applies
+- **WHEN** the person relays an answer holding a question of the kind the
+  inquisitor's post hook vets in an agent's post
+- **THEN** the post holds the words the person confirmed in the preview,
+  with no prose footer, and no hook blocks it: only the service's own
+  credential scan applies
 
 #### Scenario: A post's text file is private
 
@@ -43,8 +44,9 @@ post no text that matches one.
 #### Scenario: A GitHub relay post goes through github-app's api
 
 - **WHEN** the person relays an answer to a GitHub question, later edits
-  it, and the service deletes one of its own automatic GitHub posts
-  (*An automatic post is deleted when another relay post came first*)
+  it, and the service deletes one of its own automatic GitHub posts, those
+  it makes without the person (*An automatic post is deleted when another
+  relay post came first*)
 - **THEN** the answer service posts, edits and deletes through
   github-app's `api` as the relay identity, passing the post's and the
   edit's text on standard input, and the relay's token reaches no
@@ -60,7 +62,8 @@ post no text that matches one.
   relay's token
 - **AND** the service takes the `url` that `post` prints, removes the
   issue's title slug, keeps the `#comment-` anchor, and records the result
-  as the `answer_link` of the question's log file, since a Linear `answer_link` is a slugless URL
+  as the `answer_link` of the question's log file on its questions
+  branch, since a Linear `answer_link` is a slugless URL
   (the inquisitor's scenario *Where an answer_link may be written*)
 
 #### Scenario: An automatic Linear post is deleted through linear-app
@@ -72,14 +75,14 @@ post no text that matches one.
 
 ### Requirement: Setup checks each relay identity before its channels are used
 
-Setup SHALL check each relay identity by its skill's check; on Discord,
-that `messageContent` is `true`; and posting in each subscribed channel.
-It SHALL show each failure with its fix, and each warning a check
-returns. A channel is **on** while its identity and
-posting checks last passed, else **off**. As an exception, a channel whose posting check could not run SHALL
-stay on, shown not checked, until a post there is refused for permission. An off
-channel SHALL not be read or posted in; each opening SHALL rerun failed
-and unrun checks.
+Setup SHALL check, showing failures, fixes and warnings: each relay
+identity by its skill's check; on Discord, that `messageContent` is
+`true`; and posting in each channel. A channel is **on** while its
+identity and posting checks last passed, else **off**, but one whose
+posting check could not run SHALL be on, shown not checked, until a
+post there is refused for permission. An off channel SHALL NOT be read
+or posted in; each opening of the service SHALL rerun each check that
+failed or could not run.
 
 #### Scenario: Refused member search does not fail setup
 
@@ -98,7 +101,7 @@ and unrun checks.
 #### Scenario: A failed identity check turns off its whole surface
 
 - **WHEN** the GitHub relay's own github-app check fails
-- **THEN** every subscribed GitHub channel stays off
+- **THEN** every subscribed GitHub channel is off
 
 #### Scenario: A relay that cannot read message content keeps Discord off
 
@@ -106,7 +109,7 @@ and unrun checks.
   `messageContent` as `false`, or as `null` when it could not read the
   bot's application flags
 - **THEN** setup says to turn on the bot's Message Content intent, or why
-  the check could not read it, and every Discord channel stays off
+  the check could not read it, and every Discord channel is off
 - **AND** only `messageContent` as `true` passes, whatever `check`
   reports as `memberSearch`
 
@@ -114,12 +117,13 @@ and unrun checks.
 
 - **WHEN** setup's read of the teams the Linear relay can see fails, and
   the relay's own check passes
-- **THEN** setup shows the team's posting check as not checked, never as
-  passed, and the team counts as on
-- **AND** once Linear refuses a relay post there for lack of permission,
-  the refusal counts as a failed posting check: the post is handled as *A failed relay post is
-  reported to the person* says, and the team stays off until the next
-  opening
+- **THEN** setup shows each subscribed team's posting check, a Linear
+  channel's, as not checked, never as passed, and each team counts as on
+- **AND** once Linear refuses a relay post in one of those teams for lack
+  of permission, the post is handled as *A failed relay post is reported
+  to the person* says, and that team alone turns off until the next
+  opening of the service reruns its check, which turns the team on again
+  if it passes or again cannot run
 
 #### Scenario: An opening reruns a failed check
 
@@ -131,7 +135,8 @@ and unrun checks.
 
 - **WHEN** github-app's `check` for the GitHub relay `maya-relay` passes,
   and its `warnings` hold the sharer warning for `maya-relay-acme`, an
-  identity that stores the relay's App ID (github-app spec: *store-credentials and check
+  identity that stores the relay's App ID and so can act as the relay's
+  App (github-app spec: *store-credentials and check
   warn of each sharer*)
 - **THEN** setup shows that warning beside the check's result, and the
   check still counts as passed
