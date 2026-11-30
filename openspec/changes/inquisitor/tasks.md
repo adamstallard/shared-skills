@@ -443,10 +443,17 @@ each is left unused so that the other tasks keep their numbers.
       judging turn runs starts a turn of its own (answer-service spec:
       *The answer mod takes record_verdict only in a judging turn it
       started*)
-- [ ] 0.46 Whether the answer mod learns that a judging prompt it sent
+- [x] 0.46 Whether the answer mod learns that a judging prompt it sent
       was dropped before it reached the model, as when a hook in Claude
       Code's settings refuses it, and how (answer-service spec: *A message
-      awaits judgement until its turn ends*)
+      awaits judgement until its turn ends*). Measured 2026-11-29 in
+      Claude Code 2.1.332, with `claude -p`, a mod loaded by
+      `--plugin-dir` and a `--settings` file holding a `UserPromptSubmit`
+      hook that exits 2 on a test string: the mod's `$.prompt.submit` of
+      a prompt holding the string resolved `{ drop }` holding the hook's
+      refusal text, and started no turn. Without the hook, the same
+      submit resolved with the prompt's `text` and started a turn. The
+      interactive session was not measured
 - [x] 0.47 What `bodyData` Linear gives for a mention in markdown posted
       through its API, in a quote, on an unquoted line right after a `>`
       line, and in code (answer-service spec: *A Linear mention is a user

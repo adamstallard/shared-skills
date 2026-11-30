@@ -2686,6 +2686,9 @@ its turn or was dropped or lost.
 - **THEN** every later poll lists that message with the same turn until
   that turn ends, and the mod puts it before the model once it heads the
   list and every other judging prompt has ended its turn or was dropped
+- **AND** the mod learns of a drop from its `$.prompt.submit` call, which
+  resolves with `drop` for a prompt a settings hook refuses, and counts a
+  prompt as lost once ten minutes pass with no turn started or running
 - **AND** once the turn ends, no poll lists the message for that turn,
   and the script refuses the answer mod's second report that the turn
   ended
