@@ -618,14 +618,14 @@ the person there, with a token that skill holds.
 
 ### Requirement: Setup checks each relay identity before its channels are used
 
-Setup SHALL check, showing failures and fixes: each relay identity by
-its skill's check; on Discord, that `messageContent` is `true`; and
+Setup SHALL check, showing failures and fixes: each relay identity with
+its skill; on Discord, that `messageContent` is `true`; and
 posting in each channel. A channel is **on** while its
 identity and posting checks last passed, else **off**, but one whose
-posting check could not run SHALL stay on, shown not checked,
-until a post there is refused for permission. An off channel SHALL NOT
-be read or posted in; each opening of the service SHALL rerun each check
-that failed or could not run.
+posting check could not run SHALL be on, shown not checked, until a
+post there is refused for lack of permission. An off channel SHALL NOT
+be read or posted in; each launch of the service SHALL rerun every
+check that failed or did not run.
 
 #### Scenario: Refused member search does not fail setup
 
@@ -644,7 +644,7 @@ that failed or could not run.
 #### Scenario: A failed identity check turns off its whole surface
 
 - **WHEN** the GitHub relay's own github-app check fails
-- **THEN** every subscribed GitHub channel stays off
+- **THEN** every subscribed GitHub channel is off
 
 #### Scenario: A relay that cannot read message content keeps Discord off
 
@@ -652,7 +652,8 @@ that failed or could not run.
   `messageContent` as `false`, or as `null` when it could not read the
   bot's application flags
 - **THEN** setup says to turn on the bot's Message Content intent, or why
-  the check could not read it, and every Discord channel stays off
+  the check could not read the bot's application flags, and every
+  subscribed Discord channel is off
 - **AND** only `messageContent` as `true` passes, whatever `check`
   reports as `memberSearch`
 
@@ -660,8 +661,9 @@ that failed or could not run.
 
 - **WHEN** setup's read of the teams the Linear relay can see fails, and
   the relay's own check passes
-- **THEN** setup shows each team's posting check as not checked, never
-  as passed, and each team counts as on
+- **THEN** setup shows the posting check of each subscribed team, a
+  team being a Linear channel, as not checked, never as passed, and each
+  team counts as on
 - **AND** once Linear refuses a relay post in one of those teams for lack
   of permission, the post is handled as *A failed relay post is reported
   to the person* says, and that team alone turns off until the next
@@ -1834,19 +1836,22 @@ line naming a question, and SHALL ask the person to reword it.
 
 ### Requirement: A relay post is posted by a host command, unvetted
 
-The answer service SHALL post by a host command, never the model's tool
-call: the relay's skill, run as an argument vector with no shell, the
-text on standard input or in a private file. Neither prose's pass nor
-the inquisitor's filters SHALL apply to a relay post; the service SHALL
-scan each for the token shapes the inquisitor's *The credential patterns
-are a closed list of token shapes* lists, and post none that matches.
+The answer service itself, not the model, SHALL post by running the
+relay identity's skill's script with no shell, as an argument vector,
+giving the text on standard input or in a private file, as that script
+takes it. Since a relay post holds the person's confirmed words, neither
+prose's pass nor the inquisitor's filters or post hook SHALL apply to
+it. The service SHALL post no text matching a token shape the
+inquisitor spec's *The credential patterns are a closed list of token
+shapes* lists.
 
 #### Scenario: A relay post carries no prose footer and is not vetted
 
-- **WHEN** the person relays an answer holding a question, which in an
-  agent's post the inquisitor's post hook would vet
-- **THEN** the post holds the words the person confirmed, with no prose
-  footer, and no hook blocks it
+- **WHEN** the person relays an answer holding a question, which the
+  inquisitor's post hook would vet in an agent's post
+- **THEN** the post holds the words the person confirmed in the preview,
+  with no prose footer, and no hook blocks it: only the service's own
+  credential scan applies
 
 #### Scenario: A post's text file is private
 
@@ -1874,10 +1879,11 @@ are a closed list of token shapes* lists, and post none that matches.
   and edits it with `edit`, each text in a private file named by
   `--body-file`, and no request the service makes itself holds the
   relay's token
-- **AND** the service records as `answer_link` the `url` that `post`
-  prints, with the issue's title slug removed and its `#comment-` anchor
-  kept: the Linear form the inquisitor's scenario *Where an answer_link
-  may be written* gives
+- **AND** the service takes the `url` that `post` prints, removes the
+  issue's title slug, keeps the `#comment-` anchor, and records the result
+  as the `answer_link` of the question's log file, since a Linear
+  `answer_link` is a slugless URL
+  (the inquisitor's scenario *Where an answer_link may be written*)
 
 #### Scenario: An automatic Linear post is deleted through linear-app
 
