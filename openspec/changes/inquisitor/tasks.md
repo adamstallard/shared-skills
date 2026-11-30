@@ -108,8 +108,8 @@ each is left unused so that the other tasks keep their numbers.
 - [ ] 0.10 Whether the agent can open, and write in, a repository's private
       security advisory, and what access that needs
 - [x] 0.11 GitHub's API gives a comment's or review's text and author
-      (inquisitor spec: *The log command takes answered_by from the linked
-      comment*). Measured 2026-11-04 for an issue comment's author only: GraphQL's
+      (inquisitor spec: *The log command takes answered_by from the session
+      or the linked comment*). Measured 2026-11-04 for an issue comment's author only: GraphQL's
       `IssueComment` has `author { login }`. Measured 2026-11-23 for an
       App's issue comment: GraphQL gives `author { __typename: "Bot",
       login: "<slug>" }`, without `[bot]`, and REST's `user.login` gives

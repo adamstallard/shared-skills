@@ -1526,8 +1526,8 @@ login*. An agent's Linear or Discord question SHALL carry none.
 #### Scenario: Adding the tag line keeps the vetted hash
 
 - **WHEN** the second call vets a list item `- Should retries back off?`,
-  followed by `Related: https://github.com/o/r/pull/3`, and finds `alice`
-  to tag
+  followed by `Related: https://github.com/o/r/pull/3`, and the
+  inquisitor script, asked whom to tag, finds `alice`
 - **THEN** the agent adds the line `@alice` after the related-decision
   line, and the post hook finds the item's text and hash unchanged, and
   lets it through without the two calls running again
@@ -1603,8 +1603,8 @@ thread counting as a private repository.
 #### Scenario: A question about another repository names it
 
 - **WHEN** an agent working in `o/web` asks, in a pull request comment
-  there, a question about the code of `o/api`, and the second call finds
-  `alice` to tag
+  there, a question about the code of `o/api`, and the inquisitor
+  script, asked whom to tag, finds `alice`
 - **THEN** the question is followed by `Concerns: o/api`, then `@alice`
 - **AND** the question's text and hash are as they would be without
   either line
@@ -4307,9 +4307,9 @@ id that igor PR #216 defines; and a commit by
 
 ### Requirement: Some questions are recorded by hash only
 
-A question with a category SHALL get no log or miss file, except a handled
-file closing a file logged before it got its category, nor other readable
-record: the agent
+A question with a category SHALL get no log or miss file and no other
+readable record outside a security advisory, except a handled file
+closing a file logged before a later verdict set its category: the agent
 SHALL pass it, its verdict and its picker call's questions only on
 standard input; the first call SHALL refuse any category but
 `vulnerability`, `secret` and `personal`, and search nothing off the machine for it; the calls SHALL
