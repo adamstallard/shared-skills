@@ -25,12 +25,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-from calls import read_records
+from calls import read_records, scanned_line
 from contracts import VerdictRecord
 from credentials import matches_credentials
-from qtext import (PERSON_REQUIRED_FORMAT, RELATED_PREFIX, UNTAGGED_LINE, FoundQuestion, Question,
+from qtext import (PERSON_REQUIRED_FORMAT, FoundQuestion, Question,
                    find_questions, line_kind, mentions, question_hash, question_text,
-                   reduce_markup)
+                   read_tag, reduce_markup)
 from service.relay import RESERVED_PREFIXES
 
 # The shared post reader lives in this repository's .agents/lib/gh-shell/,
@@ -188,15 +188,16 @@ def _summary_problems(post: post_reader.Post) -> list[str]:
 
 
 def _credential_problems(post: post_reader.Post, found: list[FoundQuestion]) -> list[str]:
-    """vet's first call's credential scan, again just before the post goes
-    out (inquisitor spec: *The credential scan reads raw markdown*): each
-    question's raw markdown and its extra lines, such as its Related and
-    tag lines, and every line of the body starting `Related:` or `@`."""
+    """One problem message for each credential found just before the post
+    goes out, by the scan the inquisitor's vet command ran on its first
+    call (inquisitor spec: *The credential scan reads raw markdown*). It
+    reads each question's raw markdown and its extra lines, such as its
+    Related and tag lines, and every line of the body calls.scanned_line
+    names."""
     problems = [f"{post.where}: the question {question_text(f.question)!r} holds a string shaped "
                 "like a credential, link targets included: take it out"
                 for f in found if matches_credentials("\n".join((f.raw, *f.lines)))]
-    if any(line.strip().startswith((RELATED_PREFIX.strip(), "@")) and matches_credentials(line)
-           for line in post.body.splitlines()):
+    if any(scanned_line(line) and matches_credentials(line) for line in post.body.splitlines()):
         problems.append(f"{post.where}: a Related or tag line holds a string shaped like a "
                         "credential: take it out")
     return problems
@@ -259,16 +260,21 @@ def _verdict_problem(post: post_reader.Post, q: _Vetted, record: VerdictRecord |
                 "the repository's private security advisory")
     verdict = record["verdict"]
     found = q.found
-    # A question tags (inquisitor spec, Purpose: *A question tags*) the
-    # login on each of its tag lines, found.lines, which are its only lines
-    # for a sentence question, since that has no list item and so no span.
-    # UNTAGGED_LINE, the line an agent posts as the tag line when no one can
-    # decide the question, tags no one (inquisitor spec: *A question no one
-    # can decide is posted untagged*). A list item also tags whom any line
-    # of its span (_item_span) mentions, whatever kind the line is.
+    # Whether the question tags anyone (inquisitor spec, Purpose: *A question
+    # tags*) matters only for a deferred question, which is always a list
+    # item. A list item tags whom any line of its span (_item_span)
+    # mentions, and whom each of its tag lines, found.lines, names. The tag
+    # lines count on their own because the mention reading finds no `@`
+    # mention in some Linear display names, such as `@_maya`. UNTAGGED_LINE
+    # names no one (inquisitor spec: *A question no one can decide is posted
+    # untagged*). A Linear user's tag names no one in a post to GitHub or
+    # Discord, since only Linear makes it a mention (answer-service spec:
+    # *In a post to Linear a profile link is a mention*). A Discord tag
+    # counts on every surface, as the mention reading counts `<@id>` on
+    # every surface.
     body_lines = post.body.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    tagged = (any(line_kind(line) == "tag" and line.strip() != UNTAGGED_LINE
-                  for line in found.lines)
+    tags = [read_tag(line) for line in found.lines]
+    tagged = (any(t is not None and (t.kind != "linear" or post.surface == "linear") for t in tags)
               or any(i in mentioned for i in _item_span(body_lines, found.at)))
     if verdict == "ask":
         if found.deferred:

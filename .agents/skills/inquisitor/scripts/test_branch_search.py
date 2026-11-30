@@ -353,6 +353,15 @@ class Named(Base):
         out = run_command(branch_search.run_file_answer,
                           branch_search.FileAnswerArgs("o/api", "2026-10-01", "000001"), [q, a1, a2])
         self.assertEqual(out, {"version": 1, "answer": "Bob says no."})
+        # Bob's answer counts too when the only tag is a Discord user's or a
+        # Linear profile's: such a tag names no GitHub login, not even alice,
+        # who wrote a1, though the profile's name is alice.
+        for tag in ("<@1>", "https://linear.app/o/profiles/alice"):
+            with self.subTest(tag=tag):
+                q = bf(question_file(1, text=f"Should retries back off?\n{tag}"))
+                out = run_command(branch_search.run_file_answer,
+                                  branch_search.FileAnswerArgs("o/api", "2026-10-01", "000001"), [q, a1, a2])
+                self.assertEqual(out, {"version": 1, "answer": "Bob says no."})
 
     def test_file_answer_takes_the_tagged_person(self) -> None:
         # @scenario inquisitor: The file answer prints the named file's answer and nothing else

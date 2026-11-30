@@ -481,14 +481,24 @@ def reduce_markup(text: str) -> str:
 # A GitHub login: letters, digits and single inner hyphens, at most 39.
 LOGIN = r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}"
 _RELATED = re.compile(r"Related: https?://\S+")
-# A tag line's one mention: a login, a GitHub team `@org/team`, or a Discord
-# role `<@&id>` (inquisitor spec: *A tag line names the person a posted
-# question tags*). A line holding only a scoped package such as
-# `@types/node` is a team tag too, so it leaves the question's text and hash
-# like any tag line. GitHub reads it as a team, and so does _MENTION, the
+# A Linear display name, which may hold `.` and `_`, as in `adam.stallard`.
+# It never ends in `.`, so in running text such as
+# `Ask https://linear.app/acme/profiles/maya.` the period ends the sentence.
+_LINEAR_NAME = r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*"
+# A link to a Linear user's profile, which Linear turns into a mention of
+# that user: `https://linear.app/<workspace>/profiles/<user>`.
+_PROFILE = r"https?://(?i:linear\.app)/[A-Za-z0-9_-]+/profiles/(" + _LINEAR_NAME + ")"
+# A tag line's one mention (inquisitor spec: *A tag line names the person a
+# posted question tags*): a login or a GitHub team `@org/team`; a Discord
+# role `<@&id>` or user `<@id>`, which Discord also writes `<@!id>`; or a
+# Linear user, as `@` and a display name no GitHub login could be, or a
+# link to their profile. A line holding only a scoped package such as
+# `@types/node` is a team tag too, so it is left out of the question's text
+# and hash like any tag line. GitHub reads it as a team, and so does _MENTION, the
 # pattern every mention is read with; if _TAG read it otherwise, one line
 # would be a team mention but not a tag.
-_TAG = re.compile(r"@(" + LOGIN + r"(?:/[A-Za-z0-9_-]*[A-Za-z0-9-])?)|<@(&\d+)>")
+_TAG = re.compile(r"@(" + LOGIN + r"(?:/[A-Za-z0-9_-]*[A-Za-z0-9-])?)|<@(&\d+)>|<@!?(\d+)>|" + _PROFILE
+                  + r"|@(" + _LINEAR_NAME + ")")
 _PERSON_REQUIRED = re.compile(r"Inquisitor: a person must decide this \(required by [^()\s]+\)\.")
 _CONCERNS = re.compile(r"Concerns: (?:lore )?(\S+)")
 _VISIBILITY = r"\((?:private|internal|public)\)"
@@ -502,20 +512,41 @@ NOT_RECORDED_LINES = frozenset(NOT_RECORDED_PREFIX + reason for reason in (
     "no GitHub login configured", "asked outside any repository"))
 
 
-def tag_name(line: str) -> str | None:
-    """The name a tag line names: a login, `org/team`, or `&` and a
-    Discord role's id; None for any other line, UNTAGGED_LINE
+@dataclass(frozen=True)
+class Tag:
+    """The one mention on a tag line, by kind:
+
+    - "github": `@login` or `@org/team`; name is the login or `org/team`.
+    - "role": a Discord role; name is `&` and its id.
+    - "discord": a Discord user; name is their id.
+    - "linear": a Linear profile link, or `@` and a display name that is
+      no GitHub login, such as `@adam.stallard`; name is the display
+      name."""
+
+    kind: Literal["github", "role", "discord", "linear"]
+    name: str
+
+
+def read_tag(line: str) -> Tag | None:
+    """The mention a tag line holds; None for any other line, UNTAGGED_LINE
     included."""
     m = _TAG.fullmatch(line.strip())
-    return (m.group(1) or m.group(2)) if m else None
+    if m is None:
+        return None
+    if m.group(1):
+        return Tag("github", m.group(1))
+    if m.group(2):
+        return Tag("role", m.group(2))
+    if m.group(3):
+        return Tag("discord", m.group(3))
+    return Tag("linear", m.group(4) or m.group(5))
 
 
 def line_kind(line: str) -> LineKind | None:
     """Which of the left-out lines `line` is, matched trimmed, or None.
 
     - related: RELATED_PREFIX and one URL with no spaces.
-    - tag: only one `@login`, `@org/team` or `<@&id>` mention, or
-      UNTAGGED_LINE.
+    - tag: only one mention _TAG reads, or UNTAGGED_LINE.
     - person-required: PERSON_REQUIRED_FORMAT with a skill's name.
     - concerns: CONCERNS_PREFIX, an optional `lore `, and one `owner/repo`.
     - record: a line `vet`'s second call prints, `Recorded: ` in the form
@@ -962,11 +993,7 @@ def _item_question(item: _Item, number: int) -> FoundQuestion:
 _MENTION = re.compile(r"(?<![A-Za-z0-9@/])@(" + LOGIN + r"(?:/[A-Za-z0-9_-]*[A-Za-z0-9-])?)"
                       r"(?![A-Za-z0-9-])|<@(?:!(?=\d))?(&?\d+)>")
 
-# A link to a Linear user's profile, which Linear turns into a mention of
-# that user: `https://linear.app/<workspace>/profiles/<user>`. A trailing
-# `.` ends a sentence, not the user's name.
-_LINEAR_PROFILE = re.compile(r"https?://(?i:linear\.app)/[A-Za-z0-9_-]+/profiles/"
-                             r"([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)")
+_LINEAR_PROFILE = re.compile(_PROFILE)
 
 
 # What hides a line from the hiding reading.

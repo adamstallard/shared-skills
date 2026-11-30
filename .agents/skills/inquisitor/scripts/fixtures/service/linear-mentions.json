@@ -1,42 +1,52 @@
 {
   "plain-at": {
     "sent": "hello @aura-agent-adam",
+    "body": "hello @aura-agent-adam",
     "bodyData": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"hello \"},{\"type\":\"suggestion_userMentions\",\"attrs\":{\"id\":\"ce78bb10-1c74-4878-87cb-b992ad7d4199\",\"label\":\"aura-agent-adam\"}}]}]}"
   },
   "plain-url": {
     "sent": "hello https://linear.app/aura-brightid/profiles/aura-agent-adam",
+    "body": "hello https://linear.app/aura-brightid/profiles/aura-agent-adam",
     "bodyData": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"hello \"},{\"type\":\"suggestion_userMentions\",\"attrs\":{\"id\":\"ce78bb10-1c74-4878-87cb-b992ad7d4199\",\"label\":\"aura-agent-adam\"}}]}]}"
   },
   "quote-at": {
     "sent": "> quoted @aura-agent-adam\n\noutside",
+    "body": "> quoted @aura-agent-adam\n\noutside",
     "bodyData": "{\"type\":\"doc\",\"content\":[{\"type\":\"blockquote\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"quoted \"},{\"type\":\"suggestion_userMentions\",\"attrs\":{\"id\":\"ce78bb10-1c74-4878-87cb-b992ad7d4199\",\"label\":\"aura-agent-adam\"}}]}]},{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"outside\"}]}]}"
   },
   "quote-url": {
     "sent": "> quoted https://linear.app/aura-brightid/profiles/aura-agent-adam\n\noutside",
+    "body": "> quoted https://linear.app/aura-brightid/profiles/aura-agent-adam\n\noutside",
     "bodyData": "{\"type\":\"doc\",\"content\":[{\"type\":\"blockquote\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"quoted \"},{\"type\":\"suggestion_userMentions\",\"attrs\":{\"id\":\"ce78bb10-1c74-4878-87cb-b992ad7d4199\",\"label\":\"aura-agent-adam\"}}]}]},{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"outside\"}]}]}"
   },
   "lazy-at": {
     "sent": "> quoted line\n@aura-agent-adam next line",
+    "body": "> quoted line\n@aura-agent-adam next line",
     "bodyData": "{\"type\":\"doc\",\"content\":[{\"type\":\"blockquote\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"quoted line\\n\"},{\"type\":\"suggestion_userMentions\",\"attrs\":{\"id\":\"ce78bb10-1c74-4878-87cb-b992ad7d4199\",\"label\":\"aura-agent-adam\"}},{\"type\":\"text\",\"text\":\" next line\"}]}]}]}"
   },
   "lazy-url": {
     "sent": "> quoted line\nhttps://linear.app/aura-brightid/profiles/aura-agent-adam next line",
+    "body": "> quoted line\nhttps://linear.app/aura-brightid/profiles/aura-agent-adam next line",
     "bodyData": "{\"type\":\"doc\",\"content\":[{\"type\":\"blockquote\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"quoted line\\n\"},{\"type\":\"suggestion_userMentions\",\"attrs\":{\"id\":\"ce78bb10-1c74-4878-87cb-b992ad7d4199\",\"label\":\"aura-agent-adam\"}},{\"type\":\"text\",\"text\":\" next line\"}]}]}]}"
   },
   "code_block-at": {
     "sent": "```\n@aura-agent-adam\n```",
+    "body": "```\n@aura-agent-adam\n```",
     "bodyData": "{\"type\":\"doc\",\"content\":[{\"type\":\"code_block\",\"attrs\":{\"language\":null,\"id\":\"code-block-node\"},\"content\":[{\"type\":\"text\",\"text\":\"@aura-agent-adam\"}]}]}"
   },
   "code_block-url": {
     "sent": "```\nhttps://linear.app/aura-brightid/profiles/aura-agent-adam\n```",
+    "body": "```\nhttps://linear.app/aura-brightid/profiles/aura-agent-adam\n```",
     "bodyData": "{\"type\":\"doc\",\"content\":[{\"type\":\"code_block\",\"attrs\":{\"language\":null,\"id\":\"code-block-node\"},\"content\":[{\"type\":\"text\",\"text\":\"https://linear.app/aura-brightid/profiles/aura-agent-adam\"}]}]}"
   },
   "code_span-at": {
     "sent": "`@aura-agent-adam`",
+    "body": "`@aura-agent-adam`",
     "bodyData": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"marks\":[{\"type\":\"code\"}],\"text\":\"@aura-agent-adam\"}]}]}"
   },
   "code_span-url": {
     "sent": "`https://linear.app/aura-brightid/profiles/aura-agent-adam`",
+    "body": "`https://linear.app/aura-brightid/profiles/aura-agent-adam`",
     "bodyData": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"marks\":[{\"type\":\"code\"}],\"text\":\"https://linear.app/aura-brightid/profiles/aura-agent-adam\"}]}]}"
   }
 }

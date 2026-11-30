@@ -14,8 +14,8 @@ from dataclasses import dataclass, field
 from typing import Literal, NotRequired, TypedDict
 
 import qtext
-from qtext import (FoundQuestion, Question, find_questions, line_kind, question_hash, question_text, reduce_markup,
-                   tag_name)
+from qtext import (FoundQuestion, Question, Tag, find_questions, line_kind, question_hash, question_text, read_tag,
+                   reduce_markup)
 from service.protocol import Surface
 
 PREFIXES = ("User says: ", "User asks: ", "Recorded answer: ", "Inquisitor: ")
@@ -50,13 +50,15 @@ class Msg(TypedDict):
     """One message as a reader gives it. id: the message's id on its surface
     ("desc" for an issue's or pull request's description). author: a GitHub
     login (an App's ends `[bot]`), a Linear user id, or a Discord user id.
-    name: the display name it is shown from. reply_to: the id of the
+    name: the author's display name. reply_to: the id of the
     message it replies to: a Discord reply's target, a Linear comment's
     parent, or a GitHub review comment's `in_reply_to_id`; None when it
     replies to nothing, such as a review thread's first comment.
     mentions: whom it mentions, in order of first mention and each once
     (logins and teams on GitHub, user ids on Linear and Discord), read as
     the answer-service spec reads mentions. bot: posted by a bot account.
+    labels: on a Linear comment, the user id each mention's display name
+    stands for, keyed by the display name in lower case.
     crosspost: a Discord message flagged IS_CROSSPOST. kind: description,
     comment, review, review-comment or message. thread: the Discord thread a
     channel message started. place: the Discord channel or thread it was
@@ -76,6 +78,7 @@ class Msg(TypedDict):
     kind: Literal["description", "comment", "review", "review-comment", "message"]
     thread: NotRequired[str]
     place: NotRequired[str]
+    labels: NotRequired[dict[str, str]]
 
 
 @dataclass(frozen=True)
@@ -135,35 +138,6 @@ def mentions(text: str, surface: Surface) -> list[str]:
         if m.name.lower() not in (o.lower() for o in out):
             out.append(m.name)
     return out
-
-
-# Code in a Discord message: a fence from a ``` mark to the next, or an
-# inline span opened by one or two backticks and closed by a run of the same
-# length. Either may cross lines. The pass runs from the left, and a span
-# that opens first takes in any ``` inside it, so that ``` opens no fence. A
-# backslash-escaped backtick opens nothing.
-_CODE = re.compile(r"(?<!\\)```.*?```|(?<![\\`])(`{1,2})(?!`)(.+?)(?<!`)\1(?!`)", re.S)
-
-
-def _outside_code(text: str) -> str:
-    """text without its code. Each piece removed becomes a line break, so
-    text on either side of it never runs together into a mention. A mark
-    with no partner hides nothing."""
-    return _CODE.sub("\n", text)
-
-
-def first_mention(msg: Msg) -> str | None:
-    """The mention the first-mention rule routes msg by. msg's mention
-    list was read from its whole text, code included. On Discord this reads
-    the text outside code again and keeps only names that list holds, so it
-    never routes by a name the list leaves out, as in a relay post rebuilt
-    from the service's records, whose list is empty. It is None when every
-    mention is in code (answer-service spec: *On Discord
-    the first-mention rule skips mentions in code*)."""
-    if msg["surface"] != "discord":
-        return msg["mentions"][0] if msg["mentions"] else None
-    known = {m.lower() for m in msg["mentions"]}
-    return next((m for m in mentions(_outside_code(msg["text"]), "discord") if m.lower() in known), None)
 
 
 # -- relay posts ------------------------------------------------------------------------
@@ -243,16 +217,16 @@ def url_key(url: str) -> str:
 class Asked:
     """One question a message asks. item: its number, or None for a message
     that is one question. hashes: the hashes a questions-branch file may
-    hold this question under. tags: the logins its tag lines name. lines:
-    the lines after it. deferred: it is listed as not for now, so it is not
-    asked. split: it is one of several questions the message was split
-    into."""
+    hold this question under. tags: the mentions its tag lines hold. lines:
+    the lines after it. deferred: it is listed under a deferral label, so
+    the message does not ask it now. split: it is an item of a message
+    split into one question per item, however many items it holds."""
 
     msg: Msg
     item: int | None
     text: str
     hashes: set[str]
-    tags: tuple[str, ...] = ()
+    tags: tuple[Tag, ...] = ()
     lines: tuple[str, ...] = ()
     deferred: bool = False
     split: bool = False
@@ -262,10 +236,9 @@ def _hash(q: FoundQuestion) -> str:
     return question_hash(question_text(q.question))
 
 
-def _tags(lines: tuple[str, ...]) -> tuple[str, ...]:
-    """The logins, teams (`org/team`) and Discord roles (`&id`) a
-    question's tag lines name."""
-    return tuple(name for name in map(tag_name, lines) if name is not None)
+def _tags(lines: tuple[str, ...]) -> tuple[Tag, ...]:
+    """The mentions a question's tag lines hold."""
+    return tuple(tag for tag in map(read_tag, lines) if tag is not None)
 
 
 def splits(msg: Msg) -> bool:
@@ -333,6 +306,36 @@ def related(lines: tuple[str, ...]) -> str | None:
 Reach = Literal["me", "other", "writers", "assignee", "no one"]
 
 
+def _tagged(tag: Tag, msg: Msg, me: Me) -> bool | None:
+    """Whether a tag line in msg names the person, or None when it names
+    no one on msg's surface (answer-service spec: *Each item of a bot's
+    message reaches the person its tag line mentions*).
+
+    - `@<name>` names the person when <name> is their GitHub login, on
+      every surface. In a message on GitHub it also names them when <name>
+      is a team of theirs. On Linear it also names them when <name> is the
+      display name of their Linear account in a mention the comment holds.
+    - A Discord user's or role's tag counts only on Discord, where it
+      names the person by their Discord user id or a role they hold.
+    - A Linear user's tag, `@` and a display name no GitHub login could be
+      or a profile link, counts only on Linear, and only when the comment
+      holds a mention by that display name; Linear makes such a mention
+      only for a real user. It names the person when that mention is of
+      their Linear account.
+
+    On Linear the tag is read from the comment's `body`, which Linear gives
+    back exactly as it was sent, `@<name>` or the profile link (task 0.47
+    in the inquisitor change's tasks.md)."""
+    surface = msg["surface"]
+    place = msg.get("place")
+    user = msg.get("labels", {}).get(tag.name.lower()) if surface == "linear" else None
+    if tag.kind == "github":
+        return me.named(tag.name, surface, place, me.login) or (user is not None and me.named(user, "linear"))
+    if tag.kind in ("role", "discord"):
+        return me.named(tag.name, "discord", place) if surface == "discord" else None
+    return None if user is None else me.named(user, "linear")
+
+
 def reaches(msg: Msg, me: Me, asked_q: Asked | None, replies_to_my_relay: bool, handback: bool) -> Reach:
     """Whom a message, or one question of it, reaches (answer-service spec:
     *Whom a message reaches is set by its mentions*, and the spec's
@@ -342,13 +345,11 @@ def reaches(msg: Msg, me: Me, asked_q: Asked | None, replies_to_my_relay: bool, 
     - A message no bot posted, a crosspost, or a bot's post starting
       `User says: ` or `User asks: ` reaches the person when any of its
       mentions names them, and otherwise someone else ("other").
-    - A bot's question with tag lines reaches whom they name; a tag
-      `@login` names the person by their GitHub login on every surface,
-      and a Discord role's tag counts only on Discord, so a question whose
-      only tags are roles elsewhere falls to the next rule.
+    - A bot's question with tag lines reaches whom they name (_tagged).
+      A question whose tags all name no one on its surface falls to the
+      next rule.
     - Failing that, a question not asked as an item of its own (asked_q's
-      split unset) reaches whom its message's first mention names,
-      skipping mentions in Discord code.
+      split unset) reaches whom its message's first mention names.
     - Failing that, it reaches the person when it replies to their relay
       post; the issue's or pull request's assignee when the caller marks
       the message as a handback (the comment in which an Igor agent hands
@@ -360,13 +361,11 @@ def reaches(msg: Msg, me: Me, asked_q: Asked | None, replies_to_my_relay: bool, 
     relayed = msg["bot"] and msg["text"].startswith(("User says: ", "User asks: "))
     if not msg["bot"] or msg["crosspost"] or relayed:
         return "me" if any(me.named(m, surface, place) for m in msg["mentions"]) else "other"
-    # A Discord role notifies no one elsewhere, so off Discord its tag tags no one.
-    tags = [t for t in asked_q.tags if surface == "discord" or not t.startswith("&")] if asked_q else []
+    tags = [hit for t in asked_q.tags if (hit := _tagged(t, msg, me)) is not None] if asked_q else []
     if tags:
-        return "me" if any(me.named(t, surface, place, me.login) for t in tags) else "other"
-    first = first_mention(msg)
-    if first is not None and not (asked_q is not None and asked_q.split):
-        return "me" if me.named(first, surface, place) else "other"
+        return "me" if any(tags) else "other"
+    if msg["mentions"] and not (asked_q is not None and asked_q.split):
+        return "me" if me.named(msg["mentions"][0], surface, place) else "other"
     if replies_to_my_relay:
         return "me"
     if handback:

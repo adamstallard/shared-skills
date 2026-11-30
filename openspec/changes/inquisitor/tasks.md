@@ -878,7 +878,8 @@ each is left unused so that the other tasks keep their numbers.
       exactly from the second call, the concerns line beside a question in
       a post or message, preparing,
       holding a question that blocks no step until the round's end while
-      going on with its recommended answer, batching and tagging, the order with prose, logging answers and
+      going on with its recommended answer, batching and tagging (on Linear
+      and Discord too: the tag line and how to pick whom it tags), the order with prose, logging answers and
       misses, the three categories recorded by hash only, what a headless
       session does (no picker, an Igor worker asking only in its handback
       comment, stopping only work that needs a categorized or held-back
