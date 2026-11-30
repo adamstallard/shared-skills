@@ -189,3 +189,10 @@ it.
       this change waits for these tests, because it moves the scenarios
       under `openspec/specs/`, where spec-trace's CI fails on an untagged
       scenario
+
+## 8. The TLA+ model
+
+- [ ] 8.1 Keep `openspec/specs/sequencer/model/Sequencer.tla` and its
+      README in step with the requirements its invariants name and with
+      the order of the code's reads and writes: a commit that changes
+      one of those requirements, or that order, changes the model too
