@@ -1934,12 +1934,12 @@ says, or when it cannot edit that issue.
 ### Requirement: With an API key, a pair whose call failed waits for a revision or the next day
 
 When the model step's API call fails, or its reply holds no valid edges
-file, `publish` SHALL end each row of `unchecked:` covering a pair the
-call included with ` failed <date>`, the UTC date, in place of any
-earlier mark. Any rewrite of a row, to other keys or the other form, drops
-its mark. A pair whose one or two rows all
-carry the current date SHALL be left out of every call until the date
-changes, so a call that keeps failing is retried at most once a day.
+file, `publish` SHALL mark each `unchecked:` row the call covered with
+` failed <date>`, that day's UTC date, replacing any earlier mark. A later
+`publish` SHALL drop the mark when a change of a pair on the row was
+revised, or when it rewrites the row to other keys or between a list and
+an all-but row. A pair whose one or two rows all carry that day's mark
+SHALL be left out of every call until the date changes.
 
 #### Scenario: A pair whose call failed waits for a revision or the next day
 
@@ -1953,8 +1953,8 @@ changes, so a call that keeps failing is retried at most once a day.
   the daily run or one an event started, includes the pair in its call,
   and a failure
   there marks the row `a5: a2 failed 2026-11-30`
-- **AND** after a push revises #82's or #90's change, every run includes
-  the pair in its call until it is checked
+- **AND** after a push revises #82's or #90's change, the next run that
+  can publish an order includes the pair in its call
 
 ### Requirement: With an API key, the model step is one API call with no tools
 
