@@ -2594,14 +2594,13 @@ for a question about files, the author of the last commit to them.
 
 ### Requirement: A question no candidate can decide turns to the session's login
 
-When no tagging candidate has write access, the
-script SHALL check the configured login, and tag it if it has write
-access and the post goes out as a GitHub App, not as that login (*A post
-goes out as a GitHub App only through github-app's commands*). If it tags no
-one, the agent SHALL ask through the picker when a person is in the
-session, unless gh confirms a configured login that lacks write access;
-in any other case it SHALL tag no one, with the last scenario's fixed
-tag line.
+When no tagging candidate has write access, the script SHALL tag the
+login the inquisitor's configuration names if that login has write
+access and the post goes out as a GitHub App, since any other post goes
+out as that login. Otherwise the question SHALL tag no one. With a
+person in the session, the agent SHALL then ask it through the picker,
+unless gh, logged in as that login, confirms it lacks write access; in
+every other case the question SHALL carry the untagged tag line below.
 
 #### Scenario: The configured login is tagged when no candidate can decide
 
@@ -2627,17 +2626,18 @@ tag line.
 #### Scenario: A headless session does not tag its own login
 
 - **WHEN** a session with no person in it posts a question, no candidate has
-  write access, and no login is configured, or the post goes, or might go,
-  out as the configured login
-- **THEN** the question tags no one and uses no picker
+  write access, and no login is configured, or the post goes out as the
+  configured login
+- **THEN** the question tags no one, with the untagged tag line of the
+  next scenario, and uses no picker
 
 #### Scenario: A question no one can decide is posted untagged
 
-- **WHEN** neither a candidate nor the configured login has write access,
-  whether or not a person is in the session
-- **THEN** the question tags no one, and its tag line is `Inquisitor: no
-  one with authority to decide this could be tagged; name deciders in
-  .inquisitor/reviewers.`
+- **WHEN** no candidate has write access, and gh confirms that the
+  configured login lacks it, whether or not a person is in the session
+- **THEN** the question tags no one, and its tag line is the untagged
+  tag line:
+  `Inquisitor: no one could be tagged; name deciders in .inquisitor/reviewers.`
 
 ### Requirement: A post goes out as a GitHub App only through github-app's commands
 
