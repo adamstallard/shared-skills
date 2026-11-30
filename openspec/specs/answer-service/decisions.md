@@ -20,12 +20,6 @@
   Holds while: the session's Read, Grep and Glob have no path limit, and nothing the model drafts is posted before the person confirms it.
   Paths: .agents/skills/inquisitor/
 
-- **Constraint: On Discord, a bot's message that the first-mention rule routes goes to the first raw mention in it, one pasted inside code included, so a raw mention pasted ahead of the person meant takes the question: it reaches that mention's owner, and the person meant is not asked.**
-  Because: the cost is accepted, since it arises only when a question for one person has another's raw mention pasted into code ahead of theirs, and matching how Discord marks code would need a parser for rules Discord does not publish.
-  Evidence: Discord's markdown guide shows code blocks only by example and states no rule for how backtick runs pair, https://support.discord.com/hc/en-us/articles/210298617-Markdown-Text-101; a parser written to match Discord's code marking still disagreed with Discord on unequal backtick runs and empty fences after three rounds of fixes, commit d12741d24658106272be05369793102eada2523c
-  Holds while: Discord publishes no rules for how its messages mark code.
-  Paths: .agents/skills/inquisitor/scripts/service/threads.py
-
 ## Rejected
 
 - **Rejected: A TLA+ model of two machines' answer services sharing questions branches and threads.**
@@ -35,6 +29,11 @@
   Paths: .agents/skills/inquisitor/
 
 ## Rationale
+
+- **Rationale: Whom a message reaches is set by its mentions.**
+  This requirement sends a bot's message to the first person it mentions, and on Discord it reads that mention from code as well. Skipping code would need a parser for how Discord marks code, which Discord does not define. The cost is accepted: in a bot's message with no tag line, a `<@id>` mention pasted into code ahead of the person the question is for sends the question to that id's owner. A parser would err on fewer messages, but its errors could not be checked against any published rule, and an agent avoids the cost by putting a tag line under its question.
+  Evidence: Discord's markdown guide shows code blocks only by example and states no rule for how backtick runs pair, https://support.discord.com/hc/en-us/articles/210298617-Markdown-Text-101
+  Evidence: a parser written to match Discord's code marking still disagreed with Discord on unequal backtick runs and empty fences after three rounds of fixes, commit d12741d24658106272be05369793102eada2523c
 
 - **Rationale: An automatic post is deleted when another relay post came first.**
   Only an earlier post by the person's own relay identities, the bots that post for them, makes the service delete its automatic post, so two people's services answering one message both post. Counting any bot's prefixed post would let anyone who registers a bot, as any GitHub or Discord user can, suppress an automatic answer with a fake one.

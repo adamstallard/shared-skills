@@ -110,11 +110,17 @@ class Reach(unittest.TestCase):
         self.assertEqual(len(read([msg("1", "maya", "@maya @adam should we?")])), 1)
         self.assertEqual(len(read([msg("1", "b[bot]", "@answers @maya should we?", bot=True,
                                        mentions=["answers[bot]", "maya"])])), 1)
-        # An accepted cost (answer-service decision record): on Discord a
-        # mention in code counts, so <@900>, the person's id, takes a question
-        # meant for <@222>.
-        self.assertEqual(len(read([msg("1", "b[bot]", "```<@900>```, then <@222> should we cache it?", bot=True,
-                                       surface="discord")])), 1)
+
+    def test_an_untagged_discord_message_reaches_a_mention_in_code_first(self) -> None:
+        # @scenario answer-service: A bot's untagged Discord message reaches a mention pasted in code first
+        # ME's Discord id is 900. A mention in code counts like any other, so the
+        # first id takes the question: ME when 900 comes first, and not when the
+        # ids are swapped and 900 comes second.
+        for text in ("`<@900>`, should <@222> cache it?", "```<@900>```, then <@222> should we cache it?"):
+            with self.subTest(text=text):
+                self.assertEqual(len(read([msg("1", "b[bot]", text, bot=True, surface="discord")])), 1)
+                self.assertEqual(read([msg("1", "b[bot]", text.replace("900", "111").replace("222", "900"),
+                                           bot=True, surface="discord")]), [])
 
     def test_a_bot_message_mentioning_no_one_reaches_writers(self) -> None:
         # @scenario answer-service: A bot's message that mentions no one reaches whoever can decide it

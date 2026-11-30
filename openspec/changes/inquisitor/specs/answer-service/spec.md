@@ -1156,6 +1156,16 @@ reach each person it mentions.
 - **WHEN** a person's comment mentions `@maya` and then the person
 - **THEN** the person's answer service shows it as a question
 
+#### Scenario: A bot's untagged Discord message reaches a mention pasted in code first
+
+- **WHEN** an agent's bot account posts on Discord ``` `<@111>`, should
+  <@222> cache it? ```, the first mention in a code span and no tag line
+  under the question
+- **THEN** the message reaches the answer service of the user whose
+  Discord id is `111`, and not that of the user whose id is `222`, since
+  a Discord mention counts on every line (*A Discord mention counts on
+  every line*)
+
 ### Requirement: Each item of a bot's message reaches the person its tag line mentions
 
 In a bot account's message (*Whom a message reaches is set by its
