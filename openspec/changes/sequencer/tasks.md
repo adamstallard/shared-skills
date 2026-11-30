@@ -43,9 +43,10 @@ remove the question from design.md.
 - [ ] 2.2 `Depends on` lines, outside code fences, with `#<number>` and
       `<owner>/<repo>#<number>` references whose owner and repository
       names hold only the characters *A Depends on line names items by
-      number, with or without their repository* allows, blocked-by
-      relations, read as task 0.1 finds, and
-      `Builds on:` lines in a change's `proposal.md`
+      number, with or without their repository* allows; blocked-by
+      relations, read as task 0.1 finds; `Builds on:` lines in a
+      change's `proposal.md`; and a base branch that is another open
+      pull request's head branch
 - [ ] 2.3 Merge waits between pull requests that change a file in common,
       only where a writer opened the earlier one
 - [ ] 2.4 The topological order: items no rule orders go earliest opened

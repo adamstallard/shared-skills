@@ -39,8 +39,9 @@ These terms hold throughout this spec:
   still holds; only those writers opened count, unless writers opened
   none. Of the candidates, the change belongs to one that builds on no
   other candidate, and where several build on none, to the earliest
-  opened of those. The order places the change where it places that pull
-  request. One pull request **builds on** another when its base branch is
+  opened of those; where every candidate builds on another, it belongs
+  to the earliest opened candidate. The order places the change where it
+  places the pull request it belongs to. One pull request **builds on** another when its base branch is
   the other's head branch, or when a `Builds on:` line in a `proposal.md`
   in its diff names the other in its parentheses, or through a chain of
   such links.
@@ -290,6 +291,14 @@ other copies.
 - **THEN** the change belongs to #122, and the script reads and hashes it
   from #122's head
 
+#### Scenario: A change whose candidates all build on another goes to the earliest opened
+
+- **WHEN** #110 and #111, both opened by writers, change files in the
+  change `x`; #110, opened first, has a `proposal.md` line naming #111
+  after `Builds on:`, and #111 one naming #110
+- **THEN** `x` belongs to #110, and the script reads and hashes it from
+  #110's head
+
 #### Scenario: A change archived on its pull request's head is not open
 
 - **WHEN** #82's head, the only place holding the change `claims`, moves
@@ -443,10 +452,12 @@ come after that change.
 ### Requirement: Explicit links order the items they connect
 
 An item SHALL come after each item that a GitHub "blocked by" relation or a
-`Depends on` line in its body says it waits on, and a change's pull request
-after the pull request each `Builds on:` line in its `proposal.md` names;
-a `Builds on:` line naming an issue gives no edge and is listed as not
-counted.
+`Depends on` line in its body says it waits on, the pull request a change
+belongs to after the pull request each `Builds on:` line in the change's
+`proposal.md` names,
+and a pull request after the open pull request whose head branch is its
+base branch; a `Builds on:` line naming an issue gives no edge and is
+listed as not counted.
 
 #### Scenario: A Depends on line orders two issues
 
@@ -460,6 +471,13 @@ counted.
   `Builds on: inquisitor (adamstallard/shared-skills#25)`, in the
   repository adamstallard/shared-skills
 - **THEN** #64 comes after #25, with the reason `after #25: builds on it`
+
+#### Scenario: A stacked pull request comes after its base
+
+- **WHEN** #101's base branch is #100's head branch, and neither names
+  the other in a `Builds on:` or `Depends on` line
+- **THEN** #101 comes after #100, with the reason `after #100: builds on
+  its branch`
 
 #### Scenario: A Builds on line naming an issue is listed
 
@@ -778,12 +796,13 @@ of this repository, including those who cannot read the other one.
 
 ### Requirement: Only edges set by writers count
 
-An edge SHALL count only when a writer opened every item whose text sets
-it. For an edge from changes' files or the model step, those items are both
-changes' pull requests; for a `Depends on` line, the item holding it;
-for a `Builds on:` line, the pull request its change belongs to; for a blocked-by relation, the blocked item, whoever added the relation. The order's
-issue SHALL list the edges that do not count, each with the account that
-opened the item setting it.
+An edge SHALL count only when a writer opened every item that sets it:
+for an edge from changes' files or the model step, both changes' pull
+requests; for a `Depends on` line, its item; for a `Builds on:` line, its
+change's pull request; for a pull request's base branch, that pull request;
+for a blocked-by relation, the blocked item, whoever added the relation.
+The order's issue SHALL list the edges that do not count, each with the
+account that opened the item setting it.
 
 #### Scenario: A Depends on line from an outside author is not counted
 
