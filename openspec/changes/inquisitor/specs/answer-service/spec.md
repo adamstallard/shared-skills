@@ -1165,6 +1165,10 @@ reach each person it mentions.
   Discord id is `111`, and not that of the user whose id is `222`, since
   a Discord mention counts on every line (*A Discord mention counts on
   every line*)
+- **AND** with the tag line `<@222>` under the question, it reaches only
+  the answer service of the user whose id is `222`, since a tag line takes
+  the place of the first mention (*A bot's one-question message reaches
+  each person its tag lines mention*)
 
 ### Requirement: Each item of a bot's message reaches the person its tag line mentions
 
@@ -1188,6 +1192,10 @@ one SHALL reach whom its message would reach if it mentioned no one.
 - **AND** an untagged third item reaches each subscriber with write
   access to what it concerns, or, in a handback, the assignee of the
   handed-back issue or pull request
+- **AND** on Discord an item with the tag line `<@222>` reaches only the
+  person whose Discord user id is `222`, and in a Linear comment one with
+  the tag line `@maya`, Maya's Linear display name, or her profile link,
+  reaches only Maya
 
 ### Requirement: A bot's one-question message reaches each person its tag lines mention
 
