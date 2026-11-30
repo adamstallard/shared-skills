@@ -1543,6 +1543,19 @@ class RelayRegressions(RelayFixture):
         self.assertEqual([w.split()[0] for w in warnings], ["maya-relay-acme"])
         self.assertEqual(ga.sharer_warnings("MAYA-RELAY-ACME"), warnings)
 
+    # Checks only the GITHUB_APP_IDENTITY clause of the scenario tagged below;
+    # spec-trace finds this test by that tag. The fixture's worker stores App
+    # 456 and the relay is App 123. The environment's credentials, named
+    # WORKER, match worker ignoring case, so they replace its stored ones, and
+    # worker holds the relay's App.
+    # @scenario github-app: A relay named in another letter case is the relay
+    def test_the_environments_identity_named_in_another_case_is_the_relay_identity(self):
+        os.environ.update({"GITHUB_APP_IDENTITY": "WORKER", "GITHUB_APP_ID": "123",
+                           "GITHUB_APP_PRIVATE_KEY_FILE": ga.default_key_path("worker")})
+        code, out, err = self.main("--identity", "worker", "token")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("'worker' is a relay identity", err)
+
     @unittest.skipUnless(os.path.exists(__file__.upper()) or os.path.exists(__file__.lower()),
                          "needs a case-insensitive file system")
     def test_a_relay_named_in_another_case_is_no_sharer_of_itself(self):

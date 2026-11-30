@@ -56,6 +56,10 @@ file system.
 - **AND** `check`, run for `maya-relay` or for `MAYA-RELAY-ACME`, warns
   that `maya-relay-acme` shares the relay's App, and warns of no other
   identity
+- **AND** when `worker` stores an App other than the relay's, but
+  `GITHUB_APP_IDENTITY=WORKER` gives it the environment's credentials,
+  which hold the relay's App ID, `token` refuses to run for `worker`,
+  judging it a relay identity
 
 ### Requirement: github-app finds inquisitor.json by the rule that finds its own config
 
