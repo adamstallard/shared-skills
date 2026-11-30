@@ -61,6 +61,14 @@ class QuestionText(unittest.TestCase):
         # @scenario inquisitor: A `Concerns:` line holding more than a repository is part of the question
         self.assertIsNone(line_kind("Concerns: o/api and o/web"))
         self.assertIsNone(line_kind("Concerns: o/../../user"))
+        # @scenario inquisitor: A team or role tag line tags its members
+        self.assertEqual(line_kind(" @o/devs "), "tag")
+        self.assertEqual(line_kind("@o/a"), "tag")
+        self.assertEqual(line_kind("<@&789>"), "tag")
+        self.assertIsNone(line_kind("<@789>"))
+        self.assertIsNone(line_kind("@o/devs @alice"))
+        self.assertEqual(question_text(Question("post", "Should we cache?\n@o/devs")),
+                         question_text(Question("post", "Should we cache?\n@alice")))
         self.assertEqual(line_kind(" Concerns: o/api "), "concerns")
         self.assertEqual(line_kind("Concerns: lore o/lore"), "concerns")
         q = Question("post", "Should retries back off?\nConcerns: o/api and o/web")
@@ -1271,40 +1279,21 @@ class Mentions(unittest.TestCase):
         self.assertEqual(self.names("Ask <@123>, <@!456> or <@&789>, not <@!&1>"),
                          ["123", "456", "&789"])
 
-    def test_discord_shows_comments_and_indented_text(self) -> None:
-        body = "Hi.\n\n<!-- <@1> -->\n\n    <@2>\n\n```\n<@3>\n```"
-        self.assertEqual(self.names(body), [])
-        self.assertEqual([m.name for m in mentions(body, discord=True)], ["1", "2"])
-
     def test_teams_count(self) -> None:
         self.assertEqual(self.names("Ask @o/devs or _@o/core-team_, not x/@o/devs."),
                          ["o/devs", "o/core-team"])
         self.assertEqual(self.names("See @o/devs/x and @o/my_team."), ["o/devs", "o/my_team"])
 
-    def test_discord_counts_quote_lines(self) -> None:
-        body = "> <@1> and @bob"
-        self.assertEqual(self.names(body), [])
-        self.assertEqual([m.name for m in mentions(body, discord=True)], ["1", "bob"])
-
-    def test_discord_fence_holding_backticks_hides_nothing(self) -> None:
-        for body in ("````\n```\n<@1>\n````", "```\nx ``` <@1>\n```", "```\n<@1>\n```x",
-                     "Run ``` then\n```\n<@1>\n```",
-                     "Run ``` then\n\nOpen questions:\n\n- ```sh\n  <@1>\n  ```",
-                     "- ````\n```\n<@1>\n```", "1. ````\n```\n<@1>\n```",
-                     "```\nfoo\n``````\nbar\n```\n<@1>\n```", "- ```a ```\n```\n<@1>\n```",
-                     "```\n```\n```\n<@1>\n```", "```sh\n\n```\n```\n<@1>\n```"):
+    def test_discord_counts_every_line(self) -> None:
+        # @scenario answer-service: A Discord mention counts on every line
+        for body, names in (("> <@1> and @bob", ["1", "bob"]), ("<@&789>", ["&789"]),
+                            ("<!-- <@2> -->", ["2"]), ("```\n<@3>\n```", ["3"]),
+                            ("Run ``` then\n```\n<@4>\n```", ["4"]),
+                            ("Hi.\n\n    <@5>\n\n~~~\n<@6>\n~~~", ["5", "6"]),
+                            ("<!--\n<@7>\n-->", ["7"])):
             with self.subTest(body=body):
-                self.assertEqual([m.name for m in mentions(body, discord=True)], ["1"])
-        for body in ("```\n<@1>\n```", "```sh\n<@1>\n```\n```\n<@2>\n```",
-                     "Open questions:\n\n- ```sh\n  <@1>\n  ```",
-                     "Open questions:\n\n1. ```sh\n   <@1>\n   ```"):
-            with self.subTest(body=body):
-                self.assertEqual(mentions(body, discord=True), [])
-
-    def test_discord_shows_tilde_fences(self) -> None:
-        body = "Hi.\n\n~~~\n<@1>\n~~~"
-        self.assertEqual(self.names(body), [])
-        self.assertEqual([m.name for m in mentions(body, discord=True)], ["1"])
+                self.assertEqual([m.name for m in mentions(body, discord=True)], names)
+        self.assertEqual(self.names("> <@1>\n\n```\n<@3>\n```\n\n    <@5>"), [])
 
     def test_a_linear_profile_link_is_a_mention_in_a_post_to_linear(self) -> None:
         # @scenario answer-service: A Linear profile link in a post to Linear is a mention
@@ -1312,7 +1301,7 @@ class Mentions(unittest.TestCase):
         body = f"Ask {link}.\n> {link}\n\n```\n{link}\n```"
         self.assertEqual([m.name for m in mentions(body, linear=True)], ["maya"])
         self.assertEqual(self.names(body), [])
-        self.assertEqual(mentions(body, discord=True), [])
+        self.assertEqual(mentions(body, discord=True), [])  # a Linear link is no Discord mention
         # It counts wherever `@maya` would: in a markdown link, an autolink
         # or a code span, in position order among other mentions. A path
         # after the name, http, and an upper-case host change nothing.

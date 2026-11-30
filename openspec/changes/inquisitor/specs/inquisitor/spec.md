@@ -64,8 +64,8 @@ the repository it was asked from* defines that repository, and *The team's
 lore repository is the most specific one that serves* picks among
 several). When the answer service reads a collective's question on Linear
 or Discord, where no repository holds the thread, the `answer-service`
-spec's *A channel's repositories place its questions* and *A Linear or
-Discord question is placed by what it concerns* pick the team's lore
+spec's *A channel's repositories place its questions* and *A question
+is placed by what it concerns* pick the team's lore
 repository.
 
 *A session with a person in it* is an interactive Claude Code session,
@@ -107,6 +107,8 @@ role, as a worker on an item or as the Igor itself running the inquisitor's
 filters on a question that stopped its work. In either case the skill's
 script runs in *Igor-worker mode*, as *The script tells an Igor's run by
 IGOR_RUN* says.
+An Igor's *role*, as igor defines it, is its job, such as `reviewer`,
+and sets the repositories it works.
 
 *An answer service* is where a person answers the questions asked of them,
 in a Claude Code session the `answer` command starts, and *a relay* the bot
@@ -145,8 +147,8 @@ person, and ask only if none stops it. Filter 1, already answered, SHALL
 stop a question an earlier answer settles; the agent cites and acts on that
 answer. Filter 2, deferrable, SHALL stop one whose answer the current
 work does not need; the agent lists it as not done, and if it outlives the
-work files an issue listing it under a deferral label, such as "Not in
-this change".
+work files an issue listing it under a deferral label, unless
+*Questions in posts pass the same filters* says otherwise.
 
 #### Scenario: An answered question is not asked
 
@@ -617,8 +619,9 @@ through the answer file that service pushed.
 `github_pat_`), Anthropic API keys (`sk-ant-`), AWS access key IDs
 (`AKIA` and 16 capital letters or digits), Slack tokens (`xox`, a
 letter, then `-`), Linear API keys (`lin_api_`,
-`lin_oauth_`), and Discord bot tokens (three dot-separated URL-safe
-base64 parts of 24 or more, exactly 6, and 27 or more characters).
+`lin_oauth_`), and Discord bot tokens (three dot-separated unpadded
+URL-safe base64 parts, in order of at least 23, exactly 6 and at least
+27 characters).
 
 #### Scenario: The credential patterns
 
@@ -635,7 +638,8 @@ base64 parts of 24 or more, exactly 6, and 27 or more characters).
 
 - **WHEN** a string holds `1.15.0`, `www.example.com` or `spec.md.bak`
 - **THEN** it does not match the credential patterns
-- **AND** three dot-separated base64 parts of 24, 6 and 27 characters do
+- **AND** three dot-separated URL-safe base64 parts of 23, 6 and 27
+  characters match them
 
 ### Requirement: Filter 1 searches every place an answer is recorded
 
@@ -723,9 +727,8 @@ Filter 1 SHALL match the question's terms as plain text, list the hits
 its authority rules make answers before those they leave as input, and
 rank each group by how many terms a hit matches, a term found several
 times counting once, in any order among ties. It SHALL show at
-most 20 hits in all and say when it left some out. In an Igor's run,
-the lore hits of `igor lore-search` join this one ranked list and count
-toward its cap.
+most 20 hits in all, the lore hits of `igor lore-search` included in an
+Igor's run, and say when it left some out.
 
 #### Scenario: Hits are ranked by terms matched and capped
 
@@ -742,6 +745,13 @@ toward its cap.
   1 treats as an answer, matches only one of the question's terms
 - **THEN** the search shows the `decision` file first and any 19 of the
   input hits after it, and says that it left one out
+
+#### Scenario: In an Igor's run, igor's lore hits share the ranking and the cap
+
+- **WHEN** in an Igor's run, `igor lore-search` returns 15 lore hits and
+  the questions branches give 15 more, all input matching the question's
+  terms
+- **THEN** the search ranks all 30 in one list and shows 20 of them
 
 ### Requirement: Filter 1 names what it did not search and how fresh each clone is
 
@@ -1261,9 +1271,10 @@ permission could not be read SHALL be labelled permission unreadable.
 
 - **WHEN** the agent's `gh` login has no push access to `o/api`, so
   GitHub refuses to read anyone's permission there
-- **THEN** every answer in an `o/api` post and every `o/api` issue's
-  decision block is input, and a question in an `o/api` post tags none of
-  its candidates
+- **THEN** every `o/api` issue's decision block is input, and a question
+  in an `o/api` post tags none of
+  the candidates *A question in a post tags one person who can decide, if
+  there is one* lists, since no one's write access there can be read
 
 #### Scenario: An App's pull request holds no decision
 
@@ -1309,18 +1320,21 @@ labelled as superseded.
 ### Requirement: A file the run's item's visibility hides still supersedes
 
 A file the run's item's visibility hides SHALL still count and supersede
-as any other file does. The search SHALL show nothing of it, and a file
-it names SHALL count as answered with no answer shown. An older visible
-answer it supersedes SHALL be shown as input, labelled as superseded;
-that label shows only that a newer answer exists, never its words.
+as any other file does, and the search SHALL show nothing of it. A file
+whose answer it is SHALL show as unanswered, because the hidden answer
+can't be used on the run's item, while asking again on that item gets
+one that can. An older visible file in its hash group SHALL be shown as
+input, labelled as superseded; the label alone shows that a newer answer
+exists.
 
 #### Scenario: A hidden newer answer supersedes a visible older one
 
 - **WHEN** a branch search for the public item `o/web` finds two
   `decision` files with the same question that would each count, the
-  older asked from `o/web` and the newer from the private `o/priv`
-- **THEN** it shows the older as input, labelled as superseded, and shows
-  nothing of the newer, nor gives its answer to any file it names
+  older asked from `o/web` and the newer from the private `o/priv`, and
+  the newer names in `answers` an unanswered file asked from `o/web`
+- **THEN** it shows the older as input, labelled as superseded, shows
+  nothing of the newer, and shows the named file as unanswered
 
 ### Requirement: A file is as new as the commit that added it, and supersedes only if it would count
 
@@ -1538,6 +1552,26 @@ login*. An agent's Linear or Discord question SHALL carry none.
 
 - **WHEN** an agent's bot account asks a question in a Linear comment
 - **THEN** no tag line follows the question, not even the fixed line
+
+### Requirement: A team or role tag line tags its members
+
+A tag line in a bot's message naming a GitHub team, `@org/team`, or, on
+Discord, a role, `<@&id>`, in place of a login SHALL tag the team's or
+role's members. An agent's own Discord question carries no tag line, but
+another bot's or an Igor's message may.
+
+#### Scenario: A team or role tag line tags its members
+
+- **WHEN** a question in an agent's post has the tag line `@o/devs`, or,
+  in a Discord message, `<@&789>`
+- **THEN** the question's text and hash leave that line out, as they
+  leave out `@alice`
+- **AND** the question tags each member of `o/devs`, or of role `789`
+- **AND** on a questions branch, where only a tagged person's answer to
+  a logged question counts, an answer file naming the question counts
+  when GitHub shows its `answered_by` in `o/devs`; none counts under the
+  role tag, whose members a GitHub login can't be matched to, nor from a
+  member GitHub won't show
 
 ### Requirement: A question another skill requires carries a person-required line
 
@@ -2530,6 +2564,8 @@ but the reserved-prefix block.
   in an issue's description or a comment
 - **AND** it lets the call through when the summary's only `?` is in a
   fenced code block
+- **AND** of the other post-hook rules, only the reserved-prefix block
+  applies to a summary: one starting `User says: ` is blocked
 
 ### Requirement: The post hook vets a Discord or Linear message as a post
 
@@ -2592,14 +2628,13 @@ for a question about files, the author of the last commit to them.
 
 ### Requirement: A question no candidate can decide turns to the session's login
 
-When no tagging candidate has write access, the
-script SHALL check the configured login, and tag it if it has write
-access and the post goes out as a GitHub App, not as that login (*A post
-goes out as a GitHub App only through github-app's commands*). If it tags no
-one, the agent SHALL ask through the picker when a person is in the
-session, unless gh confirms a configured login that lacks write access;
-in any other case it SHALL tag no one, with the last scenario's fixed
-tag line.
+When no tagging candidate has write access, the script SHALL tag the
+login the inquisitor's configuration names if that login has write
+access and the post goes out as a GitHub App, since any other post goes
+out as that login. Otherwise the question SHALL tag no one. With a
+person in the session, the agent SHALL then ask it through the picker,
+unless gh, logged in as that login, confirms it lacks write access; in
+every other case the question SHALL carry the untagged tag line below.
 
 #### Scenario: The configured login is tagged when no candidate can decide
 
@@ -2625,17 +2660,18 @@ tag line.
 #### Scenario: A headless session does not tag its own login
 
 - **WHEN** a session with no person in it posts a question, no candidate has
-  write access, and no login is configured, or the post goes, or might go,
-  out as the configured login
-- **THEN** the question tags no one and uses no picker
+  write access, and no login is configured, or the post goes out as the
+  configured login
+- **THEN** the question tags no one, with the untagged tag line of the
+  next scenario, and uses no picker
 
 #### Scenario: A question no one can decide is posted untagged
 
-- **WHEN** neither a candidate nor the configured login has write access,
-  whether or not a person is in the session
-- **THEN** the question tags no one, and its tag line is `Inquisitor: no
-  one with authority to decide this could be tagged; name deciders in
-  .inquisitor/reviewers.`
+- **WHEN** no candidate has write access, and gh confirms that the
+  configured login lacks it, whether or not a person is in the session
+- **THEN** the question tags no one, and its tag line is the untagged
+  tag line:
+  `Inquisitor: no one could be tagged; name deciders in .inquisitor/reviewers.`
 
 ### Requirement: A post goes out as a GitHub App only through github-app's commands
 
@@ -3325,21 +3361,23 @@ push SHALL leave the question in the run's report.
 
 ### Requirement: A worker's question on a more private repository tags someone who can answer it
 
-The question file a worker's question on a more private repository puts
-on that repository's questions branch SHALL tag the person whom a
-handback asking the question would have mentioned; or else the item's assignee;
-or, on an unassigned item, the person who started the Igor's run; or
-else the Igor's configured login.
+In the question file it pushes for a worker's question on a more private
+repository, the Igor SHALL tag the person *A question in a post tags one
+person who can decide, if there is one* names for a question about that
+repository. When that rule names no one, the file SHALL tag no one, the
+Igor's own login included, and carry the fixed untagged tag line of *A
+question no candidate can decide turns to the session's login*.
 
-#### Scenario: The private question's file tags someone
+#### Scenario: The private question's file tags someone with write access to the private repository
 
-- **WHEN** an Igor worker on an issue of the public `o/web` has a question
-  about the private `o/api`
-- **THEN** the file's question tags the person a handback asking the
-  question would mention for it, or the issue's assignee if that handback
-  would mention no one
-- **AND** on an unassigned issue, it tags the person who started the
-  Igor's run, or the Igor's configured login when no person did
+- **WHEN** an Igor worker on an issue of the public `o/web` that is
+  assigned to `zed` has a question about the private `o/api`, `zed`
+  cannot write to `o/api`, and the `.inquisitor/reviewers` file of
+  `o/api` lists `alice`, who can write to it
+- **THEN** the file's question tags `alice`, never `zed`
+- **AND** when neither the approver of a related decision, nor a listed
+  reviewer, nor the last committer to the files it concerns can write to
+  `o/api`, the question tags no one, with the fixed untagged tag line
 
 ### Requirement: A later run gets only the answer to its Igor's question on a more private repository
 
@@ -4648,17 +4686,20 @@ confirmation option.
 
 - **WHEN** a run's report holds a lore entry, the lore repository is
   public, and the repository the question concerns is private
-- **THEN** the Igor opens no pull request for it, and says why
+- **THEN** the Igor opens no pull request for it, and says why: the pull
+  request would need the script's confirmation option, which the Igor
+  never passes
 
 ### Requirement: A lore pull request goes to a more visible lore repository only once confirmed
 
 Unless given its confirmation option, the script SHALL refuse a pull
-request adding an entry to a lore repository more visible than the
-entry's **source**: for a new entry, the repository the question
-concerns; for a promotion, its questions-branch file (*A log or miss file
-is as private as its more private repository*); for a lesson from misses,
-any miss file it draws on. The agent SHALL give the script that source,
-and tell the person in the session why it refused, if one is there.
+request adding an entry to a lore repository more visible than the most
+private of the entry's sources, as the agent passes them: for a new
+entry, the repository its question concerns and its question's log
+file's source (*No record goes somewhere more visible than its source*);
+for a promotion, its questions-branch file; for a lesson, each miss
+file it draws on. The agent SHALL tell any person present why
+the script refused.
 
 #### Scenario: With no person in the session, a private answer never reaches a public lore repository
 
@@ -4666,6 +4707,15 @@ and tell the person in the session why it refused, if one is there.
   an answer to a question about a private repository, and the lore
   repository is public
 - **THEN** no pull request is opened, since only a person can confirm one
+
+#### Scenario: An entry from a question asked in a private repository needs confirmation
+
+- **WHEN** an agent working in the private `o/api`, with a person in the
+  session, asks about the public `o/web` and judges the answer
+  lore-worthy, the lore repository is public, and the person declines to
+  confirm the entry
+- **THEN** no pull request is opened, since the question's log file has
+  `o/api`, the repository it was asked from, as a source
 
 #### Scenario: An unconfirmed promotion of a more private file opens nothing
 
@@ -4747,7 +4797,8 @@ SHALL say so.
   or `../x`, which igor's rule refuses: a kebab-case slug derived from the
   entry's claim, as igor's lore-store requirement *Ids are derived from the
   claim and then immutable* says, matching `^[a-z0-9][a-z0-9-]*$`
-  (`ID_PATTERN` in igor's `src/entry.ts`)
+  (`ID_PATTERN` in igor's `src/entry.ts` at commit 7d969cd, the commit
+  task 2.8's test pins)
 - **THEN** the script refuses, and no pull request is opened
 
 #### Scenario: An id an entry already holds is not reused

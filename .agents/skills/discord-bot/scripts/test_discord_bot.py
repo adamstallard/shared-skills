@@ -493,6 +493,30 @@ class Read(unittest.TestCase):
             d.cmd_read(FakeApi(guild_routes()), {}, args(channel="agents", limit=101))
 
 
+class Roles(unittest.TestCase):
+    USER = "123456789012345678"
+
+    def test_lists_a_members_role_ids_in_the_channels_server(self):
+        routes = guild_routes()
+        routes[("GET", f"/guilds/{GUILD}/members/{self.USER}")] = {"user": {"id": self.USER}, "roles": ["7", 8]}
+        result = d.cmd_roles(FakeApi(routes), {}, args(channel="agents", user=self.USER))
+        self.assertEqual(result, {"user": self.USER, "roles": ["7", "8"], "member": True})
+
+    def test_a_user_outside_the_server_holds_no_role(self):
+        routes = guild_routes()
+        routes[("GET", f"/guilds/{GUILD}/members/{self.USER}")] = d.Failure("Unknown Member", status=404)
+        result = d.cmd_roles(FakeApi(routes), {}, args(channel="agents", user=self.USER))
+        self.assertEqual(result, {"user": self.USER, "roles": [], "member": False})
+
+    def test_refuses_a_user_that_is_no_id(self):
+        with self.assertRaises(d.Failure):
+            d.cmd_roles(FakeApi({}), {}, args(channel="agents", user="maya"))
+
+    def test_parses_its_options(self):
+        parsed = d.parser().parse_args(["roles", "--channel", "agents", "--user", self.USER])
+        self.assertEqual((parsed.command, parsed.channel, parsed.user), ("roles", "agents", self.USER))
+
+
 class ReadThread(unittest.TestCase):
     """Reading a thread, in the form of Discord's API messages.
 

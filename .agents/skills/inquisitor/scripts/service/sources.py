@@ -24,7 +24,7 @@ import config
 import github
 from common import VERSION
 from formats import HandledFile, LogFile, parse
-from qtext import Question, question_hash, question_text
+from qtext import Question, question_hash, question_text, tag_name
 from service import host, record, setup, state, surfaces, threads
 from service.protocol import JudgeRequest, Notice, PollResponse, QuestionView, Reply, SessionRequest, Surface
 
@@ -51,8 +51,29 @@ def me(cfg: config.Config, store: state.Store) -> threads.Me:
     """The person and their relays' accounts, as setup's checks read them."""
     accounts = store.get("relay_accounts", {})
     discord = cfg.answer_service.get("discord", {}).get("user")
+    relay = cfg.answer_service.get("discord", {}).get("relay", "default")
+
+    def groups(surface: Surface, place: str | None) -> set[str] | None:
+        """The person's GitHub teams; or, on Discord, their roles in the
+        server of the channel whose id is place, read by the Discord relay.
+        None when they can't be read (no channel, no relay, or a failed
+        read), which Me.named counts as membership. With no Discord user id
+        configured the person holds no role: an empty set, so no role
+        mention reaches them."""
+        if surface == "github":
+            return github.user_teams()
+        if not discord:
+            return set()
+        if not (place and relay):
+            return None
+        result, _ = host.skill_json("discord-bot", "discord_bot.py",
+                                    ["--identity", relay, "roles", "--channel", place, "--user", discord])
+        roles = result.get("roles") if result else None
+        return {"&" + str(r) for r in cast(list[Any], roles)} if isinstance(roles, list) else None
+
     return threads.Me(login=github.session_login(cfg.login), linear=accounts.get("linear-person"),
-                      discord=discord, relays={k: v for k, v in accounts.items() if k in ("github", "linear", "discord")})
+                      discord=discord, relays={k: v for k, v in accounts.items() if k in ("github", "linear", "discord")},
+                      groups=groups)
 
 
 # -- merging a thread's questions into the store ---------------------------------------------
@@ -746,9 +767,14 @@ def stamp(at: str) -> datetime.datetime:
         return datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
 
 
-def _tags(question: str, login: str) -> bool:
-    lines = question.split("\n")[1:]
-    return any(line.strip().lower() == "@" + login.lower() for line in lines)
+def _tags(question: str, person: threads.Me) -> bool:
+    """Whether a logged question's tag lines name the person: their GitHub
+    login, a team they are in, or a team whose members can't be read,
+    since a missed mention leaves a question unanswered (answer-service
+    spec: *A team or role mention reaches its members*). Me.named matches
+    a Discord role's `&id` to no one on GitHub."""
+    names = (tag_name(line) for line in question.split("\n")[1:])
+    return any(person.named(name, "github") for name in names if name is not None)
 
 
 # -- questions branches ---------------------------------------------------------------------------
@@ -807,7 +833,7 @@ def poll_branches(store: state.Store, cfg: config.Config, person: threads.Me, no
                         r["files"] = [f for f in r.get("files", [])
                                       if not (f["path"] == path and f["branch"] == branch)]
                 continue
-            if not _tags(p.question, person.login):
+            if not _tags(p.question, person):
                 continue
             digest = question_hash(question_text(Question(kind="post", question=p.question)))
             copy = None

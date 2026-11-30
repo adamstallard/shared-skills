@@ -15,9 +15,9 @@ inquisitor's, or that spec's, *Title*:
 
 - **The skill** is the inquisitor skill, and its **script** the inquisitor
   script. **The `log` command** is the script's command that writes and
-  pushes every miss and log file but those an Igor writes itself, answer and handled files
-  being log files too (stated in the inquisitor's *The log command takes
-  its input in a private file*).
+  pushes every miss and log file except those an Igor writes itself, answer and handled files
+  being log files too (the inquisitor's terms and its *The log command
+  takes its input in a private file*).
 - **Filters 1 to 4** stop a question before a person sees it: 1, already
   answered; 2, deferrable; 3, not a real question; 4, cheap to reverse
   (the inquisitor's *Every question passes four filters before a person
@@ -308,14 +308,15 @@ clones, SHALL have mode 0600.
   folder
 - **THEN** the folder has mode 0700 and the record mode 0600
 
-### Requirement: A Linear or Discord question is placed by what it concerns
+### Requirement: A question is placed by what it concerns
 
 For a Linear or Discord question that no concerns line settles and no
 mapped channel's default places, the service's model SHALL judge which
-subscribed repository it concerns or,
-for a collective's question, which configured lore repository serves it.
-Any question, on GitHub too, that the model's `place` verdict puts in none of them, as `other` does, has **no place**: the service SHALL post nothing by itself
-and, unless the person picks a place in the preview, relay their answer
+subscribed repository it concerns or, for a collective's question, which
+configured lore repository serves it. Any question, on GitHub too, that
+`place` puts in none of them, as `other` always does and
+`none` may, has **no place**: the service SHALL post nothing by itself
+and, unless the person picks a place in the preview, relay the answer
 unrecorded.
 
 #### Scenario: A question with no place gets no automatic reply and no record
@@ -618,14 +619,14 @@ the person there, with a token that skill holds.
 
 ### Requirement: Setup checks each relay identity before its channels are used
 
-Setup SHALL check, showing failures and fixes: each relay identity by
-its skill's check; on Discord, that `messageContent` is `true`; and
+Setup SHALL check, showing failures and fixes: each relay identity with
+its skill; on Discord, that `messageContent` is `true`; and
 posting in each channel. A channel is **on** while its
 identity and posting checks last passed, else **off**, but one whose
-posting check could not run SHALL stay on, shown not checked,
-until a post there is refused for permission. An off channel SHALL NOT
-be read or posted in; each opening of the service SHALL rerun each check
-that failed or could not run.
+posting check could not run SHALL be on, shown not checked, until a
+post there is refused for lack of permission. An off channel SHALL NOT
+be read or posted in; each launch of the service SHALL rerun every
+check that failed or did not run.
 
 #### Scenario: Refused member search does not fail setup
 
@@ -644,7 +645,7 @@ that failed or could not run.
 #### Scenario: A failed identity check turns off its whole surface
 
 - **WHEN** the GitHub relay's own github-app check fails
-- **THEN** every subscribed GitHub channel stays off
+- **THEN** every subscribed GitHub channel is off
 
 #### Scenario: A relay that cannot read message content keeps Discord off
 
@@ -652,7 +653,8 @@ that failed or could not run.
   `messageContent` as `false`, or as `null` when it could not read the
   bot's application flags
 - **THEN** setup says to turn on the bot's Message Content intent, or why
-  the check could not read it, and every Discord channel stays off
+  the check could not read the bot's application flags, and every
+  subscribed Discord channel is off
 - **AND** only `messageContent` as `true` passes, whatever `check`
   reports as `memberSearch`
 
@@ -660,8 +662,9 @@ that failed or could not run.
 
 - **WHEN** setup's read of the teams the Linear relay can see fails, and
   the relay's own check passes
-- **THEN** setup shows each team's posting check as not checked, never
-  as passed, and each team counts as on
+- **THEN** setup shows the posting check of each subscribed team, a
+  team being a Linear channel, as not checked, never as passed, and each
+  team counts as on
 - **AND** once Linear refuses a relay post in one of those teams for lack
   of permission, the post is handled as *A failed relay post is reported
   to the person* says, and that team alone turns off until the next
@@ -1036,8 +1039,8 @@ when unanswered:
 ### Requirement: A log file named only by input answers shows the newest beside it
 
 A log file named by answer files none of which can be its answer under
-*A named file's answer is the newest answer file naming it*, because none
-would count or none is by an account that rule accepts, SHALL be shown
+the inquisitor's *A named file's answer is the newest answer file naming it*, because none
+would count as an answer or none is by an account that rule accepts, SHALL be shown
 with the newest of those answer files beside it, as input.
 
 #### Scenario: A log file named only by input answers is shown with the newest
@@ -1190,6 +1193,41 @@ first person it mentions, so no tagged person's question is lost.
 - **THEN** both the person's answer service and Maya's show it, as one
   question, if she subscribes to that repository
 
+### Requirement: A team or role mention reaches its members
+
+A mention of a GitHub team or a Discord role SHALL count as a mention of
+the person, for *Whom a message reaches is set by its mentions*, when
+the person's own service reads them as its member: in the teams of their
+`gh` login, or in the roles their Discord relay reads for them in the
+message's server. So SHALL a mention of a team or role whose
+membership the service cannot read for the person, since a missed
+mention leaves a question unanswered.
+
+#### Scenario: A team or role mention reaches its members and any person whose membership cannot be read
+
+- **WHEN** an agent's bot account asks a question mentioning `@o/devs`
+  first, the person's `gh` login is in `o/devs`, Bob's is not, and
+  Maya's service cannot read her teams, all three subscribing to that
+  repository
+- **THEN** the person's answer service and Maya's show it, and Bob's
+  does not
+- **AND** in a Discord message, `<@&789>` reaches the person when the
+  relay reads role `789` on them, and also when it cannot read their
+  roles
+
+### Requirement: A person with no Discord user id holds no role
+
+A person with no Discord user id configured SHALL hold no role, so no
+role mention reaches them, since the service knows no Discord account of
+theirs to look up.
+
+#### Scenario: A role mention does not reach a person with no Discord user id
+
+- **WHEN** a Discord message mentions `<@&789>` and the person's
+  configuration holds no Discord user id
+- **THEN** the person's answer service does not show it, and the relay
+  is not asked for their roles
+
 ### Requirement: A bot's message to a relay reaches the relay's person
 
 In a bot account's message, a mention of a person's relay identity, the
@@ -1224,8 +1262,9 @@ The post hook and the answer service SHALL read **mentions** one way,
 save that on Linear the hook alone counts a mention in a code span or on
 a line right after a `>` line. In a message's text, a mention is each
 `@` mention, such as `@login` or `@org/team`, on no `>` line and in
-nothing the hiding reading of *Questions in a post are found by two
-readings* hides, even in a code span, link or inline HTML comment.
+nothing the hiding reading of the inquisitor's *Questions in a post are
+found by two readings* hides; a mention in a code span, link or inline
+HTML comment still counts.
 Discord differs, below.
 
 #### Scenario: A GitHub mention counts outside quote lines and hidden text
@@ -1252,25 +1291,40 @@ Discord differs, below.
 - **AND** the answer service does not, since the comment's `bodyData`
   holds the name as text marked as code, with no mention node
 
-### Requirement: A Discord mention counts on a quote line
+### Requirement: A Discord mention counts on every line
 
-In a Discord message, the post hook and the answer service SHALL count a
-mention on a `>` line, let only backtick fences hide one, and count each
-`<@id>`, `<@!id>` or `<@&id>`, since Discord pings a quote line's mention
-and shows HTML comments, indented text and `~~~` blocks as plain text.
+In a Discord message, the post hook and the answer service SHALL count
+every mention on every line, `>` lines, HTML comments and code blocks
+included, a typed `@login` as well as each `<@id>`, `<@!id>` and
+`<@&id>`, since a missed mention lets through a post that tags someone,
+and counting too many needs no fact about how Discord shows a message.
 
-#### Scenario: A Discord mention counts on a quote line and in a broken fence
+#### Scenario: A Discord mention counts on every line
 
 - **WHEN** Discord messages read `> <@1>`, `<@&789>` and `<!-- <@2> -->`,
-  one holds `<@3>` inside a closed backtick fence, and one reads ``Run ```
-  then`` followed by a fence holding `<@4>`
-- **THEN** each mentions its id except the one holding `<@3>`
-- **AND** in the last, Discord closes the stray ``` at the fence's
-  opening line, which GitHub would not, leaving `<@4>` outside any
-  Discord code block: no backtick fence hides a mention in a Discord
-  message whose ``` marks Discord would pair otherwise than GitHub
+  and one holds `<@3>` inside a closed backtick fence
+- **THEN** each counts its id as a mention
 - **AND** the answer service routes a Discord message only by its ids,
-  since Discord notifies no one of a typed `@maya`
+  since Discord notifies no one of a typed `@maya`, and a bot's message
+  by the first id outside a fence
+
+### Requirement: On Discord the first-mention rule skips mentions in code fences
+
+In a Discord message, the rule that routes a bot's message to the first
+person it mentions (*Whom a message reaches is set by its mentions*)
+SHALL skip each mention between a ``` mark and the next, since a mention
+written as code shows an id rather than calling on its owner. A message whose every
+mention is so fenced SHALL reach whom it would if it mentioned no one.
+All else that reads its mentions, such as the post hook and the rule for
+a person's message, SHALL still count them all.
+
+#### Scenario: A Discord message routes past a mention in a fence
+
+- **WHEN** an agent's bot account posts on Discord `<@111>` between two
+  ``` marks on one line, followed by `, then <@222> should we cache it?`
+- **THEN** the message reaches the person whose Discord user id is `222`,
+  and not the one whose id is `111`
+- **AND** the post hook counts both `111` and `222` as mentioned
 
 ### Requirement: A Linear mention is a user mention node outside a blockquote
 
@@ -1700,6 +1754,7 @@ then on, every poll reads it again.
   open question, since the relay lost access to it
 - **THEN** the person is told once, the channel's other messages are read
   as usual, and the thread is tried again about every hour
+- **AND** once a read of the thread succeeds, every poll reads it again
 
 ### Requirement: A question asked inside a deleted Discord thread leaves the queue
 
@@ -1834,19 +1889,22 @@ line naming a question, and SHALL ask the person to reword it.
 
 ### Requirement: A relay post is posted by a host command, unvetted
 
-The answer service SHALL post by a host command, never the model's tool
-call: the relay's skill, run as an argument vector with no shell, the
-text on standard input or in a private file. Neither prose's pass nor
-the inquisitor's filters SHALL apply to a relay post; the service SHALL
-scan each for the token shapes the inquisitor's *The credential patterns
-are a closed list of token shapes* lists, and post none that matches.
+The answer service itself, not the model, SHALL post by running the
+relay identity's skill's script with no shell, as an argument vector,
+giving the text on standard input or in a private file, as that script
+takes it. Since a relay post holds the person's confirmed words, neither
+prose's pass nor the inquisitor's filters or post hook SHALL apply to
+it. The service SHALL post no text matching a token shape the
+inquisitor spec's *The credential patterns are a closed list of token
+shapes* lists.
 
 #### Scenario: A relay post carries no prose footer and is not vetted
 
-- **WHEN** the person relays an answer holding a question, which in an
-  agent's post the inquisitor's post hook would vet
-- **THEN** the post holds the words the person confirmed, with no prose
-  footer, and no hook blocks it
+- **WHEN** the person relays an answer holding a question, which the
+  inquisitor's post hook would vet in an agent's post
+- **THEN** the post holds the words the person confirmed in the preview,
+  with no prose footer, and no hook blocks it: only the service's own
+  credential scan applies
 
 #### Scenario: A post's text file is private
 
@@ -1874,10 +1932,11 @@ are a closed list of token shapes* lists, and post none that matches.
   and edits it with `edit`, each text in a private file named by
   `--body-file`, and no request the service makes itself holds the
   relay's token
-- **AND** the service records as `answer_link` the `url` that `post`
-  prints, with the issue's title slug removed and its `#comment-` anchor
-  kept: the Linear form the inquisitor's scenario *Where an answer_link
-  may be written* gives
+- **AND** the service takes the `url` that `post` prints, removes the
+  issue's title slug, keeps the `#comment-` anchor, and records the result
+  as the `answer_link` of the question's log file, since a Linear
+  `answer_link` is a slugless URL
+  (the inquisitor's scenario *Where an answer_link may be written*)
 
 #### Scenario: An automatic Linear post is deleted through linear-app
 
@@ -2155,13 +2214,11 @@ asker when the asker is a person. The question then waits for the asker.
 - **THEN** the Linear relay posts, in the question's comment thread, a
   comment that starts with `User asks: ` and mentions Maya
 
-### Requirement: A question's state changes only by a relay post or a new message
+### Requirement: A question's state is kept, never rebuilt from a page
 
 The answer service SHALL keep each question's state in the state folder.
-Only a new message about the question, a rule that closes it, or its
-answer going on the pending list SHALL change that state. The newest
-relay post naming the question sets the state:
-`User says: ` or `Recorded answer: ` to answered, `Inquisitor: ` to
+The newest of the person's relay posts naming the question, from any
+machine, sets the state: `User says: ` or `Recorded answer: ` to answered, `Inquisitor: ` to
 handled, `User asks: ` to waiting for the asker. A poll SHALL record
 only messages newer than the last it saw in each thread, never
 rebuilding a known state from a page.
@@ -2255,10 +2312,10 @@ question unanswered.
 
 ### Requirement: In a Discord channel only a linked or mentioning message holds a post
 
-In a Discord channel, only a message that is a Discord reply to the
-question's message or to any relay post about it, the person's or
-another's, or that mentions the
-asker, SHALL count as a reply that holds back a relay post.
+In a Discord channel, outside its threads, only a message that is a
+Discord reply to the question's message or to any of the person's relay
+posts about it, or that mentions the asker and so may answer them, SHALL
+count as a reply that holds back a relay post.
 
 #### Scenario: In a Discord channel only a linked or mentioning message stops a post
 
@@ -2301,12 +2358,10 @@ its miss file. If the fetch or the delete fails, both posts stay.
 ### Requirement: Local state is per machine, in the state folder
 
 The answer service SHALL keep its working state per machine in the state
-folder, as *The state folder holds all working state* lists, except a
-lore repository's default branch, which it fetches into that
-repository's configured clone. A discussion
-record SHALL be deleted once its question is
-answered by the person, answered or handled for them, or closed; a pending answer
-outlives it.
+folder, except a lore repository's default branch, which it fetches into
+that repository's configured clone. A discussion record SHALL be deleted once the person confirms an answer to its
+question, the question is answered or handled for them, or it is
+closed; a pending answer outlives it.
 
 #### Scenario: A discussion record goes once its question is settled
 
@@ -2315,28 +2370,12 @@ outlives it.
 - **THEN** the discussion record is deleted, and the pending answer stays
   in the state folder
 
-#### Scenario: The state folder holds all working state
+#### Scenario: The answer service writes only to the state folder
 
 - **WHEN** the answer service saves its working state
 - **THEN** apart from a lore repository's default branch, which it
   fetches into that repository's configured clone, it writes only to the
-  state folder, which holds:
-  - the questions set aside for later, the time a poll first found each
-    review request, assignment or questions-branch file shown as a
-    question itself (that time dates it as asked), the closed questions,
-    and each open question's discussion record;
-  - each channel's poll position, each GitHub list's `ETag`, each setup
-    check's last result, and each relay identity's user id;
-  - relay post ids, the question on screen unless it has a category (*A
-    question with a category leaves no readable record on disk*), and the
-    pending answers, held as answered but not yet relayed;
-  - each answer-file, handled-file, miss-file or citation-file push still
-    owed after a failure;
-  - its clone of each subscribed repository's default branch, fetched only
-    for filter 1's search of recorded answers;
-  - the input files it passes to a relay identity's skill or to the
-    inquisitor script's `log` or `search` command, and the lock that keeps one answer service per
-    machine
+  state folder, which also holds its clones of subscribed repositories
 
 ### Requirement: Reopening shows the question last on screen
 
@@ -2352,11 +2391,11 @@ a category; then it SHALL show the next in the queue.
   queue if it was since answered from another machine, or has a category
   and so was kept only in memory
 
-### Requirement: A question with a category leaves no readable record on disk
+### Requirement: A question with a category keeps no file of its own
 
 For a question with a category, as the inquisitor's *Some questions are
 recorded by hash only* requires, the answer service SHALL write no
-discussion record or other file of its own holding its question's or answer's text, keep its question on screen and pending
+discussion record or other file of the service's holding its question's or answer's text, keep its question on screen and pending
 answer only in memory, and name it in the state folder only by its hash,
 the surface's ids for its thread and message, and the name of any
 questions-branch file already holding it, since that name is already
@@ -2379,7 +2418,7 @@ category, it SHALL write that file when the preview is made, so the post
 sends exactly the text previewed, and SHALL delete the file when the
 preview is voided, and at an opening when it finds one an earlier
 session left. Such a file SHALL be exempt from *A question with a
-category leaves no readable record on disk*'s ban on files holding the
+category keeps no file of its own*'s ban on files holding the
 text.
 
 #### Scenario: A secret question's previewed answer is on disk only until posted
@@ -2388,6 +2427,8 @@ text.
   `secret`, and confirms it
 - **THEN** the answer's text is in a private file from the preview until
   the relay's command returns, and in no file after
+- **AND** such a file that an earlier session left is deleted when the
+  answer service next opens
 
 #### Scenario: A relay post's file is gone once it is posted
 
@@ -2652,6 +2693,8 @@ accepted call in its turn set counting as its cautious value.
   cautious one: `question` as `unclear`, `category` as `secret`, `filter`
   as `none` (a `1` with no `hit` counts as `none` too), `place` as
   `none`, the value for a model that cannot tell, and `place_sure` as `no`
+- **AND** when two accepted calls in one turn set `category`, the later
+  call's value counts
 
 ### Requirement: The answer mod takes record_verdict only in a judging turn it started
 
@@ -2686,6 +2729,9 @@ its turn or was dropped or lost.
 - **THEN** every later poll lists that message with the same turn until
   that turn ends, and the mod puts it before the model once it heads the
   list and every other judging prompt has ended its turn or was dropped
+- **AND** the mod learns of a drop from its `$.prompt.submit` call, which
+  resolves with `drop` for a prompt a settings hook refuses, and counts a
+  prompt as lost once ten minutes pass with no turn started or running
 - **AND** once the turn ends, no poll lists the message for that turn,
   and the script refuses the answer mod's second report that the turn
   ended
@@ -3380,9 +3426,9 @@ The service SHALL fetch a subscribed repository's default branch only
 just before filter 1 checks a question placed in it. A question placed
 `other` SHALL go unsearched, and the service SHALL say so, because a
 `global` lore entry shown as an answer may contradict an unread
-repository's rules. A question with no place for another reason (*A Linear or Discord question is placed by
-what it concerns*), which names no repository whose rules could go
-unread, SHALL be searched in `global` lore alone.
+repository's rules. A question with no place because its `place` is `none` (*A question is
+placed by what it concerns*), naming no repository whose rules could
+go unread, SHALL be searched in `global` lore alone.
 
 #### Scenario: A question about an unsubscribed repository is not searched
 
@@ -3719,6 +3765,7 @@ unless filter 1 answers it SHALL be shown to the person.
   `Inquisitor: a person must decide this (required by spec-trace).`
 - **THEN** no miss is logged and nothing is posted by itself; the person
   is shown it as an ordinary unanswered question
+- **AND** the same holds whoever posted the line
 - **AND** if the person declines it for the inquisitor, the only filter
   offered is filter 1
 

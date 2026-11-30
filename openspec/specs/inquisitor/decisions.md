@@ -14,6 +14,12 @@
   Holds while: igor has published no release.
   Paths: openspec/specs/inquisitor/spec.md, openspec/specs/answer-service/spec.md
 
+- **Constraint: When an Igor's worker asks about a repository more private than the worker's item, the Igor passes the worker the whole answer, kept out of the item only by the instruction not to quote it there.**
+  Because: a person confirming the answer through the answer service is warned that it also reaches a run on that item, so they choose what the run gets, and a worker that follows the instruction never quotes it, leaving only a worker turned by text someone planted in the item.
+  Evidence: the Igor pushes such a question file to the private repository's questions branch with no `asked_in`, the link to a post the question was asked in, and passes its answer to the worker as not to be quoted in the item, [the inquisitor spec](spec.md) (*A worker's question about a more private repository is asked on that repository's questions branch*, *A later run gets only the answer to its Igor's question on a more private repository*); the answer service's preview adds the warning for a file with no `asked_in` whose `asked_from`, the repository it was asked from, is more visible than the repository whose questions branch holds it, [the answer-service spec](../answer-service/spec.md) (*The preview says when an answer also reaches a more visible item's run*), in `_reaches_run`, [relay.py](../../../.agents/skills/inquisitor/scripts/service/relay.py)
+  Holds while: a worker gets its private question's answer as text in its run's input.
+  Paths: openspec/specs/inquisitor/spec.md, openspec/specs/answer-service/spec.md, .agents/skills/inquisitor/scripts/service/relay.py
+
 ## Rationale
 
 - **Rationale: The inquisitor's configuration is found under the XDG config home.**
@@ -132,8 +138,9 @@
   Evidence: on 2026-11-26, in Claude Code 2.1.332, a `PreToolUse` hook on `AskUserQuestion` that exited 2 ran before any picker opened, blocked the call, and the model quoted its stderr; its input held `questions[].question` and `questions[].options[].label`, recorded in tasks 0.1 to 0.3, [tasks.md](../../changes/inquisitor/tasks.md)
 
 - **Rationale: The credential patterns are a closed list of token shapes.**
-  This entry explains the Discord bot token's shape, which no prefix marks, so the pattern rests on the lengths of its three parts.
-  Evidence: on 2026-11-26 the pattern matched the token discord-bot holds as a whole, three URL-safe base64 parts of 26, 6 and 38 characters, recorded in task 0.33, [tasks.md](../../changes/inquisitor/tasks.md)
+  This entry explains the Discord bot token's shape, which no prefix marks, so the pattern rests on the lengths of its three parts. The first part is the bot's user id, written in decimal digits, in unpadded base64. A user id is a snowflake: the milliseconds since 2015-01-01, shifted left 22 bits. Its decimal form reaches 17 digits once those milliseconds pass 10^16 / 2^22, about 27.6 days, so every id made from 2015-01-28 on has 17 digits or more, and base64 writes 17 bytes in 23 characters. The second part decoded to 4 bytes, which base64 always writes in exactly 6 characters; one token is the evidence that it is 4 bytes. The third part's minimum of 27 lies below the 38 measured, and any minimum below the real length errs only toward matching.
+  Evidence: on 2026-11-26 the pattern matched the token discord-bot holds as a whole, three URL-safe base64 parts of 26, 6 and 38 characters, and on 2026-11-29 its first part decoded to the bot's 19-digit user id and its second to 4 bytes, recorded in task 0.33, [tasks.md](../../changes/inquisitor/tasks.md)
+  Evidence: Discord documents a snowflake as a 64-bit id whose top 42 bits are milliseconds since 2015-01-01, https://discord.com/developers/docs/reference#snowflakes
 
 - **Rationale: A question in a post tags one person who can decide, if there is one.**
   This entry explains how two candidates are found. The approver is found from the decision's file through blame, each blamed commit's pull request and that pull request's approving review; a pull request merged with no approving review, as where approval is given by comment or the owner authors every pull request, gives no approver, and the candidate is skipped.

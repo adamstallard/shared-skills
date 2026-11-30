@@ -4,6 +4,7 @@ reaches, and which questions a thread asks the person, with what state."""
 import unittest
 from typing import Any
 
+import qtext
 from service import threads
 from test_state import ME, msg
 
@@ -110,6 +111,25 @@ class Reach(unittest.TestCase):
         self.assertEqual(len(read([msg("1", "maya", "@maya @adam should we?")])), 1)
         self.assertEqual(len(read([msg("1", "b[bot]", "@answers @maya should we?", bot=True,
                                        mentions=["answers[bot]", "maya"])])), 1)
+
+    def test_discord_routing_skips_fenced_mentions(self) -> None:
+        # @scenario answer-service: A Discord message routes past a mention in a fence
+        def d(text: str) -> threads.Msg:
+            return msg("1", "b[bot]", text, bot=True, surface="discord")
+        self.assertEqual(len(read([d("```<@111>```, then <@900> should we cache it?")])), 1)
+        self.assertEqual(read([d("```<@900>```, then <@222> should we cache it?")]), [])
+        self.assertEqual(read([d("```\n<@900>\n```\n<@222> should we cache it?")]), [])
+        # Only ``` marks a fence: a mention in double-backtick code still routes.
+        self.assertEqual(len(read([d("`` <@900> `` then <@222> should we cache it?")])), 1)
+        # A mention after a last, unpartnered mark is not in a fence.
+        self.assertEqual(read([d("Run ``` <@900> then <@222>: should we cache it?")])[0].reach, "me")
+        # Every mention fenced: it reaches whom a message mentioning no one would.
+        self.assertEqual(read([d("```<@222>``` Should we ship o/web today?")])[0].reach, "writers")
+        # Counting still takes every mention: qtext.mentions, which the post
+        # hook counts with, and the message's mention list both hold the fenced one.
+        text = "```<@111>```, then <@222> should we cache it?"
+        self.assertEqual([m.name for m in qtext.mentions(text, discord=True)], ["111", "222"])
+        self.assertEqual(d(text)["mentions"], ["111", "222"])
 
     def test_a_bot_message_mentioning_no_one_reaches_writers(self) -> None:
         # @scenario answer-service: A bot's message that mentions no one reaches whoever can decide it
@@ -394,6 +414,85 @@ class Lines(unittest.TestCase):
         maya = threads.Me(login="maya", relays={"github": "maya-relay[bot]"})
         self.assertEqual(len(read([m], me=maya)), 1)
         self.assertEqual(len(read([msg("2", "bob", "@answers should we?", mentions=["answers[bot]"])])), 1)
+
+
+class GroupReach(unittest.TestCase):
+    def me(self, held: set[str] | None, calls: list[tuple[str, str | None]] | None = None) -> threads.Me:
+        def groups(surface: Any, place: str | None) -> set[str] | None:
+            if calls is not None:
+                calls.append((surface, place))
+            return held
+        return threads.Me(login="adam", discord="900", relays={"github": "answers[bot]", "discord": "dbot"},
+                          groups=groups)
+
+    def test_a_team_mention_reaches_members_and_unread_teams(self) -> None:
+        # @scenario answer-service: A team or role mention reaches its members and any person whose membership cannot be read
+        m = msg("1", "b[bot]", "@O/Devs should retries back off?", bot=True)
+        self.assertEqual(threads.reaches(m, self.me({"o/devs"}), None, False, False), "me")
+        self.assertEqual(threads.reaches(m, self.me({"o/core"}), None, False, False), "other")
+        self.assertEqual(threads.reaches(m, self.me(None), None, False, False), "me")
+        person = msg("2", "maya", "@o/devs should retries back off?")
+        self.assertEqual(threads.reaches(person, self.me({"o/devs"}), None, False, False), "me")
+
+    def test_a_team_or_role_tag_line_reaches_members(self) -> None:
+        # @scenario inquisitor: A team or role tag line tags its members
+        text = "Open questions:\n\n- Should we cache?\n  @o/devs\n- Should we retry?\n  @maya\n"
+        found = threads.asked(msg("1", "b[bot]", text, bot=True))
+        self.assertEqual([a.tags for a in found], [("o/devs",), ("maya",)])
+        self.assertEqual(threads.reaches(found[0].msg, self.me({"o/devs"}), found[0], False, False), "me")
+        self.assertEqual(threads.reaches(found[0].msg, self.me({"o/core"}), found[0], False, False), "other")
+        m = msg("2", "b[bot]", "Open questions:\n\n- Should we cache?\n  <@&789>\n- Should we retry?\n  <@1>\n",
+                bot=True, surface="discord")
+        m["place"] = "111"
+        found = threads.asked(m)
+        self.assertEqual(found[0].tags, ("&789",))
+        self.assertEqual(threads.reaches(m, self.me({"&789"}), found[0], False, False), "me")
+        self.assertEqual(threads.reaches(m, self.me({"&790"}), found[0], False, False), "other")
+
+    def test_a_role_tag_line_off_discord_tags_no_one(self) -> None:
+        # @scenario inquisitor: A team or role tag line tags its members
+        m = msg("5", "b[bot]", "Open questions:\n\n- Should we cache?\n  <@&789>\n- Should we retry?\n", bot=True)
+        found = threads.asked(m)
+        self.assertEqual(threads.reaches(m, self.me({"&789"}), found[0], False, False), "writers")
+
+    def test_a_role_mention_reaches_holders_and_unread_roles(self) -> None:
+        # @scenario answer-service: A team or role mention reaches its members and any person whose membership cannot be read
+        m = msg("3", "b[bot]", "<@&789> should retries back off?", bot=True, surface="discord")
+        m["place"] = "111"
+        self.assertEqual(m["mentions"], ["&789"])
+        calls: list[tuple[str, str | None]] = []
+        held = self.me({"&789"}, calls)
+        self.assertEqual(threads.reaches(m, held, None, False, False), "me")
+        self.assertEqual(threads.reaches(m, held, None, False, False), "me")
+        self.assertEqual(calls, [("discord", "111")])
+        self.assertEqual(threads.reaches(m, self.me({"&790"}), None, False, False), "other")
+        self.assertEqual(threads.reaches(m, self.me(None), None, False, False), "me")
+        # A human's message has the role looked up in the message's own channel.
+        person = msg("4", "maya", "<@&789> ship it?", surface="discord")
+        person["place"] = "222"
+        calls = []
+        self.assertEqual(threads.reaches(person, self.me({"&789"}, calls), None, False, False), "me")
+        self.assertEqual(calls, [("discord", "222")])
+        # Another user's id is no role, even when roles cannot be read.
+        other = msg("5", "b[bot]", "<@555> should retries back off?", bot=True, surface="discord")
+        other["place"] = "111"
+        self.assertEqual(threads.reaches(other, self.me(None), None, False, False), "other")
+
+    def test_a_login_tag_on_discord_names_the_persons_github_login(self) -> None:
+        tagged = msg("6", "b[bot]", "Open questions:\n\n- Should retries back off?\n  @adam\n", bot=True,
+                     surface="discord")
+        tagged["place"] = "111"
+        asked = threads.asked(tagged)
+        self.assertEqual(asked[0].tags, ("adam",))
+        self.assertEqual(threads.reaches(tagged, self.me(set()), asked[0], False, False), "me")
+
+    def test_a_login_or_a_role_on_github_is_no_group(self) -> None:
+        calls: list[tuple[str, str | None]] = []
+        me = self.me(None, calls)
+        self.assertFalse(me.named("maya", "github"))
+        self.assertFalse(me.named("&789", "github"))
+        self.assertFalse(me.named("o/devs", "linear"))
+        self.assertEqual(calls, [])
 
 
 class HandbackReach(unittest.TestCase):

@@ -14,6 +14,49 @@ from test_state import CONFIG, ME, World, msg
 GH_ONLY = {**CONFIG, "answer_service": {"github": CONFIG["answer_service"]["github"]}}
 
 
+class Groups(unittest.TestCase):
+    def test_the_relay_reads_the_persons_roles_in_the_channels_server(self) -> None:
+        # @scenario answer-service: A team or role mention reaches its members and any person whose membership cannot be read
+        from unittest import mock
+        World(self)
+        calls: list[list[str]] = []
+        answers: list[Any] = [{"ok": True, "roles": ["789"]}, None]
+
+        def skill_json(name: str, script: str, args: list[str], stdin: str | None = None) -> tuple[Any, str]:
+            calls.append([name, *args])
+            return answers.pop(0), "no"
+        me = sources.me(config.load(), state.load())
+        with mock.patch("service.host.skill_json", skill_json):
+            self.assertEqual(me.groups("discord", "111"), {"&789"})
+            self.assertIsNone(me.groups("discord", "111"))
+            self.assertIsNone(me.groups("discord", None))
+        self.assertEqual(calls[0], ["discord-bot", "--identity", "dbot", "roles", "--channel", "111", "--user", "900"])
+        self.assertEqual(len(calls), 2)
+
+    def test_a_person_with_no_discord_user_id_holds_no_role(self) -> None:
+        # @scenario answer-service: A role mention does not reach a person with no Discord user id
+        from unittest import mock
+        discord = {k: v for k, v in CONFIG["answer_service"]["discord"].items() if k != "user"}
+        World(self, {**CONFIG, "answer_service": {**CONFIG["answer_service"], "discord": discord}})
+        calls: list[list[str]] = []
+
+        def skill_json(name: str, script: str, args: list[str], stdin: str | None = None) -> tuple[Any, str]:
+            calls.append([name, *args])
+            return None, "no"
+        me = sources.me(config.load(), state.load())
+        with mock.patch("service.host.skill_json", skill_json):
+            self.assertEqual(me.groups("discord", "111"), set())
+            self.assertFalse(me.named("&789", "discord", "111"))
+        self.assertEqual(calls, [])
+
+    def test_github_groups_are_the_persons_teams(self) -> None:
+        from unittest import mock
+        World(self)
+        me = sources.me(config.load(), state.load())
+        with mock.patch("github.user_teams", lambda: {"o/core"}):
+            self.assertEqual(me.groups("github", None), {"o/core"})
+
+
 def poll() -> dict[str, Any]:
     return cast(dict[str, Any], sources.poll({"command": "poll", "session_id": "s1"}))
 
@@ -119,6 +162,18 @@ class QuestionsBranches(unittest.TestCase):
         rec = w.rec(fid)
         self.assertTrue(rec.get("no_thread"))
         self.assertEqual(rec.get("asked_at"), state.iso(w.now))
+
+    def test_a_log_file_tagging_a_team_is_a_question_for_its_members(self) -> None:
+        # @scenario inquisitor: A team or role tag line tags its members
+        from unittest import mock
+        path = "questions/2026-10-01-should-retries-back-off-abcdef.md"
+        for teams, shown in (({"o/devs"}, True), ({"o/core"}, False), (None, True)):
+            w = World(self, GH_ONLY)
+            w.lock()
+            w.branch_files["o/api"] = [branches.BranchFile(path, log_file("Should retries back off?\n@o/devs"), "c1")]
+            with mock.patch("github.user_teams", lambda teams=teams: teams):
+                out = poll()
+            self.assertEqual([j["message"] for j in out["judge"]], [f"file:o/api:{path}"] if shown else [])
 
     def test_a_file_follows_the_message_it_links(self) -> None:
         # @scenario answer-service: A questions-branch file follows the message it links

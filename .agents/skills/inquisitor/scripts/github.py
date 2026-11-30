@@ -93,6 +93,19 @@ def gh_login() -> str | None:
     return login if isinstance(login, str) and is_login(login) else None
 
 
+def user_teams() -> set[str] | None:
+    """The teams of the person's own gh login, each `org/team` in lower
+    case, or None when gh cannot list them, as without the `read:org`
+    scope. GH_TOKEN and GITHUB_TOKEN are left out, as in gh_login, so an
+    App's token in the environment cannot answer with the App's teams."""
+    env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
+    code, out, _ = run_gh(["api", "--paginate", "user/teams",
+                           "--jq", '.[] | .organization.login + "/" + .slug'], env)
+    if code != 0:
+        return None
+    return {line.strip().lower() for line in out.splitlines() if line.strip()}
+
+
 def session_login(configured: str | None) -> str | None:
     """The configured login when gh is logged in as it, else None
     (inquisitor spec: *A configured login counts only when gh is logged in
@@ -115,6 +128,20 @@ def write_access(repository: str, login: str) -> bool | None:
     push = _get(_json(["api", f"repos/{repository}/collaborators/{login}/permission"]),
                 "user", "permissions", "push")
     return push if isinstance(push, bool) else None
+
+
+def team_member(team: str, login: str) -> bool | None:
+    """True when login is an active member of team, `org/team`, from
+    `gh api orgs/<org>/teams/<team>/memberships/<login>`'s `state`; None
+    otherwise, never False. A pending member is not one yet, and GitHub
+    answers 404 both to a non-member and to an account that can't see
+    the team, so a non-member can't be told from an unreadable one. A
+    malformed team or login gives None with no call made."""
+    org, _, slug = team.partition("/")
+    if not (is_login(org) and re.fullmatch(r"[A-Za-z0-9_-]+", slug) and is_login(login)):
+        return None
+    state = _get(_json(["api", f"orgs/{org}/teams/{slug}/memberships/{login}"]), "state")
+    return True if state == "active" else None
 
 
 def visibility(repository: str) -> Visibility | None:

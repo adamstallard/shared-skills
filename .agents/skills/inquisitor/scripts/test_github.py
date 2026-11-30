@@ -47,6 +47,15 @@ class Logins(unittest.TestCase):
         with mock.patch.object(github, "run_gh", fake({})):
             self.assertIsNone(github.session_login("alice"))
 
+    def test_user_teams_are_read_with_the_persons_own_login(self) -> None:
+        # @scenario answer-service: A team or role mention reaches its members and any person whose membership cannot be read
+        gh = fake({"api --paginate user/teams": (0, "O/Devs\no/core\n", "")})
+        with mock.patch.dict("os.environ", {"GH_TOKEN": "x"}), mock.patch.object(github, "run_gh", gh):
+            self.assertEqual(github.user_teams(), {"o/devs", "o/core"})
+        self.assertNotIn("GH_TOKEN", gh.envs[0] or {})
+        with mock.patch.object(github, "run_gh", fake({})):
+            self.assertIsNone(github.user_teams())
+
     def test_app_token_in_environment_is_ignored(self) -> None:
         # @scenario inquisitor: An agent posting as a GitHub App keeps the configured login
         gh = fake({"api user": {"login": "alice"}})
@@ -74,6 +83,22 @@ class WriteAccess(unittest.TestCase):
         with mock.patch.object(github, "run_gh", yes):
             self.assertIs(github.write_access("o/api", "alice"), True)
             self.assertIs(github.write_access("o/api", "bob"), False)
+
+    def test_team_membership_counts_only_when_active(self) -> None:
+        # @scenario inquisitor: A team or role tag line tags its members
+        gh = fake({"api orgs/o/teams/devs/memberships/bob": {"state": "active"},
+                   "api orgs/o/teams/devs/memberships/carol": {"state": "pending"},
+                   "api orgs/o/teams/devs/memberships/dan": (1, "", "gh: Not Found (HTTP 404)")})
+        with mock.patch.object(github, "run_gh", gh):
+            self.assertIs(github.team_member("o/devs", "bob"), True)
+            self.assertIsNone(github.team_member("o/devs", "carol"))
+            self.assertIsNone(github.team_member("o/devs", "dan"))
+        none = fake({})
+        with mock.patch.object(github, "run_gh", none):
+            self.assertIsNone(github.team_member("o/../x", "bob"))
+            self.assertIsNone(github.team_member("o/devs", "x[bot]"))
+            self.assertIsNone(github.team_member("o", "bob"))
+        self.assertEqual(none.calls, [])
 
     def test_malformed_login_makes_no_call(self) -> None:
         # @scenario inquisitor: A malformed login is skipped
