@@ -14,6 +14,12 @@
   Holds while: igor has published no release.
   Paths: openspec/specs/inquisitor/spec.md, openspec/specs/answer-service/spec.md
 
+- **Constraint: An Igor passes its worker the whole answer to the worker's question on a more private repository, kept out of the more visible item only by the instruction not to quote it there.**
+  Because: the person confirming the answer through the answer service is told that the answer also reaches a run on a more visible item, so they choose what that run gets, and a worker following the instruction never quotes it, leaving only a worker steered by text in the item to do so.
+  Evidence: no hook could hold back such a quote, since the worker's handback reaches the item through its Igor's own code, and a `PreToolUse` hook sees only the input of a tool call, https://docs.anthropic.com/en/docs/claude-code/hooks
+  Holds while: a worker gets its private question's answer as text in its run's input.
+  Paths: openspec/specs/inquisitor/spec.md, openspec/specs/answer-service/spec.md
+
 ## Rationale
 
 - **Rationale: The inquisitor's configuration is found under the XDG config home.**

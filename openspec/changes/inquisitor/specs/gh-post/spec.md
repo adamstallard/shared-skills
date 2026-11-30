@@ -119,14 +119,13 @@ command that clearly posts.
 
 ### Requirement: A skill's script clearly posts by its subcommand
 
-discord-bot's script or module SHALL clearly post (*A command clearly
-posts only in a closed list of forms*) when its subcommand, its first
-word after the script's options and their values, is a **discord-bot
-post word**, `post`, `edit` or `thread`; linear-app's script or module
-SHALL clearly post when its subcommand, found the same way, is `post` or
-`edit`. github-app's script,
-or any script `python3` runs, SHALL clearly post when its arguments hold
-a `gh` command that clearly posts.
+A script's subcommand is the first word after its path or module name
+that is neither an option the script takes nor that option's value, as
+`--identity relay` is. discord-bot's script or module SHALL clearly post
+when its subcommand is a **discord-bot post word**: `post`, `edit` or
+`thread`; linear-app's, when it is `post` or `edit`. Any script
+`python3` runs, github-app's included, SHALL also clearly post when its
+arguments hold a `gh` command that clearly posts.
 
 #### Scenario: A discord-bot post outside the reader's form is unreadable
 
@@ -143,9 +142,11 @@ a `gh` command that clearly posts.
 #### Scenario: A linear-app post outside the reader's form is unreadable
 
 - **WHEN** a hook asks about `/abs/linear_app.py post --issue ENG-5
-  --body-file c.md`, run without `python3`
-- **THEN** the reader reports the command as unreadable, since it
-  clearly posts and is no canonical form, so the post hooks block it
+  --body-file c.md`, run without `python3`, which the reader needs to
+  find linear-app's script (*The reader reads linear-app's post and edit
+  only from a body file*)
+- **THEN** the reader reports the command as unreadable, so the post
+  hooks block it
 
 ### Requirement: A gh pr or gh issue command clearly posts when it may send text
 
