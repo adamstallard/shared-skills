@@ -98,11 +98,11 @@ and the words after it, read as a `gh api` call, clearly post.
 #### Scenario: A linear-app post outside the reader's form is unreadable
 
 - **WHEN** a hook asks about `/abs/linear_app.py post --issue ENG-5
-  --body-file c.md`, run without `python3`, though the reader finds
-  linear-app's script only after `python3` (*The reader reads linear-app's post and edit
-  only from a body file*)
-- **THEN** the reader reports the command as unreadable, so the post
-  hooks block it
+  --body-file c.md`, run without `python3`
+- **THEN** the reader reports the command as unreadable, since the forms
+  in which it finds linear-app's script (*The reader reads linear-app's
+  post and edit only from a body file*) put `python3` before it, so the
+  post hooks block it
 
 #### Scenario: An api call outside the github-app skill's form is unreadable
 
