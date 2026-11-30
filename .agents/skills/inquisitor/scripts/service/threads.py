@@ -136,6 +136,29 @@ def mentions(text: str, surface: Surface) -> list[str]:
     return out
 
 
+def _unfenced(text: str) -> str:
+    """text without what its code fences hold: each run between a ``` mark
+    and the next one, on one line or across lines. The pieces left are
+    joined by line breaks, so text on either side of a fence never runs
+    together into a mention. A last mark with no partner hides nothing."""
+    parts = text.split("```")
+    last = len(parts) - 1
+    return "\n".join(p for i, p in enumerate(parts) if i % 2 == 0 or i == last)
+
+
+def first_mention(msg: Msg) -> str | None:
+    """The mention the first-mention rule routes msg by. On Discord it
+    reads the mentions again from the text outside code fences, and keeps
+    only names msg's mention list holds, so it never routes by a name that
+    list leaves out, such as in a relay post the store rebuilt with none.
+    It is None when every mention is fenced (answer-service spec: *On
+    Discord the first-mention rule skips mentions in code fences*)."""
+    if msg["surface"] != "discord":
+        return msg["mentions"][0] if msg["mentions"] else None
+    known = {m.lower() for m in msg["mentions"]}
+    return next((m for m in mentions(_unfenced(msg["text"]), "discord") if m.lower() in known), None)
+
+
 # -- relay posts ------------------------------------------------------------------------
 
 _RE_LINE = re.compile(r"Re: (\S+)")
@@ -306,15 +329,23 @@ Reach = Literal["me", "other", "writers", "assignee", "no one"]
 def reaches(msg: Msg, me: Me, asked_q: Asked | None, replies_to_my_relay: bool, handback: bool) -> Reach:
     """Whom a message, or one question of it, reaches (answer-service spec:
     *Whom a message reaches is set by its mentions*, and the spec's
-    requirements after that one). A mention of the person's relay counts as one of the person.
-    A person's message, a crosspost or a relayed post reaches the person
-    when any of its mentions is the person. A bot's message reaches whom
-    its question's tag lines name. Failing that, an unsplit message reaches
-    whom its first mention names. Failing that, it reaches the person when
-    it replies to the person's relay, the assignee when it is a handback,
-    and otherwise "writers": each subscriber with write access to what it
-    concerns. Who those subscribers are is worked out later, once the
-    question is placed; this returns only "writers"."""
+    requirements after that one). A mention of the person's relay counts
+    as a mention of the person.
+
+    - A message no bot posted, a crosspost, or a bot's post starting
+      `User says: ` or `User asks: ` reaches the person when any of its
+      mentions names them, and otherwise someone else ("other").
+    - A bot's question with tag lines reaches whom they name; a tag
+      `@login` names the person by their GitHub login on every surface.
+    - Failing that, a message whose open-questions items are not each a
+      question of their own (splits) reaches whom its first mention
+      names, skipping mentions in a Discord code fence.
+    - Failing that, it reaches the person when it replies to their relay
+      post; the issue's or pull request's assignee when the caller marks
+      the message as a handback, the comment an Igor agent hands the item
+      back in; and otherwise "writers": each subscriber with write access
+      to the repository its question concerns, whom the caller works out
+      once it has placed the question in a repository."""
     surface = msg["surface"]
     place = msg.get("place")
     relayed = msg["bot"] and msg["text"].startswith(("User says: ", "User asks: "))
@@ -322,8 +353,9 @@ def reaches(msg: Msg, me: Me, asked_q: Asked | None, replies_to_my_relay: bool, 
         return "me" if any(me.named(m, surface, place) for m in msg["mentions"]) else "other"
     if asked_q is not None and asked_q.tags:
         return "me" if any(me.named(t, surface, place, me.login) for t in asked_q.tags) else "other"
-    if msg["mentions"] and not (asked_q is not None and asked_q.split):
-        return "me" if me.named(msg["mentions"][0], surface, place) else "other"
+    first = first_mention(msg)
+    if first is not None and not (asked_q is not None and asked_q.split):
+        return "me" if me.named(first, surface, place) else "other"
     if replies_to_my_relay:
         return "me"
     if handback:

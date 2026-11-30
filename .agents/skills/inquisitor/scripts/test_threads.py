@@ -4,6 +4,7 @@ reaches, and which questions a thread asks the person, with what state."""
 import unittest
 from typing import Any
 
+import qtext
 from service import threads
 from test_state import ME, msg
 
@@ -110,6 +111,25 @@ class Reach(unittest.TestCase):
         self.assertEqual(len(read([msg("1", "maya", "@maya @adam should we?")])), 1)
         self.assertEqual(len(read([msg("1", "b[bot]", "@answers @maya should we?", bot=True,
                                        mentions=["answers[bot]", "maya"])])), 1)
+
+    def test_discord_routing_skips_fenced_mentions(self) -> None:
+        # @scenario answer-service: A Discord message routes past a mention in a fence
+        def d(text: str) -> threads.Msg:
+            return msg("1", "b[bot]", text, bot=True, surface="discord")
+        self.assertEqual(len(read([d("```<@111>```, then <@900> should we cache it?")])), 1)
+        self.assertEqual(read([d("```<@900>```, then <@222> should we cache it?")]), [])
+        self.assertEqual(read([d("```\n<@900>\n```\n<@222> should we cache it?")]), [])
+        # Only ``` marks a fence: a mention in double-backtick code still routes.
+        self.assertEqual(len(read([d("`` <@900> `` then <@222> should we cache it?")])), 1)
+        # A mention after a last, unpartnered mark is not in a fence.
+        self.assertEqual(read([d("Run ``` <@900> then <@222>: should we cache it?")])[0].reach, "me")
+        # Every mention fenced: it reaches whom a message mentioning no one would.
+        self.assertEqual(read([d("```<@222>``` Should we ship o/web today?")])[0].reach, "writers")
+        # Counting still takes every mention: qtext.mentions, which the post
+        # hook counts with, and the message's mention list both hold the fenced one.
+        text = "```<@111>```, then <@222> should we cache it?"
+        self.assertEqual([m.name for m in qtext.mentions(text, discord=True)], ["111", "222"])
+        self.assertEqual(d(text)["mentions"], ["111", "222"])
 
     def test_a_bot_message_mentioning_no_one_reaches_writers(self) -> None:
         # @scenario answer-service: A bot's message that mentions no one reaches whoever can decide it

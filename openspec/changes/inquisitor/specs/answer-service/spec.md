@@ -1288,11 +1288,29 @@ and counting too many needs no fact about how Discord shows a message.
 #### Scenario: A Discord mention counts on every line
 
 - **WHEN** Discord messages read `> <@1>`, `<@&789>` and `<!-- <@2> -->`,
-  one holds `<@3>` inside a closed backtick fence, and one reads ``Run ```
-  then`` followed by a fence holding `<@4>`
-- **THEN** each mentions its id
+  and one holds `<@3>` inside a closed backtick fence
+- **THEN** each counts its id as a mention
 - **AND** the answer service routes a Discord message only by its ids,
-  since Discord notifies no one of a typed `@maya`
+  since Discord notifies no one of a typed `@maya`, and a bot's message
+  by the first id outside a fence
+
+### Requirement: On Discord the first-mention rule skips mentions in code fences
+
+In a Discord message, the rule that routes a bot's message to the first
+person it mentions (*Whom a message reaches is set by its mentions*)
+SHALL skip each mention between a ``` mark and the next, since a mention
+written as code shows an id rather than calling on its owner. A message whose every
+mention is so fenced SHALL reach whom it would if it mentioned no one.
+All else that reads its mentions, such as the post hook and the rule for
+a person's message, SHALL still count them all.
+
+#### Scenario: A Discord message routes past a mention in a fence
+
+- **WHEN** an agent's bot account posts on Discord `<@111>` between two
+  ``` marks on one line, followed by `, then <@222> should we cache it?`
+- **THEN** the message reaches the person whose Discord user id is `222`,
+  and not the one whose id is `111`
+- **AND** the post hook counts both `111` and `222` as mentioned
 
 ### Requirement: A Linear mention is a user mention node outside a blockquote
 
