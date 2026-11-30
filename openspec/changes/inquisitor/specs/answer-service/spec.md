@@ -1302,31 +1302,11 @@ and counting too many needs no fact about how Discord shows a message.
 #### Scenario: A Discord mention counts on every line
 
 - **WHEN** Discord messages read `> <@1>`, `<@&789>` and `<!-- <@2> -->`,
-  and one holds `<@3>` inside a closed backtick fence
-- **THEN** each counts its id as a mention
+  one holds `<@3>` inside a closed backtick fence, and one reads ``Run ```
+  then`` followed by a fence holding `<@4>`
+- **THEN** each mentions its id, however its backtick marks pair
 - **AND** the answer service routes a Discord message only by its ids,
-  since Discord notifies no one of a typed `@maya`, and routes a bot's
-  message by the first id outside code
-
-### Requirement: On Discord the first-mention rule skips mentions in code
-
-In a Discord message, the rule routing a bot's message to the first
-person it mentions (*Whom a message reaches is set by its mentions*)
-SHALL skip each mention in code: from a ``` mark to the next, or in a
-span of single or double backticks, the one whose mark comes first
-winning, since a mention written as code shows an id, not a call to its
-owner. A message whose every mention is in code SHALL reach whom it
-would if it mentioned no one.
-
-#### Scenario: A Discord message routes past a mention in code
-
-- **WHEN** an agent's bot account posts on Discord `<@111>` between two
-  ``` marks on one line, followed by `, then <@222> should we cache it?`
-- **THEN** the message reaches the person whose Discord user id is `222`,
-  and not the one whose id is `111`
-- **AND** so it does when `<@111>` is between two single or two double
-  backticks
-- **AND** the post hook counts both `111` and `222` as mentioned
+  since Discord notifies no one of a typed `@maya`
 
 ### Requirement: A Linear mention is a user mention node outside a blockquote
 
