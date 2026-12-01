@@ -932,11 +932,23 @@ each is left unused so that the other tasks keep their numbers.
       `spec_trace.py report --include-changes` marks only the expected
       gaps `none`. A scenario about what the agent does is tagged on a
       test that checks SKILL.md states the rule. An expected gap is a
-      scenario only igor's unbuilt work can make pass, or one whose rule
-      waits on an open measuring task. It gets no test, not even a skipped
-      one, and is listed by name under this task, as this one is so far:
+      scenario only igor's unbuilt work can make pass, one whose rule
+      waits on an open measuring task, or one not built for the reason
+      given beside it. It gets no test, not even a skipped one, and is
+      listed by name under this task:
       - inquisitor: *In an Igor's run, igor's lore hits share the ranking
-        and the cap*
+        and the cap*, which needs igor's `igor lore-search`
+      - answer-service: *A renumbered item is shown again*. It needs each
+        edited comment's revision history (`userContentEdits`), which no
+        answer-service reader fetches, so a relay post's number keeps
+        settling whichever item now has that number.
+      - answer-service: *The preview reports a branch visibility it could
+        not read*. The preview treats an unreadable branch as public and
+        warns of the more visible record, but does not say why.
+      - answer-service: *A decline's preview shows where its miss will be
+        recorded*. The preview warns of the more visible branch, but
+        offers no hash-only miss file instead of the full one: posting the warned
+        preview confirms the full miss.
 - [ ] 4.3 Once igor provides `igor lore-search` and a role's `commands`
       can list the skill's script, build Igor-worker mode, write a tagged
       test for each expected gap, and remove it from task 4.2's list;
@@ -947,7 +959,10 @@ each is left unused so that the other tasks keep their numbers.
       untagged scenario
 - [ ] 4.4 New Python passes `pyright --strict`, and the answer mod
       TypeScript's strictest settings; `.github/workflows/checks.yml` runs
-      pyright, every test and spec-check's checks on pushes and pull requests
+      pyright, every test, the mod's tests with `claude plugin test`, and
+      spec-check's checks on pushes and pull requests. `tsc` runs only
+      locally, since the mod's type declarations exist only once a session
+      loads the mod
 
 ## 5. Docs and registration
 

@@ -1981,17 +1981,21 @@ last run.
 
 ### Requirement: A pending answer that no check returns waits for the person
 
-A pending answer SHALL stay, whatever check passes, unless *A pending answer returns to the queue once its channel works
-again* returns it; an answer refused for its text never returns that way. A refusal whose cause the service cannot tell counts as refused for its text, shown with the surface's error. The person SHALL be able to edit or drop a pending
-answer at any time, and post it while its channel is on and subscribed on
-this machine; a dropped answer is never posted.
+A pending answer SHALL stay pending unless *A pending answer returns to
+the queue once its channel works again* returns it, which happens only
+after a permission refusal or a failed fetch: never after a refusal for
+its text, or for a cause the service cannot tell, shown with the
+surface's error. From its question view, the person SHALL be able to
+edit it and post it after a preview, or drop it, which posts nothing and closes its question in
+their answer service for good.
 
 #### Scenario: A text refused for its length stays pending after a recheck
 
 - **WHEN** Linear refuses a relay post as too long, and the check of
   posting in that channel later passes
-- **THEN** the answer stays pending until the person edits, posts or
-  drops it, and does not go back into the queue
+- **THEN** the answer stays pending until the person edits or drops
+  it, and does not go back into the queue
+- **AND** its question view shows `Kept pending: ` and Linear's reason
 
 #### Scenario: A refusal the service cannot place waits for the person
 
@@ -2001,10 +2005,12 @@ this machine; a dropped answer is never posted.
 
 #### Scenario: A dropped pending answer is never posted
 
-- **WHEN** the person drops an answer from the pending list
-- **THEN** it leaves the list, nothing is posted for it, and the
-  question takes its state from its thread again: unanswered unless a
-  relay post there answers it or is an `Inquisitor: ` reply to it
+- **WHEN** the person drops a pending answer
+- **THEN** it leaves the pending list, nothing is posted for it, and its
+  question is closed in this person's answer service and never shown
+  there again, whatever its thread holds
+- **AND** each unanswered questions-branch file holding the question gets
+  its handled file, as for a decline
 
 #### Scenario: An edited pending answer is posted as edited
 
@@ -2013,6 +2019,8 @@ this machine; a dropped answer is never posted.
   this machine
 - **THEN** the shortened text is posted once the person confirms its
   preview, and the answer leaves the pending list
+- **AND** if Linear refuses the shortened text too, it stays pending,
+  shown with the new reason
 - **AND** while its channel is off, the answer service offers no post,
   and the person may relay the text by hand and then drop the answer
 
@@ -3063,8 +3071,9 @@ itself; for Linear or Discord the service SHALL pass it the relayed text.
 
 ### Requirement: A handled file closes a questions-branch question
 
-When a decline, a `Recorded answer: ` post, an `Inquisitor: ` reply or an
-answer to a question with a category takes a question off the queue, the
+When a decline, a dropped pending answer, a `Recorded answer: ` post, an
+`Inquisitor: ` reply or an answer to a question with a category takes a
+question off the queue, the
 service SHALL push a **handled file** for each unanswered
 questions-branch log file that holds the question and that no handled
 file names.
@@ -3096,7 +3105,7 @@ file names.
 
 The answer service SHALL push a handled file once the post leading to it
 is out, or, with nothing posted or for a question with a category, once
-the person confirms the answer or decline.
+the person confirms the answer or decline, or drops it.
 It SHALL record the owed push before posting or pushing; drop it if the
 post it waits for fails or is held back, recording it again before any
 later post; and retry it at each poll and each opening of the
@@ -3641,13 +3650,12 @@ cite SHALL push nothing.
 
 #### Scenario: A filter 1 decline pushes its citation even with no miss file
 
-- **WHEN** the person's filter 1 decline names an `active` entry of a
-  private lore repository, whose scope covers the question; the agent's
-  question, about the organization, was asked in a private repository's thread; its
-  miss would go to the team's lore repository, a public one; and the
-  person has not confirmed the miss for that more visible branch
+- **WHEN** the person's filter 1 decline of an agent's question about
+  `o/api` names an `active` entry of the lore repository `o/lore`, whose
+  scope covers the question, and the person cannot push to `o/api`'s
+  questions branch, where the decline's miss would go
 - **THEN** no miss file is pushed, and the answer service still pushes
-  one citation file, to the entry's lore repository
+  one citation file, to `o/lore`
 
 ### Requirement: Filter 1's answer by itself to an agent's question logs a miss
 

@@ -1706,13 +1706,6 @@ questions per call, or in one section of one post. Only a question that
 with that step without the answer, SHALL be asked at once, with any other
 question blocking that step.
 
-#### Scenario: More questions than the picker's limit take two calls
-
-- **WHEN** at a round's end, one more question survives the filters than
-  the picker's limit allows in a call
-- **THEN** the agent asks as many as the limit allows in one picker call,
-  and the last in the next
-
 #### Scenario: Questions in a post share one section
 
 - **WHEN** a post asks two questions that survived the filters
