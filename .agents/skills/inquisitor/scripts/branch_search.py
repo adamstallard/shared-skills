@@ -223,13 +223,17 @@ def _body_text(content: str) -> str:
 
 @dataclass
 class Labelled:
-    """One file's hit, before matching. text: what its terms are matched
-    against. order: its place in the branch's commit order."""
+    """One file's hit, before it is matched against the search terms.
+    text: the file's text those terms are matched against. order: its
+    place in the branch's commit order. asked_from: the repository the log
+    file was asked from; the answer service posts the file's answer by
+    itself only if that repository is no more private than the thread."""
 
     hit: BranchHit
     text: str
     order: int
     pinned: tuple[str, str] | None = None
+    asked_from: str | None = None
 
 
 Landed = Literal[True, False] | None
@@ -391,7 +395,7 @@ def label_branch(files: list[branches.BranchFile], branch_repo: str, lore_branch
         if pinned is not None:
             repo = concerned(f) or branch_repo
             hit["landed"] = landed_check(repo, pinned[0], pinned[1], checks)
-        out.append(Labelled(hit, _match_text(f.question), i, pinned))
+        out.append(Labelled(hit, _match_text(f.question), i, pinned, f.asked_from))
     return out
 
 

@@ -15,6 +15,7 @@ from typing import Any
 from unittest import mock
 
 import branch_search
+import calls
 import branches
 import github
 import search
@@ -313,6 +314,18 @@ class Repository(Base):
         self.assertNotIn("NOTES.md", self.where(r))
         self.assertIn("o/api", self.read)
 
+    def test_a_questions_branch_hit_carries_its_asked_from(self) -> None:
+        # @scenario inquisitor: The answer service reports a visibility it could not read
+        # The answer service checks a log file's asked_from before posting
+        # its answer by itself, so filter 1's hit carries it.
+        self.configure([])
+        f = LogFile(name="2026-10-01-should-retries-back-off-000001.md", asked="2026-10-01",
+                    question="Should retries back off?", repository="o/web", asked_from="o/api")
+        self.branch_files["o/web"] = [BF("questions/" + f.name, render(f), "1" * 40)]
+        r = search.filter1(q(repository="o/web"), False)
+        branch_hit = next(h for h in r["hits"] if h["source"] == "questions-branch")
+        self.assertEqual(branch_hit.get("asked_from"), "o/api")
+
     def test_checkout_origin_matches_ignoring_case(self) -> None:
         # @scenario inquisitor: The current change's own decision answers within that change
         # GitHub ignores case in repository names, so a checkout whose origin reads O/Api is
@@ -468,6 +481,30 @@ class Repository(Base):
         self.assertEqual(self.read, [])
         self.assertIn("questions branch of o/api: the question has a category, so nothing off the "
                       "machine is searched", r["not_searched"])
+
+    def test_first_call_searches_no_issues_for_a_secret_question(self) -> None:
+        # @scenario inquisitor: A question holding a secret is not searched for on GitHub
+        # The category marks it, so the question's text needs no secret in it.
+        self.configure([], login="alice")
+        self.issues = [{"url": "u1", "title": "Database password", "author": {"login": "alice"},
+                        "body": "The password is in the vault.", "comments": []}]
+        asked: list[list[str]] = []
+
+        def gh_json(args: list[str]) -> Any:
+            asked.append(args)
+            return self.issues
+
+        body = json.dumps({"version": 1, "questions": [
+            {"kind": "text", "question": "Which database password does staging use?",
+             "concerns": {"repository": "o/api"}, "category": "secret"}]})
+        out = io.StringIO()
+        with mock.patch.object(search, "gh_json", gh_json), \
+                mock.patch.object(calls, "_working_repository", return_value="o/api"), \
+                mock.patch("sys.stdin", io.StringIO(body)), redirect_stdout(out):
+            calls.run(calls.VetArgs(questions="-"))
+        self.assertEqual(asked, [])
+        self.assertIn("Not searched: issues of o/api: the question has a category, so nothing "
+                      "off the machine is searched", out.getvalue())
 
     def test_issue_limit_is_named(self) -> None:
         # @scenario inquisitor: An unsearched source is named
@@ -697,6 +734,32 @@ class WorkerUnrelatedHistory(Igor):
         self.assertEqual({h["where"]: h["label"] for h in r["hits"]}, {"openspec/specs/retry/spec.md": "input"})
 
 
+class Landing(unittest.TestCase):
+    def test_a_merged_record_lands_with_its_merge(self) -> None:
+        # @scenario answer-service: A merged record lands with its merge
+        # A record committed long ago on a branch is dated by the merge that
+        # brought it onto main, and a later commit on main that leaves it
+        # alone does not change that date.
+        repo = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, repo)
+
+        def commit(date: str, *args: str) -> None:
+            subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+                           check=True, capture_output=True,
+                           env={**os.environ, "GIT_COMMITTER_DATE": date, "GIT_AUTHOR_DATE": date})
+        git(repo, "init", "-q", "-b", "main")
+        commit("2026-01-01T00:00:00+00:00", "commit", "-q", "--allow-empty", "-m", "init")
+        git(repo, "checkout", "-q", "-b", "topic")
+        write(repo, {"r.md": "Retries back off.\n"})
+        git(repo, "add", "r.md")
+        commit("2026-01-02T00:00:00+00:00", "commit", "-q", "-m", "record")
+        git(repo, "checkout", "-q", "main")
+        commit("2026-01-09T00:00:00+00:00", "merge", "-q", "--no-ff", "topic", "-m", "merge")
+        commit("2026-01-10T00:00:00+00:00", "commit", "-q", "--allow-empty", "-m", "later")
+        self.assertEqual(search.committed_at(repo, "main", "r.md"), "2026-01-09T00:00:00Z")
+        self.assertIsNone(search.committed_at(repo, "main", "missing.md"))
+
+
 class Command(Base):
     def private(self, data: object, mode: int = 0o600) -> str:
         d = Path(tempfile.mkdtemp())
@@ -734,6 +797,46 @@ class Command(Base):
                         "body": "", "comments": []}]
         r = search.filter1(q(repository="o/zzz"), True)
         self.assertEqual(r["hits"], [])
+
+    def test_the_service_stamps_when_each_decision_was_committed(self) -> None:
+        # @scenario answer-service: An agent's question answered by itself logs a miss
+        # The scenario rests on the decision's newest commit time, so the
+        # answer service's search, filter1 with service=True, stamps each
+        # decision with it; any other search stamps nothing.
+        lore = self.lore("lore", {"entries/g.md": entry("global")}, owners=["o"])
+        self.configure([lore])
+        clone = clone_of(self.tmp, "sub", "o/web", {"openspec/specs/r/spec.md": "Retries back off.\n"})
+        target = search.subscribed_clone("o/web")
+        target.parent.mkdir(parents=True)
+        clone.rename(target)
+        # The subscribed clone's head is a later, empty commit, so a stamp
+        # taken from the head would differ from the file's own commit.
+        doc = git(target, "log", "-1", "--format=%cI %H", "origin/main", "--", "openspec/specs/r/spec.md").split()
+        self.assertNotEqual(doc[1], git(target, "rev-parse", "origin/main").strip())
+        f = LogFile(name="2026-10-01-should-retries-back-off-000001.md", asked="2026-10-01",
+                    question="Should retries back off?", asked_from="o/web",
+                    answer=Answer(answered_by="alice", authority="decision",
+                                  recorded_in="questions/2026-10-01-should-retries-back-off-000001.md",
+                                  text="Yes."))
+        self.branch_files["o/lore"] = [BF("questions/" + f.name, render(f), "1" * 40)]
+        asked: list[tuple[str, str, str]] = []
+
+        def last(repository: str, path: str, ref: str) -> str:
+            asked.append((repository, path, ref))
+            return "2026-10-01T08:00:00Z"
+        with mock.patch.object(github, "last_commit_time", last):
+            hits = {h["where"]: h for h in search.filter1(q(repository="o/web"), True)["hits"]}
+            self.assertEqual(hits["openspec/specs/r/spec.md"].get("committed"), doc[0])
+            entry_commit = git(Path(lore["path"]), "log", "-1", "--format=%cI", "origin/main", "--", "entries/g.md").strip()
+            self.assertEqual(hits["entries/g.md"].get("committed"), entry_commit)
+            self.assertEqual(hits["questions/" + f.name]["label"], "decision")
+            self.assertEqual(hits["questions/" + f.name].get("committed"), "2026-10-01T08:00:00Z")
+            self.assertEqual(asked, [("o/lore", "questions/" + f.name, "questions")])
+            asked.clear()
+            hits = {h["where"]: h for h in search.filter1(q(repository="o/web"), False)["hits"]}
+        self.assertTrue(hits)
+        self.assertTrue(all("committed" not in h for h in hits.values()))
+        self.assertEqual(asked, [])
 
     def test_refuses_readable_file(self) -> None:
         # @scenario inquisitor: The search command refuses a file others can read

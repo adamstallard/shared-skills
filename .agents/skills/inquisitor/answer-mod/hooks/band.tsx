@@ -988,7 +988,9 @@ export async function band($: EngineInterface, e: BandEvent, ui: ReturnType<Engi
             ...(t.record === 'line' ? [] : replyBody({ text: r.excerpt }, width, t.record === 'full' ? 3 : 1, `md:${q.id}:record`)),
           ]
     const why =
-      r.why === 'private'
+      r.unreadable
+        ? `Not posted by itself: the visibility of ${r.unreadable} could not be read, so it was treated as private. (a)gree posts its link, which shows the record exists.`
+        : r.why === 'private'
         ? 'Not posted by itself: the record is more private than this thread. (a)gree posts its link, which shows the record exists.'
         : 'Not posted by itself: a questions-branch file has no thread. (a)gree records it as the answer, and nothing posts.'
     const whyRows = t.record === 'head' ? [] : t.record === 'line' ? [plain(why, { dim: true })] : dimLines(why, width)
@@ -1096,9 +1098,18 @@ export async function band($: EngineInterface, e: BandEvent, ui: ReturnType<Engi
         ...(it.kind === 'edit' ? [...postRows(pv?.post ?? `${splitPost(a.post ?? '')[0]}${it.text}`, width, t.bubble, 'Edit'), ...recordLines(pv, width)] : [plain('Editing: change it in the prompt box, then ⏎ updates the post.', { dim: true })]),
       ]
     }
+    if (c.revising) {
+      return [
+        headRow,
+        ...posted,
+        ...(it.kind === 'relay' && pv?.post
+          ? [...postRows(pv.post, width, t.bubble, 'Edit'), ...recordLines(pv, width)]
+          : [plain('Editing: change it in the prompt box; ⏎ previews it, and ⏎ again posts it.', { dim: true })]),
+      ]
+    }
     const why =
       a.pending
-        ? `Not relayed yet: ${a.pending}. It is relayed once its channel works again.`
+        ? `Kept pending: ${a.pending}. (e)dit it to change and post it, or (d)rop it.`
         : a.auto
           ? 'The service posted it by itself: filter 1 found a recorded answer with authority, or the inquisitor should have stopped it.'
           : a.kind === 'handled'

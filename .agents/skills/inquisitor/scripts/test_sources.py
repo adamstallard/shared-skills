@@ -11,6 +11,10 @@ import config
 from service import sources, state, surfaces
 from test_state import CONFIG, ME, World, msg
 
+# Functions World replaces, as the surfaces module defines them.
+REAL_GH_GET = surfaces.gh_get
+REAL_POST = surfaces.post
+REAL_RELAY_API = surfaces.relay_api
 GH_ONLY = {**CONFIG, "answer_service": {"github": CONFIG["answer_service"]["github"]}}
 
 
@@ -79,6 +83,33 @@ class Positions(unittest.TestCase):
         self.assertTrue(any(f"since={since}" in p for p, _ in w.gh_asked))
         self.assertIn("github:o/api", state.load().get("positions", {}))
 
+    def test_each_poll_reads_every_questions_branch_and_fetches_lore(self) -> None:
+        # @scenario answer-service: The questions branches are read about every minute
+        # The mod polls once a minute (answer-mod/tests/opening.test.tsx); each
+        # poll reads every subscribed and lore repository's questions branch
+        # and fetches each lore repository into its clone.
+        import subprocess
+        from unittest import mock
+        w = World(self, {**GH_ONLY, "lore": [{"path": "~/lore", "owners": ["o"]}]})
+        (w.home / "lore").mkdir()
+        w.lock()
+        read: list[str] = []
+        fetched: list[list[str]] = []
+
+        def list_files(repository: str) -> list[branches.BranchFile]:
+            read.append(repository)
+            return []
+
+        def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+            fetched.append(argv)
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        with mock.patch("config.origin_repository", return_value="o/lore"), \
+                mock.patch.object(branches, "list_files", list_files), mock.patch("subprocess.run", run):
+            for _ in range(3):
+                poll()
+        self.assertEqual(read, ["o/api", "o/web", "o/lore"] * 3)
+        self.assertEqual(fetched, [["git", "-C", str(w.home / "lore"), "fetch", "--quiet", "origin"]] * 3)
+
     def test_an_unchanged_list_keeps_its_etag(self) -> None:
         # @scenario answer-service: An unchanged list is read with its ETag
         w = World(self, GH_ONLY)
@@ -121,14 +152,15 @@ class Merging(unittest.TestCase):
         w.lock()
         w.gh_answers["issues/comments"] = surfaces.GhAnswer(200, None, [
             {"issue_url": "https://api.github.com/repos/o/api/issues/7", "updated_at": "2026-10-20T09:00:00Z"}])
-        q = msg("11", "api-bot[bot]", "@adam Should retries back off?", "2026-10-20T09:00:00Z", bot=True)
+        q = msg("11", "api-bot[bot]", "Open questions:\n\n- Should retries back off?\n  @adam\n",
+                "2026-10-20T09:00:00Z", bot=True)
         desc = msg("desc", "maya", "Fix retries", "2026-09-20T09:00:00Z", kind="description")
         w.items[7] = surfaces.Item("github:o/api#7", "https://github.com/o/api/issues/7", [desc, q], [], [], {},
                                    "o/api", 7)
         out = poll()
-        self.assertEqual([j["message"] for j in out["judge"]], ["github:o/api#7:11"])
+        self.assertEqual([j["message"] for j in out["judge"]], ["github:o/api#7:11#1"])
         self.assertEqual(out["questions"], [])
-        rec = w.rec("github:o/api#7:11")
+        rec = w.rec("github:o/api#7:11#1")
         self.assertEqual((rec.get("asked_at"), rec.get("asker")), ("2026-10-20T09:00:00Z", "agent"))
 
     def test_a_review_request_is_an_item_question(self) -> None:
@@ -146,6 +178,99 @@ class Merging(unittest.TestCase):
         self.assertEqual([q["id"] for q in out["questions"]], ["github:o/api#8:request:2026-10-20T08:30:00Z"])
         self.assertEqual(out["questions"][0]["asked_at"], state.iso(w.now))
 
+
+    def test_a_review_requested_after_the_descriptions_question_is_answered(self) -> None:
+        # @scenario answer-service: A review requested after the description's question is answered is a new question
+        w = World(self, GH_ONLY)
+        w.lock()
+        url = "https://github.com/o/api/pull/8"
+        w.gh_answers["issues?state=all"] = surfaces.GhAnswer(200, None, [
+            {"url": "https://api.github.com/repos/o/api/issues/8", "updated_at": "2026-10-20T09:00:00Z"}])
+        desc = msg("desc", "maya", "@adam should the cache expire hourly?", "2026-10-20T08:00:00Z",
+                   kind="description", url=url)
+        w.items[8] = surfaces.Item("github:o/api#8", url, [desc], [], [], {}, "o/api", 8)
+        poll()
+        self.assertEqual(sorted(state.questions(state.load())), ["github:o/api#8:desc"])
+        answer = msg("30", "answers[bot]", f"User says: yes\n\nRe: {url}", "2026-10-20T09:00:00Z", bot=True)
+        w.items[8] = surfaces.Item("github:o/api#8", url, [desc, answer], [], ["adam"],
+                                   {"adam": "2026-10-20T09:30:00Z"}, "o/api", 8)
+        poll()
+        request = "github:o/api#8:request:2026-10-20T09:30:00Z"
+        qs = state.questions(state.load())
+        self.assertEqual(sorted(qs), ["github:o/api#8:desc", request])
+        self.assertNotEqual(qs[request].get("status"), "answered")
+        approve = msg("31", "answers[bot]", f"User says: approved\n\nRe: {url}", "2026-10-20T10:00:00Z", bot=True)
+        w.gh_answers["issues?state=all"] = surfaces.GhAnswer(200, None, [
+            {"url": "https://api.github.com/repos/o/api/issues/8", "updated_at": "2026-10-20T10:00:00Z"}])
+        w.items[8] = surfaces.Item("github:o/api#8", url, [desc, answer, approve], [], ["adam"],
+                                   {"adam": "2026-10-20T09:30:00Z"}, "o/api", 8)
+        poll()
+        self.assertEqual(state.questions(state.load())[request].get("status"), "answered")
+
+
+    def test_a_review_requested_while_the_description_asks_is_no_question_of_its_own(self) -> None:
+        # No scenario: the rule *An item that asks the person something is
+        # shown once*. A review requested while the description's question is
+        # open is no question of its own, and stays none when that question
+        # is answered after the request.
+        w = World(self, GH_ONLY)
+        w.lock()
+        url = "https://github.com/o/api/pull/8"
+        desc = msg("desc", "maya", "@adam should the cache expire hourly?", "2026-10-20T08:00:00Z",
+                   kind="description", url=url)
+        answer = msg("30", "answers[bot]", f"User says: yes\n\nRe: {url}", "2026-10-20T10:00:00Z", bot=True)
+        request = "github:o/api#8:request:2026-10-20T09:30:00Z"
+        for msgs, at in (([desc], "2026-10-20T09:31:00Z"), ([desc, answer], "2026-10-20T10:00:00Z")):
+            w.gh_answers["issues?state=all"] = surfaces.GhAnswer(200, None, [
+                {"url": "https://api.github.com/repos/o/api/issues/8", "updated_at": at}])
+            w.items[8] = surfaces.Item("github:o/api#8", url, msgs, [], ["adam"],
+                                       {"adam": "2026-10-20T09:30:00Z"}, "o/api", 8)
+            poll()
+            self.assertNotIn(request, state.questions(state.load()))
+
+    def test_a_question_asked_back_before_the_request_does_not_answer_the_description(self) -> None:
+        # No scenario: the rule *An item that asks the person something is
+        # shown once*. A User asks: post leaves the description's question
+        # waiting, so a review requested after it comes while that question is
+        # open, and is no question of its own.
+        w = World(self, GH_ONLY)
+        w.lock()
+        url = "https://github.com/o/api/pull/8"
+        desc = msg("desc", "maya", "@adam\n\nOpen questions:\n1. Cache?\n2. Retry?", "2026-10-20T08:00:00Z",
+                   kind="description", url=url)
+        asks = msg("30", "answers[bot]", f"User asks: question 1: which cache?\n\nRe: {url}",
+                   "2026-10-20T09:00:00Z", bot=True)
+        reply = msg("31", "maya", "the redis one", "2026-10-20T09:40:00Z", url=url + "#issuecomment-31")
+        a1 = msg("32", "answers[bot]", f"User says: question 1: yes\n\nRe: {url}", "2026-10-20T10:00:00Z", bot=True)
+        a2 = msg("33", "answers[bot]", f"User says: question 2: no\n\nRe: {url}", "2026-10-20T10:01:00Z", bot=True)
+        for msgs, at in (([desc, asks], "2026-10-20T09:00:00Z"), ([desc, asks, reply], "2026-10-20T09:40:00Z"),
+                         ([desc, asks, reply, a1, a2], "2026-10-20T10:01:00Z")):
+            w.gh_answers["issues?state=all"] = surfaces.GhAnswer(200, None, [
+                {"url": "https://api.github.com/repos/o/api/issues/8", "updated_at": at}])
+            w.items[8] = surfaces.Item("github:o/api#8", url, msgs, [], ["adam"],
+                                       {"adam": "2026-10-20T09:30:00Z"}, "o/api", 8)
+            poll()
+        self.assertNotIn("github:o/api#8:request:2026-10-20T09:30:00Z", state.questions(state.load()))
+
+    def test_a_review_requested_before_every_question_is_answered_is_no_question(self) -> None:
+        # No scenario: the rule *An item that asks the person something is
+        # shown once*. A request is a question of its own only when every one
+        # of the description's questions was answered before it was made;
+        # here one is answered after it.
+        w = World(self, GH_ONLY)
+        w.lock()
+        url = "https://github.com/o/api/pull/8"
+        desc = msg("desc", "maya", "@adam\n\nOpen questions:\n1. Cache?\n2. Retry?", "2026-10-20T08:00:00Z",
+                   kind="description", url=url)
+        a1 = msg("30", "answers[bot]", f"User says: question 1: yes\n\nRe: {url}", "2026-10-20T09:00:00Z", bot=True)
+        a2 = msg("31", "answers[bot]", f"User says: question 2: no\n\nRe: {url}", "2026-10-20T10:00:00Z", bot=True)
+        for msgs, at in (([desc, a1], "2026-10-20T09:00:00Z"), ([desc, a1, a2], "2026-10-20T10:00:00Z")):
+            w.gh_answers["issues?state=all"] = surfaces.GhAnswer(200, None, [
+                {"url": "https://api.github.com/repos/o/api/issues/8", "updated_at": at}])
+            w.items[8] = surfaces.Item("github:o/api#8", url, msgs, [], ["adam"],
+                                       {"adam": "2026-10-20T09:30:00Z"}, "o/api", 8)
+            poll()
+        self.assertNotIn("github:o/api#8:request:2026-10-20T09:30:00Z", state.questions(state.load()))
 
 class QuestionsBranches(unittest.TestCase):
     def test_a_tagging_log_file_is_a_question_of_its_own(self) -> None:
@@ -190,7 +315,8 @@ class QuestionsBranches(unittest.TestCase):
         w = World(self, GH_ONLY)
         w.lock()
         url = "https://github.com/o/api/issues/7#issuecomment-11"
-        w.question("github:o/api#7:11")
+        # The post's first item: an item is matched to a file by its hash.
+        w.question("github:o/api#7:11", item=1)
         from qtext import Question, question_hash, question_text
         digest = question_hash(question_text(Question(kind="post", question="Should retries back off?\n@adam")))
         store = state.load()
@@ -204,6 +330,80 @@ class QuestionsBranches(unittest.TestCase):
         poll()
         self.assertEqual([f["path"] for f in w.rec("github:o/api#7:11").get("files", [])], [path])
         self.assertNotIn(f"file:o/api:{path}", state.questions(state.load()))
+        # A later poll attaches the file once only.
+        poll()
+        self.assertEqual([f["path"] for f in w.rec("github:o/api#7:11").get("files", [])], [path])
+
+    def test_an_answer_records_the_question_the_person_saw(self) -> None:
+        # @scenario answer-service: An answer records the question the person saw
+        from test_relay import logged, post, preview
+        w = World(self, GH_ONLY)
+        w.lock()
+        url = "https://github.com/o/api/issues/7#issuecomment-11"
+        w.question("github:o/api#7:11", agent=False, asker="person", text="@adam Should retries back off?")
+        w.thread = [msg("11", "maya", "@adam Should retries back off?", "2026-10-20T09:00:00Z")]
+        path = "questions/2026-10-01-should-we-retry-abcdef.md"
+        w.branch_files["o/api"] = [branches.BranchFile(path, log_file("Should we retry at all?\n@adam", url), "c1")]
+        poll()
+        self.assertEqual([f["path"] for f in w.rec("github:o/api#7:11").get("files", [])], [path])
+        post(preview(qid="github:o/api#7:11", text="Yes"))
+        payload = logged(w, "answer")[0][1]
+        self.assertEqual(payload["question"], "@adam Should retries back off?")
+        self.assertEqual(payload["answer"]["answers"], ["2026-10-01-should-we-retry-abcdef.md"])
+
+    def test_declining_or_ignoring_the_linked_message_settles_the_file(self) -> None:
+        # @scenario answer-service: Declining or ignoring the linked message settles the file
+        for status in ("closed", "ignored"):
+            with self.subTest(status=status):
+                w = World(self, GH_ONLY)
+                w.lock()
+                url = "https://github.com/o/api/issues/7#issuecomment-11"
+                w.question("github:o/api#7:11", agent=False, asker="person", status=status)
+                path = "questions/2026-10-01-should-retries-back-off-abcdef.md"
+                w.branch_files["o/api"] = [branches.BranchFile(path, log_file("Should retries back off?\n@adam", url),
+                                                               "c1")]
+                out = poll()
+                self.assertNotIn(f"file:o/api:{path}", state.questions(state.load()))
+                self.assertEqual(out["judge"], [])
+
+    def test_a_log_file_linking_a_message_not_read_here_is_shown_on_its_own(self) -> None:
+        # @scenario answer-service: A log file linking a message this machine has not read is shown on its own
+        # The message is in an unsubscribed repository, a channel this
+        # machine has off, or older than its first poll: no poll read it.
+        for asked_in in ("https://github.com/o/infra/issues/3#issuecomment-5", "https://discord.com/channels/1/999/40",
+                         "https://linear.app/o/issue/OPS-1#comment-0a1b2c3d"):
+            with self.subTest(asked_in=asked_in):
+                w = World(self, GH_ONLY)
+                w.lock()
+                path = "questions/2026-10-01-should-retries-back-off-abcdef.md"
+                w.branch_files["o/api"] = [branches.BranchFile(
+                    path, log_file("Should retries back off?\n@adam", asked_in), "c1")]
+                out = poll()
+                fid = f"file:o/api:{path}"
+                self.assertEqual([j["message"] for j in out["judge"]], [fid])
+                self.assertTrue(w.rec(fid).get("no_thread"))
+
+    def test_an_answer_to_a_closed_files_thread_copy_still_logs(self) -> None:
+        # @scenario answer-service: An answer to a closed file's thread copy still logs
+        from test_relay import logged, post, preview
+        w = World(self, GH_ONLY)
+        w.lock()
+        url = "https://github.com/o/api/issues/7#issuecomment-11"
+        path = "questions/2026-10-01-should-retries-back-off-abcdef.md"
+        ref = {"branch": "o/api", "path": path, "lore": False, "repository": "o/api", "asked_from": "o/api",
+               "asked_in": url}
+        w.question("github:o/api#7:11", agent=False, asker="person", text="@adam Should retries back off?",
+                   files=[ref])
+        w.thread = [msg("11", "maya", "@adam Should retries back off?", "2026-10-20T09:00:00Z")]
+        handled = "questions/2026-10-03-handled-cdef01.md"
+        w.branch_files["o/api"] = [
+            branches.BranchFile(path, log_file("Should retries back off?\n@adam", url), "c1"),
+            branches.BranchFile(handled, f'---\nhandled: "2026-10-03"\ncloses: "{path.rsplit("/", 1)[1]}"\n---\n',
+                                "c3")]
+        poll()
+        self.assertEqual(w.rec("github:o/api#7:11").get("status"), "open")
+        self.assertEqual(post(preview(qid="github:o/api#7:11", text="Yes"))["status"], "posted")
+        self.assertEqual(logged(w, "answer")[0][1]["answer"].get("answers"), [path.rsplit("/", 1)[1]])
 
     def test_a_handled_file_closes_only_the_file_it_names(self) -> None:
         # @scenario answer-service: A handled file closes only the file it names
@@ -227,7 +427,6 @@ class Concerns(unittest.TestCase):
         # @scenario answer-service: A collective's line names its lore repository
         # A collective is the owners a configured lore repository serves.
         # @scenario answer-service: A line naming a place outside the closed set settles nothing
-        # @scenario answer-service: Two sentence questions naming different repositories settle nothing
         import config
         from unittest import mock
         w = World(self, {**CONFIG, "lore": [{"path": "/x/team-lore", "owners": ["o"]}]})
@@ -250,6 +449,77 @@ class Concerns(unittest.TestCase):
 
 def team_lore(clone: Any) -> str | None:
     return "o/team-lore"
+
+
+
+class Credentials(unittest.TestCase):
+    """Who each read and post runs as, with the surfaces' own code run and
+    only the commands under it faked."""
+
+    def test_reading_uses_the_persons_gh_login_and_posting_the_relay(self) -> None:
+        # @scenario answer-service: Reading uses the person's gh login and posting the relay
+        from unittest import mock
+        from service import host
+        gh: list[tuple[list[str], Any]] = []
+        skills: list[list[str]] = []
+
+        def run_gh(args: list[str], env: dict[str, str] | None = None) -> tuple[int, str, str]:
+            gh.append((args, env))
+            return 0, "HTTP/2.0 200 OK\n\n[]", ""
+
+        def skill(name: str, script: str, args: list[str], stdin: str | None = None) -> host.Done:
+            skills.append([name, *args])
+            return host.Done(0, '{"id": 5, "html_url": "u", "created_at": "t"}', "")
+        World(self, GH_ONLY)
+        with mock.patch("github.run_gh", run_gh), mock.patch("service.host.skill", skill), \
+                mock.patch("service.surfaces.relay_api", REAL_RELAY_API):
+            REAL_GH_GET("repos/o/api/issues?state=all")
+            REAL_POST("answers", {"surface": "github", "repository": "o/api", "number": 7, "message": "11"},
+                         "User says: yes")
+        self.assertEqual(gh, [(["api", "-i", "repos/o/api/issues?state=all"], None)])
+        self.assertEqual(skills[0][:4], ["github-app", "--identity", "answers", "api"])
+
+    def test_discord_is_read_by_its_relay(self) -> None:
+        # @scenario answer-service: Discord is read by its relay
+        from unittest import mock
+        asked: list[list[str]] = []
+
+        def skill_json(name: str, script: str, args: list[str], stdin: str | None = None) -> tuple[Any, str]:
+            asked.append([name, *args])
+            return {"ok": True, "messages": [], "messageId": "1", "url": "u"}, ""
+        World(self)
+        with mock.patch("service.host.skill_json", skill_json):
+            surfaces.discord_read("dbot", "111")
+            REAL_POST("dbot", {"surface": "discord", "channel": "111", "message": "12"}, "User says: yes")
+        self.assertEqual([a[:4] for a in asked], [["discord-bot", "--identity", "dbot", "read"],
+                                                  ["discord-bot", "--identity", "dbot", "post"]])
+
+    def test_the_persons_linear_key_appears_in_no_commands_arguments(self) -> None:
+        # @scenario answer-service: The person's Linear key appears in no command's arguments
+        from unittest import mock
+        from service import host
+        key = "lin_api_personskey0123456789"
+        w = World(self)
+        w.lock()
+        keys: list[str] = []
+        argvs: list[list[str]] = []
+
+        def linear(query: str, variables: dict[str, Any], k: str) -> tuple[dict[str, Any] | None, str]:
+            keys.append(k)
+            return {"issues": {"nodes": []}}, ""
+
+        def run(argv: list[str], stdin: str | None = None, timeout: float = 120) -> host.Done:
+            argvs.append(argv)
+            return host.Done(1, "", "not faked")
+
+        def run_gh(args: list[str], env: dict[str, str] | None = None) -> tuple[int, str, str]:
+            argvs.append(["gh", *args])
+            return w.run_gh(args, env)
+        with mock.patch("service.host.keychain_get", return_value=key), mock.patch("service.host.linear", linear), \
+                mock.patch("service.host.run", run), mock.patch("github.run_gh", run_gh):
+            poll()
+        self.assertEqual(keys, [key])
+        self.assertEqual([a for a in argvs if any(key in x for x in a)], [])
 
 
 class Login(unittest.TestCase):
@@ -526,7 +796,7 @@ class StuckItems(unittest.TestCase):
             asked.append(f"{repository}#{number}")
             return surfaces.Item("github:o/api#9", "https://github.com/o/api/issues/9",
                                  [msg("desc", "maya", "x", "2026-10-01T00:00:00Z", kind="description"),
-                                  msg("11", "api-bot[bot]", "@adam Ship it?", "2026-10-20T09:00:00Z", bot=True)],
+                                  msg("11", "maya", "@adam Ship it?", "2026-10-20T09:00:00Z")],
                                  repository="o/api", number=9)
         with mock.patch.object(surfaces, "github_item", item):
             poll()
@@ -757,6 +1027,7 @@ class DiscordThreads(unittest.TestCase):
         return state.load()
 
     def test_a_question_first_read_in_both_places_is_answered_in_its_thread(self) -> None:
+        # @scenario answer-service: A Discord question moves into the thread started on it
         from unittest import mock
         w = World(self)
         w.lock()
@@ -825,6 +1096,7 @@ class StarterThreads(unittest.TestCase):
         w.thread = [_dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")]
 
     def test_a_refused_thread_post_goes_to_the_channel(self) -> None:
+        # @scenario answer-service: A thread closed to the relay gets its post in the channel
         from test_relay import post, preview
         w = World(self)
         self.starter(w)
@@ -857,6 +1129,7 @@ class StarterThreads(unittest.TestCase):
         self.assertEqual([t.get("channel") for _, t, _ in w.posts], ["55", "111"])
 
     def test_an_answer_in_the_thread_needs_no_fallback(self) -> None:
+        # @scenario answer-service: A Discord question moves into the thread started on it
         from test_relay import post, preview
         w = World(self)
         self.starter(w)
@@ -878,6 +1151,7 @@ class StarterThreads(unittest.TestCase):
         self.assertEqual(["--reply-to" in a for a in calls], [False, True])
 
     def test_the_askers_answer_in_the_thread_attaches(self) -> None:
+        # @scenario answer-service: A Discord question moves into the thread started on it
         from unittest import mock
         w = World(self)
         w.lock()
@@ -1011,6 +1285,7 @@ class Found6(unittest.TestCase):
         self.assertEqual(state.load().get("pending", {})["discord:12"]["returns"], "never")
 
     def test_a_waiting_starters_thread_is_read_off_the_channels_page(self) -> None:
+        # @scenario answer-service: A question's thread is read though no longer active
         from unittest import mock
         w = World(self)
         self.starter(w, status="waiting", asker_id="501")
@@ -1060,6 +1335,10 @@ class Found7(unittest.TestCase):
         return state.load()
 
     def test_a_deleted_home_thread_moves_the_question_to_its_channel(self) -> None:
+        # @scenario answer-service: A deleted thread's question leaves with a notice
+        # The scenario's second question: one whose thread was started on its
+        # channel message is read in its channel again. The first is checked
+        # by the test of a question asked inside the deleted thread.
         w = World(self)
         self.pending_starter(w)
         s = self.polled(w, "thread 55 not found", None)
@@ -1131,6 +1410,7 @@ class PartialReads(unittest.TestCase):
             return poll()
 
     def test_an_answered_starter_stays_answered_when_its_thread_fails(self) -> None:
+        # @scenario answer-service: A question keeps its state while one of its places goes unread
         w = World(self)
         self.answered_starter(w)
         q = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")
@@ -1162,6 +1442,7 @@ class PartialReads(unittest.TestCase):
         self.assertTrue(any("3 polls in a row" in n["text"] for n in outs[2].get("notices", [])))
 
     def test_a_question_in_a_deleted_thread_leaves_the_queue(self) -> None:
+        # @scenario answer-service: A deleted thread's question leaves with a notice
         w = World(self)
         w.lock()
         w.question("discord:30", surface="discord", url="discord:55/30", re_url="discord:55/30",
@@ -1189,6 +1470,10 @@ class PartialReads(unittest.TestCase):
 
 class MutationGaps(unittest.TestCase):
     def test_a_reply_only_in_the_channel_holds_a_starters_post(self) -> None:
+        # @scenario answer-service: A thread closed to the relay gets its post in the channel
+        # The scenario's reading side: replies are read in the channel too,
+        # so a reply there holds the post. The post's move to the channel is
+        # checked by test_a_refused_thread_post_goes_to_the_channel.
         from test_relay import post, preview
         w = World(self)
         w.lock()
@@ -1877,6 +2162,18 @@ class ChannelReplies(SourceGaps):
     def test_a_reply_to_a_relay_post_about_it_holds_the_post(self) -> None:
         self.assertEqual(self.held(self.d("13", "sam", "sam", "not quite", reply_to="20")), ["discord:111/13"])
 
+    def test_only_the_reply_of_two_later_channel_messages_holds_the_post(self) -> None:
+        # @scenario answer-service: In a Discord channel only a linked or mentioning message stops a post
+        self.assertEqual(self.held_all([self.d("13", "sam", "sam", "lunch at noon"),
+                                        self.d("14", "bob", "bob", "not yet", reply_to="12")]),
+                         ["discord:111/14"])
+
+    def held_all(self, msgs: list[Any]) -> list[str]:
+        w = World(self)
+        self.channel_question(w, status="open")
+        self.poll_channel(msgs)
+        return [r["url"] for r in w.rec("discord:12").get("thread_replies", [])]
+
     def test_the_asker_answer_time_is_found_by_id(self) -> None:
         from service import relay
         w = World(self)
@@ -1941,6 +2238,9 @@ class Found12(SourceGaps):
         self.assertIn("discord:40", state.questions(state.load()))
 
     def test_in_a_thread_every_later_message_holds_the_post(self) -> None:
+        # @scenario answer-service: In a Discord channel only a linked or mentioning message stops a post
+        # The contrast the scenario draws: in a thread, unlike in a channel,
+        # any later message holds the post.
         from unittest import mock
         w = World(self)
         w.lock()
@@ -2206,6 +2506,7 @@ class PairedInThread(MutationGaps6):
         return surfaces._discord_msg(m, "55")  # pyright: ignore[reportPrivateUsage]
 
     def test_the_askers_message_in_the_thread_answers_a_clarifying_question(self) -> None:
+        # @scenario answer-service: The asker's reply in a thread goes with the question asked back
         w = World(self)
         self.in_thread(w)
         self.poll_thread([self.thread_msg("21", "main")])
@@ -2235,6 +2536,7 @@ class PairedInThread(MutationGaps6):
         self.assertEqual((w.rec("discord:12").get("status"), w.rec("discord:12").get("replies", [])), ("waiting", []))
 
     def test_the_askers_follow_up_in_the_thread_after_the_answer_is_a_new_question(self) -> None:
+        # @scenario answer-service: The asker's reply in a thread goes with the question asked back
         w = World(self)
         self.in_thread(w)
         store = state.load()
@@ -2366,6 +2668,45 @@ class StuckThreads(unittest.TestCase):
             reads.clear()
             poll()
             self.assertNotIn("55", reads)
+
+
+    def test_a_thread_the_relay_cannot_read_is_retried_hourly(self) -> None:
+        # @scenario answer-service: A thread the relay cannot read is retried hourly
+        from unittest import mock
+        w = World(self)
+        w.lock()
+        q_ch = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")
+        q2 = _dm("14", "maya", "<@900> other?", "2026-10-20T09:02:00.000000+00:00", "111")
+        q_th = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "55", thread="55")
+        reads: list[str | None] = []
+        lost = {"on": True}
+
+        def read(relay: str, cid: str, where: str | None = None) -> list[Any] | str:
+            if cid != "111":
+                return []
+            reads.append(where)
+            if where == "55":
+                return "Missing Access" if lost["on"] else [q_th]
+            return [q_ch, q2]
+
+        def threads_of(relay: str, cid: str) -> list[str]:
+            return ["55"] if cid == "111" else []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_threads", threads_of):
+            outs = [poll() for _ in range(4)]
+            told = [n for out in outs for n in out.get("notices", []) if "3 polls in a row" in n["text"]]
+            self.assertEqual(len(told), 1)
+            self.assertIn("discord:14", state.questions(state.load()))
+            reads.clear()
+            w.now += datetime.timedelta(minutes=30)
+            poll()
+            self.assertNotIn("55", reads)
+            w.now += datetime.timedelta(minutes=31)
+            lost["on"] = False
+            poll()
+            self.assertIn("55", reads)
+            reads.clear()
+            poll()
+            self.assertIn("55", reads)
 
 
 class ItemPages(unittest.TestCase):

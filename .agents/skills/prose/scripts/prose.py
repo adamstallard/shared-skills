@@ -1685,8 +1685,9 @@ API_LEADS = (re.compile("github_app"),
 
 
 def _may_post(payload, host):
-    """Whether a call may post, judged without the shared reader: a shell
-    command whose text holds the word gh or discord_bot.py, or the word api
+    """Whether a call may post, judged without the shared reader; posts_in
+    blocks each call it counts. It counts a shell command whose text holds
+    gh as a word (GH_TEXT), discord_bot.py or linear_app.py, or the word api
     after the text github_app or after python and then a `$` or backtick,
     since a github-app api call holds no gh word; a GitHub MCP tool; or, on
     Cursor, any tool of an MCP server whose name holds "github"."""
@@ -1706,7 +1707,7 @@ def _may_post(payload, host):
     # would match a python word first, through to a `$` past the api, and
     # never try a github_app before that api.
     leads = (lead.search(command) for lead in API_LEADS)
-    return bool(GH_TEXT.search(command) or "discord_bot.py" in command
+    return bool(GH_TEXT.search(command) or "discord_bot.py" in command or "linear_app.py" in command
                 or any(found and API_TEXT.search(command, found.end()) for found in leads))
 
 

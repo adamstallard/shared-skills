@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Literal
 from unittest import mock
 
+import branch_search
 import branches
 import config
 import github
@@ -22,6 +23,7 @@ from log_command import LogArgs, MissesArgs
 from test_branches import FakeGitHub
 
 PUSH_FILE = branches.push_file
+PLAIN_CURRENT = log_command.current_repository
 
 Q1 = "2026-10-20-should-retries-back-off-3f9a1c.md"
 Q2 = "2026-10-20-should-retries-back-off-4b0b0b.md"
@@ -257,6 +259,8 @@ class Questions(Fakes):
         self.here = "o/api"
         self.refused(question(branch={"lore": "o/lore"}), "more visible than o/api")
         self.refused(question(branch={"lore": "o/internal-lore"}), "more visible than o/api")
+        # @scenario inquisitor: The confirmation sends no unanswered question
+        # Even with confirm_visible, the unanswered question is refused.
         self.refused(question(branch={"lore": "o/lore"}), "more visible", confirm_visible=True)
         self.assertFalse((self.tmp / "state" / "inquisitor" / "pending").exists())
 
@@ -278,6 +282,22 @@ class Questions(Fakes):
         self.here = "o/api"
         self.log(question(question="../ --- a: b?"))
         self.assertEqual(self.pushed[0]["path"], "questions/2026-10-21-a-b-a1b2c3.md")
+
+
+    def test_outside_a_git_repository_nothing_is_written(self) -> None:
+        # @scenario inquisitor: A log run in no repository is refused
+        # Puts back the unfaked current_repository that Fakes replaces, and runs it in a folder
+        # no git repository holds; the ceiling stops git finding a repository above the folder.
+        nowhere = self.tmp / "nowhere"
+        nowhere.mkdir()
+        cwd = os.getcwd()
+        self.addCleanup(os.chdir, cwd)
+        os.chdir(nowhere)
+        with mock.patch.object(log_command, "current_repository", PLAIN_CURRENT), \
+                mock.patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": str(self.tmp)}):
+            self.refused(answer({"answered_by": "alice", "authority": "input", "text": "Yes."}),
+                         "cannot tell which repository holds the current work, so the file "
+                         "would have no asked_from")
 
 
 class Answers(Fakes):
@@ -316,10 +336,73 @@ class Answers(Fakes):
         assert isinstance(f, LogFile) and f.answer is not None
         self.assertEqual((f.answer.answered_by, f.answer.authority), ("alice", "decision"))
 
+    def test_answer_without_write_access_is_input_on_the_branch(self) -> None:
+        # @scenario inquisitor: An answer without authority leaves the question open
+        self.comments[REPLY] = github.Comment(url=REPLY, text="Back off.", login="mallory",
+                                              author_type="User", node_id="N")
+        self.log(answer({"answered_by": "mallory", "authority": "decision", "answer_link": REPLY}))
+        push = self.pushed[-1]
+        self.assertEqual(push["repository"], "o/api")
+        self.assertTrue(push["path"].startswith("questions/"))
+        f = self.written()
+        assert isinstance(f, LogFile) and f.answer is not None
+        self.assertEqual(f.answer.authority, "input")
+        # label_branch, filter 1's labelling, labels the input answer as input, so
+        # it answers nothing.
+        labelled = branch_search.label_branch(
+            [branches.BranchFile(path=push["path"], content=push["content"], added_by="c" * 40)],
+            "o/api", False, branch_search.Checks())
+        self.assertEqual((labelled[0].hit["label"], labelled[0].hit.get("reason")),
+                         ("input", "input"))
+
+    def test_thread_answer_is_not_logged_on_a_more_visible_lore_branch(self) -> None:
+        # @scenario inquisitor: An answer given only in the thread is not logged on the lore repository
+        # The question was asked in an issue of the private o/api (POST). Without
+        # confirm_visible, nothing reaches the public o/lore's questions branch.
+        self.here = "o/api"
+        self.comments[REPLY] = github.Comment(url=REPLY, text="Yes.", login="alice",
+                                              author_type="User", node_id="N")
+        self.refused(answer({"answered_by": "alice", "authority": "decision", "answer_link": REPLY},
+                            branch={"lore": "o/lore"}, asked_in=POST), "more visible")
+        self.assertFalse((self.tmp / "state" / "inquisitor" / "pending").exists())
+
     def test_unreadable_comment_is_not_logged(self) -> None:
         # @scenario inquisitor: A linked comment the script cannot read is not logged
         self.refused(answer({"answered_by": "alice", "authority": "input",
                              "answer_link": REPLY}), "does not return the comment")
+
+    def test_an_answer_with_no_text_is_refused(self) -> None:
+        # @scenario inquisitor: An answer with no text is refused
+        self.refused(answer({"answered_by": "alice", "authority": "input", "text": " "}),
+                     "the answer holds no text")
+        self.comments[REPLY] = github.Comment(url=REPLY, text="", login="alice",
+                                              author_type="User", node_id="N")
+        self.refused(answer({"answered_by": "alice", "authority": "input",
+                             "answer_link": REPLY}), "the answer holds no text")
+        # An answer from the private o/api confirmed for the public o/lore drops its last Re:
+        # line, so one that is nothing else holds no text.
+        self.refused(answer({"answered_by": "alice", "authority": "decision",
+                             "text": "Re: https://github.com/o/api/issues/7"},
+                            branch={"lore": "o/lore"}),
+                     "the answer holds no text", confirm_visible=True)
+
+    def test_body_holds_the_question_and_the_answer_word_for_word(self) -> None:
+        # @scenario inquisitor: What a log file's body holds
+        # A picker option the person chose, a linked comment's whole text, and the text a relay
+        # posted on Discord, each under ## Answer, with the question under ## Question.
+        self.comments[REPLY] = github.Comment(url=REPLY, text="Yes,  but\ncap it.",
+                                              login="alice", author_type="User", node_id="N")
+        self.log(answer({"answered_by": "alice", "authority": "decision",
+                         "text": "Back off  (Recommended)"}))
+        self.log(answer({"answered_by": "alice", "authority": "decision", "answer_link": REPLY}))
+        self.log(answer({"answered_by": "alice", "authority": "decision",
+                         "answer_link": DISCORD, "text": "User says: back off."}),
+                 service=True, asked_from="o/api")
+        bodies = [p["content"].split("\n---\n", 1)[1] for p in self.pushed]
+        self.assertEqual(bodies, [
+            "## Question\nShould retries back off?\n## Answer\n> Back off  (Recommended)\n",
+            "## Question\nShould retries back off?\n## Answer\n> Yes,  but\n> cap it.\n",
+            "## Question\nShould retries back off?\n## Answer\n> User says: back off.\n"])
 
     def test_unlinked_answer_by_someone_else_is_input(self) -> None:
         # @scenario inquisitor: An unlinked answer by someone other than the session's person is input
@@ -593,8 +676,10 @@ class Misses(Fakes):
 
     def test_confirmed_miss_drops_asked_by(self) -> None:
         # @scenario inquisitor: A miss file's keys
-        # A confirmed miss drops asked_by, as *The answerer's confirmation can send a record
-        # somewhere more visible* requires.
+        # @scenario inquisitor: A confirmed miss drops who asked
+        # A confirmed miss drops asked_by and asked_in and takes the branch's repository as
+        # asked_from, as the spec's requirement *The answerer's confirmation can send a
+        # record somewhere more visible* says.
         self.here = "o/api"
         self.log({"kind": "miss", "branch": {"lore": "o/lore"}, "question": "Q?",
                   "miss": {"filter": "3", "said": "obvious", "said_by": "alice",
@@ -602,7 +687,28 @@ class Misses(Fakes):
                  confirm_visible=True)
         f = self.written()
         assert isinstance(f, MissFile)
-        self.assertEqual((f.asked_by, f.asked_from), (None, "o/lore"))
+        self.assertEqual((f.asked_by, f.asked_in, f.asked_from), (None, None, "o/lore"))
+
+    def test_a_miss_with_nothing_to_name_it_gets_no_file(self) -> None:
+        # @scenario inquisitor: A miss with no reply, log file or message URL gets no file
+        # A picker question gets no reply; never logged and asked in no message, it leaves the
+        # miss nothing to be named by.
+        self.refused({"kind": "miss", "branch": {"repository": "o/api"}, "question": "Q?",
+                      "miss": {"filter": "4", "said": "Cheap to reverse.", "said_by": "alice"}},
+                     "miss has no name")
+
+    def test_answer_service_miss_needs_no_log_file(self) -> None:
+        # @scenario inquisitor: An answer service logs its misses without the asker's log file
+        # The branch holds no log file of the question; the miss is named by the reply's id, and
+        # said_by is the session's person, whom the service option always records.
+        result = self.log({"kind": "miss", "branch": {"repository": "o/api"}, "question": "Q?",
+                           "miss": {"filter": "4", "said": "answer service: clearly filter 4",
+                                    "name": {"kind": "github", "value": "IC_reply1"}}},
+                          service=True, asked_from="o/api")
+        self.assertEqual(result["path"], f"misses/{miss_hash('github', 'IC_reply1')}.md")
+        f = self.written()
+        assert isinstance(f, MissFile)
+        self.assertEqual((f.filter, f.said_by, f.repository), ("4", "alice", "o/api"))
 
     def test_taken_miss_name_pushes_nothing(self) -> None:
         # @scenario inquisitor: A retried push of a miss already on the branch pushes nothing

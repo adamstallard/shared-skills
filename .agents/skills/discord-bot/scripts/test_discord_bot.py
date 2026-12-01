@@ -448,8 +448,8 @@ class Read(unittest.TestCase):
         routes[("GET", "/channels/2/messages")] = self.MESSAGES
         return {m["messageId"]: m for m in d.cmd_read(FakeApi(routes), {}, args(channel="agents"))["messages"]}
 
-    # The answer service tells an agent's message by bot, and its relay's own by authorId.
-    # @scenario answer-service: A bot's message mentioning the relay first reaches the relay's person
+    # The answer service takes a message with the bot flag as an agent's, and finds the posts
+    # of its own relay, the bot it posts as, by authorId.
     def test_tells_a_bots_or_webhooks_message_from_a_persons(self):
         got = self.read_recorded()
         self.assertEqual({i: m["bot"] for i, m in got.items()},
@@ -1702,6 +1702,7 @@ class InviteUrl(unittest.TestCase):
                        ("GET", "/applications/@me"): {"id": self.APP, "flags": 1 << 19}})
         result = d.cmd_check(api, {"defaultChannel": "agents"}, args(identity="acme"))
         self.assertEqual((result["identity"], result["bot"], result["messageContent"]), ("acme", "acme-bot", True))
+        self.assertEqual(result["userId"], BOT)
         self.assertFalse(result["servers"]["ok"])
         self.assertIn("--identity=acme invite-url", result["servers"]["error"])
 

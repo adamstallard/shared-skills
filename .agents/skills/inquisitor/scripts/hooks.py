@@ -19,7 +19,6 @@ Standard library only.
 """
 
 import json
-import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,9 +27,8 @@ from typing import Any, cast
 from calls import read_records, scanned_line
 from contracts import VerdictRecord
 from credentials import matches_credentials
-from qtext import (PERSON_REQUIRED_FORMAT, FoundQuestion, Question,
-                   find_questions, line_kind, mentions, question_hash, question_text,
-                   reduce_markup)
+from qtext import (PERSON_REQUIRED_FORMAT, FoundQuestion, Question, holds_question_mark,
+                   line_kind, mentions, question_hash, question_text, read_regions, reduce_markup)
 from service.relay import RESERVED_PREFIXES
 
 # The shared post reader lives in this repository's .agents/lib/gh-shell/,
@@ -43,7 +41,6 @@ import post_hook  # noqa: E402
 
 SCRIPT = Path(__file__).resolve().parent / "inquisitor.py"
 FIRST_CALL_PICKER = f"python3 -I {SCRIPT} vet --questions <file|->"
-FIRST_CALL_POST = f"python3 -I {SCRIPT} vet --post <file>"
 
 
 def _field(record: VerdictRecord) -> str:
@@ -172,19 +169,31 @@ def _reserved(body: str) -> str | None:
 
 
 def _title_problems(post: post_reader.Post) -> list[str]:
-    found = find_questions(post.body, in_code=True)
-    if not found:
+    """A title's refusal when it holds a `?` outside a URL; a title post's
+    body is the title (inquisitor spec: *A title holding a question is
+    refused*)."""
+    if not holds_question_mark(post.body):
         return []
     where = (LINEAR_ELSEWHERE if post.surface == "linear"
              else "ask it in the post's body instead")
-    return [f"{post.where}: the title {question_text(f.question)!r} holds a question, and "
-            f"only a post's body is vetted: {where}" for f in found]
+    return [f"{post.where}: the title {' '.join(post.body.split())!r} holds a question, and "
+            f"only a post's body is vetted: {where}"]
+
+
+def stray_text(text: str) -> str:
+    """A line holding a stray `?`, quoted for a message. A line holding a
+    string shaped like a credential gets a fixed phrase instead, so no
+    message repeats the string."""
+    return "a line holding a string shaped like a credential" if matches_credentials(text) else repr(text)
 
 
 def _summary_problems(post: post_reader.Post) -> list[str]:
-    return [f"{post.where}: Linear summary text holds the question "
-            f"{question_text(f.question)!r}, and the answer service reads no such text: "
-            f"{LINEAR_ELSEWHERE}" for f in find_questions(post.body)]
+    """A refusal for each line of Linear summary text holding a `?` outside
+    a URL and outside text a `(not a question)` line covers (inquisitor
+    spec: *A question in Linear summary text is refused*)."""
+    return [f"{post.where}: Linear summary text holds a question in {stray_text(s.text)}, and the "
+            f"answer service reads no such text: {LINEAR_ELSEWHERE}"
+            for s in read_regions(post.body, sections=False).strays]
 
 
 def _credential_problems(post: post_reader.Post, found: list[FoundQuestion]) -> list[str]:
@@ -203,87 +212,34 @@ def _credential_problems(post: post_reader.Post, found: list[FoundQuestion]) -> 
     return problems
 
 
-_INTERRUPTS = re.compile(r"\s*(?:[-*+]|\d{1,9}[.)])(?:\s|$)|\s*#{1,6}(?:\s|$)|\s*(?:`{3,}|~{3,})"
-                         r"|\s*(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$")
-
-
-def _width(line: str) -> int:
-    """How many columns of whitespace the line starts with, with a tab
-    stop every 4 columns."""
-    expanded = line.expandtabs(4)
-    return len(expanded) - len(expanded.lstrip())
-
-
-def _item_span(lines: list[str], at: tuple[int, ...]) -> list[int]:
-    """The lines of the list item that starts at at[0], as GitHub shows it.
-    find_questions ends an item at a fence or a `>` line inside it, but a
-    mention further into the item still tags the question, so the post hook
-    finds the item's lines again here, leaning toward taking a line in. A
-    line belongs while it is blank, indented at least 2 columns past the
-    marker's indent, or continues a paragraph lazily. The item ends at a
-    later item, heading, fence or thematic break (`---`) indented less than
-    that, or at any line indented less than that after a blank line."""
-    if not at:
-        return []
-    start = at[0]
-    marker = _width(lines[start])
-    span = [start]
-    blank = False
-    for i in range(start + 1, len(lines)):
-        line = lines[i]
-        if not line.strip():
-            blank = True
-            span.append(i)
-            continue
-        if _width(line) >= marker + 2:
-            span.append(i)
-        elif blank or _INTERRUPTS.match(line):
-            break
-        else:
-            span.append(i)
-        blank = False
-    return sorted(set(span) | set(at))
-
-
 def _verdict_problem(post: post_reader.Post, q: _Vetted, record: VerdictRecord | None,
                      mentioned: set[int]) -> str | None:
-    """Why one question blocks the post, or None. mentioned holds the
-    index of each line of the post's body that mentions a user, team or
-    Discord role."""
+    """Why one item blocks the post, or None. mentioned holds the index of
+    each line of the post's body that mentions a user, team or Discord
+    role. A refusal for a missing verdict, or a verdict the item's label
+    does not allow, names only the question and its verdict, never a fix,
+    which would read as a hint to vet the question again (inquisitor spec:
+    *Questions in posts pass the same filters*)."""
     name = f"{post.where}: the question {_first_line(q.text)!r}"
     if record is None:
-        return (f"{name} has no verdict from the last 2 hours: vet it with {FIRST_CALL_POST}, or "
-                "again if it was vetted over 2 hours ago or its text changed")
+        return f"{name} has no verdict from the last 2 hours"
     if "category" in record:
         return (f"{name} was recorded with the category {record['category']}, which no post may "
                 "hold: ask the person directly, through the picker, or for a vulnerability in "
                 "the repository's private security advisory")
     verdict = record["verdict"]
     found = q.found
-    # Of the deferral checks, a question vetted deferred and listed under a
-    # deferral label meets only the tag check: it is refused when a line of
-    # its list item (_item_span: the item and its continuation lines) is
-    # among mentioned, this post's line indexes that mention someone.
-    # Anywhere else it is always refused, so its refusal names every fix.
-    body_lines = post.body.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    untag = "take out any tag line and other mention (vet it again if that changes its text)"
     if verdict == "ask":
         if found.deferred:
-            return (f"{name} is listed under a deferral label with an ask verdict: a question "
-                    "the post asks belongs under a question label such as \"Open questions\"")
+            return f"{name}, listed under a deferral label, has the verdict ask"
     elif verdict == "deferred":
         if not found.deferred:
-            return (f"{name} was vetted deferred, so it must be listed under a deferral label "
-                    f"such as \"Not in this change\" and tag no one: list it there and {untag}, "
-                    "or it needs an ask verdict")
-        if any(i in mentioned for i in _item_span(body_lines, found.at)):
-            return (f"{name} was vetted deferred, so it must tag no one: {untag}, or it needs an "
-                    "ask verdict")
-    elif verdict == "not asked":
-        if not found.in_code:
-            return f"{name} was vetted not asked: it may appear only in code or an HTML comment"
+            return f"{name}, listed under a question label, has the verdict deferred"
+        # Any line of the item's span (qtext.item_span) mentioning someone tags it.
+        if any(i in mentioned for i in found.at):
+            return f"{name} has the verdict deferred, and a deferred item tags no one"
     else:
-        return f"{name}: its latest verdict is {verdict}{_field(record)}, so it is not asked"
+        return f"{name} has the verdict {verdict}"
     requires = record.get("requires")
     carried = [line.strip() for line in found.lines if line_kind(line) == "person-required"]
     if requires is not None and carried != [PERSON_REQUIRED_FORMAT.format(skill=requires)]:
@@ -301,13 +257,19 @@ def _verdict_problem(post: post_reader.Post, q: _Vetted, record: VerdictRecord |
 
 
 def _body_problems(posts: list[post_reader.Post]) -> list[str]:
+    """Why the post hook blocks these bodies, each read by its regions: a
+    line holding a `?` outside them, a credential, verdict records it
+    cannot read, and each item's verdict."""
     problems: list[str] = []
     pending: list[tuple[post_reader.Post, _Vetted]] = []
     mentioned: dict[int, set[int]] = {}
     for post in posts:
         mentioned[id(post)] = {m.line for m in mentions(
             post.body, discord=post.surface == "discord", linear=post.surface == "linear")}
-        found = find_questions(post.body, in_code=True)
+        regions = read_regions(post.body)
+        problems += [f"{post.where}: a `?` lies outside every region in {stray_text(s.text)}"
+                     for s in regions.strays]
+        found = list(regions.items)
         problems += _credential_problems(post, found)
         for f in found:
             text = question_text(f.question)
@@ -316,7 +278,7 @@ def _body_problems(posts: list[post_reader.Post]) -> list[str]:
         return problems
     records = read_records({q.hash for _, q in pending})
     if records is None:
-        return problems + ["the verdict records cannot be read, and this post holds a question; "
+        return problems + ["the verdict records cannot be read, and this post holds an item; "
                            "a published post cannot be taken back, so it is blocked"]
     for post, q in pending:
         problem = _verdict_problem(post, q, records.get(q.hash), mentioned[id(post)])

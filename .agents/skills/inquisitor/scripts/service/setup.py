@@ -9,9 +9,6 @@ checked, and its channel stays on until a post there is refused for
 permission. Each check's last result is kept in the state folder's Store
 under `checks`, keyed by surface and channel.
 
-The Linear relay's posting check reads nothing, so a subscribed Linear team
-always shows as not checked, and stays on until Linear refuses a post there.
-
 Standard library only.
 """
 
@@ -208,8 +205,26 @@ def _posting_check(surface: Surface, relay: str, channel: str,
         if not check["ok"]:
             check["fix"] = f"install the {relay} App on {channel}"
     elif surface == "linear":
-        check["fix"] = ("not checked: linear-app's check does not yet report the relay's "
-                        "scopes and teams")
+        # Scopes are judged before teams, so a missing write scope fails each
+        # team's check even when linear-app could not list the teams. A check
+        # naming no granted scopes, or no team list at all, is not checked.
+        granted = identity.get("grantedScopes") if identity else None
+        if not isinstance(granted, list):
+            check["fix"] = "not checked: linear-app's check named no scopes Linear granted the relay"
+            return check
+        if "write" not in cast(list[Any], granted):
+            check["ok"] = False
+            check["fix"] = (f"Linear did not grant {relay} the write scope: add write to `scopes` in "
+                            f"linear-app's config for {relay}, which revokes the tokens it holds")
+            return check
+        teams = identity.get("visibleTeams") if identity else None
+        if not isinstance(teams, list):
+            why = identity.get("visibleTeamsError") if identity else None
+            check["fix"] = f"not checked: {why or 'linear-app could not list the teams the relay sees'}"
+            return check
+        check["ok"] = channel in {str(t) for t in cast(list[Any], teams)}
+        if not check["ok"]:
+            check["fix"] = f"add the {relay} Linear app to team {channel}"
     else:
         result, why = host.skill_json("discord-bot", "discord_bot.py",
                                       ["--identity", relay, "check", "--channel", channel])
@@ -301,6 +316,13 @@ def run_checks(cfg: config.Config, store: state.Store) -> list[SetupCheck]:
         account = relay_account(surface, result)
         if account is not None:
             store.setdefault("relay_accounts", {})[surface] = account
+        # A bot's tag line, the line under a question naming whom it asks,
+        # names the Discord relay as `<@id>`. Me.names_relay matches that
+        # id against relay_accounts["discord-id"]; without it, such a tag
+        # line reaches no one.
+        user_id = result.get("userId") if surface == "discord" and result else None
+        if isinstance(user_id, str):
+            store.setdefault("relay_accounts", {})["discord-id"] = user_id
         shown.append(cast(SetupCheck, dict(identity)))
         for sub in s.get("subscriptions", []):
             cid = channel_id(sub)

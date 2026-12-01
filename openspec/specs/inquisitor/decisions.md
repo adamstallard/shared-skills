@@ -60,9 +60,9 @@
   Evidence: igor PR #216's lore-firing spec at 59e7561, https://github.com/adamstallard/igor/blob/59e75617ad5c650986717b4603fb549ef62d5c05/openspec/changes/lore-search/specs/lore-firing/spec.md#L3-L29
 
 - **Rationale: A log file and a miss file have one format.**
-  The scenario *Where an asked_in may be written*, under this requirement, fixes one form for a Discord or Linear message's URL, the Linear one with no title slug, because each surface gives a message's URL in more than one form, or none. Discord returns no URL for a message, only ids, so the asking agent and the answer service each build it; a message that starts a thread has two addresses, its parent channel's and one inside the thread, which holds a placeholder message pointing back to the original; and `discordapp.com` answers 301 to the same path on `discord.com`. Linear returns a comment's URL with the issue's title slug, and renaming the issue changed that slug in every comment's URL, so a URL recorded before a rename would match nothing after it. For GitHub it fixes the form that REST and GraphQL both gave each comment and review read, and that `gh issue comment` printed too.
+  The scenario *Where an asked_in may be written*, under *A log file and a miss file have one format*, fixes one form for a Discord or Linear message's URL, the Linear one with no title slug, because each surface gives a message's URL in more than one form, or none. Discord returns no URL for a message, only ids, so the asking agent and the answer service each build it; a message that starts a thread keeps its parent channel's address, while the thread holds a placeholder message, at an address of its own, pointing back to it; and `discordapp.com` answers 301 to the same path on `discord.com`. Linear returns a comment's URL with the issue's title slug, and renaming the issue changed that slug in every comment's URL, so a URL recorded before a rename would match nothing after it. For GitHub it fixes the form that REST and GraphQL both gave each comment and review read, and that `gh issue comment` and `gh pr comment` printed too.
   Evidence: the 2026-11-19 measurement, recorded in task 0.23, [tasks.md](../../changes/inquisitor/tasks.md)
-  Evidence: the 2026-11-26 GitHub measurements, recorded in task 0.23, [tasks.md](../../changes/inquisitor/tasks.md)
+  Evidence: the 2026-11-26 and 2026-11-30 GitHub measurements, recorded in task 0.23, [tasks.md](../../changes/inquisitor/tasks.md)
   Evidence: Discord's message object carries `id` and `channel_id` and no URL, https://discord.com/developers/docs/resources/message#message-object
 
 - **Rationale: A file is as new as the commit that added it, and supersedes only if it would count.**
@@ -103,6 +103,11 @@
   The script tells a session with a person in it by `CLAUDE_CODE_SESSION_ATTENDED`, which Claude Code sets to `1` in an interactive session, its subagents and forks included, and to `0` under `claude -p`, while `CLAUDECODE` and `CLAUDE_CODE_CHILD_SESSION` are set in both. The variable shows that an interactive session is open, not that someone is watching it.
   Evidence: igor's requirement *The worker is given an explicit environment holding no credential but its seat's*, https://github.com/adamstallard/igor/blob/7d969cd/openspec/specs/task-execution/spec.md#L333
   Evidence: on 2026-11-27, in Claude Code 2.1.332, `CLAUDE_CODE_SESSION_ATTENDED` was `1` in an interactive session left detached in tmux, in its subagent and in its fork, and `0` under `claude -p`, recorded in task 0.9, [tasks.md](../../changes/inquisitor/tasks.md)
+
+- **Rationale: Without advisory access, a vulnerability question is recorded nowhere.**
+  GitHub offers private security advisories only on public repositories, so in a private repository no agent has a private place to record a vulnerability question.
+  Evidence: on 2026-11-30, GitHub answered `404` to a private repository's admin and to an App installed on it for each advisory and private-reporting call, recorded in task 0.10, [tasks.md](../../changes/inquisitor/tasks.md)
+  Evidence: "Repository security advisories and private vulnerability reporting are available for public repositories on GitHub", https://docs.github.com/en/code-security/security-advisories/working-with-repository-security-advisories/about-repository-security-advisories
 
 - **Rationale: A weakness is not described in public text before its advisory is published.**
   The rule lasts only until the advisory is published, because a rule with no end would leave a fix's commit message unable to say why the fix was made even after disclosure, which prose's rules require of every commit message's body.

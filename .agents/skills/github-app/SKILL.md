@@ -17,9 +17,12 @@ as `<app-slug>[bot]` with a bot badge. `scripts/github_app.py` holds each
 identity's App ID and private key and mints installation tokens from them,
 which last an hour, whenever one is needed. Nobody renews anything.
 
-```bash
-G="<base directory>/scripts/github_app.py"
-```
+Each shell command below sets `G` to the script's path before using it,
+as in `G="<base directory>/scripts/github_app.py"; python3 "$G" check`. A
+variable set in an earlier tool call is gone. And the hooks that check a
+pull request, issue or comment before it is posted read the script's path
+from the command's own text: a post through a `$G` the command did not
+set is blocked, since the hooks cannot tell which script runs.
 
 `<base directory>` is this skill's base directory: the directory that holds
 this SKILL.md, which Claude Code names on the "Base directory for this skill:"
@@ -48,16 +51,16 @@ already has that environment, so use plain `git`. Run `gh` through the script,
 because `gh` needs a token and a token lasts only an hour:
 
 ```bash
-python3 $G gh pr create --draft --title "..." --body-file body.md
-python3 $G gh pr view 12 --comments
+G="<base directory>/scripts/github_app.py"; python3 "$G" gh pr create --draft --title "..." --body-file body.md
+G="<base directory>/scripts/github_app.py"; python3 "$G" gh pr view 12 --comments
 ```
 
 **Anywhere else**, run each command through `run`, which sets the environment
 and `GH_TOKEN` for that one process:
 
 ```bash
-python3 $G run -- git commit -m "..."
-python3 $G run -- git push -u origin my-branch
+G="<base directory>/scripts/github_app.py"; python3 "$G" run -- git commit -m "..."
+G="<base directory>/scripts/github_app.py"; python3 "$G" run -- git push -u origin my-branch
 ```
 
 Never export `GH_TOKEN` yourself, and never run plain `gh`: it acts as the
@@ -65,9 +68,10 @@ person who logged it in.
 
 ## Relay identities and `api`
 
-The inquisitor's answer service posts a person's answers as its GitHub relay
-identity, the one `answer_service.github.relay` names in
-`shared-skills/inquisitor.json` under `${XDG_CONFIG_HOME:-$HOME/.config}`,
+The inquisitor is a sibling skill that vets the questions agents ask a
+person. Its answer service posts the person's answers to GitHub as the
+service's relay identity. `answer_service.github.relay` names that identity
+in `shared-skills/inquisitor.json`, under `${XDG_CONFIG_HOME:-$HOME/.config}`
 beside github-app's own config folder. Every identity holding the relay's
 App ID is a relay identity too, since it posts as the relay's bot. For a relay
 identity, `token`, `gh`, `run`, `wire`, `env` and git's credential helper
@@ -80,7 +84,7 @@ installation token, in the script's own process, and prints the response
 body:
 
 ```bash
-python3 $G --identity <name> api <endpoint> -X <method> --input <file.json>
+G="<base directory>/scripts/github_app.py"; python3 "$G" --identity <name> api <endpoint> -X <method> --input <file.json>
 ```
 
 It takes only `gh api`'s method, field and input options, in gh's forms:
@@ -88,13 +92,19 @@ It takes only `gh api`'s method, field and input options, in gh's forms:
 `@-` for standard input) and `--input <file>` (or `-`). It refuses any
 other option, an endpoint naming a host, and gh's placeholders such as
 `{owner}`, which it does not fill. It follows no redirect. Write every
-option whole: `--inp` for `--input` is refused. The inquisitor's post
-hooks, which vet an agent's posts, read an `api` post only in the form
-above, the way they read `gh api`, and block one written any other way.
+option whole: `--inp` for `--input` is refused.
+
+The inquisitor's post hooks vet every agent's posts, whatever the
+identity, and judge an `api` call by their rules for `gh api`, which read
+a post's text only from an `--input` file. So they let a write through
+only in the form of the `api` example above: the endpoint, `-X` with the
+method, `--input` naming a JSON file, and nothing else. They block any
+other write, one sending `-f` or `-F` fields included. A read passes with
+no method or with `-X GET`, and with no field option but `-f`.
 
 ## When something fails
 
-Run `python3 $G check`.
+Run `G="<base directory>/scripts/github_app.py"; python3 "$G" check`.
 
 - **`ok: true`**: the App works. `commitsAs` is who commits will show as, and
   `canPushAndOpenPullRequests` must be `true`. `canClaimIssues` must be
@@ -125,13 +135,13 @@ to an identity, and report what it shows.
 
 | The user asks | You run |
 | --- | --- |
-| Store an identity from a key | `python3 $G --identity <name> store-credentials --app-id <ID> --key-file <path>`, then tell them to delete the downloaded `.pem` |
+| Store an identity from a key | `G="<base directory>/scripts/github_app.py"; python3 "$G" --identity <name> store-credentials --app-id <ID> --key-file <path>`, then tell them to delete the downloaded `.pem` |
 | Add the App for another account | the same, under a new `--identity`, with `--owner <account>`. The App must be installable on any account, and installed on that one |
-| Check an identity | `python3 $G --identity <name> check` |
-| Make a project act as the App | `python3 $G --identity <name> wire --project <folder>`. Only the folder they named |
-| Stop a project acting as the App | `python3 $G unwire --project <folder>` |
-| Set up a server role | `python3 $G --identity <name> env >> <env file>`, with `--offset N` if that file already sets `GIT_CONFIG_COUNT=N` |
-| Remove an identity | `python3 $G --identity <name> forget`, then `unwire` each project still wired to it, found with `grep -l GITHUB_APP_WIRED <folders>/.claude/settings.local.json` |
+| Check an identity | `G="<base directory>/scripts/github_app.py"; python3 "$G" --identity <name> check` |
+| Make a project act as the App | `G="<base directory>/scripts/github_app.py"; python3 "$G" --identity <name> wire --project <folder>`. Only the folder they named |
+| Stop a project acting as the App | `G="<base directory>/scripts/github_app.py"; python3 "$G" unwire --project <folder>` |
+| Set up a server role | `G="<base directory>/scripts/github_app.py"; python3 "$G" --identity <name> env >> <env file>`, with `--offset N` if that file already sets `GIT_CONFIG_COUNT=N` |
+| Remove an identity | `G="<base directory>/scripts/github_app.py"; python3 "$G" --identity <name> forget`, then `unwire` each project still wired to it, found with `grep -l GITHUB_APP_WIRED <folders>/.claude/settings.local.json` |
 
 If `wire` refuses because the project's settings already set a key, tell the
 user which keys and let them decide; never remove their keys yourself.

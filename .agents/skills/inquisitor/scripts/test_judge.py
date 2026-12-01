@@ -5,13 +5,16 @@ import unittest
 from typing import Any, cast
 
 from contracts import SearchHit
+import github
 from service import judge, relay, state
 from test_state import World, msg
 
 QID = "github:o/api#7:11"
 URL = "https://github.com/o/api/issues/7#issuecomment-11"
 DOC: SearchHit = {"source": "decision-document", "label": "decision", "repository": "o/api",
-                  "where": "openspec/specs/retry/decisions.md", "quote": "Retries back off.", "terms": 3}
+                  "where": "openspec/specs/retry/decisions.md", "quote": "Retries back off.", "terms": 3,
+                  # 3 hours before 09:00, the asked time World.question gives.
+                  "committed": "2026-10-20T06:00:00Z"}
 
 
 def judging(w: World, qid: str = QID, **fields: Any) -> None:
@@ -20,7 +23,11 @@ def judging(w: World, qid: str = QID, **fields: Any) -> None:
     store = state.load()
     store["judge"] = [{"message": qid, "turn": 1}]
     state.save(store)
-    w.thread = [msg("11", "api-bot[bot]", "@adam Should retries back off?", "2026-10-20T09:00:00Z", bot=True)]
+    # The thread's copy of the question, which the service reads again
+    # before posting, to find the question there and any reply since. QID
+    # names no item, so the copy is a person's message, the whole of which
+    # is one question; an agent's message would ask only its items.
+    w.thread = [msg("11", "maya", "@adam Should retries back off?", "2026-10-20T09:00:00Z")]
 
 
 def verdict(qid: str, turn: int, **fields: Any) -> dict[str, Any]:
@@ -207,6 +214,30 @@ class Placing(unittest.TestCase):
         miss = next(p for _, p in w.logs if p.get("kind") == "miss")
         self.assertEqual(miss["branch"], {"repository": "o/web"})
 
+    def test_a_channels_repositories_place_its_questions(self) -> None:
+        # @scenario answer-service: A channel's repositories place its questions
+        from unittest import mock
+        from test_state import CONFIG
+        cfg = {**CONFIG, "lore": [{"path": "~/lore", "owners": ["o"]}]}
+        cases = [("Does the release script tag first?", "none", "o/web", False),
+                 ("What is our naming rule for services?", "o/lore", "o/lore", True),
+                 ("Does o/api's retry loop cap at five?", "o/api", "o/api", False),
+                 ("Does o/infra pin terraform?", "other", "other", False)]
+        for text, given, placed, lore in cases:
+            with self.subTest(text=text), mock.patch("config.origin_repository", return_value="o/lore"):
+                w = World(self, cfg)
+                judging(w, qid="discord:12", surface="discord", text=text, channel_key="discord:111",
+                        url="discord:111/12", thread={"surface": "discord", "channel": "111", "message": "12"})
+                verdict("discord:12", 1, question="yes", category="none", place=given, place_sure="yes")
+                end("discord:12", 1)
+                rec = w.rec("discord:12")
+                self.assertEqual((rec.get("place"), bool(rec.get("place_lore"))), (placed, lore))
+                if placed == "other":
+                    self.assertEqual(w.searched, [])
+                else:
+                    concerns = w.searched[0]["concerns"]
+                    self.assertEqual(concerns.get("lore" if lore else "repository"), placed)
+
     def test_a_doubtful_placement_is_shown(self) -> None:
         # @scenario answer-service: A doubtful placement is shown to the person
         w = World(self)
@@ -252,6 +283,24 @@ class RecordedAnswers(unittest.TestCase):
         miss = next(p for _, p in w.logs if p.get("kind") == "miss")
         self.assertEqual(miss["miss"]["said"], "answer service: clearly filter 1")
 
+    def test_an_answer_recorded_after_vetting_logs_no_miss(self) -> None:
+        # @scenario answer-service: An answer recorded after vetting logs no miss
+        # 07:00 is exactly 2 hours before the 09:00 asked time; only more
+        # than 2 hours logs a miss.
+        for committed in ("2026-10-20T07:00:00Z", "2026-10-20T08:00:00+00:00", "2026-10-20T09:30:00Z", None):
+            with self.subTest(committed=committed):
+                w = World(self)
+                w.visibility["o/api"] = "public"
+                judging(w)
+                hit = dict(DOC)
+                hit.pop("committed")
+                if committed is not None:
+                    hit["committed"] = committed
+                w.hits = [cast(SearchHit, hit)]
+                both(filter_="1", hit=1)
+                self.assertEqual(len(w.posts), 1)
+                self.assertFalse([p for _, p in w.logs if p.get("kind") == "miss"])
+
     def test_a_relayed_question_gets_a_recorded_answer_and_no_miss(self) -> None:
         # @scenario answer-service: A relayed question gets a recorded answer by itself
         w = World(self)
@@ -289,6 +338,57 @@ class RecordedAnswers(unittest.TestCase):
         self.assertEqual(w.posts, [])
         self.assertIn("recorded", w.rec())
 
+    def test_a_log_file_asked_from_an_unreadable_repository_is_shown_not_posted(self) -> None:
+        # @scenario inquisitor: The answer service reports a visibility it could not read
+        web = {"surface": "github", "channel": "o/web", "repository": "o/web", "number": 7, "message": "11"}
+        hit: SearchHit = {"source": "questions-branch", "label": "decision", "repository": "o/web",
+                          "where": "questions/2026-10-01-a-abcdef.md", "path": "questions/2026-10-01-a-abcdef.md",
+                          "quote": "Yes.", "terms": 2, "asked_from": "o/api"}
+        cases: tuple[tuple[github.Visibility | None, int], ...] = ((None, 0), ("private", 0), ("public", 1))
+        for api, posts in cases:
+            with self.subTest(api=api):
+                w = World(self)
+                w.visibility["o/web"] = "public"
+                w.visibility["o/api"] = api
+                judging(w, thread=web)
+                w.hits = [hit]
+                both(filter_="1", hit=1)
+                self.assertEqual(len(w.posts), posts)
+                recorded = cast(dict[str, Any], w.rec().get("recorded", {}))
+                self.assertEqual(recorded.get("unreadable"), "o/api" if api is None else None)
+                view = state.view(w.rec(), None)
+                self.assertEqual(cast(dict[str, Any], view.get("recorded", {})).get("unreadable"),
+                                 "o/api" if api is None else None)
+
+    def test_an_unreadable_visibility_that_changed_nothing_is_not_reported(self) -> None:
+        # @scenario inquisitor: The answer service reports a visibility it could not read
+        # With no thread to post in, nothing would be posted anyway, so the
+        # unreadable visibility changed nothing and is not reported.
+        hit: SearchHit = {"source": "questions-branch", "label": "decision", "repository": "o/web",
+                          "where": "questions/2026-10-01-a-abcdef.md", "path": "questions/2026-10-01-a-abcdef.md",
+                          "quote": "Yes.", "terms": 2, "asked_from": "o/api"}
+        w = World(self)
+        w.visibility["o/web"] = "public"
+        w.visibility["o/api"] = None
+        judging(w, thread={"surface": "github", "channel": "o/web", "repository": "o/web", "number": 7,
+                           "message": "11"}, no_thread=True)
+        w.hits = [hit]
+        both(filter_="1", hit=1)
+        self.assertEqual(w.posts, [])
+        self.assertNotIn("unreadable", cast(dict[str, Any], w.rec().get("recorded", {})))
+        # In a private thread, an unreadable asked_from counts as private
+        # too, so it is no more private than the thread: the answer posts,
+        # and nothing is reported.
+        w2 = World(self)
+        w2.visibility["o/api"] = None
+        judging(w2, thread={"surface": "github", "channel": "o/web", "repository": "o/web", "number": 7,
+                            "message": "11"})
+        w2.visibility["o/web"] = "private"
+        w2.hits = [hit]
+        both(filter_="1", hit=1)
+        self.assertEqual(len(w2.posts), 1)
+        self.assertNotIn("unreadable", cast(dict[str, Any], w2.rec().get("recorded", {})))
+
     def test_a_public_record_is_posted_in_a_discord_thread(self) -> None:
         # @scenario answer-service: A public record is posted by itself in a Discord thread
         w = World(self)
@@ -320,6 +420,25 @@ class RecordedAnswers(unittest.TestCase):
         cite = next(a for a, _ in w.logs if a[0] == "cite")
         self.assertEqual(cite[:5], ["cite", "--lore", "o/lore", "--entry", "retry-backoff"])
 
+
+    def test_a_lore_entry_of_unreadable_visibility_is_not_named(self) -> None:
+        # @scenario inquisitor: A lore entry whose repository's visibility can't be read counts as private
+        # The question is in an issue of the public o/web; o/lore's visibility
+        # cannot be read, so nothing is posted and no citation is sent.
+        w = World(self)
+        judging(w, thread={"surface": "github", "channel": "o/web", "repository": "o/web", "number": 7, "message": "11"})
+        w.hits = [{"source": "lore-entry", "label": "decision", "repository": "o/lore",
+                   "where": "entries/retry-backoff.md", "path": "entries/retry-backoff.md", "quote": "", "terms": 2}]
+        both(filter_="1", hit=1)
+        self.assertEqual(w.posts, [])
+        self.assertFalse([a for a, _ in w.logs if a[0] == "cite"])
+        self.assertIn("recorded", w.rec())
+        w2 = World(self)
+        w2.visibility["o/lore"] = "public"
+        judging(w2, thread={"surface": "github", "channel": "o/web", "repository": "o/web", "number": 7, "message": "11"})
+        w2.hits = w.hits
+        both(filter_="1", hit=1)
+        self.assertEqual(len(w2.posts), 1)
 
 class Deleting(unittest.TestCase):
     def test_the_later_automatic_reply_is_deleted(self) -> None:
@@ -354,6 +473,26 @@ class Deleting(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class FileQuestions(unittest.TestCase):
+    def test_a_questions_branch_questions_recorded_answer_is_shown_not_posted(self) -> None:
+        # @scenario answer-service: A questions-branch question's recorded answer is shown, not posted
+        for asked_in in (None, "https://github.com/o/infra/issues/3#issuecomment-5"):
+            with self.subTest(asked_in=asked_in):
+                w = World(self)
+                w.visibility["o/api"] = "public"
+                fid = "file:o/api:questions/2026-10-01-x-abcdef.md"
+                judging(w, qid=fid, kind="file", no_thread=True, concerns="o/api", settled=True,
+                        url="https://github.com/o/api/blob/questions/questions/2026-10-01-x-abcdef.md",
+                        files=[{"branch": "o/api", "path": "questions/2026-10-01-x-abcdef.md", "lore": False,
+                                "repository": "o/api", "asked_from": "o/api", "asked_in": asked_in}])
+                w.hits = [DOC]
+                both(qid=fid, filter_="1", hit=1)
+                self.assertEqual(w.posts, [])
+                self.assertIn("recorded", w.rec(fid))
+                self.assertEqual(w.rec(fid).get("status"), "open")
 
 
 class Handled(unittest.TestCase):

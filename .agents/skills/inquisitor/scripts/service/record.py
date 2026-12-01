@@ -15,6 +15,7 @@ push passes only arguments.
 Standard library only.
 """
 
+import datetime
 import json
 import secrets
 from typing import Any, Literal, cast
@@ -206,6 +207,29 @@ def _branch_key(repo: str, lore: bool) -> dict[str, str]:
     return {"lore": repo} if lore else {"repository": repo}
 
 
+VETTED_WITHIN = datetime.timedelta(hours=2)
+
+
+def recorded_before_vetting(rec: state.QRec, hit: dict[str, Any] | None) -> bool:
+    """Whether the decision hit names, by its file's newest commit, was
+    committed more than 2 hours before rec's question was asked. The post
+    hook passes no question vetted over 2 hours earlier, so such a decision
+    existed when the agent vetted the question (answer-service spec:
+    *Filter 1's answer by itself to an agent's question logs a miss*).
+    False when either time is unknown, as for an issue, which no commit
+    holds."""
+    committed = hit.get("committed") if hit is not None else None
+    asked = rec.get("asked_at")
+    if not isinstance(committed, str) or not isinstance(asked, str):
+        return False
+    try:
+        then = datetime.datetime.fromisoformat(committed.replace("Z", "+00:00"))
+        now = datetime.datetime.fromisoformat(asked.replace("Z", "+00:00"))
+        return now - then > VETTED_WITHIN
+    except (ValueError, TypeError):
+        return False
+
+
 def miss_plan(rec: state.QRec, login: str | None, filter_: str, said: str, confirmed: bool,
               backs_reply: bool) -> tuple[dict[str, Any], list[str]] | str:
     """The `log` input and flags for a miss, or why none is written
@@ -258,12 +282,32 @@ def miss_plan(rec: state.QRec, login: str | None, filter_: str, said: str, confi
     return payload, flags
 
 
+def file_key(f: state.FileRef) -> str:
+    """A questions-branch file's key: its branch, lore flag and path."""
+    return f"{f['branch']}|{f['lore']}|{f['path']}"
+
+
 def handled_plans(rec: state.QRec) -> list[dict[str, Any]]:
-    """A handled file's `log` input for each of the question's files, which
-    are the unanswered questions-branch files holding it (answer-service
-    spec: *A handled file closes a questions-branch question*)."""
+    """The input for the inquisitor's `log` command that writes a handled
+    file, one for each questions-branch file in rec's files (answer-service
+    spec: *A handled file closes a questions-branch question*). A file in
+    rec's handled_for already has its handled file owed or pushed, and is
+    left out."""
+    done = set(rec.get("handled_for", []))
     return [{"version": 1, "kind": "handled", "branch": _branch_key(f["branch"], f["lore"]),
-             "closes": f["path"].rsplit("/", 1)[-1]} for f in rec.get("files", [])]
+             "closes": f["path"].rsplit("/", 1)[-1]} for f in rec.get("files", []) if file_key(f) not in done]
+
+
+def owe_handled(store: state.Store, rec: state.QRec) -> None:
+    """Owe, at once, a handled file for each file handled_plans lists, and
+    add those files to handled_for, so no later answer or decline owes
+    them again. Only for a push that no post waits for: a push that waits
+    is dropped if its post fails, and marking its file here would leave
+    that file with no handled file for good."""
+    for h in handled_plans(rec):
+        owe(store, "handled", rec["id"], h)
+    rec["handled_for"] = [*rec.get("handled_for", []), *(file_key(f) for f in rec.get("files", [])
+                                                        if file_key(f) not in rec.get("handled_for", []))]
 
 
 def answer_plans(rec: state.QRec, login: str | None, text: str, revision: dict[str, Any] | None,

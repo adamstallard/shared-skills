@@ -77,9 +77,10 @@ A simple command, past any leading assignments and the leading keywords
 the scenario *A command line splits into simple commands* lists, SHALL
 **clearly post** only when it is a command that *A gh pr or gh issue
 command clearly posts when it may send text*, *A gh api call clearly
-posts when it sends text* or *A skill's script clearly posts by its
-subcommand* names, or that *A command run by a variable clearly posts
-as the command would* names.
+posts when it sends text*, *A skill's script clearly posts by its
+subcommand*, *A script run by an unread variable posts as a skill's
+would* or *A command run by a variable clearly posts as the command
+would* names.
 
 #### Scenario: A post after assignments or keywords clearly posts
 
@@ -153,6 +154,23 @@ any `--identity` options, by a `gh` command that posts, alone or after
   in which it finds linear-app's script (*The reader reads linear-app's
   post and edit only from a body file*) put `python3` before it, so the
   post hooks block it
+
+### Requirement: A script run by an unread variable posts as a skill's would
+
+When a line sets a variable to a word that is not literal, such as
+`L=$(…)`, and runs it as a script, by python or as the command, the
+call SHALL clearly post when its subcommand would make either
+discord-bot's or linear-app's script post, since nothing shows which
+script it is. This holds only on a line naming one of those scripts,
+as `L=$(ls /abs/discord_bot.py)` does.
+
+#### Scenario: A script path from a substitution clearly posts as discord-bot's or linear-app's would
+
+- **WHEN** a hook asks about `L=$(ls /abs/discord_bot.py); python3 "$L"
+  post --channel ops --message-file m.md`, and about the same line with
+  `linear_app.py` and `post --issue ENG-5 --body-file c.md`
+- **THEN** the reader reports each as unreadable, since nothing in it
+  shows which script the variable names
 
 ### Requirement: A gh pr or gh issue command clearly posts when it may send text
 
@@ -290,13 +308,12 @@ The reader SHALL count a word as a **literal word** only when it holds no
 ### Requirement: The canonical gh pr and gh issue posts are a closed list
 
 A canonical `gh pr` or `gh issue` post SHALL be `comment <number>`,
-`create`, `edit <number>`, `review <number>` with `--approve`,
-`--request-changes` or `--comment`, or `close <number>` or `reopen
-<number>`; its body given once, by `--body-file <file>` naming a file
-that exists or `--body <word>`, or for `close` and `reopen` by
-`--comment <word>`; and no other option but `--title` and those the
-scenario below lists, each written long, and the value of one that
-takes a value as the next word.
+`create`, `edit <number>`, `review <number>` with one mode
+(`--approve`, `--request-changes` or a valueless `--comment`), `close
+<number>` or `reopen <number>`; its body, if any, given once, by `--body-file <file>` naming a regular file or `--body
+<word>`, or for `close` and `reopen` by `--comment <word>`; and no
+other option but `--title`, the mode and those *A canonical gh post is
+read* lists, each long, never `--opt=value`.
 
 #### Scenario: A canonical gh post is read
 
@@ -621,10 +638,11 @@ about which script runs, since any file named `github_app.py` passes.
 
 The reader SHALL find a call of discord-bot's script, `discord_bot.py`,
 in the forms *The reader reads posts sent through the github-app skill*
-finds for github-app's. Its canonical form SHALL be `post` or `edit` with
+finds github-app's script. Its canonical form SHALL be `post` or `edit` with
 `--message-file <file>` given once, its value the next word, naming a
-file that exists, whose text is the body; it may hold other options,
-but no `--message`. It SHALL report the post as a Discord
+regular file, whose text is the body; no other option may start
+`--message`, which the script could take for `--message-file`, except
+`--message-id`. It SHALL report the post as a Discord
 message.
 
 #### Scenario: A Discord post or edit is read from its file
@@ -660,11 +678,12 @@ message.
 ### Requirement: The reader reads linear-app's post and edit only from a body file
 
 The reader SHALL find a call of linear-app's script, `linear_app.py`, in
-the forms in which *The reader reads posts sent through the github-app
-skill* finds github-app's script. Its canonical form SHALL be `post` or
-`edit` with `--body-file <file>` given once, its value the next word,
-naming an existing regular file, whose text is the body; other options
-may come before or after the subcommand. It SHALL report the post as a Linear message.
+the forms *The reader reads posts sent through the github-app skill*
+finds github-app's script. Its canonical form SHALL be `post` or `edit`
+with `--body-file <file>` given once, its value the next word, naming a
+regular file, whose text is the body; options may come either side of
+the subcommand, but no other prefix of `--body-file`, such as `--body`,
+which argparse expands. It SHALL report the post as a Linear message.
 
 #### Scenario: A Linear post or edit is read from its file
 
@@ -748,9 +767,10 @@ are `-f`, one of them `query`, whose value holds no word `mutation`.
 
 ### Requirement: The canonical gh api posts are a closed list
 
-A canonical `gh api` post SHALL be the words `gh api`, an endpoint and
-method its scenario lists, `-X` and that method, and `--input` naming a
-file that exists and holds a JSON object, in any order and nothing else.
+A canonical `gh api` post SHALL be `gh api`, then, in any order and
+nothing else, an endpoint and method *A canonical gh api post
+is read* lists, `-X` and that method, and `--input` naming a regular
+file holding a JSON object.
 The reader SHALL return the object's `body` as the body and, for a
 review, each `body` in its `comments`, and its `title` as a title. A
 `body` or `title` that is not a string, or an object with no `body`,

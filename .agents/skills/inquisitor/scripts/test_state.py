@@ -394,6 +394,269 @@ class Queue(unittest.TestCase):
         self.assertNotIn("set_aside", state.questions(store)["old"])
 
 
+class SlowRequests(unittest.TestCase):
+    """A poll holds its copy of state.json while it reads the network; what
+    the person does through other requests meanwhile must survive the
+    poll's save."""
+
+    def test_a_set_aside_during_a_poll_survives_it(self) -> None:
+        # @scenario answer-service: A question set aside stays at the queue's end
+        w = World(self)
+        w.lock()
+        w.question("github:o/api#7:11")
+        w.question("github:o/api#7:12", asked_at="2026-10-20T09:30:00Z")
+        from service import sources
+        real = sources.poll_github
+
+        def slow(*args: Any, **kwargs: Any) -> None:
+            state.set_aside({"command": "set-aside", "session_id": "s1", "question": "github:o/api#7:11"})
+            real(*args, **kwargs)
+
+        with mock.patch.object(sources, "poll_github", slow):
+            self.assertTrue(sources.poll({"command": "poll", "session_id": "s1"})["ok"])
+        self.assertTrue(state.questions(state.load())["github:o/api#7:11"].get("set_aside"))
+        self.assertEqual([q["id"] for q in state.queue(state.load())],
+                         ["github:o/api#7:12", "github:o/api#7:11"])
+
+    def test_a_notice_added_while_another_request_empties_the_queue_survives(self) -> None:
+        # @scenario answer-service: A deleted thread's question leaves with a notice
+        # That notice must reach the person even when another request
+        # empties the notices meanwhile. A request that empties them by
+        # deleting the key removes only the notices in the copy it loaded,
+        # whichever request saves first.
+        World(self)
+        store = state.load()
+        cast(dict[str, Any], store)["notices"] = [{"text": "n1"}]
+        state.save(store)
+        # A new notice equal to one the emptier loaded, as when two log file
+        # pushes fail for the same reason, is a new notice and survives too.
+        for emptier_first, added in ((False, "n2"), (True, "n2"), (False, "n1"), (True, "n1")):
+            emptier, adder = state.load(), state.load()
+            if emptier_first:
+                emptier.pop("notices", None)
+                state.save(emptier)
+                adder.setdefault("notices", []).append(cast(Any, {"text": added}))
+                state.save(adder)
+            else:
+                adder.setdefault("notices", []).append(cast(Any, {"text": added}))
+                state.save(adder)
+                emptier.pop("notices", None)
+                state.save(emptier)
+            self.assertEqual(cast(dict[str, Any], state.load()).get("notices"), [{"text": added}])
+            reset = state.load()
+            cast(dict[str, Any], reset)["notices"] = [{"text": "n1"}]
+            state.save(reset)
+        # Two requests that each add a notice keep both, in the order saved.
+        emptier = state.load()
+        emptier.pop("notices", None)
+        state.save(emptier)
+        first, second = state.load(), state.load()
+        first.setdefault("notices", []).append(cast(Any, {"text": "first"}))
+        second.setdefault("notices", []).append(cast(Any, {"text": "second"}))
+        state.save(first)
+        state.save(second)
+        self.assertEqual(cast(dict[str, Any], state.load()).get("notices"), [{"text": "first"}, {"text": "second"}])
+        # A request that never touched the notices restores none of those
+        # another request emptied while it ran.
+        emptier, other = state.load(), state.load()
+        emptier.pop("notices", None)
+        state.save(emptier)
+        cast(dict[str, Any], other)["screen"] = "elsewhere"
+        state.save(other)
+        self.assertFalse(cast(dict[str, Any], state.load()).get("notices"))
+
+    def test_a_thread_reply_recorded_while_another_request_empties_them_survives(self) -> None:
+        # @scenario answer-service: A new reply stops the post
+        # Before posting, the service reads the question's thread and empties
+        # its thread_replies. A reply that a poll records meanwhile stays on
+        # disk, so it stops the next post.
+        w = World(self)
+        w.question("a")
+        old = {"url": "https://x/1", "text": "old", "at": "2026-10-20T09:00:00Z"}
+        new = {"url": "https://x/2", "text": "new", "at": "2026-10-20T09:05:00Z"}
+        store = state.load()
+        state.questions(store)["a"]["thread_replies"] = [cast(Any, old)]
+        state.save(store)
+        check, poll = state.load(), state.load()
+        state.questions(poll)["a"].setdefault("thread_replies", []).append(cast(Any, new))
+        state.save(poll)
+        state.questions(check)["a"].pop("thread_replies", None)
+        state.save(check)
+        self.assertEqual(state.questions(state.load())["a"].get("thread_replies"), [new])
+
+    def test_both_sides_changes_survive_a_clash(self) -> None:
+        # @scenario answer-service: A question set aside stays at the queue's end
+        # The set-aside saved first survives the slower save, beside the
+        # merge's other rules: a delete wins, a clash of settled statuses
+        # keeps the one saved first, and lists keep both sides' additions.
+        w = World(self)
+        w.question("a")
+        w.question("b")
+        store = state.load()
+        cast(dict[str, Any], store)["judge"] = ["n1", "n2", "both"]
+        state.save(store)
+        slow, quick = state.load(), state.load()
+
+        def raw(store: state.Store) -> dict[str, Any]:
+            return cast(dict[str, Any], store)
+
+        def disk() -> dict[str, Any]:
+            return raw(state.load())
+
+        raw(quick)["questions"]["a"]["set_aside"] = True
+        raw(quick)["questions"]["b"]["status"] = "closed"
+        raw(quick)["questions"]["b"].pop("replies")
+        raw(quick)["questions"]["a"].pop("hashes")
+        raw(quick)["judge"] = ["n1", "n4", "x"]
+        state.save(quick)
+        raw(slow)["questions"]["a"].pop("new")
+        raw(slow)["questions"]["b"]["status"] = "answered"
+        raw(slow)["questions"]["b"]["replies"] = ["r"]
+        raw(slow)["judge"] = ["n2", "both", "n3", "x"]
+        state.save(slow)
+        a, b = disk()["questions"]["a"], disk()["questions"]["b"]
+        self.assertTrue(a.get("set_aside"))
+        self.assertNotIn("new", a)
+        self.assertNotIn("hashes", a)
+        self.assertEqual(b["status"], "closed")
+        self.assertNotIn("replies", b)
+        self.assertEqual(disk()["judge"], ["n4", "x", "n3"])
+
+    def test_a_post_during_a_poll_is_not_undone_by_it(self) -> None:
+        # @scenario answer-service: An answer held back by a failed fetch returns after a good poll
+        # Its other side: once the person posted the held answer, the poll
+        # that would return it to the queue must not.
+        w = World(self)
+        w.question(status="pending")
+        store = state.load()
+        store["pending"] = {"github:o/api#7:11": {"question": "github:o/api#7:11", "text": "Yes",
+                                                  "why": "unread", "returns": "poll"}}
+        state.save(store)
+        poll, post = state.load(), state.load()
+        cast(dict[str, Any], post)["pending"].pop("github:o/api#7:11")
+        state.questions(post)["github:o/api#7:11"]["status"] = "answered"
+        state.save(post)
+        cast(dict[str, Any], poll)["pending"]["github:o/api#7:11"]["returns"] = "never"
+        state.questions(poll)["github:o/api#7:11"]["status"] = "open"
+        state.save(poll)
+        self.assertEqual(state.questions(state.load())["github:o/api#7:11"].get("status"), "answered")
+        self.assertEqual(state.load().get("pending", {}), {})
+
+    def test_a_category_found_during_a_poll_keeps_no_reply_text(self) -> None:
+        # @scenario answer-service: A discussed question holding a secret leaves nothing readable
+        w = World(self)
+        first: dict[str, Any] = {"who": "a", "text": "first", "at": "2026-10-20T09:01:00Z", "url": "u1"}
+        later: dict[str, Any] = {"who": "a", "text": "the password is hunter2", "at": "2026-10-20T09:05:00Z",
+                                 "url": "u2"}
+        w.question(status="judging", replies=[first])
+        poll, turn = state.load(), state.load()
+        t = cast(dict[str, Any], state.questions(turn)["github:o/api#7:11"])
+        t["has_category"] = True
+        t.pop("text")
+        t["replies"] = [{**r, "text": ""} for r in t["replies"]]
+        state.save(turn)
+        cast(dict[str, Any], state.questions(poll)["github:o/api#7:11"])["replies"] = [first, later]
+        state.save(poll)
+        self.assertNotIn("hunter2", (state.folder() / "state.json").read_text())
+        self.assertNotIn("first", (state.folder() / "state.json").read_text())
+
+
+    def test_a_poll_saved_while_a_post_goes_out_does_not_undo_the_post(self) -> None:
+        # @scenario answer-service: An answer held back by a failed fetch returns after a good poll
+        # As above, with the poll's save landing while the post goes out.
+        qid = "github:o/api#7:11"
+        w = World(self)
+        w.question(status="pending")
+        store = state.load()
+        store["pending"] = {qid: {"question": qid, "text": "Yes", "why": "unread", "returns": "poll"}}
+        state.save(store)
+        poll, post = state.load(), state.load()
+        state.save(post)
+        cast(dict[str, Any], poll)["pending"][qid]["returns"] = "never"
+        state.questions(poll)[qid]["status"] = "open"
+        state.save(poll)
+        cast(dict[str, Any], post)["pending"].pop(qid)
+        state.settle(post, qid, "answered")
+        state.save(post)
+        self.assertEqual(state.questions(state.load())[qid].get("status"), "answered")
+        self.assertEqual(state.load().get("pending", {}), {})
+
+    def test_a_turn_end_keeps_its_turn_two_first_in_the_judge_queue(self) -> None:
+        # @scenario answer-service: A message awaits judgement until its turn ends
+        World(self)
+        store = state.load()
+        raw = cast(dict[str, Any], store)
+        raw["judge"] = [{"message": "A", "turn": 1}, {"message": "B", "turn": 1}]
+        state.save(store)
+        poll, turn = cast(dict[str, Any], state.load()), cast(dict[str, Any], state.load())
+        turn["judge"] = [{"message": "A", "turn": 2}, {"message": "B", "turn": 1}]
+        poll["judge"].append({"message": "C", "turn": 1})
+        state.save(cast(state.Store, poll))
+        state.save(cast(state.Store, turn))
+        self.assertEqual(cast(dict[str, Any], state.load())["judge"],
+                         [{"message": "A", "turn": 2}, {"message": "B", "turn": 1}, {"message": "C", "turn": 1}])
+
+    def test_a_reply_edited_on_both_sides_is_kept_once(self) -> None:
+        # @scenario answer-service: A discussed question holding a secret leaves nothing readable
+        first: dict[str, Any] = {"who": "a", "text": "first", "at": "2026-10-20T09:01:00Z", "url": "u1"}
+        w = World(self)
+        w.question(replies=[first])
+        poll, turn = state.load(), state.load()
+        t = cast(dict[str, Any], state.questions(turn)["github:o/api#7:11"])
+        t["has_category"] = True
+        t.pop("text")
+        t["replies"] = [{**first, "text": ""}]
+        state.save(turn)
+        cast(dict[str, Any], state.questions(poll)["github:o/api#7:11"])["replies"] = [{**first, "text": "edited"}]
+        state.save(poll)
+        self.assertEqual(state.questions(state.load())["github:o/api#7:11"].get("replies"), [{**first, "text": ""}])
+
+    def test_a_question_settled_by_a_poll_is_no_longer_set_aside(self) -> None:
+        # @scenario answer-service: A question set aside stays at the queue's end
+        # The scenario's "until answered": a set-aside saved during the poll
+        # that answers the question does not outlive the answer.
+        w = World(self)
+        w.question()
+        poll, aside = state.load(), state.load()
+        state.questions(aside)["github:o/api#7:11"]["set_aside"] = True
+        state.save(aside)
+        state.settle(poll, "github:o/api#7:11", "answered")
+        state.save(poll)
+        self.assertNotIn("set_aside", state.questions(state.load())["github:o/api#7:11"])
+
+    def test_a_store_saved_twice_keeps_its_second_change(self) -> None:
+        # @scenario answer-service: A failed handled-file push is retried
+        # "owed" lists the pushes still to retry. A post saves it before
+        # posting and again after the push: the second save must not bring
+        # back the push it removed, or it would be pushed twice.
+        World(self)
+        store = state.load()
+        raw = cast(dict[str, Any], store)
+        raw["owed"] = [{"id": "o1"}]
+        state.save(store)
+        raw["owed"] = []
+        state.save(store)
+        self.assertEqual(cast(dict[str, Any], state.load()).get("owed"), [])
+
+    def test_a_question_two_polls_create_keeps_no_text_once_it_has_a_category(self) -> None:
+        # @scenario answer-service: A discussed question holding a secret leaves nothing readable
+        qid = "github:o/api#7:11"
+        World(self)
+        older = state.load()
+        newer = state.load()
+        cast(dict[str, Any], state.questions(newer))[qid] = {
+            "id": qid, "surface": "github", "status": "judging", "has_category": True,
+            "replies": [{"who": "a", "text": "", "at": "t", "url": "u1"}]}
+        state.save(newer)
+        cast(dict[str, Any], state.questions(older))[qid] = {
+            "id": qid, "surface": "github", "status": "judging", "text": "secret q",
+            "replies": [{"who": "a", "text": "hunter2", "at": "t", "url": "u1"}]}
+        state.save(older)
+        on_disk = (state.folder() / "state.json").read_text()
+        self.assertNotIn("secret q", on_disk)
+        self.assertNotIn("hunter2", on_disk)
+
+
 class Discussion(unittest.TestCase):
     def test_a_discussion_record_goes_once_settled(self) -> None:
         # @scenario answer-service: A discussion record goes once its question is settled
@@ -419,6 +682,16 @@ class Discussion(unittest.TestCase):
                                  "role": "person", "text": "the password is hunter2"})
         self.assertFalse((state.folder() / "discussions").exists())
         self.assertNotIn("hunter2", (state.folder() / "state.json").read_text())
+
+    def test_the_model_asks_back_through_its_own_filters(self) -> None:
+        # @scenario answer-service: The model may ask back in its reply
+        w = World(self)
+        w.lock()
+        w.question()
+        ctx = cast(dict[str, Any], state.context({"command": "context", "session_id": "s1",
+                                                  "question": "github:o/api#7:11"}))["context"]
+        self.assertIn("A question you ask back goes through the four filters in your own judgement.", ctx)
+        self.assertNotIn("vet", ctx)
 
     def test_context_quotes_the_thread_and_gives_the_instructions(self) -> None:
         # @scenario answer-service: A discussion message carries its question

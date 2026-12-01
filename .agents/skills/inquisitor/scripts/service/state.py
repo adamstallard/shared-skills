@@ -14,6 +14,7 @@ Standard library only.
 """
 
 import contextlib
+import copy
 import datetime
 import fcntl
 import hashlib
@@ -21,6 +22,7 @@ import json
 import os
 import re
 import secrets
+from collections import Counter
 from collections.abc import Generator
 from pathlib import Path
 from typing import Any, Literal, NotRequired, TypedDict, cast
@@ -118,14 +120,19 @@ class QRec(_QKey, total=False):
     handled file, or asked in a Discord thread since deleted), "pending"
     (answered, not relayed). kind: "message", "item" (an item question),
     "file" (a questions-branch log file). agent: an agent's question.
-    relayed: a relayed question. concerns: the place a concerns line or a
-    holding file settles; place: the place judged or picked;
+    relayed: a relayed question. concerns: the place named by the
+    question's Concerns line or by a questions-branch file holding it;
+    place: the place judged or picked;
     concerns_lore and place_lore: that place is a lore repository. files:
-    questions-branch log files holding it. judged: turn 2 has ended.
+    questions-branch log files holding it. judged: the judge's second turn
+    on the message has ended.
     replies: the replies the person has been shown. On Discord: also_read,
     the other places its message is read in; thread_replies, later messages in
-    its place not yet shown, which hold a post; asker_id, the asker's user
-    id; answered_at, when the asker last answered a `User asks: ` post."""
+    its place not yet shown, each of which holds back a post until the
+    person has seen it; asker_id, the asker's user
+    id; answered_at, when the asker last answered a `User asks: ` post.
+    handled_for: the keys (record.file_key) of the files whose handled
+    file is owed or pushed, so no later answer or decline owes it again."""
 
     kind: Literal["message", "item", "file"]
     asker: Literal["person", "agent", "item", "questions-branch"]
@@ -145,6 +152,7 @@ class QRec(_QKey, total=False):
     status: Status
     set_aside: bool
     declined_nothing: bool
+    handled_for: list[str]
     thread: Thread
     no_thread: bool
     channel_key: str
@@ -203,18 +211,23 @@ class DiscordPost(TypedDict):
 
 
 class Pending(TypedDict):
-    """An answer kept as answered, not relayed. why: what to tell the
+    """An answer the person gave that was not relayed. why: what to tell the
     person. returns: what returns it to the queue: "check" (its channel's
     posting check passing), "poll" (a good poll of its channel), or
-    "never" (refused for its text, or held for an unseen reply). pushed:
-    its answer file was pushed at once (answer-service spec: *An answer
-    logged at once gets a new file only when posted edited*)."""
+    "never" (refused for its text, or held for an unseen reply: no event
+    returns it, and it stays pending until the person edits or drops it).
+    pushed: an answer file holding this text was pushed while the answer
+    was kept, before any relay post (answer-service spec: *An answer
+    logged at once gets a new file only when posted edited*). named: the
+    keys (branch, lore and path) of the question's files named by the
+    answer files pushed so far, for this text or an earlier one."""
 
     question: str
     text: str
     why: str
     returns: Literal["check", "poll", "never"]
     pushed: NotRequired[bool]
+    named: NotRequired[list[str]]
     revision: NotRequired[Revision]
 
 
@@ -316,13 +329,165 @@ def read_json(path: Path) -> Any:
         return None
 
 
-def load() -> Store:
+# A copy of each store as it was when loaded or last saved, keyed by the
+# store object's id(), so save can tell this request's changes from those
+# another request saved meanwhile: a poll holds its store while it reads
+# the network, and a set-aside or post the person makes in another request
+# lands on disk during that time. Each entry also holds the store itself,
+# since Python reuses an id once its object is freed.
+_bases: dict[int, tuple[Store, Any]] = {}
+_MISSING = object()
+
+
+@contextlib.contextmanager
+def _state_turn() -> Generator[None, None, None]:
+    """Hold an exclusive flock on `state.mutex` while the block runs.
+    Callers hold it for one read or one read-merge-write of state.json, and
+    never while waiting on the network."""
+    os.makedirs(folder(), mode=0o700, exist_ok=True)
+    fd = os.open(folder() / "state.mutex", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _read_store() -> Store:
     value = read_json(folder() / "state.json")
     return cast(Store, value) if isinstance(value, dict) else Store()
 
 
+def load() -> Store:
+    with _state_turn():
+        store = _read_store()
+    _bases[id(store)] = (store, copy.deepcopy(store))
+    return store
+
+
+def _merge_list(base: list[Any], mine: list[Any], theirs: list[Any]) -> list[Any]:
+    """Theirs, less what mine removed from base, with mine's additions.
+    Additions placed before the first item mine kept from base go first,
+    as judge.turn_end puts a message's turn-2 request at the front of the
+    judge queue; the rest go last."""
+    gone = [x for x in base if x not in mine]
+    lead: list[Any] = []
+    for x in mine:
+        if x in base:
+            break
+        lead.append(x)
+    out = lead + [x for x in theirs if x not in gone and x not in lead]
+    return out + [x for x in mine if x not in base and x not in out]
+
+
+# Statuses that take a question out of the queue for good. On a status
+# both sides changed, one of these on mine's side beats any other on
+# theirs. SETTLED differs: it holds "pending", whose answer may return.
+_FINAL = ("answered", "handled", "closed", "waiting", "ignored", "passed")
+
+
+def _merge_queue(base: list[Any], mine: list[Any], theirs: list[Any]) -> list[Any]:
+    """Theirs, less each entry mine removed from base, then mine's
+    additions. Equal entries are counted as separate copies, so an entry
+    added on one side that equals one the other side removed stays."""
+    def key(x: Any) -> str:
+        return json.dumps(x, sort_keys=True)
+    removed = Counter(map(key, base)) - Counter(map(key, mine))
+    added = Counter(map(key, mine)) - Counter(map(key, base))
+    out: list[Any] = []
+    for x in theirs:
+        if removed[key(x)] > 0:
+            removed[key(x)] -= 1
+        else:
+            out.append(x)
+    for x in mine:
+        if added[key(x)] > 0:
+            added[key(x)] -= 1
+            out.append(x)
+    return out
+
+
+# The store's notices and a question's thread_replies are queues. Each
+# answer-service command is a request that loads state.json, works, and
+# saves; requests can overlap. A request adds entries to a queue, or
+# handles every entry and deletes the key. _merge_queue merges them, with
+# a missing key read as empty, so a request that deletes the key removes
+# only the entries in the copy it loaded.
+_QUEUES = ("notices", "thread_replies")
+
+
+def _merge(base: Any, mine: dict[str, Any], theirs: Any) -> None:
+    """Bring into mine, in place, each change theirs made to base. mine is
+    the store this request is saving; base, the copy it loaded; theirs,
+    what is on disk now, saved by other requests since. Where both changed
+    one value, in a queue of _QUEUES the entries merge by _merge_queue.
+    Elsewhere a delete on either side wins, since records such as a
+    pending answer are deleted once used; a status in _FINAL on mine's
+    side beats one outside _FINAL on theirs; otherwise theirs wins, since
+    mine computed its value from a copy theirs had already moved past. Two
+    dicts merge key by key, and two lists by _merge_list."""
+    b = cast(dict[str, Any], base) if isinstance(base, dict) else {}
+    t = cast(dict[str, Any], theirs) if isinstance(theirs, dict) else {}
+    for key in set(b) | set(mine) | set(t):
+        bv, mv, tv = b.get(key, _MISSING), mine.get(key, _MISSING), t.get(key, _MISSING)
+        if tv == bv or mv == tv:
+            continue
+        if key in _QUEUES:
+            merged = _merge_queue(*(cast(list[Any], v) if isinstance(v, list) else [] for v in (bv, mv, tv)))
+            if merged or mv is not _MISSING:
+                mine[key] = merged
+            continue
+        if mv == bv:
+            if tv is _MISSING:
+                del mine[key]
+            else:
+                mine[key] = copy.deepcopy(cast(object, tv))
+        elif mv is _MISSING:
+            continue
+        elif tv is _MISSING:
+            del mine[key]
+        elif isinstance(mv, dict) and isinstance(tv, dict):
+            _merge(bv, cast(dict[str, Any], mv), tv)
+        elif isinstance(mv, list) and isinstance(tv, list):
+            mine[key] = _merge_list(cast(list[Any], bv) if isinstance(bv, list) else [],
+                                    cast(list[Any], mv), cast(list[Any], tv))
+        elif not (key == "status" and mv in _FINAL and tv not in _FINAL):
+            mine[key] = copy.deepcopy(cast(object, tv))
+
+
+def _tidy(store: Store) -> None:
+    """Restore three rules a merge can break. A question with a category
+    keeps neither its text nor its replies' text on disk (answer-service
+    spec: *A question with a category keeps no file of its own*). A settled
+    question is not set aside. A reply both sides changed, which the list
+    merge keeps twice, is kept once: the first copy, which is theirs."""
+    for rec in store.get("questions", {}).values():
+        if rec.get("has_category"):
+            rec.pop("text", None)
+            rec["replies"] = [{**r, "text": ""} for r in rec.get("replies", [])]
+        if rec.get("status") in SETTLED:
+            rec.pop("set_aside", None)
+        if "replies" in rec:
+            seen: set[str] = set()
+            kept: list[Reply] = []
+            for r in rec["replies"]:
+                if r["url"] not in seen:
+                    seen.add(r["url"])
+                    kept.append(r)
+            rec["replies"] = kept
+
+
 def save(store: Store) -> None:
-    write_json(folder() / "state.json", store)
+    """Write store, keeping what other requests saved since it was loaded
+    or last saved: those changes are merged into store first, under a short
+    lock. A store that load() did not return is written as it is."""
+    with _state_turn():
+        entry = _bases.get(id(store))
+        if entry is not None:
+            _merge(entry[1], cast(dict[str, Any], store), _read_store())
+            _tidy(store)
+        write_json(folder() / "state.json", store)
+    _bases[id(store)] = (store, copy.deepcopy(store))
 
 
 def questions(store: Store) -> dict[str, QRec]:

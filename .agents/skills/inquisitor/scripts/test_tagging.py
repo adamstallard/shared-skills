@@ -116,6 +116,32 @@ class Tag(unittest.TestCase):
         self.access[("o/api", "frank")] = True
         self.assertEqual(self.tag()["line"], "@frank")
 
+    def test_last_commit_with_no_account_skipped(self) -> None:
+        # @scenario inquisitor: A last commit linked to no GitHub account is skipped
+        # Candidates run approver, reviewers, then the last commit's author. With that
+        # author skipped, the configured login is tried next.
+        self.record(files=["src/retry.py"])
+        self.authors["src/retry.py"] = None
+        self.access[("o/api", "alice")] = True
+        self.assertEqual(self.tag(identity="bot")["line"], "@alice")
+        self.assertEqual(self.called, ["alice"])
+
+    def test_session_attended_only_when_the_variable_is_1(self) -> None:
+        # @scenario inquisitor: The script tells a person's session by CLAUDE_CODE_SESSION_ATTENDED
+        for value, attended in (("1", True), ("0", False), (None, False), ("true", False)):
+            with self.subTest(value=value):
+                env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ATTENDED"}
+                if value is not None:
+                    env["CLAUDE_CODE_SESSION_ATTENDED"] = value
+                with mock.patch.dict(os.environ, env, clear=True):
+                    self.assertEqual(tagging.person_in_session(), attended)
+                    # With no candidate and no configured login, a person's
+                    # session asks through the picker, and a session with no person
+                    # in it posts untagged.
+                    self.record()
+                    self.configured = None
+                    self.assertEqual(self.tag()["action"], "picker" if attended else "untagged")
+
     def test_malformed_login_skipped(self) -> None:
         # @scenario inquisitor: A malformed login is skipped
         self.record()

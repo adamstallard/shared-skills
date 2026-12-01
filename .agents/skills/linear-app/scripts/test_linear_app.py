@@ -945,6 +945,16 @@ class RelayIdentities(RelayEnv):
                 for part in ("'a/b'", "letters, digits, '_', '.' and '-'", "store-credentials"):
                     self.assertIn(part, text)
         self.assertEqual(self.linear.mints, 0)
+        # As for any relay identity, the environment's credentials are
+        # ignored, and the state folder's token is deleted.
+        os.environ["LINEAR_CLIENT_ID"], os.environ["LINEAR_CLIENT_SECRET"] = "env-id", "env-secret"
+        la.write_cache(la.cache_path("worker"), {"token": "old"})
+        code, out, _ = self.run_main(["--identity", "worker", "post", "--issue", "ENG-5",
+                                      "--body-file", self.body])
+        self.assertEqual(code, 1)
+        self.assertIn("never from LINEAR_CLIENT_ID", json.loads(out)["error"])
+        self.assertFalse(os.path.exists(la.cache_path("worker")))
+        self.assertEqual(self.linear.mints, 0)
 
     def test_an_identity_holding_the_relays_client_id_is_a_relay_identity(self):
         # @scenario linear-app: Another identity with the relay's client ID is a relay identity
@@ -1013,6 +1023,17 @@ class RelayIdentities(RelayEnv):
         self.assertIn("no client credentials", json.loads(out)["error"])
         # A relay identity is never told to use the environment it ignores.
         self.assertNotIn("set LINEAR_CLIENT_ID", json.loads(out)["error"])
+        self.assertEqual(self.linear.mints, 0)
+
+    def test_the_named_relay_is_one_whatever_client_id_the_environment_holds(self):
+        # @scenario linear-app: A relay identity ignores credentials in the environment
+        # Another client ID in the environment does not make the named relay
+        # an ordinary identity, which would mint from those credentials.
+        os.environ.update(LINEAR_APP_IDENTITY="answers-bot", LINEAR_CLIENT_ID="env-id",
+                          LINEAR_CLIENT_SECRET="env-secret")
+        self.assertIn("is the Linear relay that", self.relay("answers-bot").why)
+        code, out, _ = self.run_main(["--identity", "answers-bot", "token"])
+        self.assertEqual((code, out), (1, ""))
         self.assertEqual(self.linear.mints, 0)
 
     def test_a_host_with_no_keychain_tool_refuses_a_relay_identity(self):
@@ -1250,11 +1271,15 @@ class MutationSurvivors(RelayEnv):
         code, out, _ = self.run_main(["post", "--issue", "-", "--body-file", self.body])
         self.assertEqual((code, self.linear.comments["c1"]["issueId"]), (0, "-"), out)
 
-    def test_a_relay_name_that_is_no_identity_name_makes_no_identity_a_relay(self):
-        self.write_inquisitor({"answer_service": {"linear": {"relay": "a/b"}}})
-        relay = self.relay("default")
-        self.assertFalse(relay.relay)
-        self.assertIn("no identity name", relay.warning)
+    def test_a_relay_name_that_is_no_identity_name_makes_every_identity_a_relay(self):
+        # @scenario linear-app: A relay named a/b makes every identity a relay identity
+        for name in ("a/b", ""):
+            with self.subTest(name=name):
+                self.write_inquisitor({"answer_service": {"linear": {"relay": name}}})
+                relay = self.relay("default")
+                self.assertTrue(relay.relay)
+                self.assertIn("no identity name", relay.why)
+                self.assertEqual(relay.warning, relay.why)
 
     def test_a_malformed_value_is_named_by_its_json_type(self):
         for config, named in (({"answer_service": {"linear": {"relay": True}}}, "not a boolean"),
@@ -1283,9 +1308,10 @@ class MutationSurvivors(RelayEnv):
 
     def test_a_relay_name_ending_in_a_newline_is_no_identity_name(self):
         self.write_inquisitor({"answer_service": {"linear": {"relay": "worker\n"}}})
+        # The name is invalid, not a match for worker: the reason says so.
         relay = self.relay("worker")
-        self.assertFalse(relay.relay, relay.why)
-        self.assertIn("no identity name", relay.warning)
+        self.assertTrue(relay.relay)
+        self.assertIn("no identity name", relay.why)
 
 
 if __name__ == "__main__":

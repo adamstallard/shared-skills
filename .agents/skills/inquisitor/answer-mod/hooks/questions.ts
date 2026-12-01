@@ -17,6 +17,8 @@ export type Record_ = {
   title: string
   /** What it says, as filter 1's hit quotes it. */
   excerpt: string
+  /** Set when the core did not post this answer by itself for one reason: it could not read this repository's visibility, so it treated the repository as private. */
+  unreadable?: string
 }
 
 export type Question = {
@@ -229,7 +231,7 @@ export function questionOf(v: QuestionView, now: number): Question {
     ...(options ? { options } : {}),
     ...(v.related ? { related: v.related } : {}),
     ...(v.recorded
-      ? { record: { why: branch ? ('branch' as const) : ('private' as const), url: v.recorded.recorded_in, title: titleOf(v.recorded.recorded_in), excerpt: v.recorded.quote } }
+      ? { record: { why: branch ? ('branch' as const) : ('private' as const), url: v.recorded.recorded_in, title: titleOf(v.recorded.recorded_in), excerpt: v.recorded.quote, ...(v.recorded.unreadable ? { unreadable: v.recorded.unreadable } : {}) } }
       : {}),
     ...(branch ? { branch } : {}),
     ...(v.concerns ? { concerns: v.concerns } : {}),

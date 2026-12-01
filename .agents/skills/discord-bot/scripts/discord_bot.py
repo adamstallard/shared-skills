@@ -843,7 +843,7 @@ def cmd_invite_url(api, config, args):
 def cmd_check(api, config, args):
     """Report who the bot is, where it can post, and what it may do there."""
     me = api.request("GET", "/users/@me")
-    result = {"identity": args.identity, "bot": me.get("username")}
+    result = {"identity": args.identity, "bot": me.get("username"), "userId": me.get("id")}
     # A failed server lookup, whether the bot is in no server or not in the
     # configured one, goes under "servers", and check goes on with the rest of
     # the report.

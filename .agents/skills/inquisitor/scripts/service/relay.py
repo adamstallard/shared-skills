@@ -16,8 +16,8 @@ import github
 from common import VERSION
 from credentials import matches_credentials
 from service import record, setup, state, surfaces, threads
-from service.protocol import (ErrorResponse, Reply, PostedItem, PostRequest, PostResponse, PreviewRecord,
-                              PreviewRequest, PreviewResponse)
+from service.protocol import (DoneResponse, ErrorResponse, PendingDropRequest, Reply, PostedItem, PostRequest,
+                              PostResponse, PreviewRecord, PreviewRequest, PreviewResponse)
 
 RESERVED_PREFIXES = ("User says: ", "User asks: ", "Recorded answer: ", "Inquisitor: ")
 
@@ -29,6 +29,10 @@ FILTER_TEXT = {
 }
 RECORDED_TEXT = "see the record below."
 DEFAULT_SAID = "the inquisitor should have handled it"
+# The warning when no miss is logged: the record's commit time is unknown,
+# or the agent may have vetted the question before the record existed.
+NEWER_RECORD = ("the record's newest commit is not known to be more than 2 hours older than the question, "
+                "so no miss is logged")
 
 
 # -- the posts' text ------------------------------------------------------------------------------
@@ -89,17 +93,39 @@ def blob_url(repository: str, branch: str, path: str) -> str:
 
 # -- pending answers ------------------------------------------------------------------------------
 
+def _owe_kept(store: state.Store, rec: state.QRec,
+              plans: list[tuple[dict[str, Any], list[str]]] | str) -> list[str] | None:
+    """Record as owed (pushed by push_owed) the answer files of an answer
+    kept pending. Return the keys of the question's questions-branch files
+    those answer files name, or None when no answer file is owed."""
+    if not rec.get("files") or not _owe_all(store, rec, plans, "answer", False):
+        return None
+    return [record.file_key(f) for f in rec.get("files", [])]
+
+
+def _joined(a: list[str] | None, b: list[str] | None) -> list[str] | None:
+    """Both lists of file keys, each key once; None when both are None."""
+    return None if a is None and b is None else list(dict.fromkeys([*(a or []), *(b or [])]))
+
+
 def keep_pending(store: state.Store, rec: state.QRec, text: str, why: str,
-                 returns: Literal["check", "poll", "never"], pushed: bool = False,
-                 revision: dict[str, Any] | None = None) -> None:
-    """Hold an answer that was not relayed as a pending answer, and mark the
-    question pending. A question with a category, or with no thread, keeps
-    nothing on disk: this drops the answer and leaves its status as it is."""
+                 returns: Literal["check", "poll", "never"], named: list[str] | None = None,
+                 revision: dict[str, Any] | None = None, pushed: bool = False) -> None:
+    """Keep, as a pending answer, an answer that was not relayed, and mark
+    the question pending. named: the keys of the question's files named by
+    the answer files pushed so far, for this text or an earlier one, or
+    None when no answer file was pushed. pushed: an answer file holding
+    this text was pushed. A question with a category, or with no thread,
+    keeps nothing on disk (answer-service spec: *A question with a
+    category keeps no file of its own*): this function drops the answer
+    and leaves the question's status as it is."""
     if rec.get("has_category") or rec.get("no_thread"):
         return
     p: state.Pending = {"question": rec["id"], "text": text, "why": why, "returns": returns}
     if pushed:
         p["pushed"] = True
+    if named is not None:
+        p["named"] = named
     if revision:
         p["revision"] = cast(Any, revision)
     store.setdefault("pending", {})[rec["id"]] = p
@@ -143,6 +169,33 @@ def return_pending(store: state.Store, why: Literal["check", "poll"], polled: st
             p["returns"] = "never"
             p["why"] = "returned to the queue; confirm it again to post it"
             rec["status"] = "open"
+
+
+def drop_pending(request: PendingDropRequest) -> DoneResponse | ErrorResponse:
+    """Drop a pending answer, which the person may do while it waits
+    (answer-service spec: *A pending answer that no check returns waits
+    for the person*): post nothing, close the question in this answer
+    service for good, and push a handled file for each questions-branch
+    file holding the question that no answer file names."""
+    if not state.check_lock(request["session_id"]):
+        return state.lost()
+    store = state.load()
+    kept = store.get("pending", {}).pop(request["question"], None)
+    if kept is None:
+        return _error("no pending answer for that question")
+    rec = state.questions(store).get(request["question"])
+    if rec is not None:
+        # Answer files pushed while the answer was kept name the question's
+        # files at the time; only a file attached after that push is still
+        # unanswered, and gets a handled file below.
+        named = set(kept.get("named", []))
+        left = cast(state.QRec, {**rec, "files": [f for f in rec.get("files", []) if record.file_key(f) not in named]})
+        for h in record.handled_plans(left):
+            record.owe(store, "handled", rec["id"], h)
+        state.settle(store, rec["id"], "closed")
+    store.setdefault("notices", []).extend(record.push_owed(store))
+    state.save(store)
+    return {"version": VERSION, "ok": True}
 
 
 # -- reading the thread before a post ---------------------------------------------------------------
@@ -654,6 +707,8 @@ def _decline(store: state.Store, cfg: config.Config, rec: state.QRec, request: P
                 warnings.append("posting the reply shows that the record exists")
     elif not quiet:
         post = filter_text(rec, n, True)
+    if action == "agree" and not record.recorded_before_vetting(rec, rec.get("hit")):
+        return post, {"place": None, "visibility": None, "not_recorded": NEWER_RECORD}
     said = request.get("note") or DEFAULT_SAID
     # The plan is built as confirmed: posting a preview that warned of a
     # more visible record is the person's confirmation, so the preview shows
@@ -796,12 +851,20 @@ def post(request: PostRequest) -> PostResponse | ErrorResponse:
     on = not rec.get("no_thread") and setup.posts_to(store, cfg, rec["surface"], channel)
 
     def done(status: Literal["posted", "pending", "held", "failed"], why: str = "", url: str | None = None) -> PostResponse:
+        kept_now = store.get("pending", {}).get(rec["id"]) if status == "pending" else None
+        if status == "pending" and kept_now is None:
+            # keep_pending kept nothing, as for a question with a category:
+            # nothing waits to be relayed, so the post failed.
+            status = "failed"
+            why = f"{why}; nothing was kept to relay later, since a question with a category keeps no pending answer"
         notices = store.pop("notices", [])
         warnings.extend(n["text"] for n in notices)
         state.save(store)
         response: PostResponse = {"version": VERSION, "ok": True, "status": status, "warnings": warnings}
         if why:
             response["why"] = why
+        if kept_now is not None:
+            response["returns"] = kept_now["returns"]
         if url:
             response["url"] = url
         return response
@@ -809,17 +872,26 @@ def post(request: PostRequest) -> PostResponse | ErrorResponse:
     if action in ("decline", "agree") and req.get("reason", 2 if action == "agree" else 1) == 1:
         state.settle(store, rec["id"], "closed")
         rec["declined_nothing"] = True
-        for h in record.handled_plans(rec):
-            record.owe(store, "handled", rec["id"], h)
+        record.owe_handled(store, rec)
         warnings += [n["text"] for n in record.push_owed(store)]
         return done("posted")
 
+    # A kept answer whose answer file was pushed gets no new answer file
+    # for the same text (answer-service spec: *An answer logged at once
+    # gets a new file only when posted edited*). Kept again, edited or not,
+    # it keeps the list of files its answer files named: those files stay
+    # answered, so a drop pushes them no handled file.
+    kept = store.get("pending", {}).get(rec["id"])
+    prior = kept.get("named") if kept else None
+    same = bool(kept and kept.get("pushed") and kept["text"] == text)
     if action == "answer":
         if revision and not rec.get("has_category"):
             rec["revision"] = cast(Any, revision)
         if rec.get("has_category"):
-            for h in record.handled_plans(rec):
-                record.owe(store, "handled", rec["id"], h)
+            # The handled file is owed as soon as the person posts the
+            # answer, even if the post then fails, and pushed with the next
+            # owed pushes; a retry after a failure owes none again.
+            record.owe_handled(store, rec)
         plans = record.answer_plans(picked, login, text, revision, True)
         if rec.get("no_thread"):
             _owe_all(store, rec, plans, "answer", False)
@@ -827,10 +899,9 @@ def post(request: PostRequest) -> PostResponse | ErrorResponse:
             warnings += [n["text"] for n in record.push_owed(store)]
             return done("posted")
         if not on:
-            if rec.get("files") and not isinstance(plans, str):
-                _owe_all(store, rec, plans, "answer", False)
+            new = None if same else _owe_kept(store, rec, plans)
             keep_pending(store, rec, text, "its channel is off or not subscribed here; relay it by hand",
-                         "check", pushed=bool(rec.get("files")), revision=revision)
+                         "check", _joined(prior, new), revision, same or new is not None)
             warnings += [n["text"] for n in record.push_owed(store)]
             return done("pending", "its channel is off here")
     if pv["post"] is None:
@@ -847,11 +918,10 @@ def post(request: PostRequest) -> PostResponse | ErrorResponse:
                 # Settled elsewhere: a pending answer it held is not relayed.
                 store.get("pending", {}).pop(rec["id"], None)
                 return done("held", why)
-            keep_pending(store, rec, text, why, "poll" if status == "failed" else "never", revision=revision)
+            keep_pending(store, rec, text, why, "poll" if status == "failed" else "never", prior, revision, same)
         return done("held" if status == "reply" else "failed", why)
     owed: list[state.Owed] = []
-    kept = store.get("pending", {}).get(rec["id"])
-    if action == "answer" and not (kept and kept.get("pushed") and kept["text"] == text):
+    if action == "answer" and not same:
         owed = _owe_all(store, rec, record.answer_plans(picked, login, pv["post"], revision, True), "answer", True)
         if rec["surface"] == "github":
             for o in owed:
@@ -859,7 +929,8 @@ def post(request: PostRequest) -> PostResponse | ErrorResponse:
     elif action in ("decline", "agree"):
         n = 1 if action == "agree" else int(req.get("filter") or 1)
         plan = record.miss_plan(picked, login, str(n), req.get("note") or DEFAULT_SAID, confirmed, n != 1)
-        if rec.get("agent") and not isinstance(plan, str):
+        if (rec.get("agent") and not isinstance(plan, str)
+                and (action != "agree" or record.recorded_before_vetting(rec, rec.get("hit")))):
             owed.append(record.owe(store, "miss", rec["id"], plan[0], plan[1], True))
         for h in record.handled_plans(rec):
             owed.append(record.owe(store, "handled", rec["id"], h, None, True))
@@ -880,12 +951,12 @@ def post(request: PostRequest) -> PostResponse | ErrorResponse:
         if sent.refusal == "permission":
             setup.turn_off(store, rec["surface"], channel, sent.why)
         if action == "answer":
-            pushed = False
-            if sent.refusal == "permission" and rec.get("files"):
-                _owe_all(store, rec, record.answer_plans(rec, login, text, revision, True), "answer", False)
-                pushed = True
+            new = None
+            if not same and sent.refusal == "permission":
+                new = _owe_kept(store, rec, record.answer_plans(rec, login, text, revision, True))
             keep_pending(store, rec, text, f"the surface refused the post: {sent.why}",
-                         "check" if sent.refusal == "permission" else "never", pushed, revision)
+                         "check" if sent.refusal == "permission" else "never", _joined(prior, new), revision,
+                         same or new is not None)
             warnings += [n["text"] for n in record.push_owed(store)]
             return done("pending", sent.why)
         return done("failed", sent.why)
@@ -926,9 +997,11 @@ def post(request: PostRequest) -> PostResponse | ErrorResponse:
 def _cite(store: state.Store, rec: state.QRec, req: PreviewRequest) -> None:
     """A person's cite of a lore entry pushes a citation file (answer-service
     spec: *A person's cite of an active entry in scope pushes a citation
-    file*): only for the lore entry filter 1 showed beside the question.
-    Filter 1 shows only active entries in scope, so this code checks only
-    that the hit is a lore entry."""
+    file*). A cite is agreeing to a recorded answer, or declining at filter
+    1 for the second reason; a question with a category gets none. Filter 1
+    shows only active entries in scope, so the citation goes only to the
+    lore entry filter 1 showed beside the question, rec["hit"]: another
+    entry the person names may be inactive or out of scope."""
     if rec.get("has_category"):
         return
     if not (req["action"] == "agree" or (req["action"] == "decline" and req.get("reason") == 2
@@ -938,9 +1011,11 @@ def _cite(store: state.Store, rec: state.QRec, req: PreviewRequest) -> None:
     hit = rec.get("hit")
     if url is None or hit is None or hit.get("source") != "lore-entry":
         return
-    m = re.search(r"entries/([^/]+)\.md$", url)
-    if m and hit.get("repository"):
-        record.owe(store, "citation", rec["id"], {"lore": hit["repository"], "entry": m.group(1)})
+    m = re.match(r"https://github\.com/([^/]+/[^/]+)/blob/[^/]+/entries/([^/]+)\.md$", url)
+    shown = str(hit.get("path") or hit.get("where") or "").rsplit("/", 1)[-1].removesuffix(".md")
+    repo = str(hit.get("repository") or "")
+    if m and repo and m.group(1).lower() == repo.lower() and m.group(2) == shown:
+        record.owe(store, "citation", rec["id"], {"lore": repo, "entry": m.group(2)})
 
 
 def _post_nothing(store: state.Store, rec: state.QRec, picked: state.QRec, req: PreviewRequest,
@@ -952,13 +1027,14 @@ def _post_nothing(store: state.Store, rec: state.QRec, picked: state.QRec, req: 
         n = 1 if action == "agree" else int(req.get("filter") or 1)
         plan = record.miss_plan(picked, login, str(n), req.get("note") or DEFAULT_SAID,
                                 bool(pv_record.get("more_visible_than")), False)
-        if isinstance(plan, str):
+        if action == "agree" and not record.recorded_before_vetting(rec, rec.get("hit")):
+            warnings.append(NEWER_RECORD)
+        elif isinstance(plan, str):
             warnings.append(plan)
         else:
             record.owe(store, "miss", rec["id"], plan[0], plan[1])
         _cite(store, rec, req)
-    for h in record.handled_plans(rec):
-        record.owe(store, "handled", rec["id"], h)
+    record.owe_handled(store, rec)
     state.settle(store, rec["id"], "closed")
     if not rec.get("no_thread") and rec.get("kind") == "message":
         rec["declined_nothing"] = True
