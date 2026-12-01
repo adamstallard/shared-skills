@@ -342,10 +342,18 @@ class _Command:
     words: list[Word]
     fed: bool
     app: bool = False
-    # The variable a `python3 "$G" …` call names when the variable holds no
-    # script path at that point, set only when gh, or a post word of the
-    # script the variable once held, follows among the command's words.
+    # A call that runs a script through a variable, as `python3 [options]
+    # "$V" …` or `"$V" …`, where gh, or a post word of a skill script V held
+    # earlier in the line, follows the variable. unassigned is V's name when
+    # V holds none of github-app's, discord-bot's or linear-app's script
+    # paths at that point; held is that script's file name when it does.
+    # Either way _posts reads the call as that script's, and _read_line
+    # reports it unreadable.
     unassigned: str | None = None
+    held: str | None = None
+    # When unassigned or held is set: the index of the variable's word in
+    # the list _command_words returns for words.
+    script_at: int = 0
     # Whether an earlier command in the line set the variable `unassigned`
     # names to the path of discord-bot's script, or to a word the reader
     # cannot read (see _unread_assignments).
@@ -446,6 +454,31 @@ def _skill_call(words: list[Word], scripts: set[str], script: str) -> list[Word]
     return words[i:] if i < len(words) else None
 
 
+def _variable_script(words: list[Word]) -> tuple[str, int] | None:
+    """The variable that names the script a command runs, and its word's
+    index: the first word, or the word after python's options and the
+    values of -X and -W, up to a -m. None when that word is not one
+    variable alone, when python gets -c, or when the variable is the
+    first word and the next word is a skill script's path."""
+    k = 0
+    if words and PYTHON.fullmatch(words[0][0].rsplit("/", 1)[-1]):
+        k = 1
+        while k < len(words) and words[k][0].startswith("-") and not words[k][0].startswith("-m"):
+            if words[k][0].startswith("-c"):
+                return None  # python runs -c's code, no script
+            k += 2 if words[k][0] in ("-X", "-W") else 1
+    if k >= len(words) or words[k][0]:
+        return None
+    # A variable run as the command with a script's path next, as in
+    # `"$PY" <path>/discord_bot.py post …`, is python.
+    if k == 0 and any(_names_script(text, source, script) for text, source in words[1:2]
+           for script in (APP_SCRIPT, DISCORD_SCRIPT, LINEAR_SCRIPT)):
+        return None
+    variable = VARIABLE.fullmatch(words[k][1])
+    name = variable and (variable.group(1) or variable.group(2))
+    return (name, k) if name else None
+
+
 def _resolve(commands: list[tuple[list[Word], bool]]) -> list[_Command]:
     """The simple commands, each call of github-app's script replaced by the
     command it runs, each call of discord-bot's or linear-app's script
@@ -487,14 +520,16 @@ def _resolve(commands: list[tuple[list[Word], bool]]) -> list[_Command]:
         forget_scripts(texts, discord)
         forget_scripts(texts, linear)
         command = _Command(words, fed)
-        rest = words[lead:]
-        if len(rest) >= 3 and rest[0][0].rsplit("/", 1)[-1] in PYTHONS and not rest[1][0]:
-            variable = VARIABLE.fullmatch(rest[1][1])
-            name = variable and (variable.group(1) or variable.group(2))
-            if name and any(text == "gh" or name in ever_discord and text in DISCORD_POSTS
-                            or name in ever_linear and text in LINEAR_POSTS
-                            for text, _ in rest[2:]):
-                command.unassigned = name
+        rest = _command_words(words)
+        named = _variable_script(rest)
+        if named:
+            name, k = named
+            if any(text == "gh" or name in ever_discord and text in DISCORD_POSTS
+                   or name in ever_linear and text in LINEAR_POSTS for text, _ in rest[k + 1:]):
+                command.held = DISCORD_SCRIPT if name in discord else LINEAR_SCRIPT \
+                    if name in linear else APP_SCRIPT if name in scripts else None
+                command.unassigned = None if command.held else name
+                command.script_at = k
                 command.was_discord = name in ever_discord
                 command.was_linear = name in ever_linear
         resolved.append(command)
@@ -1213,9 +1248,10 @@ def _posts(command: _Command) -> bool:
         return _discord_posts(words)
     if command.linear:
         return _linear_posts(words)
-    if command.unassigned:
-        return _python_posts(words) or command.was_discord and _discord_posts(words[2:]) \
-            or command.was_linear and _linear_posts(words[2:])
+    if command.unassigned or command.held:
+        after = words[command.script_at + 1:]
+        return _python_posts(words) or command.was_discord and _discord_posts(after) \
+            or command.was_linear and _linear_posts(after)
     return _starts_post(words)
 
 
@@ -1232,7 +1268,8 @@ def _read_line(resolved: list[_Command], grouped: bool) -> Result:
             return _unassigned(command.unassigned)
         script = DISCORD_SCRIPT if command.discord else LINEAR_SCRIPT if command.linear else None
         if command.fed:
-            return _fed_blocker(script or ("gh" if _names(words)[0] == "gh" else source))
+            return _fed_blocker(script or command.held
+                                or ("gh" if _names(words)[0] == "gh" else source))
         if grouped:
             return _blocked(GROUPED)
         return _not_canonical(f"`{script} {source}`" if script else f"`{source}`")

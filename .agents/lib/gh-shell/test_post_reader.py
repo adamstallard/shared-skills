@@ -480,6 +480,12 @@ class UnreadVariables(Reader):
         # the reader can read.
         self.assert_no_post('echo /abs/discord_bot.py; echo L=$(date); python3 "$L" post --message-file m.md',
                             'echo /abs/discord_bot.py; D=/abs/other.py; python3 "$D" post --message-file m.md')
+        # Such a call is unreadable too with python's options before the
+        # variable, or with the variable run as the command.
+        for call in ('python3 -I -B "$L"', '"$L"'):
+            found = self.read(f'L=$(ls /abs/discord_bot.py); {call} post --message-file m.md')
+            assert isinstance(found, Unreadable)
+            self.assertIn("Assign the variable in the same command", found.why)
         # thread, a subcommand that posts for discord-bot alone, still makes
         # the call a post, though the reader cannot tell which script runs.
         self.assertIsInstance(self.read('L=$(ls /abs/discord_bot.py); python3 "$L" thread --message-id 9 '
@@ -552,6 +558,51 @@ class Discord(Reader):
     # @scenario gh-post: A discord-bot post outside the reader's form is unreadable
     def test_outside_the_form(self):
         self.assert_unreadable("/abs/discord_bot.py post --message-file m.md")
+
+    # A call of discord-bot's or linear-app's script through a variable
+    # holding its path, with python's options before the variable or with
+    # the variable run as the command, is unreadable: the reader reads
+    # neither form, so it quotes the call in the reason.
+    # @scenario gh-post: A discord-bot post outside the reader's form is unreadable
+    def test_a_script_variable_after_options_or_run_alone(self):
+        for script, verb in (("discord_bot.py", "post --channel ops --message-file m.md"),
+                             ("linear_app.py", "edit --comment 9 --body-file m.md")):
+            for call in ('python3 -I -B "$D"', 'python3 -X dev -W error "$D"', '"$D"', '"${D}"'):
+                command = f"D=/abs/{script}; {call} {verb}"
+                with self.subTest(command=command):
+                    found = self.read(command)
+                    self.assertIsInstance(found, Unreadable)
+                    assert isinstance(found, Unreadable)
+                    self.assertIn(f"`{call} {verb}`", found.why)
+        # So is a call of github-app's script that way, and one with python
+        # named with its version. When a script's path follows a variable
+        # run as the command, the variable is python, and the call runs
+        # discord-bot's script in a form the reader does not read.
+        for command in ('G=/abs/github_app.py; "$G" gh pr comment 1 --body-file m.md',
+                        'G=/abs/github_app.py; python3 -I "$G" gh pr comment 1 --body-file m.md',
+                        'D=/abs/discord_bot.py; python3.12 "$D" post --message-file m.md',
+                        'PY=$(command -v python3); "$PY" /abs/discord_bot.py post --message-file m.md'):
+            with self.subTest(command=command):
+                found = self.read(command)
+                assert isinstance(found, Unreadable)
+                self.assertIn("is not one of the forms the hook reads", found.why)
+        # "$C" is -c's code, not a script, so the reason is not that "$C"
+        # is unassigned; the gh post it holds is still unreadable.
+        found = self.read('python3 -c "$C" gh pr comment 1 --body x')
+        assert isinstance(found, Unreadable)
+        self.assertNotIn("is not assigned", found.why)
+        # Fed by a pipe, the reason names the call by its script's file name.
+        found = self.read('D=/abs/discord_bot.py; echo x | "$D" post --message-file m.md')
+        assert isinstance(found, Unreadable)
+        self.assertIn("`discord_bot.py` posts and reads a pipe", found.why)
+        # A subcommand that posts nothing is no post, though `post` follows
+        # as an option's value; nor is a variable passed as -X's value; nor
+        # a call under time, since the reader reads no command run through
+        # another command.
+        self.assert_no_post('D=/abs/discord_bot.py; python3 -I "$D" read --channel ops',
+                            'D=/abs/discord_bot.py; "$D" read --channel post',
+                            'D=/abs/discord_bot.py; python3 -X "$D" x.py post',
+                            'D=/abs/discord_bot.py; time "$D" post --message-file m.md')
 
     # A word names discord-bot's module when, with any leading -m dropped,
     # it is discord_bot or discord_bot.__main__, or either after a dotted
