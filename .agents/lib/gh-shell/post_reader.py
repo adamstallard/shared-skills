@@ -346,8 +346,9 @@ class _Command:
     # script path at that point, set only when gh, or a post word of the
     # script the variable once held, follows among the command's words.
     unassigned: str | None = None
-    # Whether an earlier command in the line assigned discord-bot's script
-    # to that variable, before it was unset or reassigned.
+    # Whether an earlier command in the line set the variable `unassigned`
+    # names to the path of discord-bot's script, or to a word the reader
+    # cannot read (see _unread_assignments).
     was_discord: bool = False
     # The same for linear-app's script.
     was_linear: bool = False
@@ -396,6 +397,29 @@ def _script_assignments(words: list[Word], scripts: set[str], script: str) -> No
             scripts.discard(name)
 
 
+def _unread_assignments(words: list[Word], unread: set[str]) -> None:
+    """Track in unread each variable that a command made only of
+    assignments sets to a word that is not literal, such as `L=$(…)`: the
+    reader cannot tell which script such a variable holds (gh-post spec:
+    *A script run by an unread variable posts as a skill's would*). A word
+    such as `"$HOME/discord_bot.py"`, whose own text ends in the path of
+    github-app's, discord-bot's or linear-app's script, is left to the
+    trackers of those scripts. A variable set to anything else is
+    dropped."""
+    if words and words[0][0] in DECLARING and literal(words[0][1]):
+        words = [word for word in words[1:] if not word[0].startswith("-")]
+    if not words or not all(ASSIGNMENT.match(source) for _, source in words):
+        return
+    for text, source in words:
+        name, _, value = text.partition("=")
+        given = source.partition("=")[2]
+        if not literal(given) and not any(_names_script(value, given, script)
+                                          for script in (APP_SCRIPT, DISCORD_SCRIPT, LINEAR_SCRIPT)):
+            unread.add(name)
+        else:
+            unread.discard(name)
+
+
 def _only_script_assignments(words: list[Word]) -> bool:
     return bool(words) and all(
         ASSIGNMENT.match(source) and any(
@@ -433,13 +457,15 @@ def _resolve(commands: list[tuple[list[Word], bool]]) -> list[_Command]:
     ever_discord: set[str] = set()
     linear: set[str] = set()
     ever_linear: set[str] = set()
+    unread: set[str] = set()
     resolved: list[_Command] = []
     for words, fed in commands:
         app_assignments(words, scripts)
         _script_assignments(words, discord, DISCORD_SCRIPT)
         _script_assignments(words, linear, LINEAR_SCRIPT)
-        ever_discord |= discord
-        ever_linear |= linear
+        _unread_assignments(words, unread)
+        ever_discord |= discord | unread
+        ever_linear |= linear | unread
         if _only_script_assignments(words):
             continue
         lead = next((k for k, (_, src) in enumerate(words) if not ASSIGNMENT.match(src)),
@@ -484,11 +510,15 @@ def _is_api(words: list[Word]) -> bool:
         and literal(words[1][1])
 
 
-def _read_file(text: str, cwd: str | None) -> str | None:
-    """The text of the regular file at path text, or None; a relative path
-    is resolved against cwd. `-` is
-    standard input to gh and discord-bot, never a file. A device, pipe or
-    directory is not read: gh would read from it what the hook cannot see."""
+def _read_file(text: str, cwd: str | None, newlines: bool = False) -> str | None:
+    """The text of the regular file at path text, as the command's tool
+    (gh, linear-app or discord-bot) sends it, or None; a relative path is
+    resolved against cwd. gh and linear-app send the file's bytes as they
+    are, carriage returns included. With newlines, as discord-bot opens
+    the file, each CRLF or lone CR becomes LF. `-` is never read, since gh
+    and discord-bot take it for standard input. A device, pipe or
+    directory is not read either: the tool would read from it text the
+    post hook running this reader cannot see."""
     if text == "-" or not text:
         return None
     target = pathlib.Path(text)
@@ -497,9 +527,10 @@ def _read_file(text: str, cwd: str | None) -> str | None:
     try:
         if not target.is_file():
             return None
-        return target.read_text(encoding="utf-8")
+        body = target.read_bytes().decode("utf-8")
     except (OSError, UnicodeDecodeError, ValueError):  # ValueError: a NUL byte
         return None
+    return body.replace("\r\n", "\n").replace("\r", "\n") if newlines else body
 
 
 # -- gh pr and gh issue ----------------------------------------------------
@@ -768,7 +799,7 @@ def _read_discord(words: list[Word], cwd: str | None) -> Result:
                 for k, text in enumerate(texts) if k != given[0]):
         return _not_canonical(where)
     file = texts[given[0] + 1]
-    body = _read_file(file, cwd)
+    body = _read_file(file, cwd, newlines=True)
     if body is None:
         return _blocked(f"{where} --message-file {file}: {file} could not be read as a file.")
     return [Post(f"{where} --message-file {file}", body, "discord")]
