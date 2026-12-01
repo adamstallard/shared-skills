@@ -52,6 +52,12 @@ class RecordText(unittest.TestCase):
             "code edges:", "a2>a1 calls claim_item()",
             "unchecked:", "a5: a2", "a6 *", "```"]))
 
+    def test_malformed_legend_lines_skipped(self) -> None:
+        text = "```\nlegend:\nzz\nzz x/y h #5\nZZ x/y n h\na1 xy n h\na2 octo/app n h #7\ncode edges:\nunchecked:\n```"
+        rec = record.parse(text)
+        self.assertEqual(rec.legend, {"a2": (cid("n"), "h")})
+        self.assertEqual(rec.prs, {"a2": 7})
+
     def test_rows_read_by_their_pairs(self) -> None:
         # @scenario sequencer: Rows not in their shortest form are read by their pairs
         text = "```\nlegend:\n" + "".join(f"{k} octo/app c{k} h{k}\n" for k in ("a1", "a2", "a3", "a5", "a6")) \
@@ -192,6 +198,37 @@ class Kept(unittest.TestCase):
         self.assertEqual([r.text() for r in rec.rows], ["a6 * -a1"])
         check("c6", "c2")
         self.assertEqual([r.text() for r in rec.rows], ["a6: a5"])
+
+    def test_split_pair_is_unchecked(self) -> None:
+        # @scenario sequencer: A pair split from one pull request is unchecked
+        prev = Record({"a1": (cid("x"), "h1"), "a2": (cid("y"), "h2"), "a5": (cid("z"), "h5")}, {}, [],
+                      {"a1": 10, "a2": 10, "a5": 11})
+        upd = record.update(prev, {cid("x"): "h1", cid("y"): "h2", cid("z"): "h5"}, pairs_of(["x", "y", "z"]),
+                            {cid("x"): 10, cid("y"): 12, cid("z"): 11})
+        self.assertEqual(upd.record.unchecked(), {frozenset(("a1", "a2"))})
+        self.assertEqual(upd.record.prs, {"a1": 10, "a2": 12, "a5": 11})
+        again = record.update(upd.record, {cid("x"): "h1", cid("y"): "h2", cid("z"): "h5"},
+                              pairs_of(["x", "y", "z"]), {cid("x"): 10, cid("y"): 12, cid("z"): 11})
+        self.assertEqual(again.record.unchecked(), {frozenset(("a1", "a2"))})
+
+    def test_split_pull_request_through_publish(self) -> None:
+        r = make_repo()
+        order_issue(r, 40)
+        both = {**change_files("x"), **change_files("y")}
+        r.add_pull(10, files=both)
+        r.add_pull(11, files=change_files("z"))
+        o, _ = order_of(r)
+        publish(r, edges=edges_file(o, [("x", "z"), ("y", "z")], []))
+        _, text = order_of(r)
+        self.assertNotIn("Build dependencies between", text)
+        self.assertRegex(text, r"\n[0-9a-z]{2} adamstallard/shared-skills x [0-9a-f]{64} #10\n")
+        y = change_files("y")
+        r.pulls[10].files = [p for p in r.pulls[10].files if p not in y]
+        for p in y:
+            del r.heads["head10"][p]
+        r.add_pull(12, files=y)
+        _, text = order_of(r)
+        self.assertIn("- #12 `y`: with #10", text)
 
     def test_merged_change_leaves(self) -> None:
         # @scenario sequencer: A merged change leaves the record

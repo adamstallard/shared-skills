@@ -50,6 +50,9 @@ def _author(node: Any, association: str = "NONE") -> Author:
     return Author(login, typename, association)
 
 
+# GitHub lists at most this many of a pull request's changed files.
+FILES_LISTED = 3000
+
 ISSUES_QUERY = """
 query($owner: String!, $name: String!, $cursor: String) {
   repository(owner: $owner, name: $name) {
@@ -287,7 +290,7 @@ class GhRepo:
                 files, removed,
                 [w for rr in cast(list[Any], _get(n, "reviewRequests", "nodes") or [])
                  if (w := _reviewer(_get(rr, "requestedReviewer")))],
-                events, reviews))
+                events, reviews, len(files) >= FILES_LISTED))
         return out
 
     def _rest(self, pull: Any, field: str, query: str, what: str) -> list[Any]:

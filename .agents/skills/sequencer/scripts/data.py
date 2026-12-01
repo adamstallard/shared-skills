@@ -84,6 +84,7 @@ class PullRequest:
     requested: list[str] = field(default_factory=lambda: [])  # pending review requests
     request_events: list[RequestEvent] = field(default_factory=lambda: [])
     reviews: list[Review] = field(default_factory=lambda: [])
+    files_cut: bool = False   # GitHub listed 3,000 changed files, its cap, so some may be missing
 
 
 @dataclass(frozen=True)

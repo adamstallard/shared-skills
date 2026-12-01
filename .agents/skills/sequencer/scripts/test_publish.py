@@ -326,6 +326,89 @@ class Blocks(unittest.TestCase):
         publish(r)
         self.assertEqual(r.edits, [])
 
+    def test_fenced_markers_are_no_markers(self) -> None:
+        # @scenario sequencer: A marker quoted in a code fence is no marker
+        example = (f"The sequencer writes a block like this:\n\n```\n{render.BEGIN}\n# Sequencer\n\n"
+                   f"3rd in the order.\n{render.END}\n```\n\nThat is all.")
+        r = make_repo()
+        order_issue(r, 40)
+        r.add_issue(55, example, author=person("maya"))
+        r.add_pull(91, example)
+        publish(r)
+        self.assertEqual(r.issues[55].body, example)
+        self.assertEqual(r.edited(55), [])
+        self.assertTrue(r.pulls[91].body.startswith(example + "\n" + render.BEGIN + "\n# Sequencer\n"))
+        self.assertTrue(r.pulls[91].body.endswith(render.END))
+
+    def test_body_ending_inside_a_fence_gets_no_block(self) -> None:
+        r = make_repo()
+        order_issue(r, 40)
+        r.add_pull(91, "Text\n```\nunclosed")
+        publish(r)
+        self.assertEqual(r.pulls[91].body, "Text\n```\nunclosed")
+        self.assertIn("- #91: its body ends inside a code fence", r.issues[40].body)
+        r.edits.clear()
+        publish(r)
+        self.assertEqual(r.edits, [])
+
+    def test_crlf_markers_replaced(self) -> None:
+        r = make_repo()
+        order_issue(r, 40)
+        r.add_pull(91, f"Text\r\n{render.BEGIN}\r\nold\r\n{render.END}\r\n")
+        publish(r)
+        body = r.pulls[91].body
+        self.assertEqual(body.count(render.BEGIN), 1)
+        self.assertNotIn("old", body)
+        self.assertTrue(body.startswith("Text\r\n" + render.BEGIN))
+
+    def test_order_issue_ending_inside_a_fence_is_refused(self) -> None:
+        r = make_repo()
+        r.add_issue(40, "Sequencer order\n```\nunclosed", author=person("li"), labels=("sequencer",), created=0)
+        r.add_pull(82)
+        for _ in range(2):
+            code, _, err = publish(r)
+            self.assertEqual(code, 1)
+            self.assertIn("ends inside a code fence", err)
+            self.assertEqual(r.issues[40].body, "Sequencer order\n```\nunclosed")
+            self.assertEqual(r.edits, [])
+
+    def test_fence_opened_above_order_is_refused(self) -> None:
+        r = make_repo()
+        order_issue(r, 40)
+        r.add_pull(82)
+        publish(r)
+        fenced = "Notes:\n```\n" + r.issues[40].body
+        r.issues[40].body = fenced
+        r.edits.clear()
+        code, _, err = publish(r)
+        self.assertEqual(code, 1)
+        self.assertIn("ends inside a code fence", err)
+        self.assertEqual(r.issues[40].body, fenced)
+        self.assertEqual(r.edits, [])
+
+    def test_order_issue_markers_broken_during_the_run(self) -> None:
+        r = make_repo()
+        order_issue(r, 40)
+        r.add_pull(82)
+        r.add_pull(83)
+        r.refuse_edits = {83}
+        reads = 0
+        real_body = r.body
+
+        def body(n: int) -> str:
+            nonlocal reads
+            if n == 40:
+                reads += 1
+                if reads == 2:
+                    r.issues[40].body = r.issues[40].body.replace(render.END, "")
+            return real_body(n)
+
+        with mock.patch.object(r, "body", body):
+            code, out, _ = publish(r)
+        self.assertEqual(code, 0)
+        self.assertIn("Could not name the items with no block in the order's issue: its markers do not match.", out)
+        self.assertIn("#83 has no block: the edit was refused.", out)
+
     def test_unmatched_markers_left_alone(self) -> None:
         # @scenario sequencer: A body with an unmatched marker is left as it is
         r = make_repo()
@@ -406,6 +489,35 @@ class Full(unittest.TestCase):
         self.assertEqual([n for n, _ in self.r.edits], [40])
         self.assertIn((40, sequencer.CHECK_LABEL), self.r.labels_removed)
 
+    def test_naming_items_with_no_block_respects_the_limit(self) -> None:
+        r = make_repo()
+        order_issue(r, 40)
+        r.add_pull(82)
+        r.add_pull(95)
+        r.refuse_edits = {95}
+        with mock.patch.object(render, "LIMIT", 10 ** 6):
+            publish(r)
+        first = r.issues[40].body.replace("\n\nNo block:\n- #95: the edit was refused", "")
+        r2 = make_repo()
+        order_issue(r2, 40)
+        r2.add_pull(82)
+        r2.add_pull(95)
+        r2.refuse_edits = {95}
+        limit = len(first) + len(render.OUT_OF_DATE) + 1
+        with mock.patch.object(render, "LIMIT", limit):
+            _, out, _ = publish(r2)
+            body = r2.issues[40].body
+            self.assertEqual(body, first)
+            self.assertIn("Edited #82's block.", out)
+            self.assertIn("#95 has no block: the edit was refused.", out)
+            self.assertTrue(any("would pass GitHub's" in o for o in out))
+            self.assertFalse(any("is full" in o for o in out))
+            for _ in range(2):
+                r2.edits.clear()
+                publish(r2)
+                self.assertEqual(r2.edits, [])
+                self.assertEqual(r2.issues[40].body, first)
+
     def test_full_with_no_order(self) -> None:
         # @scenario sequencer: A full order's issue with no order publishes nothing
         self.r.issues[40].body = f"{render.BEGIN}\n# Order\n{render.END}\n"
@@ -480,6 +592,16 @@ class Fallbacks(unittest.TestCase):
         o, text = order_of(r)
         self.assertIn("after #11", text_of(o, 15))
         self.assertIn('Items with "blocked by" relations not listed: #15.', text)
+
+    def test_pull_request_with_files_cut_is_named(self) -> None:
+        # @scenario sequencer: A pull request with 3,000 listed files is named
+        r = make_repo()
+        r.add_pull(30, files={"a.py": "1"})
+        r.add_pull(96, files={"a.py": "2"})
+        r.pulls[96].files_cut = True
+        o, text = order_of(r)
+        self.assertIn("merges after #30", text_of(o, 96))
+        self.assertIn("Pull requests whose changed files GitHub may have cut short: #96.", text)
 
     def test_private_blocker_never_listed(self) -> None:
         # @scenario sequencer: A session's token reads a private blocker

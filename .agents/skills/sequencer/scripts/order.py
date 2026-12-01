@@ -284,7 +284,8 @@ def compute(inp: Inputs) -> Order:
     pairs: set[Pair] = {frozenset((a.id, b.id)) for i, a in enumerate(pair_changes)
                         for b in pair_changes[i + 1:] if a.pr != b.pr}
     in_pairs = {c for p in pairs for c in p}
-    upd = record.update(inp.previous.record, {cid: by_id[cid].hash or "" for cid in in_pairs}, pairs)
+    upd = record.update(inp.previous.record, {cid: by_id[cid].hash or "" for cid in in_pairs}, pairs,
+                        {cid: pr for cid in in_pairs if (pr := by_id[cid].pr) is not None})
     for (ka, kb), reason in sorted(upd.record.edges.items()):
         a, b = by_id[upd.record.legend[ka][0]], by_id[upd.record.legend[kb][0]]
         if a.pr is not None and b.pr is not None and a.pr != b.pr:
@@ -582,6 +583,9 @@ def _statements(inp: Inputs, unlisted: list[int], rec: Record, pairs: set[Pair],
         out.append('"Blocked by" relations were not read.')
     elif unlisted:
         out.append('Items with "blocked by" relations not listed: ' + ", ".join(f"#{n}" for n in unlisted) + ".")
+    cut = [p.number for p in sorted(inp.pulls, key=lambda p: p.number) if p.files_cut]
+    if cut:
+        out.append("Pull requests whose changed files GitHub may have cut short: " + ", ".join(f"#{n}" for n in cut) + ".")
     if not inp.changes:
         out.append("Dependencies between requirements were not checked: no open OpenSpec change.")
     elif inp.cli_problem:

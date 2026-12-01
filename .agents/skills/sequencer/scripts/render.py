@@ -8,6 +8,7 @@ Standard library only.
 import re
 
 import record
+from textrules import unfenced
 from order import Order, Previous
 
 BEGIN = "<!-- sequencer:begin -->"
@@ -72,7 +73,9 @@ def block_text(order: Order, number: int, issue_url: str) -> str:
 
 
 def marker_lines(body: str) -> list[tuple[int, str]]:
-    return [(i, line) for i, line in enumerate(body.split("\n")) if line.rstrip("\r") in (BEGIN, END)]
+    """Each marker line of body outside code fences, with its line index."""
+    return [(i, line) for (i, line), outside in zip(enumerate(body.split("\n")), unfenced(body))
+            if outside and line.rstrip("\r") in (BEGIN, END)]
 
 
 def markers_ok(body: str) -> bool | None:

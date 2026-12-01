@@ -124,6 +124,24 @@ class Pages(unittest.TestCase):
         self.assertEqual(logins[-1], "maya")
 
 
+class FilesCut(unittest.TestCase):
+    def test_three_thousand_listed_files_mark_the_pull_request(self) -> None:
+        pr: dict[str, Any] = {
+            "number": 96, "title": "t", "body": "", "createdAt": "x", "isDraft": False, "authorAssociation": "OWNER",
+            "author": {"login": "li", "__typename": "User"}, "baseRefName": "main", "headRefName": "h",
+            "headRefOid": "sha", "headRepository": {"nameWithOwner": "o/r"},
+            "closingIssuesReferences": {"nodes": []}, "reviewRequests": {"nodes": []},
+            "timelineItems": {"pageInfo": {"hasNextPage": False}, "nodes": []},
+            "reviews": {"pageInfo": {"hasNextPage": False}, "nodes": []}}
+        pulls: dict[str, Any] = {"data": {"repository": {"pullRequests": {"pageInfo": {"hasNextPage": False},
+                                                                          "nodes": [pr]}}}}
+        for count, cut in ((2999, False), (3000, True)):
+            pages = [[{"filename": f"f{i}", "status": "added"} for i in range(count)]]
+            r, gh = repo([("pullRequests(states: OPEN", pulls), ("pulls/96/files", pages)])
+            with mock.patch.object(ghrepo, "run_gh", gh):
+                self.assertEqual(r.open_pulls()[0].files_cut, cut)
+
+
 class Edits(unittest.TestCase):
     def test_body_goes_on_stdin(self) -> None:
         r, gh = repo([("-X PATCH repos/o/r/issues/5", {})])

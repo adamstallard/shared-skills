@@ -43,25 +43,35 @@ class Tie:
     closing: bool
 
 
-def unfenced_lines(text: str) -> list[str]:
-    """The lines of text outside code fences, a fence's own lines left out.
-    A fence opens with three or more backticks or tildes, indented at most
-    three spaces, and closes with a run of the same character at least as
-    long and nothing after it; an unclosed fence runs to the end."""
-    out: list[str] = []
+def unfenced(text: str) -> list[bool]:
+    """For each line of text, whether it lies outside code fences, a fence's
+    own lines counting as inside. A fence opens with three or more backticks
+    or tildes, indented at most three spaces (a backtick run followed by
+    another backtick on its line opens none), and closes with a run of the
+    same character at least as long and nothing after it; an unclosed fence
+    runs to the end. Lines end only at "\n", as GitHub shows them;
+    str.splitlines would also end one at "\u2028", "\x0c" and others."""
+    out: list[bool] = []
     fence: str | None = None
-    # Lines end only at "\n", as GitHub shows them; str.splitlines would also
-    # end one at "\u2028", "\x0c" and others.
     for line in (raw.removesuffix("\r") for raw in text.split("\n")):
         m = _FENCE.match(line)
         if fence is None:
             if m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
                 fence = m.group(1)
+                out.append(False)
                 continue
-            out.append(line)
-        elif m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not m.group(2).strip():
-            fence = None
+            out.append(True)
+        else:
+            out.append(False)
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not m.group(2).strip():
+                fence = None
     return out
+
+
+def unfenced_lines(text: str) -> list[str]:
+    """The lines of text outside code fences, a fence's own lines left out."""
+    lines = [raw.removesuffix("\r") for raw in text.split("\n")]
+    return [line for line, outside in zip(lines, unfenced(text)) if outside]
 
 
 def _ref(m: re.Match[str], repository: str) -> Ref:

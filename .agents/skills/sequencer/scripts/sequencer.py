@@ -37,6 +37,10 @@ LABEL = "sequencer"
 CHECK_LABEL = "sequencer: check code"
 DISPATCH_LIMIT = 65000
 EXIT_REFUSED = 1
+# The reason an item whose body ends inside a code fence gets no block: the
+# block would sit inside the fence, no run would read it as a block, and
+# each run would add another.
+OPEN_FENCE = "its body ends inside a code fence"
 
 
 class Refused(Exception):
@@ -424,6 +428,8 @@ def publish(repo: Repo, cli: OpenSpec, step: ModelStep, out: Callable[[str], Non
     for n, b in bodies.items():
         if n in blocks and render.markers_ok(b) is False:
             refused[n] = "its markers are unmatched"
+        elif n in blocks and not render.markers_ok(render.place(b, blocks[n])):
+            refused[n] = OPEN_FENCE
         elif n in blocks and n in ctx.inputs.previous.refused_blocks:
             why = ctx.inputs.previous.refused_blocks[n]
             if why != "the edit was refused" or render.place(b, blocks[n]) != b:
@@ -436,6 +442,11 @@ def publish(repo: Repo, cli: OpenSpec, step: ModelStep, out: Callable[[str], Non
     if len(render.place(body, render.mark_out_of_date(text))) > render.LIMIT:
         return publish_full(repo, issue, body, out)
     new = render.place(body, text)
+    if not render.markers_ok(new):
+        # The new body's markers would be fenced: the next run would read no
+        # order and add another block.
+        raise Refused(f"the order's issue #{issue.number}'s body ends inside a code fence, so no body was "
+                      "edited: close the code fence")
     if new != body:
         try:
             repo.edit_body(issue.number, new)
@@ -446,7 +457,7 @@ def publish(repo: Repo, cli: OpenSpec, step: ModelStep, out: Callable[[str], Non
         want = bool(record.real_unchecked(order.record, order.pairs))
         set_label(repo, issue, want, out)
 
-    edits_refused: dict[int, str] = {n: w for n, w in refused.items() if w == "its markers are unmatched"}
+    edits_refused: dict[int, str] = {n: w for n, w in refused.items() if w in ("its markers are unmatched", OPEN_FENCE)}
     for ln in order.lines:
         n = ln.number
         if n in edits_refused:
@@ -460,6 +471,9 @@ def publish(repo: Repo, cli: OpenSpec, step: ModelStep, out: Callable[[str], Non
             edits_refused[n] = "its markers are unmatched"
             continue
         nb = render.place(b, blocks[n])
+        if not render.markers_ok(nb):
+            edits_refused[n] = OPEN_FENCE
+            continue
         if nb != b:
             try:
                 repo.edit_body(n, nb)
@@ -484,8 +498,17 @@ def publish(repo: Repo, cli: OpenSpec, step: ModelStep, out: Callable[[str], Non
     if edits_refused != refused:
         text2 = render.issue_text(order, extra, edits_refused)
         body = repo.body(issue.number)
-        new = render.place(body, text2)
-        if new != body:
+        new = body if render.markers_ok(body) is False else render.place(body, text2)
+        if render.markers_ok(body) is False:
+            out("Could not name the items with no block in the order's issue: its markers do not match.")
+        elif len(render.place(body, render.mark_out_of_date(text2))) > render.LIMIT:
+            # Not publish_full: item blocks were edited already, so the order
+            # just written stays, not marked out of date.
+            out(f"Could not name the items with no block in the order's issue: it would pass GitHub's "
+                f"{render.LIMIT} characters.")
+        elif not render.markers_ok(new):
+            out("Could not name the items with no block in the order's issue: its body ends inside a code fence.")
+        elif new != body:
             try:
                 repo.edit_body(issue.number, new)
             except EditRefused as e:

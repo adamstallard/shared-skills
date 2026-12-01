@@ -1,11 +1,12 @@
-"""The record of checked pairs in the order's issue, and the edges file the
-model step writes.
+"""The record of checked pairs in the order's issue, and the edges file that
+the model step (an AI that reads the code of unchecked pairs) writes.
 
 The record (spec: *The order's issue records which pairs were checked*)
-holds three lists: `legend:` (key, repository, name, hash), `code edges:`
-(`X>Y <reason>`, X after Y) and `unchecked:` (rows `X: Y Z` or
-`X * -Y -Z`, each with an optional ` failed <date>` mark). A pair any row
-covers is unchecked; every other pair of listed changes is checked.
+holds three lists: `legend:` (key, repository, name, hash, pull request), `code edges:`
+(`X>Y <reason>`, X after Y) and `unchecked:`. A row `X: Y Z` marks X's
+pairs with Y and Z unchecked; `X * -Y -Z` marks X's pairs with every listed
+change but Y and Z. A ` failed <date>` mark on a row says the model step
+failed on those pairs that day. Every other pair of listed changes is checked.
 
 Standard library only.
 """
@@ -84,6 +85,7 @@ class Record:
     legend: dict[str, tuple[ChangeId, str]] = field(default_factory=lambda: {})   # key -> (change, hash)
     edges: dict[tuple[str, str], str] = field(default_factory=lambda: {})          # (after, before) -> reason
     rows: list[Row] = field(default_factory=lambda: [])
+    prs: dict[str, int] = field(default_factory=lambda: {})   # key -> its pull request, where the legend gives it
 
     def key_for(self, change: ChangeId) -> str | None:
         return next((k for k, (c, _) in self.legend.items() if c == change), None)
@@ -128,8 +130,13 @@ def parse(text: str) -> Record:
 def _parse_line(rec: Record, section: str, line: str) -> None:
     if section == "legend:":
         parts = line.split(" ")
+        pr = re.fullmatch(r"#([0-9]+)", parts[-1])
+        if pr:
+            parts = parts[:-1]
         if len(parts) >= 4 and _KEY.fullmatch(parts[0]) and "/" in parts[1]:
             rec.legend[parts[0]] = ((parts[1], " ".join(parts[2:-1])), parts[-1])
+            if pr:
+                rec.prs[parts[0]] = int(pr.group(1))
     elif section == "code edges:":
         m = re.match(r"([0-9a-z]{2})>([0-9a-z]{2}) (.*)$", line)
         if m:
@@ -189,7 +196,7 @@ def render(rec: Record) -> str:
     lines = ["legend:"]
     for k in sorted(rec.legend, key=key_value):
         (repo, name), h = rec.legend[k]
-        lines.append(f"{k} {repo} {one_line(name)} {h}")
+        lines.append(f"{k} {repo} {one_line(name)} {h}" + (f" #{rec.prs[k]}" if k in rec.prs else ""))
     lines.append("code edges:")
     for (a, b) in sorted(rec.edges, key=lambda e: (key_value(e[0]), key_value(e[1]))):
         lines.append(f"{a}>{b} {one_line(rec.edges[(a, b)])}")
@@ -353,15 +360,20 @@ class Update:
     revised: set[str]
 
 
-def update(prev: Record, current: dict[ChangeId, str], pairs: set[Pair]) -> Update:
+def update(prev: Record, current: dict[ChangeId, str], pairs: set[Pair],
+           prs: dict[ChangeId, int] | None = None) -> Update:
     """The record a run computes (spec: *A checked pair is kept while both
-    its changes are unchanged*): current gives the hash of each change in a
-    pair, pairs the pairs. A new change gets a new key, and a revised one
-    its new hash, its code edges dropped. Every pair holding a new or
-    revised change is unchecked. A change in no pair is dropped from the
-    legend, with its code edges. Rows are in
-    their shortest form, a ` failed` mark kept only on a row written exactly
-    as before that covers no new or revised change."""
+    its changes are unchanged*). current maps each change in a pair to its
+    hash, and the legend holds only those, so a change left out loses its
+    key and code edges. A new change gets a new key, and a revised one its
+    new hash, its code edges dropped. Every pair holding a new or revised
+    change is unchecked, and so is every pair whose changes the previous
+    legend gave one pull request: pairs never joins two changes of one pull
+    request, so such a pair has split since (spec: *A pair split from one
+    pull request is unchecked*). prs gives each change's pull request, for
+    the legend. Rows are in their shortest form. A row keeps its ` failed`
+    mark only when it is written exactly as before and covers no new or
+    revised change."""
     rec = Record()
     revised: set[str] = set()
     used = set(prev.legend)
@@ -374,11 +386,17 @@ def update(prev: Record, current: dict[ChangeId, str], pairs: set[Pair]) -> Upda
         elif prev.legend[key][1] != current[change]:
             revised.add(key)
         rec.legend[key] = (change, current[change])
+        if prs and change in prs:
+            rec.prs[key] = prs[change]
     keep = set(rec.legend) - revised
     rec.edges = {e: r for e, r in prev.edges.items() if e[0] in keep and e[1] in keep}
     old_unchecked = prev.unchecked()
     key_pairs = _key_pairs(rec, pairs)
-    unchecked = {p for p in key_pairs if p & revised or p in old_unchecked}
+    # The last run saw these two changes in one pull request, so it did not
+    # treat them as a pair, and no model step checked them.
+    was_one_pr = {p for p in key_pairs if len({prev.prs.get(k) for k in p} - {None}) == 1
+                  and all(k in prev.prs for k in p)}
+    unchecked = {p for p in key_pairs if p & revised or p in old_unchecked or p in was_one_pr}
     _set_rows(rec, unchecked, key_pairs, prev.rows, revised)
     return Update(rec, revised)
 
