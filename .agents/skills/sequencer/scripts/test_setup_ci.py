@@ -13,7 +13,7 @@ from unittest import mock
 import render
 import sequencer
 import setup_ci
-from fake_github import FakeRepo, bot, person
+from fake_github import REPO, FakeRepo, bot, person
 from seq_test_support import WORKFLOW_TEXT, make_repo, order_of, publish
 
 COMMIT = "5c87e0d" + "0" * 33
@@ -31,10 +31,12 @@ class Machine:
         self.clone.mkdir()
         state = root / "state" / "github-app"
         state.mkdir(parents=True)
-        self.readable: dict[str, bool] = {}
-        for ident, (name, readable) in identities.items():
+        # Each identity's installation: the repositories it was granted, as
+        # the pages `installation/repositories` returns them.
+        self.installed: dict[str, list[list[str]]] = {}
+        for ident, (name, installed) in identities.items():
             (state / f"{ident}.bot.json").write_text(json.dumps({"name": name}))
-            self.readable[ident] = readable
+            self.installed[ident] = [[REPO if installed else "octo/other"]]
         self.state = root / "state"
         self.commands: list[list[str]] = []
 
@@ -45,7 +47,16 @@ class Machine:
         if args[:2] == ["gh", "api"] and "commits?" in args[2]:
             return 0, COMMIT + "\n"
         if "--identity" in args:
-            return (0 if self.readable[args[args.index("--identity") + 1]] else 1), ""
+            # Reading a public repository proves nothing about installation,
+            # so the fake answers only a request for the repositories the
+            # `--identity` identity's installation was granted.
+            m = re.fullmatch(r"installation/repositories\?per_page=100&page=(\d+)", args[-1])
+            assert m and args[-2] == "api", args
+            pages = self.installed[args[args.index("--identity") + 1]]
+            page = int(m.group(1))
+            repos = pages[page - 1] if 1 <= page <= len(pages) else []
+            total = sum(len(p) for p in pages)
+            return 0, json.dumps({"total_count": total, "repositories": [{"full_name": n} for n in repos]})
         raise AssertionError(f"unexpected command {args}")
 
     def workflow(self) -> Path:
@@ -86,7 +97,7 @@ class Base(unittest.TestCase):
 
 
 class TrustedApps(Base):
-    def test_lists_readable_identities(self) -> None:
+    def test_lists_installed_identities(self) -> None:
         # @scenario sequencer: setup-ci lists the App of a github-app identity
         m = self.machine({"agent": ("octo-agent[bot]", True), "other": ("other-app[bot]", False)})
         self.assertEqual(m.setup(self.repo())[0], 0)
@@ -119,6 +130,34 @@ class TrustedApps(Base):
         self.assertEqual(m.setup(r, "--force")[0], 0)
         self.assertEqual(env_value(m.workflow().read_text(), "SEQUENCER_TRUSTED_APPS"), "octo-agent octo-igor")
 
+
+    def test_installed_on_a_later_page(self) -> None:
+        m = self.machine()
+        m.installed["agent"] = [[f"octo/r{i}" for i in range(100)], [REPO.upper()]]
+        m.setup(self.repo())
+        self.assertEqual(env_value(m.workflow().read_text(), "SEQUENCER_TRUSTED_APPS"), "octo-agent")
+        pages = [a[-1] for a in m.commands if "--identity" in a]
+        self.assertEqual(pages, ["installation/repositories?per_page=100&page=1",
+                                 "installation/repositories?per_page=100&page=2"])
+
+    def test_repository_name_in_other_letter_case(self) -> None:
+        m = self.machine()
+        with mock.patch.object(setup_ci, "run_cmd", m.run_cmd):
+            self.assertTrue(setup_ci.installed_on("agent", REPO.upper()))
+
+    def test_unreadable_installation_list_trusts_none(self) -> None:
+        listing = json.dumps({"repositories": [{"full_name": REPO}]})
+        for reply in ((1, ""), (1, listing), (0, "not json"), (0, '{"repositories": null}'), (0, "[]"), (0, "{}"),
+                      (0, '{"repositories": [{}]}')):
+            m = self.machine()
+            real = m.run_cmd
+
+            def run_cmd(args: list[str], reply: tuple[int, str] = reply) -> tuple[int, str]:
+                return reply if "--identity" in args else real(args)
+
+            m.run_cmd = run_cmd
+            m.setup(self.repo())
+            self.assertEqual(env_value(m.workflow().read_text(), "SEQUENCER_TRUSTED_APPS"), "", reply)
 
     def test_identity_name_without_bot_suffix_skipped(self) -> None:
         m = self.machine({"agent": ("octo-agent[bot]", True), "odd": ("octo-person", True)})

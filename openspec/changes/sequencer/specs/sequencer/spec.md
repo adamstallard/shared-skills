@@ -667,8 +667,9 @@ head, and with no such file SHALL trust no App.
 
 `setup-ci` SHALL fill the workflow's `SEQUENCER_TRUSTED_APPS` setting with the
 slug, from the `<slug>[bot]` name in `<identity>.bot.json`, of each
-github-app identity on the machine where that identity's
-installation token can read the repository that setup-ci runs in. Each
+github-app identity on the machine whose installation includes the
+repository setup-ci runs in. Read access is not enough, since an
+installation token reads any public repository. Each
 `--trust-app <slug>` SHALL add that slug. It SHALL also keep each slug
 the default branch's workflow lists, so only a hand edit of the workflow
 removes an App.
@@ -677,24 +678,25 @@ removes an App.
 
 - **WHEN** github-app's state directory holds `agent.bot.json`, whose name
   is `octo-agent[bot]`, and `other.bot.json`, whose name is
-  `other-app[bot]`; `agent`'s installation token can read the repository
-  and `other`'s cannot; and `setup-ci` runs
+  `other-app[bot]`; `agent`'s installation includes the repository, which
+  is public, and `other`'s does not, though its token can read it; and
+  `setup-ci` runs
 - **THEN** the workflow it writes lists `octo-agent`, and not `other-app`,
   in `SEQUENCER_TRUSTED_APPS`
 
 #### Scenario: --trust-app trusts an App that is not on the machine
 
 - **WHEN** `setup-ci --trust-app octo-igor` runs on a machine where
-  `agent`, named `octo-agent[bot]`, is the only identity that can read
-  the repository
+  `agent`, named `octo-agent[bot]`, is the only identity whose App is
+  installed on the repository
 - **THEN** the workflow it writes lists `octo-agent` and `octo-igor` in
   `SEQUENCER_TRUSTED_APPS`
 
 #### Scenario: setup-ci with no qualifying App trusts none
 
 - **WHEN** the default branch holds no `.github/workflows/sequencer.yml`,
-  no github-app identity on the machine has an installation token that
-  can read the repository, and `setup-ci` runs with no `--trust-app`
+  no github-app identity on the machine has its App installed on the
+  repository, and `setup-ci` runs with no `--trust-app`
 - **THEN** the workflow it writes has an empty `SEQUENCER_TRUSTED_APPS` setting, and
   the script trusts no App
 
@@ -702,8 +704,9 @@ removes an App.
 
 - **WHEN** the default branch's workflow lists `octo-igor`, which no
   identity on the machine holds, in `SEQUENCER_TRUSTED_APPS`, and
-  `setup-ci --force` runs on a machine whose only identity that can read
-  the repository is `agent`, named `octo-agent[bot]`
+  `setup-ci --force` runs, replacing that workflow, on a machine whose only
+  identity with its App installed on the repository is `agent`, named
+  `octo-agent[bot]`
 - **THEN** the workflow it writes lists `octo-igor` and `octo-agent`
 
 ### Requirement: Sessions and Igors apply the fallbacks for reads the order's issue says were not made

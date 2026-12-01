@@ -94,8 +94,8 @@ Sequencer Igor (`igor`). Run `setup-ci` with that choice. It writes the
 order's issue's number into the workflow: the issue the default branch's
 workflow names, else the only open issue labelled `sequencer` that a
 writer opened, else a new one. It lists in `SEQUENCER_TRUSTED_APPS` the
-Apps from three sources: the github-app identities on this machine that
-can read the repository; each `--trust-app`; and those the default
+Apps from three sources: the github-app identities on this machine whose
+Apps are installed on the repository; each `--trust-app`; and those the default
 branch's workflow lists. Then propose the workflow file in a pull request,
 naming the trusted Apps in its description so the reviewer sees whom it
 trusts. To stop trusting an App, edit the list by hand.

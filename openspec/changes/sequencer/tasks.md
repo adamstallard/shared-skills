@@ -164,8 +164,8 @@ it.
       the default branch's workflow pins, while that issue is open and
       labelled `sequencer`; else the only open labelled issue, when a
       writer opened it; else a new one. It fills the template's
-      `SEQUENCER_TRUSTED_APPS` setting from three sources: the github-app identities whose installation tokens can
-      read the repository it runs in, each `--trust-app`, and the list in the default
+      `SEQUENCER_TRUSTED_APPS` setting from three sources: the github-app identities on the machine whose Apps are
+      installed on the repository it runs in, each `--trust-app`, and the list in the default
       branch's workflow
 - [ ] 5.4 Run the workflow in this repository
 

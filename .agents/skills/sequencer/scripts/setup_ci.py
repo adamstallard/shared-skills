@@ -62,12 +62,29 @@ def app_identities() -> list[tuple[str, str]]:
     return out
 
 
-def can_read(identity: str, repository: str) -> bool:
-    """Whether the identity's installation token can read repository,
-    asked through the github-app skill's script."""
+def installed_on(identity: str, repository: str) -> bool:
+    """Whether the identity's installation includes repository. It asks the
+    github-app skill's script for the repositories that installation was
+    granted. Reading the repository would prove nothing, since an
+    installation token reads any public repository."""
     script = SKILL.parent / "github-app" / "scripts" / "github_app.py"
-    code, _ = run_cmd([sys.executable, "-I", str(script), "--identity", identity, "api", f"repos/{repository}"])
-    return code == 0
+    page = 1
+    while True:
+        code, out = run_cmd([sys.executable, "-I", str(script), "--identity", identity, "api",
+                             f"installation/repositories?per_page=100&page={page}"])
+        if code != 0:
+            return False
+        try:
+            data = cast(dict[str, Any], json.loads(out))
+            repos = cast(list[dict[str, Any]], data["repositories"])
+            names = [str(r["full_name"]).lower() for r in repos]
+        except (ValueError, KeyError, TypeError):
+            return False
+        if repository.lower() in names:
+            return True
+        if len(repos) < 100:
+            return False
+        page += 1
 
 
 def repo_root() -> Path:
@@ -122,7 +139,7 @@ def run(repo: Repo, model_step: str, trust_apps: list[str], force: bool, out: Ca
         out(f"Opened the order's issue #{number}.")
 
     repository = repo.repository()
-    trusted = {slug for ident, slug in app_identities() if can_read(ident, repository)}
+    trusted = {slug for ident, slug in app_identities() if installed_on(ident, repository)}
     trusted |= set(trust_apps) | settings.trusted
     apps = sorted(trusted, key=str.lower)
     mode = MODES[model_step]
