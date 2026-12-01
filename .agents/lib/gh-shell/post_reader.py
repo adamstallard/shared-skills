@@ -3,20 +3,23 @@ issue or pull request, in a Discord message, or on Linear. It gives one of
 three answers: the posts, no post, or that the call is unreadable. Hooks call
 read_posts; the gh-post spec sets the rules.
 
-It reads a body only from the command lines
-CANONICAL_FORMS lists, each a single simple command whose words are all
-literal, run directly or through github-app's script, and from a GitHub
-or Linear MCP tool's text fields. It guards against an agent's mistakes, not
-a disguised command: a command line is unreadable only when a command in it
-clearly posts and is no such form; anything else passes.
+It reads a body only from the command lines CANONICAL_FORMS lists, and
+from a GitHub or Linear MCP tool's text fields. Each such line is a single
+simple command whose words are all literal: a gh call, run directly or
+through github-app's script, or a call of discord-bot's or linear-app's
+script. It guards against an agent's mistakes, not a disguised command: a
+line it can split is unreadable only when a command in it clearly posts and
+is no such form, and read_command says how it matches a line it cannot
+split.
 
 It splits commands with gh_shell.py beside it, and tracks the variables
 that name github-app's script with helpers from gh_shell.py and handbacks.py.
-It tracks the variables that name discord-bot's script itself. Standard
-library only.
+It tracks the variables that name discord-bot's and linear-app's scripts
+itself. Standard library only.
 """
 
 import json
+import os
 import pathlib
 import re
 from dataclasses import dataclass
@@ -92,6 +95,7 @@ review endpoint, written repos/<owner>/<repo>/…; the JSON's body, and a review
   python3 <path>/discord_bot.py [--identity <name>] post|edit … --message-file <file>
   python3 <path>/discord_bot.py [--identity <name>] thread --message-id <id> --name <name>   \
 (or --channel <id>)
+  python3 <path>/linear_app.py [--identity <name>] post|edit … --body-file <file>
 Options beside the body: --title, --repo, --base, --head, --draft, --label, --assignee, \
 --reviewer, --milestone, and for edit gh's --add-… and --remove-… options for reviewers, \
 labels, assignees and projects and --remove-milestone, each written long with its value as \
@@ -120,7 +124,8 @@ GROUPED = (
 
 def _unassigned(name: str) -> Unreadable:
     return _blocked(
-        f"`${name}` is not assigned github-app's or discord-bot's script path in this command, "
+        f"`${name}` is not assigned github-app's, discord-bot's or linear-app's script path in "
+        "this command, "
         "so the hook cannot tell which script runs. Assign the variable in the same command "
         f"({name}=<path>/github_app.py; python3 \"${name}\" gh …) or write the script's path.")
 
@@ -174,6 +179,19 @@ DISCORD_WORD = re.compile(
     rf"(?:{_spelled('.__main__')})?(?=$|[\s'\";&|()<>`\\])")
 DISCORD_POSTS = ("post", "edit", "thread")
 POST_OR_EDIT = re.compile(_whole(*DISCORD_POSTS))
+LINEAR_SCRIPT = "linear_app.py"
+LINEAR_MODULE = "linear_app"
+# A word naming linear-app's script or module, by DISCORD_WORD's rule with
+# linear_app in place of discord_bot. The gh-post spec's list of the word
+# sequences that mention a post verb includes this word followed by post or
+# edit (*A command mentions a gh post verb by one of a closed list of word
+# sequences*).
+LINEAR_WORD = re.compile(
+    rf"{_spelled(LINEAR_SCRIPT)}(?![\w-])"
+    rf"|(?<![\w/.-])(?:-m)?(?:[\w.-]+\.)?{_spelled(LINEAR_MODULE)}"
+    rf"(?:{_spelled('.__main__')})?(?=$|[\s'\";&|()<>`\\])")
+LINEAR_POSTS = ("post", "edit")
+LINEAR_POST = re.compile(_whole(*LINEAR_POSTS))
 
 
 def _in_order(text: str, *patterns: re.Pattern[str]) -> bool:
@@ -208,14 +226,21 @@ def _discord_words(text: str) -> bool:
     return _in_order(text, DISCORD_WORD, POST_OR_EDIT)
 
 
+def _linear_words(text: str) -> bool:
+    """Whether text holds a word naming linear-app's script or module
+    (LINEAR_WORD) and, anywhere after it, the word post or edit."""
+    return _in_order(text, LINEAR_WORD, LINEAR_POST)
+
+
 def _names_gh(text: str) -> bool:
     return bool(GH_WORD.search(text))
 
 
 def _mentions(text: str) -> bool:
     """Whether text mentions a post command other than gh api: gh pr or
-    gh issue with a post verb, or discord-bot's post, edit or thread."""
-    return _post_words(text) or _discord_words(text)
+    gh issue with a post verb, discord-bot's post, edit or thread, or
+    linear-app's post or edit."""
+    return _post_words(text) or _discord_words(text) or _linear_words(text)
 
 
 def literal(source: str) -> bool:
@@ -244,9 +269,9 @@ def literal(source: str) -> bool:
 def _top_level(command: str) -> set[str] | None:
     """The control operators outside quotes in a line (`;`, `&&`, `(` …), or
     None when it holds a redirection, a heredoc or a word gh_shell cannot
-    read. A line that is one whole command has no control operator, except a
-    `;` or `&&` after an assignment of github-app's or discord-bot's script
-    path."""
+    read. _whole_command takes a line as one whole command only when this
+    holds no control operator but `;` or `&&`, which may follow an assignment
+    of github-app's, discord-bot's or linear-app's script path."""
     ops: set[str] = set()
     i, n = 0, len(command)
     while i < n:
@@ -317,15 +342,20 @@ class _Command:
     words: list[Word]
     fed: bool
     app: bool = False
-    # The variable a `python3 "$G" gh …` names, when no command before it
-    # assigned github-app's or discord-bot's script to it.
+    # The variable a `python3 "$G" …` call names when the variable holds no
+    # script path at that point, set only when gh, or a post word of the
+    # script the variable once held, follows among the command's words.
     unassigned: str | None = None
     # Whether an earlier command in the line assigned discord-bot's script
     # to that variable, before it was unset or reassigned.
     was_discord: bool = False
+    # The same for linear-app's script.
+    was_linear: bool = False
     # A call of discord-bot's script: words then hold its subcommand and
     # that subcommand's arguments.
     discord: bool = False
+    # A call of linear-app's script, its words held the same way.
+    linear: bool = False
 
 
 ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
@@ -341,15 +371,26 @@ def _names_script(text: str, source: str, script: str) -> bool:
         and source.rstrip("'\"").endswith(script)
 
 
-def _discord_assignments(words: list[Word], scripts: set[str]) -> None:
+# Builtins whose NAME=value arguments assign as a bare assignment does.
+DECLARING = {"export", "declare", "typeset", "local", "readonly"}
+
+
+def _script_assignments(words: list[Word], scripts: set[str], script: str) -> None:
     """Track in scripts the variables a command made only of assignments
-    sets to discord-bot's script path, and drop those it sets to anything
-    else, as app_assignments does for github-app's."""
+    sets to the path of script (discord-bot's or linear-app's), and drop
+    those it sets to anything else, as app_assignments does for
+    github-app's. A declaring builtin such as `export L=<path>` counts as
+    such a command, its options aside. Untracked, `python3 "$L" post …`
+    would read as an unknown script, which posts nothing the reader knows;
+    tracked, the call clearly posts and, being no canonical whole line, is
+    unreadable."""
+    if words and words[0][0] in DECLARING and literal(words[0][1]):
+        words = [word for word in words[1:] if not word[0].startswith("-")]
     if not words or not all(ASSIGNMENT.match(source) for _, source in words):
         return
     for text, source in words:
         name, _, value = text.partition("=")
-        if _names_script(value, source.partition("=")[2], DISCORD_SCRIPT):
+        if _names_script(value, source.partition("=")[2], script):
             scripts.add(name)
         else:
             scripts.discard(name)
@@ -359,19 +400,19 @@ def _only_script_assignments(words: list[Word]) -> bool:
     return bool(words) and all(
         ASSIGNMENT.match(source) and any(
             _names_script(text.partition("=")[2], source.partition("=")[2], script)
-            for script in (APP_SCRIPT, DISCORD_SCRIPT))
+            for script in (APP_SCRIPT, DISCORD_SCRIPT, LINEAR_SCRIPT))
         for text, source in words)
 
 
-def _discord_call(words: list[Word], scripts: set[str]) -> list[Word] | None:
-    """discord-bot's subcommand and its arguments, for a simple command
-    that runs the script with python or python3, by its path or a variable
-    in scripts, past any --identity options; else None."""
+def _skill_call(words: list[Word], scripts: set[str], script: str) -> list[Word] | None:
+    """The subcommand and its arguments, for a simple command that runs
+    script (discord-bot's or linear-app's) with python or python3, by its
+    path or a variable in scripts, past any --identity options; else None."""
     if len(words) < 3 or words[0][0].rsplit("/", 1)[-1] not in PYTHONS:
         return None
     text, source = words[1]
     variable = VARIABLE.fullmatch(source)
-    if not (_names_script(text, source, DISCORD_SCRIPT) or (
+    if not (_names_script(text, source, script) or (
             variable and not text and (variable.group(1) or variable.group(2)) in scripts)):
         return None
     i = 2
@@ -383,17 +424,22 @@ def _discord_call(words: list[Word], scripts: set[str]) -> list[Word] | None:
 
 def _resolve(commands: list[tuple[list[Word], bool]]) -> list[_Command]:
     """The simple commands, each call of github-app's script replaced by the
-    command it runs, each call of discord-bot's script marked, and each
-    command that only assigns either script's path dropped (gh-post spec:
-    *The reader reads posts sent through the github-app skill*)."""
+    command it runs, each call of discord-bot's or linear-app's script
+    marked, and each command that only assigns one of those scripts' paths
+    dropped (gh-post spec: *The reader reads posts sent through the
+    github-app skill*)."""
     scripts: set[str] = set()
     discord: set[str] = set()
     ever_discord: set[str] = set()
+    linear: set[str] = set()
+    ever_linear: set[str] = set()
     resolved: list[_Command] = []
     for words, fed in commands:
         app_assignments(words, scripts)
-        _discord_assignments(words, discord)
+        _script_assignments(words, discord, DISCORD_SCRIPT)
+        _script_assignments(words, linear, LINEAR_SCRIPT)
         ever_discord |= discord
+        ever_linear |= linear
         if _only_script_assignments(words):
             continue
         lead = next((k for k, (_, src) in enumerate(words) if not ASSIGNMENT.match(src)),
@@ -402,22 +448,29 @@ def _resolve(commands: list[tuple[list[Word], bool]]) -> list[_Command]:
         if run:
             resolved.append(_Command(words[:lead] + run, fed, app=True))
             continue
-        call = None if lead else _discord_call(words, discord)
+        call = None if lead else _skill_call(words, discord, DISCORD_SCRIPT)
         if call:
             resolved.append(_Command(call, fed, discord=True))
+            continue
+        call = None if lead else _skill_call(words, linear, LINEAR_SCRIPT)
+        if call:
+            resolved.append(_Command(call, fed, linear=True))
             continue
         texts = [text for text, _ in words]
         forget_scripts(texts, scripts)
         forget_scripts(texts, discord)
+        forget_scripts(texts, linear)
         command = _Command(words, fed)
         rest = words[lead:]
         if len(rest) >= 3 and rest[0][0].rsplit("/", 1)[-1] in PYTHONS and not rest[1][0]:
             variable = VARIABLE.fullmatch(rest[1][1])
             name = variable and (variable.group(1) or variable.group(2))
             if name and any(text == "gh" or name in ever_discord and text in DISCORD_POSTS
+                            or name in ever_linear and text in LINEAR_POSTS
                             for text, _ in rest[2:]):
                 command.unassigned = name
                 command.was_discord = name in ever_discord
+                command.was_linear = name in ever_linear
         resolved.append(command)
     return resolved
 
@@ -748,6 +801,60 @@ def _read_thread(texts: list[str]) -> Result:
     return [Post("discord-bot thread --name", names[0], "discord", title=True)]
 
 
+# -- linear-app --------------------------------------------------------------
+
+# Paths under these folders reach standard input or another stream, so a
+# body file there is refused by its folder. The regular-file check alone
+# misses one: /dev/stdin reaches a regular file when standard input is a
+# redirect, and the hook opening it would read its own standard input, not
+# the text sent.
+DEVICE_DIRS = ("/dev/", "/proc/")
+
+
+def _names_device(text: str, cwd: str | None) -> bool:
+    """Whether the path, or any link it leads through, is under /dev or
+    /proc. Each link is followed one hop at a time: on Linux /dev/stdin
+    leads through /proc/self/fd/0 to whatever standard input is, so a fully
+    resolved path can look like an ordinary file."""
+    hop = os.path.normpath(os.path.join(cwd or ".", text))
+    try:
+        for _ in range(40):  # the kernel's own limit on links followed
+            if hop.startswith(DEVICE_DIRS):
+                return True
+            if not os.path.islink(hop):
+                return False
+            hop = os.path.normpath(os.path.join(os.path.dirname(hop), os.readlink(hop)))
+    except (OSError, ValueError):
+        return True
+    return True
+
+
+def _read_linear(words: list[Word], cwd: str | None) -> Result:
+    """The comment a whole-line linear-app post or edit call posts; _read_whole
+    calls this once _linear_posts finds the call posts. The body is the
+    regular file that the one `--body-file <file>` names. Any other word
+    starting `--b` that is a prefix of --body-file, such as `--body`, or
+    `--body-file=c.md`, makes the call unreadable: argparse could take such
+    a word for --body-file, so the reader cannot be sure which file is sent
+    (gh-post spec: *The reader reads linear-app's post and edit only from a
+    body file*)."""
+    texts = [text for text, _ in words]
+    if texts[0] not in LINEAR_POSTS or not all(literal(source) for _, source in words):
+        return _not_canonical("linear-app")
+    where = f"linear-app {texts[0]}"
+    given = [k for k, text in enumerate(texts) if text == "--body-file"]
+    if len(given) != 1 or given[0] + 1 >= len(texts) \
+            or texts[given[0] + 1].startswith("-") or any(
+                text.startswith("--b") and "--body-file".startswith(text.split("=", 1)[0])
+                for k, text in enumerate(texts) if k != given[0]):
+        return _not_canonical(where)
+    file = texts[given[0] + 1]
+    body = None if _names_device(file, cwd) else _read_file(file, cwd)
+    if body is None:
+        return _blocked(f"{where} --body-file {file}: {file} could not be read as a regular file.")
+    return [Post(f"{where} --body-file {file}", body, "linear")]
+
+
 # -- a whole command line --------------------------------------------------
 
 def _split(command: str) -> tuple[list[tuple[list[Word], bool]], bool] | None:
@@ -813,8 +920,9 @@ def _substituted(command: str) -> str:
 
 def _whole_command(command: str) -> _Command | None:
     """The one simple command the line is: a gh call or a call of
-    discord-bot's script, with nothing beside it but assignments of either
-    script's path, and no redirection, pipe, subshell or substitution."""
+    discord-bot's or linear-app's script, with nothing beside it but
+    assignments of a script's path, and no redirection, pipe, subshell or
+    substitution."""
     ops = _top_level(command)
     if ops is None or not ops <= {";", "&&"}:
         return None
@@ -822,7 +930,8 @@ def _whole_command(command: str) -> _Command | None:
     if split is None or split[1]:
         return None
     resolved = [c for c in _resolve(split[0]) if c.words]
-    if len(resolved) != 1 or not (resolved[0].discord or _is_gh(resolved[0].words)):
+    if len(resolved) != 1 or not (resolved[0].discord or resolved[0].linear
+                                  or _is_gh(resolved[0].words)):
         return None
     return resolved[0]
 
@@ -832,7 +941,7 @@ def gh_command(command: str) -> list[str] | None:
     the line is one whole gh command, run directly or through github-app's
     script; else None."""
     whole = _whole_command(command)
-    if whole is None or whole.discord:
+    if whole is None or whole.discord or whole.linear:
         return None
     return [text for text, _ in _gh_args(whole.words)]
 
@@ -951,14 +1060,27 @@ def _expands(source: str) -> bool:
     return "$" in unquoted or "`" in unquoted
 
 
-def _discord_posts(words: list[Word]) -> bool:
-    """Whether a discord-bot call's words, after the script, clearly post:
-    its subcommand, the first word after any options and their values, is
-    post, edit or thread."""
+def _subcommand(words: list[Word]) -> str | None:
+    """A skill script's subcommand, from its words after the script: the
+    first word after any options and their values (gh-post spec: *A skill's
+    script clearly posts by its subcommand*). A `--` takes no value: the
+    script's argparse drops it and reads the next word as the subcommand."""
     k = 0
     while k < len(words) and words[k][0].startswith("-"):
-        k += 1 if "=" in words[k][0] else 2
-    return k < len(words) and words[k][0] in DISCORD_POSTS
+        k += 1 if "=" in words[k][0] or words[k][0] == "--" else 2
+    return words[k][0] if k < len(words) else None
+
+
+def _discord_posts(words: list[Word]) -> bool:
+    """Whether a discord-bot call's words, after the script, clearly post:
+    its subcommand is post, edit or thread."""
+    return _subcommand(words) in DISCORD_POSTS
+
+
+def _linear_posts(words: list[Word]) -> bool:
+    """Whether a linear-app call's words, after the script, clearly post:
+    its subcommand is post or edit."""
+    return _subcommand(words) in LINEAR_POSTS
 
 
 def _python_posts(words: list[Word]) -> bool:
@@ -988,11 +1110,16 @@ def _python_args_post(words: list[Word]) -> bool:
         if not joined and k + 1 >= len(words):
             return False
         module = words[k][0][2:] if joined else words[k + 1][0]
-        if module.removesuffix(".__main__").split(".")[-1] == DISCORD_MODULE:
+        name = module.removesuffix(".__main__").split(".")[-1]
+        if name == DISCORD_MODULE:
             return _discord_posts(words[k + (1 if joined else 2):])
+        if name == LINEAR_MODULE:
+            return _linear_posts(words[k + (1 if joined else 2):])
         return _app_form_posts(words, k if joined else k + 1)
     if k < len(words) and words[k][0].endswith(DISCORD_SCRIPT):
         return _discord_posts(words[k + 1:])
+    if k < len(words) and words[k][0].endswith(LINEAR_SCRIPT):
+        return _linear_posts(words[k + 1:])
     return _app_form_posts(words, k)
 
 
@@ -1014,13 +1141,16 @@ def _app_form_posts(words: list[Word], script: int) -> bool:
 
 def _starts_post(words: list[Word]) -> bool:
     """Whether the command these words start clearly posts: gh, gh api,
-    discord-bot's script, github-app's script, python running either, or a
-    variable run with either script's words or gh's arguments."""
+    discord-bot's, linear-app's or github-app's script, python running one
+    of them, or a first word that is no literal word, followed by a skill
+    script's subcommand and arguments or by gh's arguments."""
     name = _names(words[:1])[0]
     if name == "gh":
         return _api_posts(words) if len(words) > 1 and words[1][0] == "api" else _gh_posts(words)
     if name.endswith(DISCORD_SCRIPT):
         return _discord_posts(words[1:])
+    if name.endswith(LINEAR_SCRIPT):
+        return _linear_posts(words[1:])
     if PYTHON.fullmatch(name) or name.endswith(APP_SCRIPT):
         return _python_posts(words)
     if not literal(words[0][1]):
@@ -1050,8 +1180,11 @@ def _posts(command: _Command) -> bool:
         return False
     if command.discord:
         return _discord_posts(words)
+    if command.linear:
+        return _linear_posts(words)
     if command.unassigned:
-        return _python_posts(words) or command.was_discord and _discord_posts(words[2:])
+        return _python_posts(words) or command.was_discord and _discord_posts(words[2:]) \
+            or command.was_linear and _linear_posts(words[2:])
     return _starts_post(words)
 
 
@@ -1066,21 +1199,22 @@ def _read_line(resolved: list[_Command], grouped: bool) -> Result:
         source = " ".join(src for _, src in words).replace(SUBSTITUTION, "$(…)")
         if command.unassigned:
             return _unassigned(command.unassigned)
+        script = DISCORD_SCRIPT if command.discord else LINEAR_SCRIPT if command.linear else None
         if command.fed:
-            return _fed_blocker(DISCORD_SCRIPT if command.discord else
-                                "gh" if _names(words)[0] == "gh" else source)
+            return _fed_blocker(script or ("gh" if _names(words)[0] == "gh" else source))
         if grouped:
             return _blocked(GROUPED)
-        return _not_canonical(f"`{DISCORD_SCRIPT} {source}`" if command.discord else f"`{source}`")
+        return _not_canonical(f"`{script} {source}`" if script else f"`{source}`")
     return NoPost()
 
 
 # The reader guards against an agent's honest mistakes: on a line it can
 # split, it makes unreadable only a command that clearly posts and is no
-# canonical whole-line post. A command run through another command is not
-# read. A line the splitter cannot read is matched coarsely: it is
+# canonical whole-line post. A command run through another command, such as
+# under xargs or time, is never looked at, so it passes as no post. A line the splitter cannot read is matched coarsely: it is
 # unreadable when its text mentions a gh pr or gh issue post verb, a
-# discord-bot post or a gh api call anywhere, and passes otherwise. So such
+# discord-bot or linear-app post or a gh api call anywhere, and passes
+# otherwise. So such
 # a line that only names a post command, such as a heredoc commit message,
 # is unreadable (commit with -F <file> instead), and a post the match does
 # not recognise passes, since an honest agent writes a post plainly. Add no
@@ -1091,7 +1225,7 @@ def read_command(command: str, cwd: str | None) -> Result:
     whole-line canonical post; unreadable when a command in the line clearly
     posts and is no canonical whole-line post, or when the line cannot be
     split and mentions a post command or a gh api call; otherwise no post."""
-    if not (_names_gh(command) or _discord_words(command)):
+    if not (_names_gh(command) or _discord_words(command) or _linear_words(command)):
         return NoPost()
     split = _split(command)
     if split is None:
@@ -1110,6 +1244,8 @@ def _read_whole(whole: _Command, cwd: str | None) -> Result:
         return NoPost()
     if whole.discord:
         return _read_discord(whole.words, cwd)
+    if whole.linear:
+        return _read_linear(whole.words, cwd)
     if _is_api(whole.words):
         return _read_api(whole.words, cwd, whole.app)
     if not all(literal(source) for _, source in whole.words):

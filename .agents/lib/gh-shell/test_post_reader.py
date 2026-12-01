@@ -9,6 +9,7 @@ gh-post spec (openspec/changes/inquisitor/specs/gh-post/spec.md).
 import json
 import pathlib
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -500,6 +501,135 @@ class Discord(Reader):
         self.assertFalse(post_reader._discord_words("python3 -m discord_bot_x post"))
         self.assert_no_post('git commit -m "discord_bot: edit the thread code"',
                             "python3 -m pkg.discord_bot read --channel x")
+
+
+class Linear(Reader):
+    # @scenario gh-post: A Linear post or edit is read from its file
+    def test_post_and_edit(self):
+        for verb in ("post --issue ENG-5", "edit --comment 9"):
+            with self.subTest(verb=verb):
+                found = self.read(f"python3 /abs/linear_app.py --identity answers-bot {verb} "
+                                  "--body-file m.md")
+                self.assertEqual(found, [Post(
+                    f"linear-app {verb.split()[0]} --body-file m.md", "User says: yes",
+                    "linear")])
+        self.assertEqual(self.bodies(
+            "L=/abs/linear_app.py; python3 $L post --body-file m.md --issue ENG-5"),
+            ["User says: yes"])
+        self.assertEqual(self.bodies(
+            "python3 /abs/linear_app.py --identity=a post --issue ENG-5 --body-file m.md"),
+            ["User says: yes"])
+        self.assert_unreadable("cd x && python3 /abs/linear_app.py --identity answers-bot post "
+                               "--issue ENG-5 --body-file m.md")
+
+    # @scenario gh-post: A Linear comment given any other way is unreadable
+    def test_any_other_way(self):
+        self.assert_unreadable(
+            "python3 /abs/linear_app.py post --issue ENG-5 --body c.md",
+            "python3 /abs/linear_app.py post --issue ENG-5 --body-file=c.md",
+            "printf 'User says: yes' | python3 /abs/linear_app.py post --issue ENG-5 "
+            "--body-file /dev/stdin",
+            "python3 /abs/linear_app.py post --issue ENG-5 --body-file /dev/stdin",
+            "python3 /abs/linear_app.py post --issue ENG-5 --body-file a.md --body-file b.md",
+            "python3 /abs/linear_app.py post --issue ENG-5 --body-file c.md --body x",
+            "python3 /abs/linear_app.py post --issue ENG-5 --body-file missing.md",
+            "python3 /abs/linear_app.py post --issue ENG-5 --body-file .",
+            "python3 /abs/linear_app.py post --issue ENG-5",
+            "python3 /abs/linear_app.py post --issue ENG-5 --body-file",
+            "python3 /abs/linear_app.py post --issue ENG-5 --body-file 'c$X.md'",
+            "python3 /abs/linear_app.py post --issue ENG-5 --body-file c.md < m.md",
+            "python3 -I /abs/linear_app.py post --issue ENG-5 --body-file c.md",
+            'L=/abs/linear_app.py; unset L; python3 "$L" post --issue ENG-5 --body-file c.md',
+            "python3 -m linear_app post --issue ENG-5 --body-file c.md",
+            "python3 -mpkg.linear_app.__main__ edit --comment 9 --body-file c.md")
+
+    # A link to standard input reached through a file in the folder is a device too.
+    # @scenario gh-post: A Linear comment given any other way is unreadable
+    def test_a_link_to_a_device(self):
+        (self.dir / "in.md").symlink_to("/dev/stdin")
+        self.assert_unreadable("python3 /abs/linear_app.py post --issue ENG-5 --body-file in.md")
+
+    # linear-app's parser takes the subcommand after a `--`, so the call posts.
+    # @scenario gh-post: A linear-app post outside the reader's form is unreadable
+    def test_a_separator_before_the_subcommand(self):
+        self.assert_unreadable(
+            "python3 /abs/linear_app.py -- post --issue E --body-file m.md",
+            "python3 /abs/linear_app.py --identity x -- post --issue E --body-file m.md",
+            "echo hi && python3 /abs/linear_app.py -- post --issue E --body-file m.md",
+            "python3 /abs/discord_bot.py -- post --channel 1 --message-file m.md")
+
+    # A path set by export or declare still names the script, so the post is
+    # not passed unread.
+    # @scenario gh-post: A linear-app post outside the reader's form is unreadable
+    def test_a_script_path_exported_first(self):
+        self.assert_unreadable(
+            'export L=/abs/linear_app.py; python3 "$L" post --issue E --body-file m.md',
+            'declare L=/abs/linear_app.py && python3 "$L" edit --comment 9 --body-file m.md',
+            'export D=/abs/discord_bot.py; python3 "$D" post --channel 1 --message-file m.md')
+
+    # Tests that pin behaviour bug-hunter's mutants showed unchecked.
+    # @scenario gh-post: A Linear post or edit is read from its file
+    def test_forms_beside_the_canonical_one_that_still_read(self):
+        for command in (
+                'L=/abs/linear_app.py; D=/abs/discord_bot.py && python3 "$L" post --issue E '
+                "--body-file m.md",
+                "python3 /abs/linear_app.py post --issue - --body-file m.md"):
+            with self.subTest(command=command):
+                self.assertEqual(self.bodies(command), ["User says: yes"])
+
+    # @scenario gh-post: A Linear post or edit is read from its file
+    def test_no_working_directory(self):
+        # A payload with no cwd: an absolute path is read, and a missing
+        # relative one is unreadable, with no exception.
+        found = post_reader.read_command(f"python3 /abs/linear_app.py post --issue E --body-file "
+                                         f"{self.dir / 'm.md'}", None)
+        self.assertEqual([p.body for p in found if isinstance(found, list)], ["User says: yes"])
+        self.assertIsInstance(post_reader.read_command(
+            "python3 /abs/linear_app.py post --issue E --body-file no-such-file.md", None), Unreadable)
+
+    # The hook's own standard input may be a regular file; a path reaching
+    # it is still no body file.
+    # @scenario gh-post: A Linear comment given any other way is unreadable
+    def test_standard_input_from_a_regular_file(self):
+        (self.dir / "in.md").symlink_to("/dev/stdin")
+        (self.dir / "payload").write_text("hook payload")
+        script = ("import sys; sys.path.insert(0, sys.argv[1]); import post_reader as p\n"
+                  "for f in ('in.md', '/dev/stdin'):\n"
+                  "    r = p.read_command('python3 /abs/linear_app.py post --issue E --body-file ' + f, sys.argv[2])\n"
+                  "    print(type(r).__name__)\n")
+        with open(self.dir / "payload", encoding="utf-8") as stdin:
+            done = subprocess.run([sys.executable, "-I", "-c", script, str(pathlib.Path(__file__).parent),
+                                   str(self.dir)], stdin=stdin, capture_output=True, text=True, check=True)
+        self.assertEqual(done.stdout.split(), ["Unreadable", "Unreadable"])
+
+    # @scenario gh-post: A Linear delete or check is no post
+    def test_words_that_only_look_like_a_script_or_its_post(self):
+        self.assert_no_post(
+            'echo L=/abs/linear_app.py; python3 "$L" post --issue E --body-file m.md',
+            'D=/abs/discord_bot.py; unset D; python3 "$D" read --channel post',
+            'L=/abs/linear_app.py; unset L; python3 "$L" delete --comment edit',
+            'L=/abs/linear_app.py; unset L; python3 "$L" check edit')
+
+    # @scenario gh-post: A Linear delete or check is no post
+    def test_delete_and_check(self):
+        self.assert_no_post("python3 /abs/linear_app.py delete --comment 9",
+                            "python3 /abs/linear_app.py check",
+                            "cd x && python3 /abs/linear_app.py --identity relay check",
+                            "python3 -m linear_app delete --comment 9")
+
+    # @scenario gh-post: A linear-app post outside the reader's form is unreadable
+    def test_outside_the_form(self):
+        self.assert_unreadable("/abs/linear_app.py post --issue ENG-5 --body-file c.md")
+
+    # A word names linear-app's script or module by discord-bot's rule.
+    # @scenario gh-post: The gh post verbs are a closed list
+    def test_the_words_naming_it(self):
+        self.assertTrue(post_reader._linear_words("python3 -m pkg.linear_app.__main__ post"))
+        self.assertTrue(post_reader._linear_words("python3 /x/linear_app.py edit"))
+        self.assertFalse(post_reader._linear_words('git commit -m "linear_app: edit it"'))
+        self.assertFalse(post_reader._linear_words("python3 -m linear_app_x post"))
+        self.assert_no_post('git commit -m "linear_app: edit the post code"')
+        self.assert_unreadable("git commit -m \"$(cat <<'EOF'\nrun linear_app.py post\nEOF\n)\"")
 
 
 class GhApiReads(Reader):
