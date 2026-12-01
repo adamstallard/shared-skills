@@ -78,7 +78,7 @@ the scenario *A command line splits into simple commands* lists, SHALL
 **clearly post** only when it is a command that *A gh pr or gh issue
 command clearly posts when it may send text*, *A gh api call clearly
 posts when it sends text*, *A skill's script clearly posts by its
-subcommand*, *A script named by an expanded variable posts as a skill's
+subcommand*, *A script run by an unread variable posts as a skill's
 would* or *A command run by a variable clearly posts as the command
 would* names.
 
@@ -155,12 +155,16 @@ any `--identity` options, by a `gh` command that posts, alone or after
   post and edit only from a body file*) put `python3` before it, so the
   post hooks block it
 
-### Requirement: A script named by an expanded variable posts as a skill's would
+### Requirement: A script run by an unread variable posts as a skill's would
 
-A script named by a variable the line assigns a word that is not
-literal, such as `L=$(…)`, SHALL clearly post when its subcommand is a
-discord-bot post word or `post` or `edit`, as discord-bot's or
-linear-app's would.
+When a line sets a variable to a word that is not literal, such as
+`L=$(…)`, and runs a script through it, that script SHALL clearly post
+when its subcommand would make discord-bot's or linear-app's script
+post, since nothing shows which script it is. Such a line counts only
+when its text names one of those scripts, as
+`L=$(ls /abs/discord_bot.py)` does: a line holding no skill script's
+post word sends no post (*A line is unreadable only when a command in
+it clearly posts*).
 
 #### Scenario: A script path from a substitution posts as discord-bot's would
 
