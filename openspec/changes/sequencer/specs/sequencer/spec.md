@@ -79,11 +79,6 @@ These terms hold throughout this spec:
 - **A change's hash** is a hash of every file under the change's
   directory, read from the default branch or pull request head the change
   is read from.
-- **An edges file** is the model step's output: the pairs of changes it
-  checked, each with the two changes' hashes from the `order` run it read,
-  and the code edges it found. Its pairs and edges name each change by
-  repository and name, as a line of the order's issue's `legend:` list
-  does (*The order's issue records which pairs were checked*).
 - **The model step** applies the one rule that needs a model: a change
   whose code will call another change's code is built after it. **A pair
   of changes** is two changes belonging to two different open pull
@@ -91,6 +86,21 @@ These terms hold throughout this spec:
   that belongs to no open pull request, which is not placed (*A change
   already on the default branch is not placed*), is in no pair, and
   neither is one belonging to a pull request no writer opened; and **a code edge** is an edge the model step found.
+- **An edges file** is the model step's output, a JSON object:
+
+  ```json
+  {"changes": [{"repository": "octo/app", "name": "add-claims-table", "hash": "9c1d"},
+               {"repository": "octo/app", "name": "claim-retries", "hash": "3f2a"}],
+   "pairs": [[{"repository": "octo/app", "name": "add-claims-table"},
+              {"repository": "octo/app", "name": "claim-retries"}]],
+   "code_edges": [{"after": {"repository": "octo/app", "name": "claim-retries"},
+                   "before": {"repository": "octo/app", "name": "add-claims-table"},
+                   "reason": "claim-retries calls claim_item(), which add-claims-table adds"}]}
+  ```
+
+  `pairs` holds the pairs of changes the model step checked, `code_edges`
+  the code edges it found, and `changes` the hash each change a pair names
+  had when the model step read it.
 - **`order`** is the script's command that prints the order,
   **`publish`** the one that edits bodies, itself or through the
   workflow, and **`setup-ci`** the one that
@@ -220,7 +230,7 @@ them, but edges between the issue and them SHALL be dropped.
 
 #### Scenario: A trusted App's pull request counts as a writer's
 
-- **WHEN** the workflow's `trusted-apps` setting lists `octo-agent`, and
+- **WHEN** the workflow's `SEQUENCER_TRUSTED_APPS` setting lists `octo-agent`, and
   `octo-agent[bot]` opens #90, #90's body holds the line `Part of #43`, and no other pull
   request is tied to #43
 - **THEN** #43 shares #90's place
@@ -611,7 +621,8 @@ association.`
 ### Requirement: Only the Apps the workflow trusts count as writers
 
 The script SHALL count as a writer the bot account `<slug>[bot]` of each
-App whose slug the workflow's `trusted-apps` setting lists, for the issues
+App whose slug the default branch's workflow lists in
+`SEQUENCER_TRUSTED_APPS`, for the issues
 and pull requests that bot opens and the reviews it submits, and SHALL
 let it pass `setup-ci`'s writer check. It SHALL
 count no other App's bot account. Where GitHub's GraphQL API gives an
@@ -620,30 +631,30 @@ bot account `<login>[bot]` only when its `__typename` is `Bot`.
 
 #### Scenario: An App the workflow does not list is no writer
 
-- **WHEN** the workflow's `trusted-apps` setting lists only `octo-agent`,
+- **WHEN** the workflow's `SEQUENCER_TRUSTED_APPS` setting lists only `octo-agent`,
   and `zed-app[bot]` opened #131
 - **THEN** #131 counts as opened by no writer
 
 #### Scenario: A person whose login is a trusted App's slug is no App
 
-- **WHEN** the workflow's `trusted-apps` setting lists `octo-agent`, and
+- **WHEN** the workflow's `SEQUENCER_TRUSTED_APPS` setting lists `octo-agent`, and
   the user `octo-agent`, whose GraphQL `__typename` is `User` and who has
   no write access, opened #134
 - **THEN** #134 counts as opened by no writer
 
 ### Requirement: The trusted Apps are read from the default branch's workflow
 
-The workflow's `trusted-apps` setting is a space-separated list of App
-slugs in the top-level `env:` entry `SEQUENCER_TRUSTED_APPS` of
-`.github/workflows/sequencer.yml`. Whoever runs the script, it SHALL read
+The workflow's `SEQUENCER_TRUSTED_APPS` setting, a top-level `env:`
+entry of `.github/workflows/sequencer.yml`, is a space-separated list of
+App slugs. Whoever runs the script, it SHALL read
 the setting from the default branch's file, never from a pull request's
 head, and with no such file SHALL trust no App.
 
 #### Scenario: A pull request cannot trust its own App
 
-- **WHEN** `zed-app[bot]` opens #132, whose branch adds `zed-app` to the
-  workflow's `trusted-apps` setting, which the default branch's workflow
-  does not list
+- **WHEN** `zed-app[bot]` opens #132, whose branch adds `zed-app` to its
+  own copy of the workflow's `SEQUENCER_TRUSTED_APPS` setting, and the
+  default branch's workflow does not list `zed-app`
 - **THEN** #132 counts as opened by no writer
 
 #### Scenario: Without the workflow no App is trusted
@@ -654,7 +665,7 @@ head, and with no such file SHALL trust no App.
 
 ### Requirement: setup-ci trusts the machine's github-app Apps and each App it is told to
 
-`setup-ci` SHALL fill the workflow's `trusted-apps` setting with the
+`setup-ci` SHALL fill the workflow's `SEQUENCER_TRUSTED_APPS` setting with the
 slug, from the `<slug>[bot]` name in `<identity>.bot.json`, of each
 github-app identity on the machine where that identity's
 installation token can read the repository that setup-ci runs in. Each
@@ -669,7 +680,7 @@ removes an App.
   `other-app[bot]`; `agent`'s installation token can read the repository
   and `other`'s cannot; and `setup-ci` runs
 - **THEN** the workflow it writes lists `octo-agent`, and not `other-app`,
-  in `trusted-apps`
+  in `SEQUENCER_TRUSTED_APPS`
 
 #### Scenario: --trust-app trusts an App that is not on the machine
 
@@ -677,20 +688,20 @@ removes an App.
   `agent`, named `octo-agent[bot]`, is the only identity that can read
   the repository
 - **THEN** the workflow it writes lists `octo-agent` and `octo-igor` in
-  `trusted-apps`
+  `SEQUENCER_TRUSTED_APPS`
 
 #### Scenario: setup-ci with no qualifying App trusts none
 
 - **WHEN** the default branch holds no `.github/workflows/sequencer.yml`,
   no github-app identity on the machine has an installation token that
   can read the repository, and `setup-ci` runs with no `--trust-app`
-- **THEN** the workflow it writes has an empty `trusted-apps` setting, and
+- **THEN** the workflow it writes has an empty `SEQUENCER_TRUSTED_APPS` setting, and
   the script trusts no App
 
 #### Scenario: setup-ci keeps the Apps the default branch's workflow lists
 
 - **WHEN** the default branch's workflow lists `octo-igor`, which no
-  identity on the machine holds, in `trusted-apps`, and
+  identity on the machine holds, in `SEQUENCER_TRUSTED_APPS`, and
   `setup-ci --force` runs on a machine whose only identity that can read
   the repository is `agent`, named `octo-agent[bot]`
 - **THEN** the workflow it writes lists `octo-igor` and `octo-agent`
@@ -836,7 +847,7 @@ account that opened the item setting it.
 
 #### Scenario: A trusted App's issue sets an edge
 
-- **WHEN** the workflow's `trusted-apps` setting lists `octo-agent`, and
+- **WHEN** the workflow's `SEQUENCER_TRUSTED_APPS` setting lists `octo-agent`, and
   `octo-agent[bot]` opens issue #130, and #130's body holds the line `Depends on #9`
 - **THEN** #130 comes after #9, and the order holds both
 
@@ -1024,7 +1035,7 @@ end `chosen at <link to the comment>`, and the cycle's mark SHALL become
 
 #### Scenario: A comment an App posts overrides nothing
 
-- **WHEN** the workflow's `trusted-apps` setting lists `octo-agent`, and
+- **WHEN** the workflow's `SEQUENCER_TRUSTED_APPS` setting lists `octo-agent`, and
   `octo-agent[bot]` posts `#85 first` on the order's issue
 - **THEN** the cycle stays ordered by rule, since an override counts only
   from a writer's own account
@@ -1035,10 +1046,10 @@ A change whose code will call code another open change adds SHALL come after
 that change, as the model step finds. To help it, the script SHALL print,
 for each pair of changes, the
 backticked names that both changes'
-`tasks.md` files hold. The script SHALL take the model step's edges only
-with a reason each, and when any edge has no reason, refuse the whole
-edges file, publishing none of its edges and counting none of its pairs
-as checked.
+`tasks.md` files hold. The script SHALL refuse the whole edges file,
+publishing none of its edges and counting none of its pairs as checked,
+when an edge has no reason or joins two changes `pairs` does not pair,
+or `changes` lacks the hash of a change in `pairs`.
 
 #### Scenario: The script points the model step at shared names
 
@@ -1409,7 +1420,7 @@ closed issue, it SHALL publish nothing and say to run `setup-ci --force`.
 ### Requirement: setup-ci runs only as a writer
 
 `setup-ci` SHALL first check that it runs as a writer: a person with
-write access, or an App in the `trusted-apps` setting of the default
+write access, or an App in the `SEQUENCER_TRUSTED_APPS` setting of the default
 branch's workflow, whatever the App's own access. Otherwise it SHALL exit
 non-zero, changing no issue or workflow. It SHALL tell a refused person
 that they lack write access, and a refused App that a person with write
@@ -1433,7 +1444,7 @@ trusts that App.
 #### Scenario: A trusted App reruns setup-ci
 
 - **WHEN** the default branch's workflow lists `octo-agent` in
-  `trusted-apps`, and an agent runs `setup-ci --force` as
+  `SEQUENCER_TRUSTED_APPS`, and an agent runs `setup-ci --force` as
   `octo-agent[bot]`
 - **THEN** it passes the writer check and writes the newer workflow
 
@@ -1502,7 +1513,9 @@ A marker line is a whole line, outside code fences, that is exactly
 issue holds marker lines but not exactly one begin line followed by one
 end line, the script SHALL
 publish nothing and say so, since the order's issue holds the stored code
-edges and cycle marks that later runs read back.
+edges and cycle marks that later runs read back. It SHALL do the same where
+the order's issue's body ends inside an unclosed code fence, which would
+fence the markers it writes.
 
 #### Scenario: An order issue with broken markers stops the run
 
@@ -1703,6 +1716,23 @@ SHALL leave the body as it is.
 - **THEN** the script leaves #91's body as it is, and the order's issue
   says #91 has no block because its markers are unmatched
 
+### Requirement: Naming the items with no block never makes the order's issue full
+
+After editing the blocks, the script names, in a second edit of the
+order's issue, the items whose blocks it could not write. Where that edit
+would make the order's issue full, as *A full order's issue keeps the last
+order, marked out of date* defines it, the script SHALL leave the issue as
+its first edit wrote it, adding no out-of-date line as that rule would,
+and its output SHALL say that those items could not be named.
+
+#### Scenario: Naming an item with no block would make the order's issue full
+
+- **WHEN** editing #95's body is refused, and the order's issue would be
+  full only with the line naming #95 as having no block
+- **THEN** the order's issue keeps the order the run first wrote, with no
+  out-of-date line, and the script's output says it could not name the
+  items with no block
+
 ### Requirement: The order's issue names each reviewer's next review
 
 The order's issue SHALL name, for each reviewer, the open pull request,
@@ -1773,7 +1803,7 @@ teams. A push that changes its head SHALL make it await them again.
 #### Scenario: A trusted App's review ends a team's wait
 
 - **WHEN** #96 requests the team `@octo/docs`, the
-  workflow's `trusted-apps` setting lists `octo-agent`, and
+  workflow's `SEQUENCER_TRUSTED_APPS` setting lists `octo-agent`, and
   `octo-agent[bot]` submits a review of #96's head commit
 - **THEN** #96 no longer awaits `@octo/docs`
 
@@ -2045,6 +2075,24 @@ type and message of the API's error when the call itself failed.
 - **THEN** the pairs that were unchecked stay unchecked, and the order's
   issue quotes the API error's type and message
 
+### Requirement: With an API key, a reply that leaves pairs unchecked marks them failed
+
+Where the edges file in the model's reply leaves out pairs the call asked
+about, or gives hashes other than those the call sent, `publish` SHALL leave
+those pairs unchecked and mark with ` failed <date>` each row covering
+them, as *With an API key, a pair whose call failed waits for a revision
+or the next day* does for a failed call. The order's issue SHALL say how
+many asked pairs the reply did not check.
+
+#### Scenario: A pair a reply leaves unchecked waits for the next day
+
+- **WHEN** the call asks about the one unchecked pair, and the reply's
+  edges file checks no pair
+- **THEN** the pair stays unchecked, its row is marked ` failed` with that
+  day's date, and the order's issue says the reply did not check 1 of the
+  1 pairs it was asked about
+- **AND** a later run that day makes no API call
+
 ### Requirement: With an Igor, the workflow labels the order's issue for the model step
 
 Where the repository chose an Igor, `publish`, as the workflow runs it,
@@ -2209,10 +2257,11 @@ the order holds only items of the repository the script runs in.
 
 ### Requirement: publish takes an edges file only when each change names the repository publish runs in
 
-`publish` SHALL take an edges file only when it names both changes of
-each edge and each checked pair as `<owner>/<repo> <name>`, where
-`<owner>/<repo>` is the repository `publish` runs in, and otherwise SHALL publish none of its
-edges and count none of its pairs as checked. Each change carries its
+`publish` SHALL take an edges file only when every change it names, in
+`changes`, `pairs` or `code_edges`, has as its `repository` the repository
+`publish` runs in,
+and otherwise SHALL publish none of its edges and count none of its pairs
+as checked. Each change carries its
 repository, as each item does in `order --json`, so that `publish`
 catches an edges file sent to the wrong repository.
 

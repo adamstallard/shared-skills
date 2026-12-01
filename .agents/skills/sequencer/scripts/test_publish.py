@@ -496,6 +496,7 @@ class Full(unittest.TestCase):
         with mock.patch.object(render, "LIMIT", 10 ** 6):
             publish(r)
         first = r.issues[40].body.replace("\n\nNo block:\n- #95: the edit was refused", "")
+        # @scenario sequencer: Naming an item with no block would make the order's issue full
         r2 = make_repo()
         order_issue(r2, 40)
         r2.add_pull(82)
@@ -508,7 +509,8 @@ class Full(unittest.TestCase):
             self.assertEqual(body, first)
             self.assertIn("Edited #82's block.", out)
             self.assertIn("#95 has no block: the edit was refused.", out)
-            self.assertTrue(any("would pass GitHub's" in o for o in out))
+            self.assertTrue(any(o.startswith("Could not name the items with no block in the order's issue: it would "
+                                             "pass GitHub's") for o in out))
             self.assertFalse(any("is full" in o for o in out))
             for _ in range(2):
                 r2.edits.clear()

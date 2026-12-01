@@ -183,6 +183,7 @@ class Replies(unittest.TestCase):
         self.assertIn(" failed 2026-11-29\n", r.issues[40].body)
 
     def test_reply_checking_no_asked_pair_waits(self) -> None:
+        # @scenario sequencer: A pair a reply leaves unchecked waits for the next day
         r = two_changes()
         empty = text_reply('{"changes": [], "pairs": [], "code_edges": []}')
         api_publish(r, FakeApi((200, empty)))
