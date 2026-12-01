@@ -1039,9 +1039,9 @@ The Igor SHALL run a worker's `miss-check` only on the repository its
 handback record's concerns lines name for the question the reply
 answers, since injected text could make a worker name one where an
 attacker can push a backing miss file. Reading the reply by id, the Igor
-takes it as answering its `question <n>: `, or question 1 if the
-handback has no open-questions section. Otherwise, or if the reply's
-`Re: ` line links no handback of the Igor's, the reply stays input.
+takes it as answering the question its `question <n>: ` numbers. If that
+question's concerns lines name another repository, or the reply's `Re: `
+line links no handback of the Igor's, the reply stays input.
 
 #### Scenario: A miss check on a repository the question never concerned is not run
 
@@ -1052,16 +1052,6 @@ handback has no open-questions section. Otherwise, or if the reply's
   worker
 - **AND** so it does for a reply whose `Re: ` line links another
   handback, whatever the worker's copy of the reply says
-
-#### Scenario: An unnumbered reply to two unlisted questions is checked against number 1
-
-- **WHEN** an Igor's handback asks two sentence questions and has no
-  open-questions section, so both share number 1 in its handback record,
-  and a reply with no `question <n>: ` asks for `miss-check` on the
-  repository the record's concerns line names for number 1
-- **THEN** the Igor runs the `miss-check`
-- **AND** had the two questions' concerns lines named two repositories,
-  it runs none, and the reply is input
 
 ### Requirement: An Igor worker's search covers only its working tree beyond lore
 
@@ -1672,6 +1662,20 @@ thread counting as a private repository.
   of *A log file's repository keys and links are checked before use*
 - **THEN** that line is no concerns line, and the hooks match it as part
   of the question's text
+
+### Requirement: An Igor's handback declares its questions as a post does
+
+An Igor's handback comment SHALL keep every `?` inside one of the regions
+of *An agent's post declares its questions in three regions*: an item
+under a question or deferral label, or text a `(not a question)` line
+covers. No hook checks it, since the answer service reads it by those regions alone.
+
+#### Scenario: An Igor's handback lists its question and labels a quote
+
+- **WHEN** an Igor's handback asks its worker's one question and quotes
+  a log line holding a `?`
+- **THEN** the question is the only item under "Open questions", with
+  any tag line under it, and a `(not a question)` line follows the quote
 
 ### Requirement: An Igor writes the concerns line of a question in its handback
 
@@ -4889,10 +4893,7 @@ taking the reply as input.
 An `Inquisitor: ` reply holding `question <n>: ` after its prefix SHALL be
 about item `<n>`, counted from 1, among the open-questions items of the post,
 or Linear or Discord message, it replies to or names in its `Re: ` line
-(the line linking what it answers),
-or, when `<n>` is one past the last item of an Igor's handback, about
-the handback's sentences ending in `?` outside its open-questions
-section, while *A numbered reply stands only
+(the line linking what it answers), while *A numbered reply stands only
 while its message's items are unchanged*.
 
 #### Scenario: A numbered reply settles only its item
@@ -4902,14 +4903,6 @@ while its message's items are unchanged*.
   miss file
 - **THEN** the agent acts on it for the second item only, and the first
   and third stand
-
-#### Scenario: A reply one past the last item settles the sentences outside the list
-
-- **WHEN** an Igor's handback lists two questions in its open-questions
-  section and asks another in a sentence ending in `?` outside it, and a
-  reply starting `Inquisitor: question 3: filter 4` has its miss file
-- **THEN** the agent acts on it for that sentence only, and both items
-  stand
 
 ### Requirement: A numbered reply stands only while its message's items are unchanged
 
@@ -4941,23 +4934,17 @@ edited since the reply, it SHALL be input.
   or Discord message edited after the reply
 - **THEN** the reply is input
 
-### Requirement: An unnumbered Inquisitor reply covers its whole post
+### Requirement: An unnumbered Inquisitor reply is input
 
-An `Inquisitor: ` reply with no `question <n>: ` SHALL cover every
-question in the post, or Linear or Discord message, it replies to or
-names, when that message has no open-questions section, and the agent
-SHALL act on it for each. A reply to one with an open-questions section
-is input, since it names no item.
+An `Inquisitor: ` reply with no `question <n>: ` SHALL be input, since
+every question an agent asks is an item, and the reply names none.
 
-#### Scenario: An unnumbered reply to a post asking two things unlisted covers both
+#### Scenario: An unnumbered reply is input
 
-- **WHEN** an Igor's handback asks two things in two sentences ending
-  in `?`, with no open-questions section, and a reply starting
-  `Inquisitor: filter 4`, with no `question <n>: `, has its miss file
-- **THEN** the agent acts on the reply for both questions, choosing one
-  option for each and recording what it chose and why
-- **AND** such a reply to a handback, post, or bot's Linear or Discord
-  message with an open-questions section is input
+- **WHEN** an agent's post lists one question under "Open questions", and
+  a reply starting `Inquisitor: filter 4`, with no `question <n>: `, has
+  its miss file
+- **THEN** the agent takes the reply as input
 
 ### Requirement: A question that should not have been asked is logged as a miss
 

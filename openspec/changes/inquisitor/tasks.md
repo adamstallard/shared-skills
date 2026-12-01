@@ -1189,9 +1189,11 @@ each is left unused so that the other tasks keep their numbers.
         - the misses on the questions branch: none for a reason-1
           decline, a person's question or an item question; and a miss
           against filter 1 for an agent's question the answer service
-          answers by itself with a record whose file's newest commit is
-          more than 2 hours older than the question's asking (answer-service spec: *Filter 1's answer by itself to
-          an agent's question logs a miss*);
+          answers by itself, or whose shown recorded answer the person
+          agrees to, with a record whose file's newest commit is more than 2
+          hours older than the question's asked time (answer-service spec: *Filter 1's answer by itself to
+          an agent's question logs a miss*; *Agreeing to a shown recorded
+          answer is a filter 1 decline*);
         - a `Recorded answer: ` post the answer service makes without
           the person, but no `Inquisitor: ` post, on a relayed question:
           one a bot account posted starting `User says: ` or
@@ -1211,15 +1213,19 @@ each is left unused so that the other tasks keep their numbers.
         concerns line names, named by a hash of the reply's surface and id
         and either naming a `said_by` or hash-only (inquisitor spec: *A
         hash-only miss file shows nothing but that it exists*).
-- [ ] 6.11 The answer service reads a bot account's message, an Igor's
-      handback excepted, by the region reader (task 2.5b), taking only
-      its items, and routes an untagged item as its message would be if
-      it mentioned no one: drop, from `service/threads.asked`, the
-      sentences outside an agent's items as one more question, and from
-      `service/threads.reaches`, a bot's first mention for anything but a
-      handback (answer-service spec: *The answer service reads an
-      agent's post by its regions*; *Each item of a bot's message reaches
-      the person its tag line mentions*)
+- [ ] 6.11 The answer service reads every bot account's message, an
+      Igor's handback included, by the region reader (task 2.5b), taking
+      only its items. It routes an untagged item to the subscribers with
+      write access, to the person whose relay post it replies to, or to a
+      handback's assignee. Drop
+      from `service/threads.asked` the sentences outside a bot's items as
+      one more question, and the one question a bot's message with no
+      section made; and from `service/threads.reaches`, a bot message's
+      routing to the first person it mentions, which tag lines and those
+      fallbacks replace (answer-service spec: *The answer service reads an
+      agent's post by its regions*; *Whom a message reaches is set by its
+      mentions*; *A handback's untagged question goes to the item's
+      assignee*)
 
 ## 7. linear-app
 

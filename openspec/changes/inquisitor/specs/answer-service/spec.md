@@ -71,11 +71,8 @@ inquisitor's, or that spec's, *Title*:
   thread, whether it shows it, ignores it as not a question or passes it
   over; a questions-branch log file **holds** it when two things are true. First, the file's `asked_in` links that thread message. Second, in a message split into items
   (*Each item of an open-questions section is its own question*), the
-  file's question has the same hash as the item or, since the asking
-  agent logs each sentence on its own, as any one of the sentences outside
-  the section, which together make one question
-  (*Question sentences outside a message's list are one more question*; the inquisitor's *A question's text and hash are
-  built one way*). A log file also holds a question shown from that file, and
+  file's question has the same hash as the item (the inquisitor's *A
+  question's text and hash are built one way*). A log file also holds a question shown from that file, and
   a **questions-branch question** is one that a log file holds. A
   question has **no thread** on a machine whose answer service has read
   no thread copy of it and so shows it from its log file alone, even
@@ -375,10 +372,8 @@ An agent's question SHALL concern the place its concerns line names when
 the line, with inline markup reduced to text, names a place where the
 person has write access: a subscribed repository, or after `lore` a
 configured lore repository. The person's pick of another place for an
-answer overrides it. A question of several sentences ending in `?`
-SHALL be settled only when such a concerns line follows each line one of
-those sentences ends on, all naming one place. Nothing else SHALL settle
-it.
+answer overrides the line. Nothing else SHALL settle what the question
+concerns.
 
 #### Scenario: The line, not the model, places the miss
 
@@ -407,14 +402,6 @@ it.
   posts no `Inquisitor: ` reply by itself, since the asking agent looks for
   a reply's miss file only on the branch a concerns line names
 
-#### Scenario: Two sentence questions naming different repositories settle nothing
-
-- **WHEN** an Igor's handback asks two things in sentences ending in
-  `?`, both outside any open-questions section, one followed by
-  `Concerns: o/web` and the other by `Concerns: o/api`
-- **THEN** no concerns line settles the question the two sentences make,
-  and the service posts no `Inquisitor: ` reply to it by itself
-
 ### Requirement: A decline's preview says when the asking agent takes its reply as input
 
 When the person declines an agent's question for the inquisitor with
@@ -434,9 +421,10 @@ writes no miss it cannot place privately*, or with no login configured.
 ### Requirement: The answer service reads an agent's post by its regions
 
 The answer service SHALL take the questions of a bot account's message,
-an Igor's handback excepted, only from the inquisitor's *An agent's post
+an Igor's handback included, only from the inquisitor's *An agent's post
 declares its questions in three regions*: each item under a question
-label, and nothing else. From any other message it SHALL take, outside
+label is a question, and no other text is, so a bot's message with no
+such item asks nothing. From a person's message it SHALL take, outside
 `>` lines, closed fenced or indented code blocks and HTML comments
 filling whole lines, each open-questions item and each sentence ending
 in `?`.
@@ -530,8 +518,8 @@ it.
 
 ### Requirement: Question sentences outside a message's list are one more question
 
-In a person's message or an Igor's handback split into items, the
-sentences ending in `?` outside its open-questions section SHALL
+In a person's message split into items, the sentences ending in `?`
+outside its open-questions section SHALL
 together be one more question, numbered after the section's items, so none is dropped.
 
 #### Scenario: A question sentence outside the list is one more question
@@ -1124,7 +1112,7 @@ says, it puts the question that post asked about back in the queue.
   mentions the person only to thank them, or asks a rhetorical question
 - **THEN** it is ignored
 - **AND** so is an Igor's handback that reaches the person as its issue's
-  assignee (*A handback that mentions no one goes to the item's
+  assignee (*A handback's untagged question goes to the item's
   assignee*) and says only that the work waits on a question recorded
   elsewhere, or only that a question waits or stops the work, since it
   holds no question the person could answer
@@ -1137,20 +1125,13 @@ says, it puts the question that post asked about back in the queue.
 
 ### Requirement: Whom a message reaches is set by its mentions
 
-A bot account's message (*An agent's question comes from a bot account
-or a log file*) that mentions no one SHALL reach each subscriber with
-write access to what its questions concern, and no one for a question
-placed `other`. An Igor's handback that mentions someone SHALL reach
-only the first person it mentions. Any other message, a relayed question
-included, SHALL reach each person it mentions. Each rule holds except
-where the three requirements after it say otherwise.
-
-#### Scenario: A bot's message reaches only the first person it mentions
-
-- **WHEN** an Igor's handback on an issue assigned to the person mentions
-  `@maya` first and then the person
-- **THEN** the person's answer service does not show it, and Maya's does,
-  if she subscribes to that repository
+An item of a bot account's message (*An agent's question comes from a
+bot account or a log file*) with no tag line SHALL reach each subscriber
+with write access to what it concerns, and no one when placed `other`,
+except as *A bot's message to a relay reaches the relay's person* and *A
+handback's untagged question goes to the item's assignee* say. A
+person's message, or a relayed question, SHALL reach each person it
+mentions.
 
 #### Scenario: A bot's message that mentions no one reaches whoever can decide it
 
@@ -1171,8 +1152,7 @@ where the three requirements after it say otherwise.
 In a bot account's message (*Whom a message reaches is set by its
 mentions*), an item of an open-questions section with a tag line (the
 inquisitor's *A tag line names the person a posted question tags*)
-SHALL reach only the person that line mentions. An item that tags no
-one SHALL reach whom its message would reach if it mentioned no one.
+SHALL reach only the person that line mentions.
 
 #### Scenario: Each item of a bot's post reaches the person its tag line names
 
@@ -1226,23 +1206,23 @@ theirs to look up.
 
 ### Requirement: A bot's message to a relay reaches the relay's person
 
-In a bot account's message, a mention of a person's relay identity, the
-bot account that posts for them, SHALL count as a mention of that person,
-in a tag line and in the first-mention rule of *Whom a message reaches
-is set by its mentions*. A bot account's message that mentions no person and replies to
-a relay post SHALL reach that relay's person, since an agent's reply to a
-relay post usually mentions no one.
+In a bot account's tag line, a mention of a person's relay identity, the
+bot account that posts for them, SHALL count as a mention of that person.
+An untagged item of a bot account's message replying to a relay post
+(*A reply to a relay post is read per surface*) SHALL reach that relay's
+person instead, since an agent's reply to a relay post
+usually tags no one.
 
 #### Scenario: A bot's reply to a relay post that mentions no one reaches that relay's person
 
 - **WHEN** an agent's bot account replies to the person's relay post with
-  a question whose item and message mention no one
+  a question whose item has no tag line
 - **THEN** the person's answer service shows it as a question
 
-#### Scenario: A bot's message mentioning the relay first reaches the relay's person
+#### Scenario: A tag line naming the relay reaches the relay's person
 
-- **WHEN** an Igor's handback asks a question, mentioning the person's
-  relay identity first and then `@maya`
+- **WHEN** an agent's bot account asks a question whose tag line names
+  the person's relay identity, and Maya also subscribes with write access
 - **THEN** the person's answer service shows it, and Maya's does not
 
 ### Requirement: A mention is read one way by the post hook and the answer service
@@ -1409,14 +1389,13 @@ first poll that finds it.
   description's question, and the request is then shown as an item
   question until a relay post naming the pull request answers it
 
-### Requirement: A handback that mentions no one goes to the item's assignee
+### Requirement: A handback's untagged question goes to the item's assignee
 
-A handback that mentions no one, with the Igor's log file that follows
-it (*An Igor's log file follows its own handback comment*), SHALL reach
-the item's assignee as the third source, counting an assigned pull
-request as an assigned issue. A handback that mentions
-people SHALL reach whom *Whom a message reaches is set by its mentions*
-says.
+A handback's question with no tag line, with the Igor's log file that
+follows the handback (*An Igor's log file follows its own handback
+comment*), SHALL reach the item's assignee as the third source (*A
+question asked of the person comes from one of four sources*), counting an
+assigned pull request as an assigned issue.
 
 #### Scenario: A handback that mentions no one reaches the assignee
 
@@ -3552,15 +3531,20 @@ always for a question with no thread.
 ### Requirement: Agreeing to a shown recorded answer is a filter 1 decline
 
 Agreeing to a recorded answer shown beside an agent's question is a
-decline under the second reason with filter 1, naming that record, which
-the answer service SHALL handle exactly as any such decline.
+decline under the second reason with filter 1, naming that record. The
+answer service SHALL handle that decline as any such decline, but log its miss
+only for a record *Filter 1's answer by itself to an agent's question
+logs a miss* counts as recorded before vetting.
 
 #### Scenario: Agreeing on a question with no thread is a filter 1 decline
 
 - **WHEN** the person agrees to a fourth-source question's shown
-  recorded answer
+  recorded answer, whose file's newest commit is 3 hours older than the
+  question's asked time
 - **THEN** nothing is posted, a handled file naming the questions-branch
   file is pushed, and a miss against filter 1 is logged
+- **AND** for a record whose file's newest commit is 1 hour older, or
+  newer, no miss is logged
 
 #### Scenario: Agreeing in a thread on a questions-branch question pushes no answer file
 
@@ -3651,17 +3635,17 @@ cite SHALL push nothing.
 
 When the answer service answers an agent's question by itself under
 filter 1, it SHALL log a miss against filter 1 when, and only when, the
-answer was recorded before the agent vetted the question, since only then
-could the agent's own filter 1 have found it. It SHALL count an answer as
+answer was recorded before the agent vetted the question. It SHALL count an answer as
 recorded before vetting when the newest commit to the file holding it is
-more than 2 hours older than the question's asking, since the post hook
-passes no verdict older than 2 hours.
+more than 2 hours older than the question's asked time (*A question is
+asked when its message was posted or a poll first found it*), since the
+post hook passes no question vetted over 2 hours earlier.
 
 #### Scenario: An agent's question answered by itself logs a miss
 
 - **WHEN** the answer service answers an agent's GitHub question by
   itself under filter 1, with a record whose file's newest commit is 3
-  hours older than the question's asking
+  hours older than the question's asked time
 - **THEN** it logs a miss against filter 1 whose `said` is
   `answer service: clearly filter 1`
 
@@ -3669,7 +3653,7 @@ passes no verdict older than 2 hours.
 
 - **WHEN** the answer service answers an agent's question by itself
   under filter 1, with a record whose file's newest commit is 1 hour
-  older than the question's asking, or newer, even when the file's first
+  older than the question's asked time, or newer, even when the file's first
   commit is older
 - **THEN** it posts the answer and logs no miss
 
