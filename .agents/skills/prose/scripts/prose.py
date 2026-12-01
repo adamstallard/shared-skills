@@ -2589,10 +2589,6 @@ def _lines(span):
     return f"line {first}" if first == last else f"lines {first}-{last}"
 
 
-def _span_list(spans):
-    return ", ".join(f"{first}" if first == last else f"{first}-{last}" for first, last in spans)
-
-
 def cold_items(assigned):
     """Each changed comment block and doc passage the listing holds, as the
     cold reader takes them. The commit message is not read cold (Adam,
@@ -2612,9 +2608,9 @@ def cold_items(assigned):
                 found.append(ColdItem(f"A code comment: {item.path}, {_lines(span)}, and the "
                                       "code it sits on.", tuple(goals), item.path, spans=(span,)))
         else:
-            found.append(ColdItem(f"A doc passage: {item.path}, the changed lines "
-                                  f"{_span_list(item.spans)}, each read in its section.",
-                                  tuple(goals), item.path, spans=item.spans))
+            for span in item.spans:
+                found.append(ColdItem(f"A doc passage: {item.path}, {_lines(span)}, read in "
+                                      "its section.", tuple(goals), item.path, spans=(span,)))
     return found
 
 

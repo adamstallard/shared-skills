@@ -131,11 +131,30 @@ class ColdRead(unittest.TestCase):
         token = self.first(message)
         brief = self.brief(self.signing(token, message).stdout)
         self.assertIn("A code comment: a.py, line 2,", brief)
-        self.assertIn("A doc passage: docs/guide.md, the changed lines 1-3, each read in its "
+        self.assertIn("A doc passage: docs/guide.md, lines 1-3, read in its "
                       "section.", brief)
         self.assertIn("   - read it", brief)
         self.assertNotIn("Why one.", brief)
         self.assertNotIn("commit message", brief)
+
+    def test_each_separate_changed_passage_of_a_doc_is_its_own_item(self):
+        lines = [f"Line {n}." for n in range(1, 11)]
+        self.repo.write("guide.md", "\n".join(lines) + "\n")
+        self.repo.commit("base 2\n")
+        lines[2], lines[6] = "Line three, changed.", "Line seven, changed."
+        self.repo.write("guide.md", "\n".join(lines) + "\n")
+        token = self.first("DOCS(x): guide\n")
+        needed = self.signing(token, "DOCS(x): guide\n")
+        brief = self.brief(needed.stdout)
+        goals = "   Its reader's goals, most probable first:\n   - read it\n"
+        self.assertIn("1. A doc passage: guide.md, line 3, read in its section.\n" + goals, brief)
+        self.assertIn("2. A doc passage: guide.md, line 7, read in its section.\n" + goals, brief)
+        # prose check signs with a report that answers items 1 and 2. It refuses a
+        # report that answers an item the brief does not list, so if the brief
+        # listed both passages as one item, this report would be refused.
+        signed = self.signing(token, "DOCS(x): guide\n", *cold_flags(token, 2))
+        self.assertEqual(signed.returncode, 0, signed.stdout + signed.stderr)
+        self.assertIn("understood: 2 items, 0 fixed, 0 kept", signed.stdout)
 
     def test_a_doc_git_diffs_as_binary_is_skipped(self):
         self.repo.write(".gitattributes", "*.md -diff\n")
