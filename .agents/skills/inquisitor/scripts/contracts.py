@@ -208,12 +208,14 @@ class SearchHit(TypedDict):
     """One of filter 1's hits. where: a path from the repository's root, or
     a URL. The fields path, question, answer, reason, landed, filter and
     said are BranchHit's, held only by a questions-branch hit (source
-    "questions-branch"). why: the words that label an input hit on the
-    first call of the inquisitor's vet command, such as `not accepted` or
-    `unconfirmed`. committed: the time a decision's file landed on the
+    "questions-branch"). why: the words that label an input hit, such as
+    `not accepted` or `unconfirmed`, set only by the inquisitor's vet
+    command. committed: the time a decision's file landed on the
     branch searched (ISO 8601), set only by the function filter1 when the
     answer service runs it (service=True), and only where git can read
-    that time."""
+    that time. asked_from: on a questions-branch hit, the repository the
+    log file was asked from, whose visibility the answer service checks
+    before posting the answer by itself."""
 
     source: HitSource
     label: Literal["decision", "input"]
@@ -230,6 +232,7 @@ class SearchHit(TypedDict):
     filter: NotRequired[str]
     said: NotRequired[str]
     committed: NotRequired[str]
+    asked_from: NotRequired[str]
 
 
 class CloneFreshness(TypedDict):

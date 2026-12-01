@@ -314,6 +314,18 @@ class Repository(Base):
         self.assertNotIn("NOTES.md", self.where(r))
         self.assertIn("o/api", self.read)
 
+    def test_a_questions_branch_hit_carries_its_asked_from(self) -> None:
+        # @scenario inquisitor: The answer service reports a visibility it could not read
+        # The answer service checks a log file's asked_from before posting
+        # its answer by itself, so filter 1's hit carries it.
+        self.configure([])
+        f = LogFile(name="2026-10-01-should-retries-back-off-000001.md", asked="2026-10-01",
+                    question="Should retries back off?", repository="o/web", asked_from="o/api")
+        self.branch_files["o/web"] = [BF("questions/" + f.name, render(f), "1" * 40)]
+        r = search.filter1(q(repository="o/web"), False)
+        branch_hit = next(h for h in r["hits"] if h["source"] == "questions-branch")
+        self.assertEqual(branch_hit.get("asked_from"), "o/api")
+
     def test_checkout_origin_matches_ignoring_case(self) -> None:
         # @scenario inquisitor: The current change's own decision answers within that change
         # GitHub ignores case in repository names, so a checkout whose origin reads O/Api is

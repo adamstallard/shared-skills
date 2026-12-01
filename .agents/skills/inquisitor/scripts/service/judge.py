@@ -230,6 +230,19 @@ def _decide(store: state.Store, cfg: config.Config, rec: state.QRec) -> list[Pos
         rec["recorded"] = {"recorded_in": url, "quote": str(hit.get("quote", ""))}
         text = relay.recorded_text(rec, url)
         private = relay._more_private(url, rec)  # pyright: ignore[reportPrivateUsage]
+        # A log file is as private as the repository it was asked from, and
+        # a repository whose visibility cannot be read counts as private.
+        # When that repository is what stops the post, the person is told so
+        # beside the question
+        # (inquisitor spec: *An unreadable visibility that changes an
+        # outcome is reported*).
+        asked_from = hit.get("asked_from")
+        if isinstance(asked_from, str) and not private:
+            seen = github.visibility(asked_from)
+            # True when the thread is more visible than the asking repository.
+            private = github.more_visible(record.thread_visibility(rec), seen)
+            if private and seen is None and may_post:
+                rec["recorded"]["unreadable"] = asked_from
         if may_post and not private and not _repeats(rec, text):
             owed: list[state.Owed] = []
             if rec.get("agent") and record.recorded_before_vetting(rec, hit):

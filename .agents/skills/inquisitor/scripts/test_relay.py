@@ -195,6 +195,154 @@ class Pending(unittest.TestCase):
         state.save(store)
         self.assertFalse(preview(text="Again")["ok"])
 
+    def test_an_edited_pending_answer_refused_again_stays_pending_with_the_new_reason(self) -> None:
+        # @scenario answer-service: An edited pending answer is posted as edited
+        # The scenario's last step: refused again, it stays pending.
+        w = World(self)
+        ready(w)
+        w.sent = surfaces.Sent(False, why="body is too long", refusal="text")
+        post(preview(text="A very long answer"))
+        w.sent = surfaces.Sent(False, why="body holds a banned word", refusal="text")
+        self.assertEqual(post(preview(text="Shorter, but banned"))["status"], "pending")
+        kept = state.load().get("pending", {})[QID]
+        self.assertEqual(kept["text"], "Shorter, but banned")
+        self.assertIn("banned word", kept["why"])
+        self.assertEqual(w.rec().get("status"), "pending")
+
+    def test_a_dropped_pending_answer_closes_its_question_for_good(self) -> None:
+        # @scenario answer-service: A dropped pending answer is never posted
+        w = World(self)
+        ready(w, concerns="o/api", settled=True, files=[FILE, {**FILE, "path": "questions/b.md"}])
+        w.sent = surfaces.Sent(False, why="body is too long", refusal="text")
+        post(preview(text="A very long answer"))
+        posts = len(w.posts)
+        drop = cast(dict[str, Any], relay.drop_pending({"command": "pending.drop", "session_id": "s1",
+                                                        "question": QID}))
+        self.assertTrue(drop["ok"])
+        self.assertEqual(len(w.posts), posts)
+        self.assertNotIn(QID, state.load().get("pending", {}))
+        self.assertEqual(w.rec().get("status"), "closed")
+        self.assertEqual(len(logged(w, "handled")), 2)
+        self.assertEqual(logged(w, "answer"), [])
+        self.assertNotIn(QID, [q["id"] for q in state.queue(state.load())])
+        self.assertNotIn(QID, [p["question"] for p in state.pending(
+            {"command": "pending.list", "session_id": "s1"}).get("answers", [])])
+        from service import sources
+        polled = sources.poll({"command": "poll", "session_id": "s1"})
+        self.assertNotIn(QID, [v["id"] for v in polled.get("questions", [])])
+        self.assertEqual(w.rec().get("status"), "closed")
+        again = cast(dict[str, Any], relay.drop_pending({"command": "pending.drop", "session_id": "s1",
+                                                         "question": QID}))
+        self.assertFalse(again["ok"])
+
+    def test_a_dropped_answer_whose_file_was_answered_pushes_no_handled_file(self) -> None:
+        # @scenario answer-service: A dropped pending answer is never posted
+        # A post refused for permission pushes the answer file at once. That
+        # file answers the questions-branch file, so the drop pushes it no
+        # handled file.
+        w = World(self)
+        ready(w, concerns="o/api", settled=True, files=[FILE])
+        w.sent = surfaces.Sent(False, why="Missing Permissions (50013)", refusal="permission")
+        post(preview(text="Yes"))
+        self.assertTrue(state.load().get("pending", {})[QID].get("pushed"))
+        relay.drop_pending({"command": "pending.drop", "session_id": "s1", "question": QID})
+        self.assertEqual(logged(w, "handled"), [])
+        self.assertEqual(w.rec().get("status"), "closed")
+
+    def test_a_dropped_answer_closes_a_file_attached_after_its_answer_files(self) -> None:
+        # @scenario answer-service: A dropped pending answer is never posted
+        # A file attached after the kept answer pushed its answer files was
+        # named by none of them, so the drop closes it with a handled file.
+        w = World(self)
+        ready(w, concerns="o/api", settled=True, files=[FILE])
+        w.sent = surfaces.Sent(False, why="Missing Permissions (50013)", refusal="permission")
+        post(preview(text="Yes"))
+        store = state.load()
+        later = {**FILE, "path": "questions/2026-10-02-retries-later.md"}
+        state.questions(store)[QID].setdefault("files", []).append(cast(Any, later))
+        state.save(store)
+        relay.drop_pending({"command": "pending.drop", "session_id": "s1", "question": QID})
+        self.assertEqual([p.get("closes") for _, p in logged(w, "handled")], ["2026-10-02-retries-later.md"])
+
+    def test_a_file_attached_later_on_another_branch_is_not_taken_as_answered(self) -> None:
+        # @scenario answer-service: A dropped pending answer is never posted
+        # Files are told apart by branch and lore as well as path: one with
+        # the same path on another branch, or in lore, still gets its handled file.
+        w = World(self)
+        ready(w, concerns="o/api", settled=True, files=[FILE])
+        w.sent = surfaces.Sent(False, why="Missing Permissions (50013)", refusal="permission")
+        post(preview(text="Yes"))
+        store = state.load()
+        files = state.questions(store)[QID].setdefault("files", [])
+        files.append(cast(Any, {**FILE, "branch": "o/web", "repository": "o/web", "asked_from": "o/web"}))
+        files.append(cast(Any, {**FILE, "lore": True}))
+        state.save(store)
+        relay.drop_pending({"command": "pending.drop", "session_id": "s1", "question": QID})
+        self.assertEqual(len(logged(w, "handled")), 2)
+
+    def test_a_dropped_answer_whose_answer_files_were_refused_closes_every_file(self) -> None:
+        # @scenario answer-service: A dropped pending answer is never posted
+        # When one questions branch cannot be pushed to, no answer file is
+        # written on any branch, so the kept answer pushed nothing and the
+        # drop closes every file.
+        w = World(self)
+        w.write["o/web"] = False
+        web = {**FILE, "branch": "o/web", "repository": "o/web", "asked_from": "o/web",
+               "path": "questions/2026-10-03-web.md"}
+        ready(w, concerns="o/api", settled=True, files=[FILE, web])
+        w.sent = surfaces.Sent(False, why="Missing Permissions (50013)", refusal="permission")
+        post(preview(text="Yes"))
+        self.assertEqual(logged(w, "answer"), [])
+        self.assertNotIn("pushed", state.load().get("pending", {})[QID])
+        relay.drop_pending({"command": "pending.drop", "session_id": "s1", "question": QID})
+        self.assertIn("2026-10-01-retries-abcdef.md", [p.get("closes") for _, p in logged(w, "handled")])
+
+    def _returned_after_answer_files(self) -> World:
+        # A refusal for permission turns the channel off, and an answer kept
+        # while its channel is off pushes its answer files at once. Then the
+        # posting check passes and returns the answer to the queue.
+        w = World(self)
+        ready(w, concerns="o/api", settled=True, files=[FILE])
+        w.sent = surfaces.Sent(False, why="Missing Permissions (50013)", refusal="permission")
+        post(preview(text="Yes"))
+        store = state.load()
+        store.get("checks", {})["github:o/api"]["ok"] = True
+        relay.return_pending(store, "check")
+        state.save(store)
+        self.assertEqual(len(logged(w, "answer")), 1)
+        return w
+
+    def test_a_returned_answer_kept_again_still_knows_its_answer_files(self) -> None:
+        # @scenario answer-service: A dropped pending answer is never posted
+        # Kept again after a refusal for its text, the answer keeps the
+        # answer files it pushed, so a drop closes no file they answered.
+        w = self._returned_after_answer_files()
+        w.sent = surfaces.Sent(False, why="body is too long", refusal="text")
+        post(preview(text="Yes"))
+        relay.drop_pending({"command": "pending.drop", "session_id": "s1", "question": QID})
+        self.assertEqual(logged(w, "handled"), [])
+
+    def test_a_returned_answer_refused_again_pushes_no_second_answer_file(self) -> None:
+        # @scenario answer-service: An edited answer pushed at once pushes a new file when posted
+        # Unedited, the same answer refused again pushes no second file.
+        w = self._returned_after_answer_files()
+        w.sent = surfaces.Sent(False, why="Missing Permissions (50013)", refusal="permission")
+        post(preview(text="Yes"))
+        self.assertEqual(len(logged(w, "answer")), 1)
+
+    def test_a_drop_from_another_session_changes_nothing(self) -> None:
+        # @scenario answer-service: A dropped pending answer is never posted
+        # Only the session holding the lock may drop it.
+        w = World(self)
+        ready(w)
+        w.sent = surfaces.Sent(False, why="body is too long", refusal="text")
+        post(preview(text="A very long answer"))
+        out = cast(dict[str, Any], relay.drop_pending({"command": "pending.drop", "session_id": "s2",
+                                                       "question": QID}))
+        self.assertTrue(out.get("lock_lost"))
+        self.assertIn(QID, state.load().get("pending", {}))
+        self.assertEqual(w.rec().get("status"), "pending")
+
     def test_a_failed_fetch_holds_the_answer_until_a_good_poll(self) -> None:
         # @scenario answer-service: A failed fetch stops the post
         # @scenario answer-service: An answer held back by a failed fetch returns after a good poll
@@ -782,6 +930,18 @@ class Citations(unittest.TestCase):
         post(pv)
         self.assertEqual(w.posts, [])
         self.assertIn("recorded", w.rec())
+        self.assertEqual(cites(w), [["cite", "--lore", "o/lore", "--entry", "retry-1"]])
+
+    def test_a_filter_1_decline_cites_its_entry_with_no_miss_file(self) -> None:
+        # @scenario answer-service: A filter 1 decline pushes its citation even with no miss file
+        w = World(self)
+        w.write["o/api"] = False
+        w.write["o/lore"] = True
+        ready(w, concerns="o/api", settled=True, hit=ENTRY_HIT, recorded={"recorded_in": ENTRY, "quote": ""})
+        pv = preview("decline", reason=2, filter=1, recorded_in=ENTRY)
+        self.assertIn("cannot push", pv["record"].get("not_recorded", ""))
+        post(pv)
+        self.assertEqual(logged(w, "miss"), [])
         self.assertEqual(cites(w), [["cite", "--lore", "o/lore", "--entry", "retry-1"]])
 
     def test_citing_another_entry_than_the_one_shown_sends_none(self) -> None:

@@ -34,6 +34,7 @@ const flashAtom = atom({ plugin: 'inquisitor-answer-mod', key: 'flash' } as cons
 const knownPlacesAtom = atom({ plugin: 'inquisitor-answer-mod', key: 'knownPlaces' } as const, INITIAL.knownPlaces)
 const markedAtom = atom({ plugin: 'inquisitor-answer-mod', key: 'marked' } as const, INITIAL.marked)
 const orderAtom = atom({ plugin: 'inquisitor-answer-mod', key: 'order' } as const, INITIAL.order)
+const pendingAtom = atom({ plugin: 'inquisitor-answer-mod', key: 'pending' } as const, INITIAL.pending)
 const originalAtom = atom({ plugin: 'inquisitor-answer-mod', key: 'original' } as const, INITIAL.original)
 const pickingAtom = atom({ plugin: 'inquisitor-answer-mod', key: 'picking' } as const, INITIAL.picking)
 const placesAtom = atom({ plugin: 'inquisitor-answer-mod', key: 'places' } as const, INITIAL.places)
@@ -106,6 +107,8 @@ export type Ctx = {
   /** It has a post of the person's in its thread. */
   posted: boolean
   editing: boolean
+  /** The person is changing the question's pending answer in the prompt box; `editing` is set instead while they edit a posted answer. */
+  revising: boolean
   talking: boolean
   composing: boolean
   declining?: Declining
@@ -133,7 +136,7 @@ export async function snapshot($: EngineInterface): Promise<Ctx> {
   const deferredAt = queue.findIndex(one => answers[one.id]?.kind === 'defer')
   const pending = Object.values(answers).filter(a => a.pending).length
   const base = queue[at]
-  const empty: Ctx = { at, open: false, posted: false, editing: false, talking: false, composing: false, hasReply: false, changed: false, deferredAt, replies: [], picking: false, pending }
+  const empty: Ctx = { at, open: false, posted: false, editing: false, revising: false, talking: false, composing: false, hasReply: false, changed: false, deferredAt, replies: [], picking: false, pending }
   if (!base) return empty
   const seen = (await read($, seenAtom))[base.id]
   const viewing = await read($, viewingAtom)
@@ -153,6 +156,7 @@ export async function snapshot($: EngineInterface): Promise<Ctx> {
     open: !answer || answer.kind === 'defer',
     posted,
     editing: posted && !!(await read($, editingAtom))[base.id],
+    revising: !!answer?.pending && !!(await read($, editingAtom))[base.id],
     talking,
     composing: talking && !!(await read($, askingAtom))[base.id],
     ...(declining?.id === base.id ? { declining } : {}),
@@ -227,6 +231,13 @@ export function commands(c: Ctx): Command[] {
         { key: 'h', what: '(h)elp me edit' },
         { key: 'k', what: '(k)eep it as posted' },
       ]
+    : c.answer?.pending
+      ? c.revising
+        ? [{ key: 'k', what: '(k)eep it pending' }]
+        : [
+            { key: 'e', what: '(e)dit the answer' },
+            { key: 'd', what: '(d)rop it', posts: true as const },
+          ]
     : kind === 'wont'
       ? q.branch
         ? []
@@ -301,9 +312,11 @@ export async function runCommand($: EngineInterface, c: Ctx, key: string): Promi
     case 'l':
       return setAside($, q)
     case 'e':
-      return startEdit($, q, c.answer)
+      return c.answer?.pending ? startPendingEdit($, q, c.answer) : startEdit($, q, c.answer)
     case 'k':
-      return stopEdit($, q)
+      return stopEdit($, q, !!c.answer?.pending)
+    case 'd':
+      return c.answer?.pending && !c.revising ? dropPending($, c, q) : ''
     case 'o':
       return toggleOriginal($, q)
   }
@@ -368,6 +381,10 @@ export function intent(c: Ctx, draft: string, places: string[] = []): Intent {
     if (stage === 'place' && /\s/.test(text)) return { kind: 'refused', why: "Where it is recorded is one URL, with no space or line break: the post's Recorded in: line holds it." }
     return stage === 'place' ? { kind: 'place', text } : { kind: 'note', text }
   }
+  if (c.revising) {
+    // The changed text is previewed and confirmed the way a newly typed answer is.
+    return text.length === 1 ? { kind: 'refused', why: `${text} is not a command here: the key row lists them.` } : { kind: 'relay', text }
+  }
   if (c.editing) {
     const now = c.answer?.post ? bodyOf(c.answer.post) : ''
     return text === now ? { kind: 'refused', why: 'That is what it says now: change it, or (k)eep it as posted.' } : { kind: 'edit', text }
@@ -378,7 +395,7 @@ export function intent(c: Ctx, draft: string, places: string[] = []): Intent {
       kind: 'refused',
       why:
         c.answer?.pending
-          ? `Your answer waits to be relayed: ${c.answer.pending}`
+          ? `Your answer waits to be relayed: ${c.answer.pending}. (e)dit it to change and post it, or (d)rop it.`
           : q.branch && (kind === 'answer' || kind === 'recorded')
             ? 'This question is answered, in a log file on the questions branch, which takes no edits.'
             : c.answer?.auto
@@ -418,6 +435,7 @@ export function enterHint(c: Ctx, it: Intent): string | undefined {
       if (it.command.key === 'p' && c.declining?.stage === 'post') return `⏎ post on ${surface} for the inquisitor, with no note`
       if (it.command.key === 'u' && c.declining?.stage === 'post') return '⏎ post nothing; log a filter 3 miss: the agent should not have asked'
       if (it.command.key === 'w') return "⏎ choose why you won't answer"
+      if (it.command.key === 'd' && c.answer?.pending) return '⏎ drop the answer: nothing posts, and the question closes here for good'
       return it.command.key === 'l' ? '⏎ ask me later, after the unanswered ones' : `⏎ ${it.command.what.replace(/[()]/g, '')}`
     case 'say':
       return '⏎ to Claude, with the question'
@@ -596,8 +614,8 @@ export function noticeForms(note: string): string[] {
 
 // ── moving through the queue ────────────────────────────────────────────
 
-/** Moves to question `i` (the queue's length is the summary). */
-export async function go($: EngineInterface, i: number, note: string): Promise<string> {
+/** Moves to question `i`, or to the summary when `i` is the queue's length. Pass `moved` after removing a question from the queue: go tells a question new on screen by comparing ids in the queue, which no longer holds the removed one, and a new question's first Enter only shows it. */
+export async function go($: EngineInterface, i: number, note: string, moved?: boolean): Promise<string> {
   await update($, editingAtom, () => ({}))
   await update($, decliningAtom, () => null)
   await update($, viewingAtom, () => null)
@@ -606,7 +624,7 @@ export async function go($: EngineInterface, i: number, note: string): Promise<s
   const was = (await read($, orderAtom))[await read($, cursorAtom)]
   await update($, cursorAtom, () => i)
   await update($, flashAtom, () => null)
-  await arrive($, i, (await read($, orderAtom))[i] !== was)
+  await arrive($, i, moved ?? (await read($, orderAtom))[i] !== was)
   return note
 }
 
@@ -881,14 +899,15 @@ const fields = (res: PostResponse & { status: 'posted' | 'pending' }, pv: Previe
 })
 
 async function relay($: EngineInterface, c: Ctx, one: Question, text: string): Promise<string> {
-  return send($, one, { question: one.id, action: 'answer', text, ...(c.place ? { place: c.place } : {}) }, one.branch ? 'logged' : 'answered', (res, pv) =>
-    settle(
+  return send($, one, { question: one.id, action: 'answer', text, ...(c.place ? { place: c.place } : {}) }, one.branch ? 'logged' : 'answered', async (res, pv) => {
+    await update($, editingAtom, e => without(e, one.id))
+    return settle(
       $,
       one,
       { kind: 'answer', text, ...fields(res, pv) },
       landed(res, one.branch ? `Logged your answer on ${one.branch.repo}'s questions branch, in a new file; nothing posted` : `Relayed to ${SURFACE_NAME[one.surface]} ${one.where}`),
-    ),
-  )
+    )
+  })
 }
 
 /** Agrees to filter 1's recorded answer shown beside the question. */
@@ -918,10 +937,31 @@ async function startEdit($: EngineInterface, one: Question, a?: Answer): Promise
   return 'Your post is in the prompt box: change it, then ⏎'
 }
 
-async function stopEdit($: EngineInterface, one: Question): Promise<string> {
+async function stopEdit($: EngineInterface, one: Question, pending = false): Promise<string> {
   await update($, editingAtom, e => without(e, one.id))
   await putInBox($, '')
-  return 'Kept as posted'
+  return pending ? 'Kept pending' : 'Kept as posted'
+}
+
+/** Puts a pending answer in the prompt box to change. Enter then previews it as a newly typed answer is previewed, and a second Enter sends the post, which can be refused again. */
+async function startPendingEdit($: EngineInterface, one: Question, a?: Answer): Promise<string> {
+  if (!a?.pending) return ''
+  await update($, editingAtom, () => ({ [one.id]: true as const }))
+  await putInBox($, a.text)
+  return 'Your pending answer is in the prompt box: change it, then ⏎ to preview it'
+}
+
+/** Drops a pending answer, unless its question has just come on screen, when it only shows the question. The core posts nothing and closes the question in this answer service for good, and the mod removes the question from its queue. */
+async function dropPending($: EngineInterface, c: Ctx, one: Question): Promise<string> {
+  if (await firstLook($, one.id)) return stop($, JUST_ON_SCREEN)
+  const res = await ask($, { command: 'pending.drop', session_id: await $.session.id(), question: one.id })
+  if (!res.ok) return stop($, `${NOT_POSTED}${res.error}`)
+  await update($, editingAtom, e => without(e, one.id))
+  await update($, pendingAtom, p => p.filter(x => x.question !== one.id))
+  await update($, answersAtom, a => without(a, one.id))
+  await update($, questionsAtom, q => without(q, one.id))
+  await update($, orderAtom, o => o.filter(id => id !== one.id))
+  return go($, Math.min(c.at, (await read($, orderAtom)).length), 'Dropped your answer: nothing was posted, and the question is closed here for good', true)
 }
 
 async function editPost($: EngineInterface, _c: Ctx, one: Question, text: string): Promise<string> {

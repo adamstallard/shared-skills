@@ -216,6 +216,17 @@ test('a recorded answer shown beside the question is agreed to by a and Enter, t
   expect(await s.enter($, 'a')).toBe('Posted.')
 })
 
+test('a recorded answer held back by a visibility the core could not read says so beside the question', async ($, on) => {
+  // @scenario inquisitor: The answer service reports a visibility it could not read
+  const recorded = { recorded_in: 'https://github.com/o/web/blob/questions/questions/2026-10-01-a-abcdef.md', quote: 'Yes.', unreadable: 'o/zed' }
+  const s = open(on, {}, [question('q1', { text: 'Should retries back off?', recorded })])
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /Not posted by itself/)).toBeDefined()
+  expect(await shown(ui, /o\/zed/)).toBeDefined()
+  expect(await shown(ui, /treated/)).toBeDefined()
+})
+
 test('a question that leaves the queue while an answer is typed takes the answer with it', async ($, on) => {
   // @scenario answer-service: An answer stays in its thread
   // An answer typed for q1 never posts unseen to the question that took q1's place.
@@ -563,6 +574,75 @@ test('what the core keeps of a question shows: set aside, kept pending, rephrase
   // An answer to the question as shown carries its rephrasing.
   expect(await s.enter($, 'Yes.')).toContain('check the preview first')
   expect(s.of('preview').at(-1)).toMatchObject({ question: 'q3', revision: { text: 'Third, rephrased?', summary: 'settled' } })
+})
+
+test('a pending answer is edited and posted through the preview, or dropped, from its question view', async ($, on) => {
+  // @scenario answer-service: An edited pending answer is posted as edited
+  // @scenario answer-service: A dropped pending answer is never posted
+  // @scenario answer-service: A text refused for its length stays pending after a recheck
+  // The edited answer is posted again and refused again for its length.
+  // The edited answer is posted again and refused again for its length.
+  const why = 'Linear refused the post: body is too long'
+  let polls = 0
+  const s = open(on, {
+    'pending.list': () => ({ version: 1, ok: true, answers: [
+      { question: 'q1', text: 'A very long answer.', why },
+      { question: 'q2', text: 'Another answer.', why },
+    ] }),
+    poll: () => polled(++polls > 0 ? [
+      question('q1', { text: 'First?', asked_at: '2026-10-20T09:00:00Z', state: 'pending' }),
+      question('q2', { text: 'Second?', asked_at: '2026-10-20T09:10:00Z', state: 'pending' }),
+    ] : []),
+    post: () => ({ version: 1, ok: true, status: 'pending', why: 'Linear refused the post: still too long', warnings: [] }),
+    'pending.drop': () => ({ version: 1, ok: true }),
+  })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /Kept pending: Linear refused the post/)).toBeDefined()
+  expect(await s.enter($, 'Shorter.')).toContain('(e)dit it')
+  expect(await s.enter($, 'e')).toContain('in the prompt box')
+  expect(s.filled.at(-1)).toBe('A very long answer.')
+  expect(await s.enter($, 'Short.')).toContain('check the preview first')
+  expect(s.of('preview').at(-1)).toMatchObject({ question: 'q1', action: 'answer', text: 'Short.' })
+  expect(await s.enter($, 'Short.')).toBe('Kept pending.')
+  expect(s.of('post').length).toBe(1)
+  await ui.redraw()
+  // Both questions now hold pending answers and the queue has no open question left, so the band shows its summary, which lists them.
+  expect(await shown(ui, /still too long/)).toBeDefined()
+  await s.enter($, 'b')
+  await ui.redraw()
+  expect(await shown(ui, /Second\?/)).toBeDefined()
+  expect(await s.enter($, 'd')).toContain('just come on screen')
+  expect(await s.enter($, 'd')).toContain('Dropped your answer')
+  expect(s.of('pending.drop')).toEqual([expect.objectContaining({ question: 'q2' })])
+  expect(s.of('post').length).toBe(1)
+  await s.enter($, 'b')
+  await ui.redraw()
+  expect(await shown(ui, /Second\?/)).toBeUndefined()
+  expect(await shown(ui, /First\?/)).toBeDefined()
+  expect(await shown(ui, /Kept pending: Linear refused the post: still too long/)).toBeDefined()
+})
+
+test('a drop on a pending question only shows it when it has just come on screen, and the next question gets its first look', async ($, on) => {
+  // @scenario answer-service: A dropped pending answer is never posted
+  // @scenario answer-service: An answer stays in its thread
+  // A drop, like a post, acts only on a question the person has seen on screen.
+  // A drop, like a post, acts only on a question the person has seen on screen.
+  const s = open(on, {
+    'pending.list': () => ({ version: 1, ok: true, answers: [{ question: 'q2', text: 'Kept.', why: 'Linear refused the post: body is too long' }] }),
+    poll: () => polled([
+      question('q1', { text: 'First?', asked_at: '2026-10-20T09:00:00Z' }),
+      question('q2', { text: 'Second?', asked_at: '2026-10-20T09:10:00Z', state: 'pending' }),
+      question('q3', { text: 'Third?', asked_at: '2026-10-20T09:20:00Z' }),
+    ]),
+    'pending.drop': () => ({ version: 1, ok: true }),
+  })
+  await s.start($)
+  await s.enter($, 'n')
+  expect(await s.enter($, 'd')).toContain('just come on screen')
+  expect(s.of('pending.drop')).toEqual([])
+  expect(await s.enter($, 'd')).toContain('Dropped your answer')
+  expect(await s.enter($, 'l')).toContain('just come on screen')
 })
 
 test('text typed on the summary does not post to a question clicked to: the first Enter shows the preview', async ($, on) => {

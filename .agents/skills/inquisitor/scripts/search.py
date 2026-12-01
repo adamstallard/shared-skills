@@ -334,6 +334,8 @@ def branch_hits(labelled: list[Labelled], wanted: set[str], repository: str,
             hit["filter"] = b["filter"]
         if "said" in b:
             hit["said"] = b["said"]
+        if h.asked_from is not None:
+            hit["asked_from"] = h.asked_from
         if b["label"] == "decision" and b["landed"] is False:
             held = (work is not None and h.pinned is not None
                     and _git(work, "merge-base", "--is-ancestor", h.pinned[1], "HEAD") is not None)

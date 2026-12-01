@@ -59,10 +59,13 @@ class Reply(TypedDict):
 
 class RecordedAnswer(TypedDict):
     """Filter 1's recorded answer shown beside a question: where it is
-    recorded, and the hit's quote."""
+    recorded, and the hit's quote. unreadable: set when the core did not
+    post the answer by itself for one reason: it could not read this
+    repository's visibility, so it treated the repository as private."""
 
     recorded_in: str
     quote: str
+    unreadable: NotRequired[str]
 
 
 class Suggestion(TypedDict):
@@ -286,6 +289,17 @@ class SetAsideRequest(TypedDict):
     question: str
 
 
+class PendingDropRequest(TypedDict):
+    """The person drops a pending answer from its question view. The core
+    posts nothing, closes the question in this answer service for good,
+    and pushes a handled file for each of the question's questions-branch
+    files that no answer file names."""
+
+    command: Literal["pending.drop"]
+    session_id: str
+    question: str
+
+
 class ContextRequest(TypedDict):
     """The quoted-data context for a discussion message."""
 
@@ -358,7 +372,7 @@ class ReopenRequest(TypedDict):
 
 Request = (OpenRequest | SessionRequest | SetupSaveRequest | SetupGuessRequest
            | SetupCreateLoreRequest | VerdictRequest | TurnEndRequest | DiscussionRequest
-           | SetAsideRequest | ContextRequest | ScreenRequest | PreviewRequest | PostRequest
+           | SetAsideRequest | PendingDropRequest | ContextRequest | ScreenRequest | PreviewRequest | PostRequest
            | ReopenRequest)
 
 

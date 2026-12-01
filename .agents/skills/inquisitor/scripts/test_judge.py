@@ -5,6 +5,7 @@ import unittest
 from typing import Any, cast
 
 from contracts import SearchHit
+import github
 from service import judge, relay, state
 from test_state import World, msg
 
@@ -336,6 +337,57 @@ class RecordedAnswers(unittest.TestCase):
         both(filter_="1", hit=1)
         self.assertEqual(w.posts, [])
         self.assertIn("recorded", w.rec())
+
+    def test_a_log_file_asked_from_an_unreadable_repository_is_shown_not_posted(self) -> None:
+        # @scenario inquisitor: The answer service reports a visibility it could not read
+        web = {"surface": "github", "channel": "o/web", "repository": "o/web", "number": 7, "message": "11"}
+        hit: SearchHit = {"source": "questions-branch", "label": "decision", "repository": "o/web",
+                          "where": "questions/2026-10-01-a-abcdef.md", "path": "questions/2026-10-01-a-abcdef.md",
+                          "quote": "Yes.", "terms": 2, "asked_from": "o/api"}
+        cases: tuple[tuple[github.Visibility | None, int], ...] = ((None, 0), ("private", 0), ("public", 1))
+        for api, posts in cases:
+            with self.subTest(api=api):
+                w = World(self)
+                w.visibility["o/web"] = "public"
+                w.visibility["o/api"] = api
+                judging(w, thread=web)
+                w.hits = [hit]
+                both(filter_="1", hit=1)
+                self.assertEqual(len(w.posts), posts)
+                recorded = cast(dict[str, Any], w.rec().get("recorded", {}))
+                self.assertEqual(recorded.get("unreadable"), "o/api" if api is None else None)
+                view = state.view(w.rec(), None)
+                self.assertEqual(cast(dict[str, Any], view.get("recorded", {})).get("unreadable"),
+                                 "o/api" if api is None else None)
+
+    def test_an_unreadable_visibility_that_changed_nothing_is_not_reported(self) -> None:
+        # @scenario inquisitor: The answer service reports a visibility it could not read
+        # With no thread to post in, nothing would be posted anyway, so the
+        # unreadable visibility changed nothing and is not reported.
+        hit: SearchHit = {"source": "questions-branch", "label": "decision", "repository": "o/web",
+                          "where": "questions/2026-10-01-a-abcdef.md", "path": "questions/2026-10-01-a-abcdef.md",
+                          "quote": "Yes.", "terms": 2, "asked_from": "o/api"}
+        w = World(self)
+        w.visibility["o/web"] = "public"
+        w.visibility["o/api"] = None
+        judging(w, thread={"surface": "github", "channel": "o/web", "repository": "o/web", "number": 7,
+                           "message": "11"}, no_thread=True)
+        w.hits = [hit]
+        both(filter_="1", hit=1)
+        self.assertEqual(w.posts, [])
+        self.assertNotIn("unreadable", cast(dict[str, Any], w.rec().get("recorded", {})))
+        # In a private thread, an unreadable asked_from counts as private
+        # too, so it is no more private than the thread: the answer posts,
+        # and nothing is reported.
+        w2 = World(self)
+        w2.visibility["o/api"] = None
+        judging(w2, thread={"surface": "github", "channel": "o/web", "repository": "o/web", "number": 7,
+                            "message": "11"})
+        w2.visibility["o/web"] = "private"
+        w2.hits = [hit]
+        both(filter_="1", hit=1)
+        self.assertEqual(len(w2.posts), 1)
+        self.assertNotIn("unreadable", cast(dict[str, Any], w2.rec().get("recorded", {})))
 
     def test_a_public_record_is_posted_in_a_discord_thread(self) -> None:
         # @scenario answer-service: A public record is posted by itself in a Discord thread

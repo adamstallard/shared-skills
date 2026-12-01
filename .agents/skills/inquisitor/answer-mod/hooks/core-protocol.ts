@@ -39,7 +39,7 @@ export type Notice = {
 
 export type Reply = { author: string; text: string; at: string; url: string }
 
-export type RecordedAnswer = { recorded_in: string; quote: string }
+export type RecordedAnswer = { recorded_in: string; quote: string; unreadable?: string }
 
 /** The model's suggestion when it judges an agent's question by filters 2 to 4: `filter` is the filter it judged the question fails; `why` is the model's reason. */
 export type Suggestion = { filter: 2 | 3 | 4; why: string }
@@ -167,6 +167,8 @@ export type DiscussionRequest = {
 }
 /** The mod sends this request when the person sets a question aside for later. The core keeps the question set aside, and each later poll's QuestionView gives it the state 'set-aside', until a post request answering or declining it is sent, whether the post goes out or is kept pending. Nothing else, a reopen included, ends the set-aside. */
 export type SetAsideRequest = { command: 'set-aside'; session_id: string; question: string }
+/** The person drops a pending answer from its question view. The core posts nothing, closes the question in this answer service for good, and pushes a handled file for each of the question's questions-branch files that no answer file names. */
+export type PendingDropRequest = { command: 'pending.drop'; session_id: string; question: string }
 export type ContextRequest = { command: 'context'; session_id: string; question: string }
 export type ScreenRequest = { command: 'screen.set'; session_id: string; question: string | null }
 export type PreviewRequest = {
@@ -198,6 +200,7 @@ export type Request =
   | TurnEndRequest
   | DiscussionRequest
   | SetAsideRequest
+  | PendingDropRequest
   | ContextRequest
   | ScreenRequest
   | PreviewRequest
@@ -296,6 +299,7 @@ export type ResponseFor = {
   'judge.turn-end': TurnEndResponse
   'discussion.append': DoneResponse
   'set-aside': DoneResponse
+  'pending.drop': DoneResponse
   context: ContextResponse
   'screen.set': DoneResponse
   preview: PreviewResponse

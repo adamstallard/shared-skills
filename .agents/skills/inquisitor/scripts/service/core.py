@@ -22,6 +22,7 @@ HANDLERS: dict[str, Handler] = {
     "context": state.context,
     "screen.set": state.set_screen,
     "pending.list": state.pending,
+    "pending.drop": relay.drop_pending,
     "reopen": state.reopen,
     "set-aside": state.set_aside,
     "setup.status": setup.status,
