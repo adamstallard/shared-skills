@@ -130,7 +130,7 @@ it.
 
 ## 4. Cycle overrides
 
-- [ ] 4.1 Count writers' `#<n> first` comments on the order's issue as
+- [x] 4.1 Count writers' `#<n> first` comments on the order's issue as
       cycle overrides, and have the skill tell an agent in a session to
       record a person's choice by posting `#<n> first` there with the
       person's own `gh` login, or, in a project whose agents act as a
@@ -171,21 +171,21 @@ it.
 
 ## 6. Docs
 
-- [ ] 6.1 `.agents/skills/sequencer/SKILL.md`: when to run it, the session's
+- [x] 6.1 `.agents/skills/sequencer/SKILL.md`: when to run it, the session's
       model step, the commands, the identity a session's `publish` runs as
       (the App's, through the github-app skill, in a project wired to
       one), the `Part of` line for a pull request that does only part
       of an issue's work, and that the agent proposes the workflow
-      `setup-ci` wrote, with its `trusted-apps` setting, in a pull request
-- [ ] 6.2 The README's skills table
+      `setup-ci` wrote, with its `SEQUENCER_TRUSTED_APPS` setting, in a pull request
+- [x] 6.2 The README's skills table
 
 ## 7. Scenario coverage
 
-- [ ] 7.1 Every scenario but the expected gaps has a tagged test:
-      `spec_trace.py report --include-changes`, which marks a scenario no
-      test tags as `none`, marks only the expected gaps so. An expected
+- [x] 7.1 Every scenario but the expected gaps has a tagged test:
+      in `spec_trace.py report --include-changes`, the only scenarios
+      marked `none` (tagged by no test) are the expected gaps. An expected
       gap is a scenario only code in adamstallard/igor can make pass:
-      the Sequencer Igor's, which igor#231 tracks. It gets no test, not
+      the code of the Sequencer Igor, which igor#231 tracks. It gets no test, not
       even a skipped one, since a skipped test's tag would hide the gap.
       The expected gaps:
       - *A cancelled dispatch is sent again*
@@ -198,7 +198,8 @@ it.
 
 ## 8. The TLA+ model
 
-- [ ] 8.1 Keep `openspec/specs/sequencer/model/Sequencer.tla` and its
+- [x] 8.1 Keep `openspec/specs/sequencer/model/Sequencer.tla` and its
       README in step with the requirements its invariants name and with
       the order of the code's reads and writes: a commit that changes
-      one of those requirements, or that order, changes the model too
+      one of those requirements, or the order of those reads and writes,
+      changes the model too
