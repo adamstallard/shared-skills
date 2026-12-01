@@ -172,6 +172,27 @@ test('an answer the core keeps pending is listed with why, on the summary', asyn
   expect(await shown(ui, /Discord refused the post: missing permission/)).toBeDefined()
 })
 
+for (const [returns, why, says, never] of [
+  ['check', 'Discord refused the post: missing permission', /returns to your queue once the channel works again/, /\(d\)rop it/],
+  ['never', 'Linear refused the post: body is too long', /\(e\)dit it to change and post it, or \(d\)rop it/, /works again/],
+] as const) {
+  test(`a kept answer's note says what returns it: ${returns}`, async ($, on) => {
+    // @scenario answer-service: A refused answer is kept pending
+    // A refusal for permission returns the answer once its channel works
+    // again; one refused for its text stays pending until the person edits
+    // or drops it, so its note offers those instead.
+    const s = open(on, {
+      post: () => ({ version: 1, ok: true, status: 'pending', warnings: [], why, returns }),
+    })
+    await s.start($)
+    await s.enter($, 'Yes, back off.')
+    await s.enter($, 'Yes, back off.')
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    expect(await shown(ui, says)).toBeDefined()
+    expect(await shown(ui, never)).toBeUndefined()
+  })
+}
+
 test('a relayed answer is edited in place: e puts the post in the box, Enter previews and posts the edit', async ($, on) => {
   // @scenario answer-service: An answer is edited in place
   const s = open(on)

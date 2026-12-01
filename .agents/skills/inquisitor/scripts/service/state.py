@@ -208,11 +208,13 @@ class Pending(TypedDict):
     """An answer the person gave that was not relayed. why: what to tell the
     person. returns: what returns it to the queue: "check" (its channel's
     posting check passing), "poll" (a good poll of its channel), or
-    "never" (refused for its text, or held for an unseen reply). pushed:
-    its answer file was pushed at once (answer-service spec: *An answer
+    "never" (refused for its text, or held for an unseen reply: no event
+    returns it, and it stays pending until the person edits or drops it).
+    pushed: an answer file holding this text was pushed while the answer
+    was kept, before any relay post (answer-service spec: *An answer
     logged at once gets a new file only when posted edited*). named: the
-    keys (branch, lore and path) of the question's files when that answer
-    file was pushed, which is what it names."""
+    keys (branch, lore and path) of the question's files named by the
+    answer files pushed so far, for this text or an earlier one."""
 
     question: str
     text: str

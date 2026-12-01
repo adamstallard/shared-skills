@@ -535,8 +535,10 @@ class PreviewResponse(TypedDict):
 
 
 class PostResponse(TypedDict):
-    """status "posted", "pending" (kept to relay once its channel works),
-    "held" (a reply arrived since the preview) or "failed"."""
+    """status "posted", "pending" (not posted, and kept as a pending
+    answer unless the question has a category or no thread), "held" (a
+    reply arrived since the preview) or "failed". returns: set only when
+    the answer was kept, what returns it to the queue, as in state.Pending."""
 
     version: int
     ok: Literal[True]
@@ -544,6 +546,7 @@ class PostResponse(TypedDict):
     url: NotRequired[str]
     warnings: list[str]
     why: NotRequired[str]
+    returns: NotRequired[Literal["check", "poll", "never"]]
 
 
 class PendingResponse(TypedDict):

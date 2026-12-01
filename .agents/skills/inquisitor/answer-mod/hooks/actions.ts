@@ -889,7 +889,10 @@ export async function settle($: EngineInterface, one: Question, answer: Answer, 
 
 /** The note for a done act: the caller's `posted` note, or that the core kept it pending, and why. */
 function landed(res: PostResponse & { status: 'posted' | 'pending' }, posted: string): string {
-  return res.status === 'pending' ? `Kept pending: ${res.why ?? 'its channel is off'}. It is relayed once the channel works again.` : posted
+  if (res.status !== 'pending') return posted
+  const next = res.returns === 'check' ? ' It returns to your queue once the channel works again.'
+    : res.returns === 'never' ? ' (e)dit it to change and post it, or (d)rop it.' : ''
+  return `Kept pending: ${res.why ?? 'its channel is off'}.${next}`
 }
 
 const fields = (res: PostResponse & { status: 'posted' | 'pending' }, pv: PreviewResponse): Partial<Answer> => ({

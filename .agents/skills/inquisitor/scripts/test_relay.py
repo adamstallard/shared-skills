@@ -2,7 +2,7 @@
 and the records each post pushes, with surfaces and `log` faked."""
 
 import unittest
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from service import relay, setup, state, surfaces
 from test_state import World, msg
@@ -322,6 +322,55 @@ class Pending(unittest.TestCase):
         relay.drop_pending({"command": "pending.drop", "session_id": "s1", "question": QID})
         self.assertEqual(logged(w, "handled"), [])
 
+    def test_a_returned_answer_edited_and_kept_again_still_knows_its_answer_files(self) -> None:
+        # @scenario answer-service: A dropped pending answer is never posted
+        # The scenario's drop pushes a handled file only for each unanswered
+        # file. Edited, then kept again after a refusal for its text or a
+        # failed read of its thread, the answer pushes no new answer file;
+        # the earlier one still answers FILE, so the drop logs no handled file.
+        for fail in ("text", "fetch"):
+            w = self._returned_after_answer_files()
+            if fail == "text":
+                w.sent = surfaces.Sent(False, why="body is too long", refusal="text")
+            else:
+                w.fetch_fails = "GitHub answered 403"
+            post(preview(text="Yes, edited"))
+            relay.drop_pending({"command": "pending.drop", "session_id": "s1", "question": QID})
+            self.assertEqual(logged(w, "handled"), [])
+
+    def test_an_answer_edited_while_kept_gets_its_file_once_posted(self) -> None:
+        # @scenario answer-service: An edited answer pushed at once pushes a new file when posted
+        # Kept again after an edit, the answer has no answer file for its new
+        # text, so posting it later pushes one.
+        for fail in ("text", "fetch"):
+            w = self._returned_after_answer_files()
+            if fail == "text":
+                w.sent = surfaces.Sent(False, why="body is too long", refusal="text")
+            else:
+                w.fetch_fails = "GitHub answered 403"
+            post(preview(text="Yes, edited"))
+            w.fetch_fails = None
+            w.sent = surfaces.Sent(True, url="https://github.com/o/api/issues/7#issuecomment-9", id="9")
+            self.assertEqual(post(preview(text="Yes, edited"))["status"], "posted")
+            self.assertEqual(len(logged(w, "answer")), 2)
+
+    def test_an_unedited_answer_kept_again_gets_no_second_file_once_posted(self) -> None:
+        # @scenario answer-service: An edited answer pushed at once pushes a new file when posted
+        # Kept again unedited, after a refusal for its text or a failed read
+        # of its thread, the answer already has an answer file holding its
+        # text, so posting it from its question view pushes no second one.
+        for fail in ("text", "fetch"):
+            w = self._returned_after_answer_files()
+            if fail == "text":
+                w.sent = surfaces.Sent(False, why="body is too long", refusal="text")
+            else:
+                w.fetch_fails = "GitHub answered 403"
+            post(preview(text="Yes"))
+            w.fetch_fails = None
+            w.sent = surfaces.Sent(True, url="https://github.com/o/api/issues/7#issuecomment-9", id="9")
+            self.assertEqual(post(preview(text="Yes"))["status"], "posted")
+            self.assertEqual(len(logged(w, "answer")), 1)
+
     def test_a_returned_answer_refused_again_pushes_no_second_answer_file(self) -> None:
         # @scenario answer-service: An edited answer pushed at once pushes a new file when posted
         # Unedited, the same answer refused again pushes no second file.
@@ -329,6 +378,19 @@ class Pending(unittest.TestCase):
         w.sent = surfaces.Sent(False, why="Missing Permissions (50013)", refusal="permission")
         post(preview(text="Yes"))
         self.assertEqual(len(logged(w, "answer")), 1)
+
+    def test_a_kept_answer_says_what_returns_it(self) -> None:
+        # @scenario answer-service: A refused answer is kept pending
+        # The answer mod words the kept answer's note from `returns`: an
+        # answer refused for its text does not return to the queue once the
+        # channel works again.
+        cases: tuple[tuple[Literal["text", "permission"], str], ...] = (("text", "never"), ("permission", "check"))
+        for refusal, returns in cases:
+            w = World(self)
+            ready(w)
+            w.sent = surfaces.Sent(False, why="refused", refusal=refusal)
+            out = post(preview(text="Yes"))
+            self.assertEqual((out["status"], out.get("returns")), ("pending", returns))
 
     def test_a_drop_from_another_session_changes_nothing(self) -> None:
         # @scenario answer-service: A dropped pending answer is never posted
@@ -409,6 +471,27 @@ class Records(unittest.TestCase):
         payload = logged(w, "answer")[0][1]
         self.assertNotIn("answer_link", payload["answer"])
         self.assertTrue(state.load().get("pending", {})[QID].get("pushed"))
+
+    def test_an_answer_kept_twice_while_the_channel_is_off_pushes_one_file(self) -> None:
+        # @scenario answer-service: An edited answer pushed at once pushes a new file when posted
+        # Back in the queue once the channel worked, then confirmed unedited
+        # after it went off again: no second answer file. The first still
+        # answers FILE, so a drop logs no handled file.
+        w = World(self)
+        ready(w, concerns="o/api", settled=True, files=[FILE])
+        store = state.load()
+        setup.turn_off(store, "github", "o/api", "off")
+        state.save(store)
+        post(preview(text="Yes"))
+        store = state.load()
+        store.get("checks", {})["github:o/api"]["ok"] = True
+        relay.return_pending(store, "check")
+        setup.turn_off(store, "github", "o/api", "off again")
+        state.save(store)
+        self.assertEqual(post(preview(text="Yes"))["status"], "pending")
+        self.assertEqual(len(logged(w, "answer")), 1)
+        relay.drop_pending({"command": "pending.drop", "session_id": "s1", "question": QID})
+        self.assertEqual(logged(w, "handled"), [])
 
     def test_an_answer_pushed_at_once_pushes_a_new_file_only_when_edited(self) -> None:
         # @scenario answer-service: An edited answer pushed at once pushes a new file when posted

@@ -280,6 +280,8 @@ export type PostResponse = Ok & {
   url?: string
   warnings: string[]
   why?: string
+  /** What returns the answer to the queue, set only when the core kept it as a pending answer (a 'pending' status for a question with a category or no thread keeps none). 'check': its channel's posting check passing; 'poll': a good read of its channel; 'never': no event, so it stays pending until the person edits it, which posts it again, or drops it. */
+  returns?: 'check' | 'poll' | 'never'
 }
 export type PendingResponse = Ok & { answers: PendingView[] }
 export type DoneResponse = Ok
