@@ -68,9 +68,10 @@ person who logged it in.
 
 ## Relay identities and `api`
 
-The inquisitor's answer service posts a person's answers as its GitHub relay
-identity, the one `answer_service.github.relay` names in
-`shared-skills/inquisitor.json` under `${XDG_CONFIG_HOME:-$HOME/.config}`,
+The inquisitor is a sibling skill that vets the questions agents ask a
+person. Its answer service posts the person's answers to GitHub as the
+service's relay identity. `answer_service.github.relay` names that identity
+in `shared-skills/inquisitor.json`, under `${XDG_CONFIG_HOME:-$HOME/.config}`
 beside github-app's own config folder. Every identity holding the relay's
 App ID is a relay identity too, since it posts as the relay's bot. For a relay
 identity, `token`, `gh`, `run`, `wire`, `env` and git's credential helper
@@ -91,9 +92,15 @@ It takes only `gh api`'s method, field and input options, in gh's forms:
 `@-` for standard input) and `--input <file>` (or `-`). It refuses any
 other option, an endpoint naming a host, and gh's placeholders such as
 `{owner}`, which it does not fill. It follows no redirect. Write every
-option whole: `--inp` for `--input` is refused. The inquisitor's post
-hooks, which vet an agent's posts, read an `api` post only in the form
-above, the way they read `gh api`, and block one written any other way.
+option whole: `--inp` for `--input` is refused.
+
+The inquisitor's post hooks vet every agent's posts, whatever the
+identity, and judge an `api` call by their rules for `gh api`, which read
+a post's text only from an `--input` file. So they let a write through
+only in the form of the `api` example above: the endpoint, `-X` with the
+method, `--input` naming a JSON file, and nothing else. They block any
+other write, one sending `-f` or `-F` fields included. A read passes with
+no method or with `-X GET`, and with no field option but `-f`.
 
 ## When something fails
 
