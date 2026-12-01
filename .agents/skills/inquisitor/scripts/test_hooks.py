@@ -538,8 +538,9 @@ class Post(Base):
         self.assertEqual(self.call(hooks.run_post, "not json")[0], 0)
         self.assertEqual(self.call(hooks.run_post, "[1]")[0], 0)
 
-    # The hook decides whether the call posts before it imports hooks, so a
-    # failing import of hooks blocks only a call that posts.
+    # post_hook decides whether the call posts before it imports the hooks
+    # module, so a failing import of that module blocks only a call that posts.
+    # @scenario inquisitor: A failure blocks a call only once the hook knows it posts
     def test_a_crash_after_deciding_blocks_only_a_post(self) -> None:
         with mock.patch.dict(sys.modules, {"hooks": None}):
             self.assertEqual(self.call(post_hook.run, self.bash("gh pr view 7"))[0], 0)
@@ -570,7 +571,9 @@ class Post(Base):
             with self.subTest(raw=raw):
                 self.assertIsInstance(post_hook.decide(raw), post_hook.post_reader.NoPost)
 
-    # A crash while deciding leaves nothing showing the call posts.
+    # A crash while deciding leaves nothing showing the call posts, so the call
+    # goes through with a warning.
+    # @scenario inquisitor: A failure blocks a call only once the hook knows it posts
     def test_a_crash_while_deciding_lets_the_call_through(self) -> None:
         out = io.StringIO()
         with mock.patch.object(post_hook.post_reader, "read_posts", side_effect=RuntimeError("x")), \
@@ -867,6 +870,8 @@ class Scripts(Base):
     NEEDS_PYTHON = ("inquisitor: python3 3.11 or newer is missing, so this post was not "
                     "checked; the inquisitor needs python3 3.11 or newer: install it.")
 
+    # @scenario inquisitor: Without python3 3.11 the post hook warns and lets the call through
+    # (3.11 or newer; here there is no python3 at all).
     def test_post_script_without_python3(self) -> None:
         # The PATH has neither python3 nor dirname. Finding the script's own
         # folder needs dirname, so a warning about python3 shows the python3
@@ -878,6 +883,7 @@ class Scripts(Base):
         self.assertEqual(json.loads(result.stdout), {"systemMessage": self.NEEDS_PYTHON})
 
     # A python3 older than 3.11, such as macOS's stock 3.9, counts as missing.
+    # @scenario inquisitor: Without python3 3.11 the post hook warns and lets the call through
     def test_post_script_with_an_old_python3(self) -> None:
         result = self.script("check-post.sh", self.GH_POST, {"PATH": self.fake_python(False, 0)})
         self.assertEqual(result.returncode, 0)
