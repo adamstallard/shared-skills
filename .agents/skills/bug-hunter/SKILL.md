@@ -946,6 +946,33 @@ The records of three reverts in this skill's own history survive only because
 they were written down within minutes of happening. Nothing else would have
 kept them.
 
+### A weakness whose advisory is unpublished
+
+A security weakness may have a security advisory, the report of it that
+its maintainers publish, still in draft. Until you can see that the
+advisory is published, such as on its page:
+
+- **Its regression test lands on no public branch.** A branch is public
+  when anyone without access to the advisory can read it, a private
+  repository's branches included. The fix's code lands as usual.
+- **Text on a public branch never describes the weakness** or how to
+  exploit it, however the weakness came to light, this skill's hunt
+  included: commit messages, code comments, and pull request text and
+  comments. The report you hand the user may describe it.
+- **With the publisher's word:** when whoever publishes the advisory says
+  the advisory's private fork, the copy of the repository where its fix is
+  prepared, merges only at publication, nobody outside the advisory reads
+  that fork before then. Commit the regression test there, and let the
+  fork's commit messages say what the weakness was and why the fix closes
+  it.
+- **Without that word**, commit the test nowhere until the advisory is
+  published, then on the public branch. A commit message in the fork says
+  nothing about the weakness, and the full description goes in the
+  advisory's text.
+
+Step 4's proof still applies: write the regression test and see it fail
+before the fix, then commit it only where these rules allow.
+
 ### The commit waits for the run, exactly as the report does
 
 One commit at the end, after the last iteration — not one per iteration. The
