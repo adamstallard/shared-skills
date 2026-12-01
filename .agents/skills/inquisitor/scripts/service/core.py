@@ -23,6 +23,7 @@ HANDLERS: dict[str, Handler] = {
     "screen.set": state.set_screen,
     "pending.list": state.pending,
     "reopen": state.reopen,
+    "set-aside": state.set_aside,
     "setup.status": setup.status,
     "setup.save": setup.save,
     "setup.guess-repos": setup.guess_repos,
