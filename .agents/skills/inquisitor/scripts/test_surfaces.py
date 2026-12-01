@@ -120,8 +120,12 @@ class Files(unittest.TestCase):
 
 
     def test_output_that_is_not_json_is_a_failed_command(self) -> None:
-        # The failed Sent's why is what the relay shows the person.
-        # @scenario answer-service: A failed relay post is reported to the person
+        # The scenario below says the person is told why nothing was posted.
+        # The spec has that reason come from what the skill says, so each of
+        # the three failed results (post, edit, delete) carries linear-app's
+        # error output as its why, and its refusal is "failed", since Linear
+        # gave no answer. Each text file is still deleted.
+        # @scenario answer-service: A failed question to the asker or automatic post leaves its question unanswered
         files: list[Path] = []
 
         def skill(name: str, script: str, args: list[str], stdin: str | None = None) -> host.Done:
