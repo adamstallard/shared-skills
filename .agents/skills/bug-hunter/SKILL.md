@@ -194,8 +194,10 @@ with nothing open — except under *caller commits*, where the commit is the
 caller's.
 
 **The user's, always asked.** What to act on: each root cause and each
-recommendation (fix now / write it down / skip), each unresolved entry of an
-abort, whether a commit goes ahead when something reported-not-fixed changes
+recommendation (fix now / write it down / skip), and each unresolved entry
+of an abort, unless one of the inquisitor skill's four filters stops it
+([Run each recommendation through the four
+filters](#run-each-recommendation-through-the-four-filters)), whether a commit goes ahead when something reported-not-fixed changes
 what it means (report-only mode), and the Step 0 stop — which of a file's
 diverging staged and unstaged edits to keep.
 
@@ -944,6 +946,33 @@ The records of three reverts in this skill's own history survive only because
 they were written down within minutes of happening. Nothing else would have
 kept them.
 
+### A weakness whose advisory is unpublished
+
+A security weakness may have a security advisory, the report of it that
+its maintainers publish, still in draft. Until you can see that the
+advisory is published, such as on its page:
+
+- **Its regression test lands on no public branch.** A branch is public
+  when anyone without access to the advisory can read it, a private
+  repository's branches included. The fix's code lands as usual.
+- **Text on a public branch never describes the weakness** or how to
+  exploit it, however the weakness came to light, this skill's hunt
+  included: commit messages, code comments, and pull request text and
+  comments. The report you hand the user may describe it.
+- **With the publisher's word:** when whoever publishes the advisory says
+  the advisory's private fork, the copy of the repository where its fix is
+  prepared, merges only at publication, nobody outside the advisory reads
+  that fork before then. Commit the regression test there, and let the
+  fork's commit messages say what the weakness was and why the fix closes
+  it.
+- **Without that word**, commit the test nowhere until the advisory is
+  published, then on the public branch. A commit message in the fork says
+  nothing about the weakness, and the full description goes in the
+  advisory's text.
+
+Step 4's proof still applies: write the regression test and see it fail
+before the fix, then commit it only where these rules allow.
+
 ### The commit waits for the run, exactly as the report does
 
 One commit at the end, after the last iteration — not one per iteration. The
@@ -1021,12 +1050,47 @@ request, or holds the commit. Choosing for the user is still not yours: an
 open decision is never answered 2 or 3 because nobody could be asked. Format
 detail and a worked example: [reference.md](reference.md#the-caller-commits-result).
 
+### Run each recommendation through the four filters
+
+The inquisitor skill puts every question an agent would ask a person
+through four filters, in order. When it is installed, run each
+recommendation through them before asking about it; without it, ask about
+every one. The kinds of recommendation are a root cause, of either kind
+Step 8 names (`scope`: its cause sits outside the change; `budget`: the run
+ended before a pass read its last fixes), a finding too large for the
+change, anything an abort left unresolved, a Step 3 property worth keeping
+as a permanent guard, and exported code with no caller found.
+
+- **Filter 1, already answered:** an earlier record settles it: a spec, a
+  capability's decision record, or an answer the inquisitor's search
+  finds, such as a Rejected entry for the same approach. Cite it, act on
+  it, and ask nothing.
+- **Filter 2, deferrable:** the change under review is correct without
+  acting on it, as is usual for a `scope` cause, a finding too large for
+  the change, or a property worth keeping. Ask nothing now: list it in the
+  report as not done, and if the work ends with it still undecided, file an
+  issue for it under a deferral label, where it is decided later.
+- **Filter 3, not a real question:** only one choice has merit. A root
+  cause whose `recommend` line is `none` leaves only writing it down; a
+  property that the project's own property library runs within its time
+  budget leaves only adding it. Take that choice.
+- **Filter 4, cheap to reverse:** two or more choices have merit, and
+  switching later is cheap, as with a guard such as a lint rule that is as
+  easy to remove later as to add now. Take the one you recommend.
+
+Three kinds always pass all four and are asked. A `budget` cause and
+anything an abort left unresolved are never deferrable or cheap, since the
+commit holds code no pass has read. Exported code with no caller found is
+never decided by you, since only the user knows whether anything outside
+the repository uses it. Under filters 3 and 4, say in the report what you
+chose and why.
+
 ### Then ask, one recommendation at a time
 
 Whenever the report carries a recommendation — a root cause, a finding too large
 for the change under review, anything an abort left unresolved, a Step 3
 property worth keeping as a permanent guard, or exported code that a search
-found no caller for — **stop and
+found no caller for — that no filter above stops, **stop and
 ask the user what to do with it. Each one separately.** Do not apply them
 silently, and do not decide on their behalf that they are out of scope. A
 recommendation is where a small change prevents a class of bugs rather than one

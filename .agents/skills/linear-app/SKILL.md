@@ -87,9 +87,9 @@ agent holding its token could post such a comment: it posts only through
 `post`, `edit` and `delete`. Its credentials and cached token live only in the keychain, never
 in the environment or the state folder. If `inquisitor.json` exists but cannot be read, or
 a key on the way to `answer_service.linear.relay` has the wrong type, or
-the keychain gives no client ID for the relay, every identity is treated
-as a relay identity; if the relay is no valid identity name, the commands
-`token`, `headers` and `wire` refuse for every identity. Refusals and
+the relay is no valid identity name, such as `a/b`, or the keychain gives
+no client ID for the relay, every identity is treated as a relay identity.
+Refusals and
 warnings say what to fix: pass that text on to the user. Never point
 `XDG_CONFIG_HOME` elsewhere to reach a relay identity's token: linear-app
 looks for `inquisitor.json` only at the path above, so with

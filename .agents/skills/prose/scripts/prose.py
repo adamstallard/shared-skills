@@ -1675,9 +1675,11 @@ READER_MISSING = (
 
 
 def _may_post(payload, host):
-    """Whether a call may post, judged without the shared reader: a shell
-    command whose text names gh or discord-bot's script, a GitHub MCP tool,
-    or, on Cursor, any tool of an MCP server whose name holds "github"."""
+    """Whether a call may post, judged without the shared reader; posts_in
+    blocks each call it counts. It counts a shell command whose text holds
+    gh as a word (GH_TEXT), discord_bot.py or linear_app.py, a GitHub MCP
+    tool, or, on Cursor, any tool of an MCP server whose name holds
+    "github"."""
     if host == "cursor" and "command" in payload and "tool_name" not in payload:
         command = payload.get("command")
     else:
@@ -1689,7 +1691,7 @@ def _may_post(payload, host):
         command = tool_input.get("command") if tool == "Bash" and isinstance(tool_input, dict) \
             else None
     return isinstance(command, str) and bool(
-        GH_TEXT.search(command) or "discord_bot.py" in command)
+        GH_TEXT.search(command) or "discord_bot.py" in command or "linear_app.py" in command)
 
 
 def posts_in(payload, host):

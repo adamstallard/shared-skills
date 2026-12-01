@@ -110,10 +110,51 @@ class Checks(unittest.TestCase):
         w = world(self)
         c = find(checks(w), "linear", "ENG")
         self.assertIsNone(c["ok"])
+        self.assertIn("named no scopes", c["fix"])
         store = state.load()
         self.assertTrue(setup.is_on(store, "linear", "ENG"))
         setup.turn_off(store, "linear", "ENG", "Linear refused: permission")
         self.assertFalse(setup.is_on(store, "linear", "ENG"))
+
+    def test_a_linear_team_the_relay_cannot_post_in_is_off(self) -> None:
+        # @scenario answer-service: A team or channel the relay cannot post in is off
+        cfg = json.loads(json.dumps(CONFIG))
+        cfg["answer_service"]["linear"]["subscriptions"] = [{"id": "ENG"}, {"id": "OPS"}]
+        w = world(self, cfg)
+        granted = {**LINEAR_CHECK, "grantedScopes": ["read", "write"], "visibleTeams": ["ENG", "WEB"]}
+        w.skill_results["linear-app --identity lbot check"] = (granted, "")
+        found = checks(w)
+        self.assertTrue(find(found, "linear", "ENG")["ok"])
+        ops = find(found, "linear", "OPS")
+        self.assertFalse(ops["ok"])
+        self.assertIn("team OPS", ops["fix"])
+        store = state.load()
+        self.assertTrue(setup.is_on(store, "linear", "ENG"))
+        self.assertFalse(setup.is_on(store, "linear", "OPS"))
+        # A missing write scope fails every team's check, whether linear-app
+        # listed the teams or could not.
+        for teams in ({"visibleTeams": ["ENG", "OPS"]}, {"visibleTeamsError": "Linear refused"}):
+            with self.subTest(teams=teams):
+                w.skill_results["linear-app --identity lbot check"] = (
+                    {**LINEAR_CHECK, "grantedScopes": ["read"], **teams}, "")
+                found = checks(w)
+                for team in ("ENG", "OPS"):
+                    self.assertFalse(find(found, "linear", team)["ok"])
+                    self.assertIn("write scope", find(found, "linear", team)["fix"])
+                self.assertFalse(setup.is_on(state.load(), "linear", "ENG"))
+
+    def test_teams_linear_app_could_not_list_leave_the_check_not_checked(self) -> None:
+        # The scenario's last clause: a check that could not read the teams.
+        # @scenario answer-service: A team or channel the relay cannot post in is off
+        # @scenario answer-service: A posting check that cannot be read is shown as not checked
+        w = world(self)
+        w.skill_results["linear-app --identity lbot check"] = (
+            {**LINEAR_CHECK, "grantedScopes": ["read", "write"],
+             "visibleTeamsError": "could not read the teams the app user can see: Linear answered 500"}, "")
+        c = find(checks(w), "linear", "ENG")
+        self.assertIsNone(c["ok"])
+        self.assertIn("Linear answered 500", c["fix"])
+        self.assertTrue(setup.is_on(state.load(), "linear", "ENG"))
 
     def test_an_opening_reruns_a_failed_check(self) -> None:
         # @scenario answer-service: An opening reruns a failed check

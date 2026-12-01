@@ -51,14 +51,94 @@ class Files(unittest.TestCase):
         self.assertIn("--reply-to", seen[0][3])
         self.assertFalse(any(p.exists() for p in paths))
 
-    def test_the_linear_relay_waits_on_linear_app(self) -> None:
-        sent = surfaces.post("lbot", {"surface": "linear", "issue": "ENG-1"}, "User says: yes")
-        self.assertFalse(sent.ok)
-        self.assertIn("task 6.4", sent.why)
-        for other in (surfaces.edit("lbot", {"surface": "linear", "issue": "ENG-1"}, "c-1", "User says: no"),
-                      surfaces.delete("lbot", {"surface": "linear", "issue": "ENG-1"}, "c-1")):
-            self.assertFalse(other.ok)
-            self.assertIn("task 6.4", other.why)
+    def run_linear(self, answers: list[dict[str, Any] | str]) -> tuple[list[surfaces.Sent], list[tuple[list[str], int, int, str | None]]]:
+        """Run a post, an edit and a delete on one Linear thread, with
+        linear-app faked to give answers in turn. Returns the three Sents,
+        then how each command ran: argv, the text file's and folder's modes,
+        and its text."""
+        seen: list[tuple[list[str], int, int, str | None]] = []
+        replies = iter(answers)
+
+        def skill(name: str, script: str, args: list[str], stdin: str | None = None) -> host.Done:
+            self.assertEqual((name, script, stdin), ("linear-app", "linear_app.py", None))
+            if "--body-file" in args:
+                path = Path(args[args.index("--body-file") + 1])
+                seen.append((args, stat.S_IMODE(path.stat().st_mode), stat.S_IMODE(path.parent.stat().st_mode),
+                             path.read_text()))
+                self.paths.append(path)
+            else:
+                seen.append((args, 0, 0, None))
+            reply = next(replies)
+            return host.Done(1, "", reply) if isinstance(reply, str) else host.Done(0, json.dumps(reply), "")
+        self.paths: list[Path] = []
+        thread: state.Thread = {"surface": "linear", "issue": "ENG-1", "issue_id": "i-1", "parent": "c-0"}
+        with mock.patch.object(host, "skill", skill):
+            sent = [surfaces.post("lbot", thread, "User says: yes"),
+                    surfaces.edit("lbot", thread, "c-1", "User says: no"),
+                    surfaces.delete("lbot", thread, "c-1")]
+        return sent, seen
+
+    def test_a_linear_relay_post_goes_through_linear_app(self) -> None:
+        # surfaces.delete is how the service deletes its automatic posts.
+        # @scenario answer-service: A Linear relay post goes through linear-app
+        # @scenario answer-service: An automatic Linear post is deleted through linear-app
+        # @scenario answer-service: A post's text file is private
+        url = "https://linear.app/o/issue/ENG-1/fix-retries#comment-0a1b2c3d"
+        sent, seen = self.run_linear([{"ok": True, "identity": "lbot", "id": "c-1", "url": url},
+                                      {"ok": True, "identity": "lbot", "id": "c-1", "url": url},
+                                      {"ok": True, "identity": "lbot", "id": "c-1"}])
+        self.assertEqual([s.ok for s in sent], [True, True, True])
+        self.assertEqual((sent[0].id, sent[0].url), ("c-1", "https://linear.app/o/issue/ENG-1#comment-0a1b2c3d"))
+        self.assertEqual(sent[1].url, "https://linear.app/o/issue/ENG-1#comment-0a1b2c3d")
+        post, edit, delete = seen
+        self.assertEqual(post[0][:-1], ["--identity", "lbot", "post", "--issue", "i-1", "--parent", "c-0",
+                                        "--body-file"])
+        self.assertEqual(edit[0][:-1], ["--identity", "lbot", "edit", "--comment", "c-1", "--body-file"])
+        self.assertEqual(delete[0], ["--identity", "lbot", "delete", "--comment", "c-1"])
+        self.assertEqual([(m, d, t) for _, m, d, t in (post, edit)],
+                         [(0o600, 0o700, "User says: yes"), (0o600, 0o700, "User says: no")])
+        self.assertFalse(any(p.exists() for p in self.paths))
+
+    def test_a_linear_refusal_is_read_from_what_linear_app_passes_on(self) -> None:
+        # A refused post through linear-app: its cause is read from linear-app's output.
+        # @scenario answer-service: A Linear relay post goes through linear-app
+        forbidden = {"ok": False, "error": "Linear rejected the query: Forbidden", "status": 200,
+                     "errors": [{"message": "Forbidden", "extensions": {"code": "FORBIDDEN"}}]}
+        refused = {"ok": False, "error": "Linear answered 403: no access", "status": 403, "errors": None}
+        rejected = {"ok": False, "error": "Linear rejected the query: Entity not found", "status": 200,
+                    "errors": [{"message": "Entity not found", "extensions": {"code": "INVALID_INPUT"}}]}
+        sent, _ = self.run_linear([forbidden, refused, rejected])
+        self.assertEqual([(s.ok, s.refusal) for s in sent[:2]], [(False, "permission"), (False, "permission")])
+        self.assertEqual(sent[0].why, "Linear rejected the query: Forbidden")
+        self.assertFalse(sent[2].ok)
+        unreached = {"ok": False, "error": "cannot reach Linear: timed out"}
+        sent, _ = self.run_linear([unreached, "Traceback: boom", rejected])
+        self.assertEqual([s.refusal for s in sent[:2]], ["failed", "failed"])
+        self.assertEqual(sent[1].why, "Traceback: boom")
+        sent, _ = self.run_linear([rejected, rejected, rejected])
+        self.assertEqual(sent[0].refusal, "text")
+
+
+    def test_output_that_is_not_json_is_a_failed_command(self) -> None:
+        # The scenario below says the person is told why nothing was posted.
+        # The spec has that reason come from what the skill says, so each of
+        # the three failed results (post, edit, delete) carries linear-app's
+        # error output as its why, and its refusal is "failed", since Linear
+        # gave no answer. Each text file is still deleted.
+        # @scenario answer-service: A failed question to the asker or automatic post leaves its question unanswered
+        files: list[Path] = []
+
+        def skill(name: str, script: str, args: list[str], stdin: str | None = None) -> host.Done:
+            if "--body-file" in args:
+                files.append(Path(args[args.index("--body-file") + 1]))
+            return host.Done(1, "not json", "Traceback: boom")
+        thread: state.Thread = {"surface": "linear", "issue": "ENG-1"}
+        with mock.patch.object(host, "skill", skill):
+            sent = [surfaces.post("lbot", thread, "User says: yes"),
+                    surfaces.edit("lbot", thread, "c-1", "User says: no"),
+                    surfaces.delete("lbot", thread, "c-1")]
+        self.assertEqual([(s.ok, s.refusal, s.why) for s in sent], [(False, "failed", "Traceback: boom")] * 3)
+        self.assertFalse(any(f.exists() for f in files))
 
 
 class GitHubReads(unittest.TestCase):

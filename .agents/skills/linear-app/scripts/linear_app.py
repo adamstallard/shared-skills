@@ -323,10 +323,11 @@ def client_credentials(identity: str, config: Config, env: Env | None = None, re
 class Relay(NamedTuple):
     """Whether an identity is a relay identity, and why, for refusals to name.
 
-    `warning` is a fault in inquisitor.json the person must fix; every
-    command adds it to its output. While it is set and `relay` is not, token,
-    headers and wire refuse, since linear-app cannot tell which identity was
-    meant as the relay.
+    `warning` is a fault in inquisitor.json the person must fix, such as an
+    unreadable file or an invalid relay name; every command adds it to its
+    output unless its error already holds it. While it is set, `relay` is
+    set too, for every identity, since linear-app cannot tell which identity
+    was meant as the relay.
     """
 
     relay: bool
@@ -399,11 +400,13 @@ def relay_status(identity: str, config: Config, env: Env | None = None, read: Re
     if relay is None:
         return NOT_RELAY
     if not IDENTITY_RE.fullmatch(relay):
-        return Relay(False, warning=(
+        invalid = (
             f"answer_service.linear.relay in {where} is {relay!r}, which is no identity name: "
             "a name uses only letters, digits, '_', '.' and '-'. Set it to the name of an identity given to "
             f"store-credentials (`ls {xdg_dir('config', env)}` lists those with a config), or remove it; until "
-            "then token, headers and wire refuse for every identity, since linear-app cannot tell which identity was meant"))
+            "it is fixed, every identity counts as a relay identity, since linear-app cannot tell which identity "
+            "was meant")
+        return Relay(True, invalid, invalid)
     if identity == relay:
         return Relay(True, f"identity {identity!r} is the Linear relay that {where} names")
     unreadable = f"so every identity counts as a relay identity while {where} names a Linear relay"
@@ -1066,12 +1069,9 @@ def guard_relay(args: argparse.Namespace) -> None:
     """Before any command runs for a relay identity: delete its state-folder
     token; refuse token and headers; and, when the host has no keychain
     tool, refuse every command but forget. wire is left to cmd_wire, which
-    refuses a relay identity. While inquisitor.json names an invalid relay,
-    refuse token, headers and wire for every identity."""
+    refuses a relay identity."""
     relay = relay_of(args)
     if not relay.relay:
-        if relay.warning and args.command in PRINTS_TOKEN | {"wire"}:
-            raise Failure(relay.warning)
         return
     drop_file_cache(args.identity)
     if args.command == "forget":
