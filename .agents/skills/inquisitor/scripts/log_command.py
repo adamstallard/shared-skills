@@ -564,6 +564,8 @@ class _Log:
             answered_by = self.service_login() if args.service else given_by
         if confirmed:
             text = _drop_re_line(text)
+        if not text.strip():
+            raise Refused("the answer holds no text, so it is not logged")
         concerns = repository or self.branch
         decision = authority == "decision" and not bot
         if decision and link is None and not args.service:
