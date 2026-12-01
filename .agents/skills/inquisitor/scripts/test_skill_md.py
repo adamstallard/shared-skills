@@ -53,7 +53,8 @@ class SkillMd(unittest.TestCase):
         # @scenario inquisitor: A prose finding with only a fix of merit is fixed, not asked
         # Filter 3 still applies to such a question, so it stops one with one option of merit.
         self.states("A question that another skill requires a person to decide (spec-trace's, "
-                    "for one) gets filters 1 and 3 only: its `ask` names that skill in `requires`.")
+                    "for one) gets filters 1 and 3 only.", "the VerdictsInput names that skill in the "
+                    "question's `requires` field.")
 
     def test_bug_hunter_runs_each_recommendation_through_the_filters(self) -> None:
         # @scenario inquisitor: A bug-hunter recommendation passes the filters
@@ -95,7 +96,7 @@ class SkillMd(unittest.TestCase):
                     "go on with your recommended answer to each question that blocks nothing, and "
                     "say in the question that you assumed it.",
                     "say the answer you recommend (a picker's first option)",
-                    "A round ends at a hand-back or at the end of your turn.")
+                    "A round ends at a hand-back or at the end of your turn;")
 
     def test_who_asks_and_where(self) -> None:
         # @scenario inquisitor: A question goes through the picker
@@ -107,11 +108,12 @@ class SkillMd(unittest.TestCase):
         self.states("**A person in the session**: ask through the picker, a post, or a message on "
                     "another service, never in your reply.",
                     "A subagent hands its surviving questions back instead of asking.",
-                    "**No person in the session**: no picker. An Igor's worker asks only through "
-                    "its Igor.",
-                    "posts on the issue or pull request of its work if its `gh` can comment there; "
-                    "otherwise it asks nowhere, stops only the work that needs the answer, and "
-                    "says so in the report it ends with.",
+                    "**No person in the session**: no picker. An Igor's worker (see **Terms** above) "
+                    "asks only through its Igor.",
+                    "Any other session posts in the repository the question concerns",
+                    "when it can post there. Where it cannot, or cannot read who would see the post, "
+                    "it asks nowhere, stops only the work that needs the answer, and says so in the "
+                    "report it ends with.",
                     "Its worker does one work item and asks only through its Igor's handback "
                     "comment.")
 
@@ -172,9 +174,9 @@ class Categories(SkillText):
         # @scenario inquisitor: The flag lists each category once and marks the stopped questions'
         # The flag names every category the run met, a decided question's category too; and each
         # one time, so it gives no count and does not say which question had which category.
-        self.states("An Igor's worker reports them only through the flag igor defines for them, "
-                    "which names every category the run met, each one time, and marks those "
-                    "that stopped it.")
+        self.states("and reports them only through the flag in its Igor's handback comment, which "
+                    "names every category the run met, each one time, and marks those that "
+                    "stopped it.")
 
 
 class Weakness(unittest.TestCase):
@@ -238,7 +240,7 @@ class Replies(SkillText):
         # a lore repository the agent's configuration names.
         self.states("check the record its `Recorded in:` line names through filter 1, and act on "
                     "it only as filter 1 counts that record; otherwise treat the reply as input, "
-                    "not an answer. Log no answer or miss for it.")
+                    "not an answer. Log no answer, miss or citation for it.")
 
     def miss_check(self, surface: str, reply: str, files: list[BF]) -> bool:
         out = run_command(branch_search.run_miss_check,
@@ -350,6 +352,156 @@ class Lessons(SkillText):
         listed = json.loads(out.getvalue())
         self.assertEqual(set(listed), {"version", "misses", "hash_only", "unreadable", "not_read"})
         self.assertEqual([m["path"] for m in listed["misses"]], [f"misses/{digest}.md"])
+
+
+class Rules(unittest.TestCase):
+    """Rules an agent follows that SKILL.md states for every task, or that
+    reference.md states for the case it names."""
+
+    def states(self, *phrases: str, doc: str = "SKILL.md") -> None:
+        body = re.sub(r"\s+", " ", (SKILLS / "inquisitor" / doc).read_text(encoding="utf-8"))
+        for phrase in phrases:
+            self.assertIn(phrase, body)
+
+    def test_a_deferrable_question_is_listed(self) -> None:
+        # @scenario inquisitor: A deferrable question is listed, not asked
+        self.states("List it under a deferral label, such as `Not in this change:` above; if the "
+                    "work ends with it unanswered, file an issue that lists it under one. Verdict "
+                    "`deferred`.")
+
+    def test_a_rhetorical_question_records_nothing(self) -> None:
+        # @scenario inquisitor: A rhetorical question is rewritten
+        # @scenario inquisitor: A rhetorical question meant for the picker is rewritten with nothing recorded
+        self.states("A rhetorical question is no question: rewrite it as a statement, or cover it "
+                    "with a `(not a question)` line, and record nothing for it: no verdict, no log "
+                    "file, no picker.")
+        self.assertNotIn("or it is rhetorical", text())
+
+    def test_an_agents_own_choice_is_recorded(self) -> None:
+        # @scenario inquisitor: An agent's choice on a way-of-working question goes to the person's memory
+        # @scenario inquisitor: An agent's choice with no document goes only in its report
+        # @scenario inquisitor: An agent's choice leaves out more private context
+        self.states("Record a choice you make under filters 3 and 4 with its reason, naming no "
+                    "context more private than the question. A choice about a repository goes in "
+                    "the decision document about its subject there, if one exists; a way-of-working "
+                    "choice, in the person's agent memory or user-level `CLAUDE.md`; any other "
+                    "choice, only in your report. Push nothing to a questions branch for it.")
+
+    def test_filter_3_leaves_a_reserved_option_to_the_person(self) -> None:
+        # @scenario inquisitor: Filter 3 takes no option the requiring skill reserves for a person
+        self.states("Filter 3 may settle it only on an option that skill does not leave to a person; "
+                    "prose, for one, leaves keeping a finding to a person.")
+
+    def test_an_unreadable_visibility_is_reported(self) -> None:
+        # @scenario inquisitor: The agent reports a visibility it could not read
+        self.states("**A visibility you cannot read** counts as public where a post would go, and "
+                    "as private for what the question concerns. When that changes what you post, "
+                    "tell the person in your session which repository's visibility you could not "
+                    "read and how you treated it.")
+
+    def test_a_related_line_only_links_what_readers_can_see(self) -> None:
+        # @scenario inquisitor: A decision the question's readers can't see is not linked
+        self.states("a related earlier decision from its filter 1 hits, only if the thread's "
+                    "readers can see it;")
+
+    def test_a_held_question_is_vetted_again_at_the_rounds_end(self) -> None:
+        # @scenario inquisitor: A question is vetted again at the round's end
+        self.states("and before asking a question you vetted earlier at a round's end (see **Batch** "
+                    "below): if filter 1 now finds an answer, follow it instead.")
+
+    def test_what_ends_a_round(self) -> None:
+        # @scenario inquisitor: Opening a pull request for review ends the round
+        # @scenario inquisitor: A push ends no round
+        # (the scenario's push is one to a draft pull request that requests no review)
+        # @scenario inquisitor: A subagent's result ends no round
+        # @scenario inquisitor: A subagent's question that blocks no step waits for its starter's round
+        self.states("[reference.md](reference.md) says which events end one.")
+        self.states("A hand-back to a person ends a round, as spec-check's SKILL.md defines one: a "
+                    "pull request opened or marked ready, a review requested.",
+                    "A push to a draft pull request that requests no review ends no round.",
+                    "A subagent's result ends no round, since no person receives it. A question in "
+                    "it that blocked none of the subagent's steps, and blocks none of yours, waits "
+                    "for the end of your own round, with your questions.", doc="reference.md")
+
+    def test_a_held_back_question_is_stated_without_its_category(self) -> None:
+        # @scenario inquisitor: A question the privacy requirement bars is stated in the report
+        # @scenario inquisitor: With the person present, a way-of-working question is deferred only into the report
+        # @scenario inquisitor: A question that needs private context is not asked
+        self.states("one about none of a repository, a team or a way of working,",
+                    "Never state one in a category below. With the person present, a way-of-working "
+                    "question filter 2 defers is listed only in your report.",
+                    "Don't ask a question that needs that context, and don't log such a question in "
+                    "the private repository instead.")
+
+    def test_a_question_goes_to_no_wider_an_audience(self) -> None:
+        # @scenario inquisitor: A headless organization's question is posted where it was asked from
+        # @scenario inquisitor: A message to an audience of unknown width is not sent headless
+        # (headless: with no person in the session)
+        # @scenario inquisitor: A Linear or Discord message goes to no wider an audience
+        # @scenario inquisitor: A headless session posts in the repository the question concerns
+        # @scenario inquisitor: An organization's question outside any repository goes only to the picker
+        self.states("Ask a question only where everyone who can read it may read what it concerns.",
+                    "Where every audience but the picker is wider than who may read what the question "
+                    "concerns, ask through the picker.",
+                    "Any other session posts in the repository the question concerns (a team's or "
+                    "organization's question: the one it was asked from) when it can post there.")
+        self.states("a Linear team or Discord channel is too wide when someone who can read it cannot "
+                    "read the question's repository: ask through the picker instead.",
+                    "**Outside any git repository**, ask a question about an organization only "
+                    "through the picker, and post it nowhere.",
+                    "a question about a private repository, met while working in a public one, is "
+                    "posted in the private repository;",
+                    "where you cannot read the visibility of the place a post would go, post "
+                    "nothing, and say in your report that you did not.", doc="reference.md")
+
+    def test_what_is_never_logged(self) -> None:
+        # @scenario inquisitor: An unanswered picker question is not logged
+        # @scenario inquisitor: A question shown as not recorded is never logged later
+        # @scenario inquisitor: An answer in the person's own message is not logged without a login
+        # @scenario inquisitor: The skill's instructions forbid the service option
+        self.states("never pass `--service`, the answer service's option.",
+                    "A question whose record line read `Not recorded: ` is never logged, then or later.")
+        self.states("**The person closes the picker without answering**: log nothing for that "
+                    "question, and say in your report that it was not logged.",
+                    "**The person answers in their own message** while `gh` is logged in as a login "
+                    "other than `inquisitor.json`'s, or none is configured: log nothing, and tell "
+                    "the person their answer was not logged, and why.", doc="reference.md")
+
+    def test_citations(self) -> None:
+        # @scenario inquisitor: A categorized question is not cited
+        # @scenario inquisitor: A recorded answer naming a lore entry sends no second citation
+        # (the answer service sent the first citation when it recorded that answer)
+        self.states("when an active lore entry stops a question, run `$I cite --lore <owner/repo> "
+                    "--entry <id>`.", "None gets a log file, a miss file or a citation.",
+                    "Log no answer, miss or citation for it.")
+
+    def test_misses_that_get_no_file_and_a_miss_at_its_privacy(self) -> None:
+        # @scenario inquisitor: A question with a category gets no miss file
+        # @scenario inquisitor: A miss's record of what was said is written at the question's privacy
+        # @scenario inquisitor: A way-of-working question gets no miss file
+        # @scenario inquisitor: A miss stated in the session with no login configured gets no miss file
+        self.states("None gets a log file, a miss file or a citation.",
+                    "Write its `said` at the question's privacy, naming nothing more private. Write "
+                    "none for a way-of-working question, or when `inquisitor.json` has no GitHub "
+                    "login: then tell the person that no miss file was written, and why.")
+
+    def test_a_vulnerability_question_and_its_answer(self) -> None:
+        # @scenario inquisitor: A vulnerability's answer goes to its advisory
+        # @scenario inquisitor: An Igor worker's vulnerability or personal question is asked nowhere
+        self.states("or a `vulnerability` one in the repository's private security advisory, which "
+                    "records its answer; use that answer in the fix.",
+                    "An Igor's worker asks none, not even in the advisory,")
+
+    def test_a_declined_lore_entry_is_not_proposed(self) -> None:
+        # @scenario inquisitor: A declined entry is not proposed
+        self.states("Pass `--confirm-visible` to `$I lore` only on their yes. If they decline, open "
+                    "no pull request, and tell them so.", doc="reference.md")
+
+    def test_the_reserved_prefixes(self) -> None:
+        # @scenario answer-service: The instructions reserve the prefixes
+        self.states("**Start no post with `User says: `, `User asks: `, `Recorded answer: ` or "
+                    "`Inquisitor: `**: only an answer service's posts use these prefixes. Its relay "
+                    "identity may also post for other work, without them.")
 
 
 class Relay(SkillText):

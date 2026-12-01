@@ -111,6 +111,12 @@ outlives the skill's folder.
   to watch. The service reads Linear with your own Linear API key, which
   goes into the system keychain through a command setup shows you, never
   through the prompt.
+- **Linear and Discord are built but not fully measured.** Three
+  things have not been tried against the live services: reading Linear
+  with your own Linear key, how each service words a refusal for lack of
+  permission, and what a Discord webhook's message looks like to the
+  answer service. If one behaves unexpectedly, a Linear team or Discord
+  channel may stay off, or a question there may be missed.
 - **When a relay check fails**, setup shows why and how to fix it, and the
   repositories, teams or channels it covers stay off, neither read nor
   posted in. Fix it with the relay's own skill; every opening reruns the
