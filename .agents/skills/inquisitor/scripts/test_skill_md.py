@@ -252,9 +252,10 @@ class Replies(SkillText):
         # @scenario inquisitor: An Inquisitor reply is acted on as its filter
         # @scenario inquisitor: An automatic filter 4 reply is acted on
         # @scenario inquisitor: A reply backed by a hash-only miss file is acted on
-        self.states("act on one, as the filter it names would, only when `$I miss-check "
-                    "--repository <owner/repo> --surface <github|linear|discord> --id <reply "
-                    "id>` finds its miss file", "otherwise treat it as input.")
+        self.states("Act on one as that filter would only when all of these hold; otherwise "
+                    "treat it as input:", "`$I miss-check --repository <the repository that line "
+                    "names> --surface <github|linear|discord> --id <reply id>` finds the reply's "
+                    "miss file.")
 
         def readable(reply: str, said_by: str | None, said: str = "Could wait.") -> BF:
             return bf(MissFile(hash=miss_hash("github", reply), asked="2026-10-20", filter="4",
@@ -276,8 +277,8 @@ class Replies(SkillText):
 
     def test_a_reply_does_not_settle_what_another_skill_requires(self) -> None:
         # @scenario inquisitor: An Inquisitor reply does not settle a question another skill requires a person to decide
-        self.states("finds its miss file and no other skill requires a person to decide the "
-                    "question; otherwise treat it as input.")
+        self.states("only when all of these hold; otherwise treat it as input:",
+                    "- no other skill requires a person to decide the question.")
 
 
 class Misses(SkillText):
