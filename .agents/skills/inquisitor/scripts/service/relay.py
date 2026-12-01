@@ -29,6 +29,10 @@ FILTER_TEXT = {
 }
 RECORDED_TEXT = "see the record below."
 DEFAULT_SAID = "the inquisitor should have handled it"
+# The warning when no miss is logged: the record's commit time is unknown,
+# or the agent may have vetted the question before the record existed.
+NEWER_RECORD = ("the record's newest commit is not known to be more than 2 hours older than the question, "
+                "so no miss is logged")
 
 
 # -- the posts' text ------------------------------------------------------------------------------
@@ -654,6 +658,8 @@ def _decline(store: state.Store, cfg: config.Config, rec: state.QRec, request: P
                 warnings.append("posting the reply shows that the record exists")
     elif not quiet:
         post = filter_text(rec, n, True)
+    if action == "agree" and not record.recorded_before_vetting(rec, rec.get("hit")):
+        return post, {"place": None, "visibility": None, "not_recorded": NEWER_RECORD}
     said = request.get("note") or DEFAULT_SAID
     # The plan is built as confirmed: posting a preview that warned of a
     # more visible record is the person's confirmation, so the preview shows
@@ -859,7 +865,8 @@ def post(request: PostRequest) -> PostResponse | ErrorResponse:
     elif action in ("decline", "agree"):
         n = 1 if action == "agree" else int(req.get("filter") or 1)
         plan = record.miss_plan(picked, login, str(n), req.get("note") or DEFAULT_SAID, confirmed, n != 1)
-        if rec.get("agent") and not isinstance(plan, str):
+        if (rec.get("agent") and not isinstance(plan, str)
+                and (action != "agree" or record.recorded_before_vetting(rec, rec.get("hit")))):
             owed.append(record.owe(store, "miss", rec["id"], plan[0], plan[1], True))
         for h in record.handled_plans(rec):
             owed.append(record.owe(store, "handled", rec["id"], h, None, True))
@@ -952,7 +959,9 @@ def _post_nothing(store: state.Store, rec: state.QRec, picked: state.QRec, req: 
         n = 1 if action == "agree" else int(req.get("filter") or 1)
         plan = record.miss_plan(picked, login, str(n), req.get("note") or DEFAULT_SAID,
                                 bool(pv_record.get("more_visible_than")), False)
-        if isinstance(plan, str):
+        if action == "agree" and not record.recorded_before_vetting(rec, rec.get("hit")):
+            warnings.append(NEWER_RECORD)
+        elif isinstance(plan, str):
             warnings.append(plan)
         else:
             record.owe(store, "miss", rec["id"], plan[0], plan[1])

@@ -13,6 +13,17 @@ FILE = {"branch": "o/api", "path": "questions/2026-10-01-retries-abcdef.md", "lo
         "repository": "o/api", "asked_from": "o/api", "asked_in": URL}
 
 
+def agreed_hit(committed: str | None) -> dict[str, Any]:
+    """A decision hit filter 1 showed, its file last committed at the time
+    given, or with no commit time when None. World's questions are asked
+    at 09:00."""
+    hit: dict[str, Any] = {"source": "decision-document", "label": "decision", "repository": "o/api",
+                           "where": "d.md", "quote": "", "terms": 2}
+    if committed is not None:
+        hit["committed"] = committed
+    return hit
+
+
 def ready(w: World, **fields: Any) -> None:
     w.lock()
     w.question(QID, **fields)
@@ -413,11 +424,28 @@ class Declines(unittest.TestCase):
         ready(w, has_category=True)
         self.assertIsNone(preview("decline", reason=2, filter=2)["post"])
         ready(w, kind="file", no_thread=True, files=[{**FILE, "asked_in": None}], concerns="o/api", settled=True,
-              recorded={"recorded_in": "https://github.com/o/api/blob/main/d.md", "quote": ""})
+              recorded={"recorded_in": "https://github.com/o/api/blob/main/d.md", "quote": ""},
+              hit=agreed_hit("2026-10-20T06:00:00Z"))
         post(preview("agree"))
         self.assertEqual(w.posts, [])
         self.assertTrue(logged(w, "handled"))
         self.assertEqual(logged(w, "miss")[-1][1]["miss"]["filter"], "1")
+
+    def test_agreeing_to_a_record_newer_than_vetting_logs_no_miss(self) -> None:
+        # @scenario answer-service: Agreeing on a question with no thread is a filter 1 decline
+        # The scenario's last case: a record 1 hour older, or newer, logs no miss.
+        for committed in ("2026-10-20T08:00:00Z", "2026-10-20T10:00:00Z", None):
+            with self.subTest(committed=committed):
+                w = World(self)
+                ready(w, kind="file", no_thread=True, files=[{**FILE, "asked_in": None}], concerns="o/api",
+                      settled=True, recorded={"recorded_in": "https://github.com/o/api/blob/main/d.md", "quote": ""},
+                      hit=agreed_hit(committed))
+                pv = preview("agree")
+                self.assertIn("no miss is logged", pv["record"]["not_recorded"])
+                self.assertIn(relay.NEWER_RECORD, post(pv)["warnings"])
+                self.assertEqual(w.posts, [])
+                self.assertTrue(logged(w, "handled"))
+                self.assertEqual(logged(w, "miss"), [])
 
     def test_agreeing_on_a_persons_question_posts_with_no_miss(self) -> None:
         # @scenario answer-service: Agreeing to a person's question's recorded answer posts it with no miss
@@ -593,6 +621,17 @@ class MoreRecords(unittest.TestCase):
         self.assertTrue(w.posts[0][2].startswith("Recorded answer: "))
         self.assertEqual(len(logged(w, "handled")), 1)
         self.assertEqual(logged(w, "answer"), [])
+
+    def test_agreeing_in_a_thread_logs_a_miss_only_for_an_older_record(self) -> None:
+        for committed, misses in (("2026-10-20T06:00:00Z", 1), ("2026-10-20T08:00:00Z", 0), (None, 0)):
+            with self.subTest(committed=committed):
+                w = World(self)
+                w.visibility["o/api"] = "public"
+                ready(w, concerns="o/api", settled=True, hit=agreed_hit(committed),
+                      recorded={"recorded_in": "https://github.com/o/api/blob/main/d.md", "quote": ""})
+                post(preview("agree"))
+                self.assertTrue(w.posts[0][2].startswith("Recorded answer: "))
+                self.assertEqual(len(logged(w, "miss")), misses)
 
     def test_an_edited_automatic_post_is_recorded(self) -> None:
         # @scenario answer-service: An automatic post edited into the person's words is recorded

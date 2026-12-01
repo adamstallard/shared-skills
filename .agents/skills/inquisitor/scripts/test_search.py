@@ -735,6 +735,46 @@ class Command(Base):
         r = search.filter1(q(repository="o/zzz"), True)
         self.assertEqual(r["hits"], [])
 
+    def test_the_service_stamps_when_each_decision_was_committed(self) -> None:
+        # @scenario answer-service: An agent's question answered by itself logs a miss
+        # The scenario rests on the decision's newest commit time, so the
+        # answer service's search, filter1 with service=True, stamps each
+        # decision with it; any other search stamps nothing.
+        lore = self.lore("lore", {"entries/g.md": entry("global")}, owners=["o"])
+        self.configure([lore])
+        clone = clone_of(self.tmp, "sub", "o/web", {"openspec/specs/r/spec.md": "Retries back off.\n"})
+        target = search.subscribed_clone("o/web")
+        target.parent.mkdir(parents=True)
+        clone.rename(target)
+        # The subscribed clone's head is a later, empty commit, so a stamp
+        # taken from the head would differ from the file's own commit.
+        doc = git(target, "log", "-1", "--format=%cI %H", "origin/main", "--", "openspec/specs/r/spec.md").split()
+        self.assertNotEqual(doc[1], git(target, "rev-parse", "origin/main").strip())
+        f = LogFile(name="2026-10-01-should-retries-back-off-000001.md", asked="2026-10-01",
+                    question="Should retries back off?", asked_from="o/web",
+                    answer=Answer(answered_by="alice", authority="decision",
+                                  recorded_in="questions/2026-10-01-should-retries-back-off-000001.md",
+                                  text="Yes."))
+        self.branch_files["o/lore"] = [BF("questions/" + f.name, render(f), "1" * 40)]
+        asked: list[tuple[str, str, str]] = []
+
+        def last(repository: str, path: str, ref: str) -> str:
+            asked.append((repository, path, ref))
+            return "2026-10-01T08:00:00Z"
+        with mock.patch.object(github, "last_commit_time", last):
+            hits = {h["where"]: h for h in search.filter1(q(repository="o/web"), True)["hits"]}
+            self.assertEqual(hits["openspec/specs/r/spec.md"].get("committed"), doc[0])
+            entry_commit = git(Path(lore["path"]), "log", "-1", "--format=%cI", "origin/main", "--", "entries/g.md").strip()
+            self.assertEqual(hits["entries/g.md"].get("committed"), entry_commit)
+            self.assertEqual(hits["questions/" + f.name]["label"], "decision")
+            self.assertEqual(hits["questions/" + f.name].get("committed"), "2026-10-01T08:00:00Z")
+            self.assertEqual(asked, [("o/lore", "questions/" + f.name, "questions")])
+            asked.clear()
+            hits = {h["where"]: h for h in search.filter1(q(repository="o/web"), False)["hits"]}
+        self.assertTrue(hits)
+        self.assertTrue(all("committed" not in h for h in hits.values()))
+        self.assertEqual(asked, [])
+
     def test_refuses_readable_file(self) -> None:
         # @scenario inquisitor: The search command refuses a file others can read
         with self.assertRaises(Refused):

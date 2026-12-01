@@ -216,6 +216,20 @@ def last_commit_author(repository: str, path: str) -> str | None:
     return login if isinstance(login, str) else None
 
 
+def last_commit_time(repository: str, path: str, ref: str) -> str | None:
+    """When the newest commit on ref to path was committed (ISO 8601), or
+    None when it cannot be read."""
+    if _split_repository(repository) is None:
+        return None
+    query = urllib.parse.quote(path, safe="/")
+    branch = urllib.parse.quote(ref, safe="")
+    commits = _json(["api", f"repos/{repository}/commits?sha={branch}&path={query}&per_page=1"])
+    if not isinstance(commits, list) or not commits:
+        return None
+    date = _get(cast(list[Any], commits)[0], "commit", "committer", "date")
+    return date if isinstance(date, str) else None
+
+
 _PR_URL = re.compile(r"https://github\.com/([^/]+/[^/]+)/pull/([0-9]+)(?:[/#?].*)?")
 _BLOB_URL = re.compile(r"https://github\.com/([^/]+/[^/]+)/blob/([^/#?]+)/([^#?]+)"
                        r"(?:\?plain=1)?(?:#L([0-9]+)(?:-L([0-9]+))?)?")

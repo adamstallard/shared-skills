@@ -207,8 +207,11 @@ HitSource = Literal["decision-document", "issue", "questions-branch", "lore-entr
 class SearchHit(TypedDict):
     """One of filter 1's hits. where: a path from the repository's root, or a URL. A
     questions-branch hit also holds every BranchHit field (source
-    "questions-branch"). why: an input hit's label, such as `not accepted`
-    or `unconfirmed`, as the first call prints it."""
+    "questions-branch"). why: an input hit's reason, such as `not accepted`
+    or `unconfirmed`, as vet's first call prints it. committed: set only by
+    the answer service's search (filter1 with service=True), when the
+    newest commit to a decision's file was committed (ISO 8601), where that
+    can be read."""
 
     source: HitSource
     label: Literal["decision", "input"]
@@ -224,6 +227,7 @@ class SearchHit(TypedDict):
     landed: NotRequired[bool | None]
     filter: NotRequired[str]
     said: NotRequired[str]
+    committed: NotRequired[str]
 
 
 class CloneFreshness(TypedDict):

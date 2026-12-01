@@ -15,6 +15,7 @@ push passes only arguments.
 Standard library only.
 """
 
+import datetime
 import json
 import secrets
 from typing import Any, Literal, cast
@@ -204,6 +205,29 @@ def asked_from(rec: state.QRec, branch: str, confirmed: bool) -> str:
 
 def _branch_key(repo: str, lore: bool) -> dict[str, str]:
     return {"lore": repo} if lore else {"repository": repo}
+
+
+VETTED_WITHIN = datetime.timedelta(hours=2)
+
+
+def recorded_before_vetting(rec: state.QRec, hit: dict[str, Any] | None) -> bool:
+    """Whether the decision hit names, by its file's newest commit, was
+    committed more than 2 hours before rec's question was asked. The post
+    hook passes no question vetted over 2 hours earlier, so such a decision
+    existed when the agent vetted the question (answer-service spec:
+    *Filter 1's answer by itself to an agent's question logs a miss*).
+    False when either time is unknown, as for an issue, which no commit
+    holds."""
+    committed = hit.get("committed") if hit is not None else None
+    asked = rec.get("asked_at")
+    if not isinstance(committed, str) or not isinstance(asked, str):
+        return False
+    try:
+        then = datetime.datetime.fromisoformat(committed.replace("Z", "+00:00"))
+        now = datetime.datetime.fromisoformat(asked.replace("Z", "+00:00"))
+        return now - then > VETTED_WITHIN
+    except (ValueError, TypeError):
+        return False
 
 
 def miss_plan(rec: state.QRec, login: str | None, filter_: str, said: str, confirmed: bool,

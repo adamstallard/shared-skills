@@ -11,7 +11,9 @@ from test_state import World, msg
 QID = "github:o/api#7:11"
 URL = "https://github.com/o/api/issues/7#issuecomment-11"
 DOC: SearchHit = {"source": "decision-document", "label": "decision", "repository": "o/api",
-                  "where": "openspec/specs/retry/decisions.md", "quote": "Retries back off.", "terms": 3}
+                  "where": "openspec/specs/retry/decisions.md", "quote": "Retries back off.", "terms": 3,
+                  # 3 hours before 09:00, the asked time World.question gives.
+                  "committed": "2026-10-20T06:00:00Z"}
 
 
 def judging(w: World, qid: str = QID, **fields: Any) -> None:
@@ -255,6 +257,24 @@ class RecordedAnswers(unittest.TestCase):
         self.assertEqual(w.posts[0][2], f"Recorded answer: see the record below.\nRecorded in: {url}\n\nRe: {URL}")
         miss = next(p for _, p in w.logs if p.get("kind") == "miss")
         self.assertEqual(miss["miss"]["said"], "answer service: clearly filter 1")
+
+    def test_an_answer_recorded_after_vetting_logs_no_miss(self) -> None:
+        # @scenario answer-service: An answer recorded after vetting logs no miss
+        # 07:00 is exactly 2 hours before the 09:00 asked time; only more
+        # than 2 hours logs a miss.
+        for committed in ("2026-10-20T07:00:00Z", "2026-10-20T08:00:00+00:00", "2026-10-20T09:30:00Z", None):
+            with self.subTest(committed=committed):
+                w = World(self)
+                w.visibility["o/api"] = "public"
+                judging(w)
+                hit = dict(DOC)
+                hit.pop("committed")
+                if committed is not None:
+                    hit["committed"] = committed
+                w.hits = [cast(SearchHit, hit)]
+                both(filter_="1", hit=1)
+                self.assertEqual(len(w.posts), 1)
+                self.assertFalse([p for _, p in w.logs if p.get("kind") == "miss"])
 
     def test_a_relayed_question_gets_a_recorded_answer_and_no_miss(self) -> None:
         # @scenario answer-service: A relayed question gets a recorded answer by itself

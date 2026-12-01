@@ -18,6 +18,7 @@ from typing import Any, cast
 
 import config
 import github
+from branches import BRANCH
 from branch_search import (Checks, Labelled, checkout, count_terms, gh_json, label_branch, read_branch,
                            question_terms, rank)
 from common import VERSION, Refused, igor_run, print_json, service_state_dir
@@ -81,6 +82,27 @@ def read_tree(clone: Path, ref: str, prefixes: list[str]) -> dict[str, str] | No
         if text is not None:
             files[path] = text
     return files
+
+
+def committed_at(clone: Path, ref: str, path: str) -> str | None:
+    """When the newest commit on ref to path was committed (ISO 8601), or
+    None when it cannot be read."""
+    out = _git(clone, "log", "-1", "--format=%cI", ref, "--", path)
+    return (out or "").strip() or None
+
+
+def _stamp(hits: list[SearchHit], clone: Path, ref: str | None) -> list[SearchHit]:
+    """hits, with each decision whose file's newest commit time git can read
+    at ref holding that time. The answer service logs a filter 1 miss only
+    for a decision committed over 2 hours before the question was asked,
+    since the agent vetted the question at most 2 hours before asking it
+    (answer-service spec: *Filter 1's answer by itself to an agent's
+    question logs a miss*)."""
+    for hit in hits:
+        when = committed_at(clone, ref, hit["where"]) if ref and hit["label"] == "decision" else None
+        if when is not None:
+            hit["committed"] = when
+    return hits
 
 
 def last_fetch(clone: Path) -> str | None:
@@ -491,7 +513,8 @@ def filter1(question: QuestionIn, service: bool) -> SearchResult:
                 if files is None:
                     not_searched.append(f"decision documents of {repo}: its default branch cannot be read")
                 else:
-                    hits += doc_hits(files, wanted, repo, "decision")
+                    found_docs = doc_hits(files, wanted, repo, "decision")
+                    hits += _stamp(found_docs, clone, ref) if service else found_docs
                 if service:
                     clones.append({"path": str(clone), "repository": repo, "fetched": last_fetch(clone)})
             not_searched.append(f"decision records of {repo}: igor's scribe's record path "
@@ -572,10 +595,11 @@ def filter1(question: QuestionIn, service: bool) -> SearchResult:
             if entries is None:
                 not_searched.append(f"lore entries of {name}: its default branch cannot be read")
             else:
-                hits += lore_hits(entries, wanted, lore.repository, scopes)
+                found_entries = lore_hits(entries, wanted, lore.repository, scopes)
+                hits += _stamp(found_entries, clone, ref) if service else found_entries
             if service and repo is None and team is not None and lore.repository == team and entries is not None:
                 docs = read_tree(clone, ref, DOC_PREFIXES) if ref else None
-                hits += doc_hits(docs or {}, wanted, lore.repository, "decision")
+                hits += _stamp(doc_hits(docs or {}, wanted, lore.repository, "decision"), clone, ref)
             if lore.repository is None:
                 not_searched.append(f"questions branch of {name}: its origin is not a GitHub repository")
             else:
@@ -584,6 +608,12 @@ def filter1(question: QuestionIn, service: bool) -> SearchResult:
                                     "path (igor PR #202) is not set")
 
     hits.sort(key=lambda h: (h["label"] != "decision", -h["terms"]))
+    if service:
+        for hit in hits[:CAP]:
+            if hit["source"] == "questions-branch" and hit["label"] == "decision" and hit["repository"]:
+                when = github.last_commit_time(hit["repository"], hit["where"], BRANCH)
+                if when is not None:
+                    hit["committed"] = when
     return {"version": VERSION, "hits": hits[:CAP], "not_searched": not_searched,
             "clones": clones, "left_out": max(0, len(hits) - CAP)}
 

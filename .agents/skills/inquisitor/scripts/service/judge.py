@@ -232,7 +232,7 @@ def _decide(store: state.Store, cfg: config.Config, rec: state.QRec) -> list[Pos
         private = relay._more_private(url, rec)  # pyright: ignore[reportPrivateUsage]
         if may_post and not private and not _repeats(rec, text):
             owed: list[state.Owed] = []
-            if rec.get("agent"):
+            if rec.get("agent") and record.recorded_before_vetting(rec, hit):
                 plan = record.miss_plan(rec, login, "1", SAID.format(n=1), False, False)
                 if not isinstance(plan, str):
                     owed.append(record.owe(store, "miss", rec["id"], plan[0], plan[1], True))
