@@ -19,7 +19,6 @@ Standard library only.
 """
 
 import json
-import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -213,49 +212,6 @@ def _credential_problems(post: post_reader.Post, found: list[FoundQuestion]) -> 
     return problems
 
 
-_INTERRUPTS = re.compile(r"\s*(?:[-*+]|\d{1,9}[.)])(?:\s|$)|\s*#{1,6}(?:\s|$)|\s*(?:`{3,}|~{3,})"
-                         r"|\s*(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$")
-
-
-def _width(line: str) -> int:
-    """How many columns of whitespace the line starts with, with a tab
-    stop every 4 columns."""
-    expanded = line.expandtabs(4)
-    return len(expanded) - len(expanded.lstrip())
-
-
-def _item_span(lines: list[str], at: tuple[int, ...]) -> list[int]:
-    """The lines of the list item that starts at at[0], roughly as GitHub
-    shows it, taking a line in when unsure. read_regions ends an item at a
-    fence or a `>` line inside it, but a mention further into the item
-    still tags the question, so the post hook finds the item's lines again
-    here. A line belongs while it is blank, indented at least 2 columns
-    past the marker's indent, or continues a paragraph lazily. The item
-    ends at a later item, heading, fence or thematic break (`---`)
-    indented less than those 2 columns, or at any line indented less than
-    them after a blank line."""
-    if not at:
-        return []
-    start = at[0]
-    marker = _width(lines[start])
-    span = [start]
-    blank = False
-    for i in range(start + 1, len(lines)):
-        line = lines[i]
-        if not line.strip():
-            blank = True
-            span.append(i)
-            continue
-        if _width(line) >= marker + 2:
-            span.append(i)
-        elif blank or _INTERRUPTS.match(line):
-            break
-        else:
-            span.append(i)
-        blank = False
-    return sorted(set(span) | set(at))
-
-
 def _verdict_problem(post: post_reader.Post, q: _Vetted, record: VerdictRecord | None,
                      mentioned: set[int]) -> str | None:
     """Why one item blocks the post, or None. mentioned holds the index of
@@ -273,15 +229,14 @@ def _verdict_problem(post: post_reader.Post, q: _Vetted, record: VerdictRecord |
                 "the repository's private security advisory")
     verdict = record["verdict"]
     found = q.found
-    body_lines = post.body.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     if verdict == "ask":
         if found.deferred:
             return f"{name}, listed under a deferral label, has the verdict ask"
     elif verdict == "deferred":
         if not found.deferred:
             return f"{name}, listed under a question label, has the verdict deferred"
-        # Any line of the list item (_item_span) mentioning someone tags it.
-        if any(i in mentioned for i in _item_span(body_lines, found.at)):
+        # Any line of the item's span (qtext.item_span) mentioning someone tags it.
+        if any(i in mentioned for i in found.at):
             return f"{name} has the verdict deferred, and a deferred item tags no one"
     else:
         return f"{name} has the verdict {verdict}"

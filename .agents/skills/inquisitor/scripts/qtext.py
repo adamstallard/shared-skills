@@ -59,14 +59,14 @@ class FoundQuestion:
     item is its number among all the post's open-questions section items,
     counting from 1, or None for a sentence, which no item holds. deferred is True for
     an item of a section whose label defers it, such as "Not in this
-    change". lines are the item's lines after its first that line_kind
-    names (related-decision, person-required, concerns, tag or record), as
-    written. raw is the markdown it was
-    found in, link targets included: an item's lines, or a sentence's whole
-    paragraph. The post hook scans raw for credentials, which a link target
-    can hold (*The credential scan reads raw markdown*). at is the post's
-    line index of each line the item was found with, which can stop short
-    of a fence or `>` line inside the item; it is empty for a sentence.
+    change". lines holds the item's later lines that line_kind names
+    (related-decision, person-required, concerns, tag or record), as
+    written. raw is the markdown it was found in, link targets included:
+    an item's text, or a sentence's whole paragraph. The post hook scans
+    raw for credentials, which a link target can hold (inquisitor spec:
+    *The credential scan reads raw markdown*). at is the post's
+    line index of each line of the item's span (item_span), blank lines
+    left out; it is empty for a sentence.
     """
 
     question: Question
@@ -862,6 +862,85 @@ class _Item:
 # A found question, with the index of the line it starts on.
 _Found = tuple[int, FoundQuestion]
 
+# What ends an item at a line indented less than its text: a later item,
+# heading, bold label, fence, thematic break or `>` line, as _read ends one.
+_ENDS_ITEM = frozenset(("item", "heading", "bold", "fence", "break", "quote"))
+
+
+def item_span(lines: list[str], at: list[int], hidden: set[int]) -> list[int]:
+    """The lines of the list item whose marker line is at[0], as GitHub
+    shows it, a code block or `>` line indented under it included
+    (inquisitor spec: *An agent's post declares its questions in three
+    regions*). hidden holds the lines _read skips as code or comments.
+    _read only passes a marker line; for any other line the text column
+    is taken as 2 columns past its indent.
+
+    A line belongs while it is blank, indented at least to the item's text
+    column, or continues a paragraph lazily. GitHub takes no later item,
+    heading, bold label, fence, thematic break, `>` line or whole-line
+    HTML comment as a lazy line, so the item ends at one of those indented
+    less than the text column. It also ends at a less indented line after
+    a blank line or anything but paragraph text: code, a comment, a
+    heading or a break. Trailing blank lines are left out. at's own lines
+    are kept: _read continues an item after a blank line at any indent,
+    and a line it took into the item must stay in one."""
+    start = at[0]
+    kind = _classify(lines[start])
+    column = kind.column if kind.type == "item" else _width(lines[start]) + 2
+    span = [start]
+    # Whether the line before continues a paragraph a lazy line may join.
+    lazy = True
+    for i in range(start + 1, len(lines)):
+        line = lines[i]
+        if not line.strip():
+            lazy = False
+            span.append(i)
+            continue
+        kind = _classify(line).type
+        if _width(line) < column and (not lazy or kind in _ENDS_ITEM or i in hidden):
+            break
+        span.append(i)
+        lazy = i not in hidden and kind not in ("break", "heading", "fence")
+    while len(span) > 1 and not lines[span[-1]].strip():
+        span.pop()
+    return sorted(set(span) | set(at))
+
+
+def _spanned(item: _Item, lines: list[str], hidden: set[int], comments: set[int], end: int) -> _Item:
+    """item grown to its span (item_span), less the lines from index end
+    on. A line the
+    span adds joins the item's text unless it is code or a comment GitHub
+    hides (hidden); a blank line or a whole-line comment between text
+    lines keeps a paragraph break, as _read does."""
+    span = [i for i in item_span(lines, item.at, hidden) if i < end]
+    texts: dict[int, tuple[bool, str]] = {}
+    gap = False
+    rest = iter(item.at[1:])
+    for text in item.lines[1:]:
+        if text == "":
+            gap = True
+            continue
+        texts[next(rest)] = (gap, text)
+        gap = False
+    out = [item.lines[0]]
+    gap = False
+    for i in span[1:]:
+        if i in texts:
+            had, text = texts[i]
+            if had:
+                out.append("")
+            out.append(text)
+            gap = False
+        elif not lines[i].strip() or i in comments:
+            gap = True
+        elif i not in hidden:
+            if gap:
+                out.append("")
+            out.append(lines[i])
+            gap = False
+    at = [i for i in span if lines[i].strip()]
+    return _Item(item.start, item.indent, out, item.deferred, at)
+
 
 def _marks(text: str) -> list[int]:
     """Where text holds a `?` or a character reference for one, in order."""
@@ -1021,19 +1100,19 @@ def _post_lines(body: str) -> list[str]:
 
 
 def find_questions(body: str) -> list[FoundQuestion]:
-    """The questions in a person's message, as the answer service reads
-    them (answer-service spec: *The answer service reads an agent's post by
-    its regions*): each item of an open-questions section and each other
-    sentence ending in `?`, none in a closed code fence, an indented code
-    block, an HTML comment filling whole lines, a `>` line or prose's
-    footer.
+    """The questions in a message, as the answer service reads them
+    (answer-service spec: *The answer service reads an agent's post by its
+    regions*): each item of an open-questions section, and each sentence
+    outside the items ending in `?`, none in a closed code fence, an
+    indented code block, an HTML comment filling whole lines, a `>` line
+    or the footer the prose skill signs a post with.
 
     A section starts at a line whose text begins with a question or
     deferral label: a heading (ATX or setext), a bold label or a plain line
-    ending in `:`. It runs to the next heading, bold label or such a plain
-    line. Section items are numbered from 1 through
-    the whole post, deferred ones included; a list nested in an item, and lines
-    continuing it, are part of that item. Every other paragraph and list
+    ending in `:`. It runs to the next heading, bold label or plain line
+    ending in `:` that begins with such a label. Section items are numbered from 1 through
+    the whole post, deferred ones included; each holds its whole list
+    entry (item_span), a nested list, code block or quote included. Every other paragraph and list
     item outside a section, and every heading and label line, a section's
     own included, is searched for sentences. The questions come in the
     order the body holds them."""
@@ -1161,7 +1240,10 @@ def _read(lines: list[str], hidden: set[int] | None = None,
     label line ending in `:` to the first line of that heading or label,
     for read_regions."""
     found: list[_Found] = []
-    number = 0
+    items: list[_Item] = []
+    # The lines _read skips, and those of them in whole-line HTML comments.
+    skipped: set[int] = set()
+    comments: set[int] = set()
     section: Section | None = None
     item: _Item | None = None
     paragraph: list[tuple[int, str]] = []
@@ -1209,10 +1291,12 @@ def _read(lines: list[str], hidden: set[int] | None = None,
         they open no code span that could hide the lines after it."""
         return text.replace("`", "\\`", len(fence)) if fence[0] == "`" else text
 
-    def keep(i: int) -> None:
-        """Note line i, a code or comment line the caller skips, in hidden."""
-        if hidden is not None:
-            hidden.add(i)
+    def keep(i: int, also: set[int] | None = None) -> None:
+        """Note line i, a code or comment line the caller skips, in skipped
+        and in also when given."""
+        skipped.add(i)
+        if also is not None:
+            also.add(i)
 
     def start(first: int, last: int) -> None:
         """Note lines first to last as one heading, label or section start."""
@@ -1230,10 +1314,9 @@ def _read(lines: list[str], hidden: set[int] | None = None,
         paragraph.clear()
 
     def end_item() -> None:
-        nonlocal item, number
+        nonlocal item
         if item is not None:
-            number += 1
-            found.append((item.start, _item_question(item, number)))
+            items.append(item)
             item = None
 
     # A heading's, bold label's or colon label's text, searched for a
@@ -1268,6 +1351,7 @@ def _read(lines: list[str], hidden: set[int] | None = None,
         if fence is not None:
             if _closes(line, fence):
                 fence = None
+                keep(i)
                 end_paragraph()
             else:
                 keep(i)
@@ -1277,7 +1361,7 @@ def _read(lines: list[str], hidden: set[int] | None = None,
             end_paragraph()
             comment_end = comment_ends[i]
             for k in range(i, comment_end + 1):
-                keep(k)
+                keep(k, comments)
             end_paragraph()
             blank_before = True
             continue
@@ -1401,5 +1485,31 @@ def _read(lines: list[str], hidden: set[int] | None = None,
     found.extend(_paragraph_questions(heading))
     end_paragraph()
     end_item()
-    found.sort(key=lambda pair: pair[0])
-    return found
+    if hidden is not None:
+        hidden |= skipped
+    return _grown(found, items, lines, skipped, comments)
+
+
+def _grown(found: list[_Found], items: list[_Item], lines: list[str], hidden: set[int],
+           comments: set[int]) -> list[_Found]:
+    """items, each grown to its span (_spanned) and numbered from 1, with
+    the sentences in found that start outside every grown item, in line
+    order. _read ends an item at a fence or `>` line indented under it and
+    reads the lines after it as other questions or items; those that start
+    inside a grown item are dropped here."""
+    taken: set[int] = set()
+    out: list[_Found] = []
+    for k, item in enumerate(items):
+        if item.start in taken:
+            continue
+        span = item_span(lines, item.at, hidden)
+        # A span stops before a later item whose lines _read carried past
+        # the span's end, so every line of that later item stays in an item.
+        end = next((later.start for later in items[k + 1:]
+                    if later.start in span and later.at[-1] > span[-1]), len(lines))
+        grown = _spanned(item, lines, hidden, comments, end)
+        taken.update(grown.at)
+        out.append((grown.start, _item_question(grown, len(out) + 1)))
+    out += [f for f in found if f[0] not in taken]
+    out.sort(key=lambda pair: pair[0])
+    return out

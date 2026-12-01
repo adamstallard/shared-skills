@@ -702,10 +702,13 @@ class OnlyClosedPlacedFencesHide(unittest.TestCase):
         found = texts(find_questions("- a\n  ```\nShould we ship it?\n  ```\n"))
         self.assertTrue(found and found[0].endswith("Should we ship it?"), found)
 
-    def test_a_block_ending_a_section_item_keeps_the_list(self) -> None:
-        for block in ("  > note\n", "  ```\n  x\n  ```\n"):
+    def test_a_block_indented_under_a_section_item_stays_in_it(self) -> None:
+        # @scenario inquisitor: An item holds the code block and quote indented under it
+        # The quote's text joins the item's; code GitHub shows as a block does not.
+        for block, want in (("  > note\n", "Which one > note Should we ship it?"),
+                            ("  ```\n  x\n  ```\n", "Which one Should we ship it?")):
             found = find_questions(f"Open questions:\n- Which one\n{block}\n    Should we ship it?\n")
-            self.assertEqual(texts(found), ["Which one", "Should we ship it?"], block)
+            self.assertEqual(texts(found), [want], block)
 
     def test_many_unclosed_fences_read_fast(self) -> None:
         for body in ("```a\n" * 13000, "- a\n" + "  ```a\n" * 9000 + "b\n```\n"):
@@ -938,9 +941,79 @@ class Regions(unittest.TestCase):
         self.assertFalse(holds_question_mark("Retries\nwith backoff"))
 
     def test_a_not_a_question_line_inside_an_item_covers_nothing(self) -> None:
-        # @scenario inquisitor: A not-a-question line covers back to the previous label
+        # @scenario inquisitor: A not-a-question line inside an item covers nothing
         body = "## Open questions\n\nWhy cache?\n\n- Should we X?\n  (not a question)\n"
         self.assertEqual(read_regions(body).strays, (Stray(line=2, text="Why cache?"),))
+
+    def test_an_item_holds_the_code_block_and_quote_indented_under_it(self) -> None:
+        # @scenario inquisitor: An item holds the code block and quote indented under it
+        body = ("Open questions:\n\n- Should we use this?\n  ```\n  a ? b : c\n  ```\n"
+                "  > as noted?\n  @alice\n- Cap at 10?\n")
+        regions = read_regions(body)
+        self.assertEqual(regions.strays, ())
+        self.assertEqual([(q.item, question_text(q.question)) for q in regions.items],
+                         [(1, "Should we use this? > as noted?"), (2, "Cap at 10?")])
+        self.assertEqual(regions.items[0].lines, ("  @alice",))
+        self.assertEqual(regions.items[0].at, (2, 3, 4, 5, 6, 7))
+        self.assertEqual(list(regions.items), [q for q in find_questions(body) if q.item is not None])
+
+    def test_an_item_span_takes_in_a_nested_list_after_a_block(self) -> None:
+        # @scenario inquisitor: An item holds the code block and quote indented under it
+        # The list after the code block is indented under the item too.
+        body = "Open questions:\n\n- Should we use this?\n  ```\n  x\n  ```\n  - Or that?\n- Cap at 10?\n"
+        self.assertEqual([(q.item, question_text(q.question)) for q in find_questions(body)],
+                         [(1, "Should we use this? - Or that?"), (2, "Cap at 10?")])
+
+    def test_a_line_not_indented_after_a_block_leaves_the_item(self) -> None:
+        # @scenario inquisitor: An item holds the code block and quote indented under it
+        for block in ("  ```\n  x\n  ```\n", "  ---\n", "\n"):
+            with self.subTest(block=block):
+                body = f"Open questions:\n\n- Should we use this?\n{block}Why not?\n"
+                self.assertEqual(strays(body), ["Why not?"])
+        # Paragraph text and a quote's text take a lazy line in.
+        for block in ("", "  > note\n"):
+            with self.subTest(block=block):
+                self.assertEqual(strays(f"Open questions:\n\n- Should we use this?\n{block}Why not?\n"), [])
+
+    def test_an_ordered_items_span_starts_at_its_text_column(self) -> None:
+        # @scenario inquisitor: A question mark outside the regions is blocked
+        # Under `1. `, text starts 3 columns in: a fence or quote indented 2
+        # columns closes the list on GitHub.
+        for block in ("  ```\n  a ? b\n  ```\n", "  > quoted?\n"):
+            with self.subTest(block=block):
+                self.assertEqual(len(strays(f"## Not in this change\n\n1. Should X wait?\n{block}")), 1)
+
+    def test_a_comment_line_right_after_an_item_ends_it(self) -> None:
+        # @scenario inquisitor: A question mark outside the regions is blocked
+        self.assertEqual(strays("## Questions\n\n1. Is B ok?\n<!-- vetted? -->\n"), ["<!-- vetted? -->"])
+
+    def test_no_line_of_an_item_is_lost_to_a_wider_span(self) -> None:
+        # @scenario inquisitor: A question mark outside the regions is blocked
+        body = "## Questions\n\n  - Is A ok?\n\t- Is B ok?\n  - Is C ok?\n"
+        self.assertEqual(strays(body), [])
+        found = find_questions(body)
+        self.assertTrue(any("Is C ok?" in question_text(q.question) for q in found), found)
+
+    def test_an_items_span_keeps_its_paragraph_breaks(self) -> None:
+        # @scenario inquisitor: An item holds the code block and quote indented under it
+        # A blank line or a whole-line comment keeps a paragraph break in an
+        # item's raw text, so no link or link title spans the break; a code
+        # block adds no break.
+        fence = "  ```\n  x\n  ```\n"
+        for body, raw, at in (
+                (f"## Questions\n\n- Q?\n{fence}\n  more text\n", "Q?\n\n  more text", (2, 3, 4, 5, 7)),
+                ("## Questions\n\n- Q?\n  > a\n  <!-- c -->\n  b\n", "Q?\n  > a\n\n  b", (2, 3, 4, 5)),
+                ("## Questions\n\n- Q?\n\n  p1\n  p2\n", "Q?\n\n  p1\n  p2", (2, 4, 5)),
+                (f"## Questions\n\n- Q?\n{fence}\n  a\n  b\n", "Q?\n\n  a\n  b", (2, 3, 4, 5, 7, 8)),
+                (f"## Questions\n\n- Q?\n\n  para\n{fence}  c\n", "Q?\n\n  para\n  c", (2, 4, 5, 6, 7, 8))):
+            with self.subTest(body=body):
+                regions = read_regions(body)
+                self.assertEqual([(q.raw, q.at) for q in regions.items], [(raw, at)])
+                self.assertEqual(regions.strays, ())
+        # After a heading inside an item, an unindented line does not
+        # continue the item.
+        regions = read_regions("Open questions:\n\n- Q?\n  # h\nlazy\n  > quote?\n")
+        self.assertEqual(regions.strays, (Stray(5, "> quote?"),))
 
     def test_a_not_a_question_line_covers_a_whole_setext_heading(self) -> None:
         # @scenario inquisitor: A not-a-question line covers back to the previous label
