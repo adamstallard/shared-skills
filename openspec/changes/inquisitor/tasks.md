@@ -790,9 +790,10 @@ each is left unused so that the other tasks keep their numbers.
       question's hash leaves out (inquisitor spec: *A tag line names the
       person a posted question tags*; *A question's text and hash are
       built one way*)
-- [ ] 2.6b A later second call keeps a question's recorded github-app
-      identity only when it records `ask`, until `tag` runs again
-      (inquisitor spec: *Vetting a tagged question again keeps its
+- [x] 2.6b A later second call that records `ask` for a question copies
+      the github-app identity from the question's old verdict record into
+      the new one; a new record with any other verdict holds no identity.
+      Only a new run of `tag` changes the identity (inquisitor spec: *Vetting a tagged question again keeps its
       identity only for ask*)
 - [ ] 2.7 `lore`, opening a lore pull request of one of three kinds: a
       new entry, a promotion from the `questions` branch, or a lesson
@@ -820,9 +821,10 @@ each is left unused so that the other tasks keep their numbers.
 
 ## 3. Hooks
 
-- [ ] 3.1 `scripts/check-ask.sh`: `PreToolUse` on `AskUserQuestion` (Claude Code
-      only), checking verdicts, blocking with exit 2, and failing open,
-      including when it can't read its records
+- [x] 3.1 `scripts/check-ask.sh`: `PreToolUse` on `AskUserQuestion` (Claude Code
+      only), blocking with exit 2 a picker question whose latest verdict
+      record is not `ask`, and letting the call through on any other
+      outcome, a crash or unreadable verdict records included
 - [ ] 3.2 `scripts/check-post.sh`: `PreToolUse` on Bash, the GitHub MCP
       tools and the Linear MCP's tools, through
       `.agents/lib/gh-shell/`. Every check below applies to a Discord or
@@ -851,7 +853,8 @@ each is left unused so that the other tasks keep their numbers.
       now: list it under a deferral label, take out the tag line, give it
       an ask verdict (inquisitor spec: *Questions in posts pass the same
       filters*)
-- [ ] 3.3 `hook.json` with both hooks, `"default": "enabled"`
+- [x] 3.3 `hook.json` registering both hook scripts, `check-ask.sh` and
+      `check-post.sh`, with `"default": "enabled"`
 
 ## 4. Tests
 
@@ -975,10 +978,10 @@ each is left unused so that the other tasks keep their numbers.
       thread's first message in its place, still dropping any other such
       message, such as an embed-only one (answer-service spec: *A Discord
       thread is read with its first message*)
-- [ ] 6.0a The answer service's logic is a Python core in the skill's
+- [x] 6.0a The answer service's logic is a Python core in the skill's
       scripts: polling, state, records and pushes, reusing the script's
       one question-hash and file-format code. The TypeScript answer mod
-      does the UI, timers, tools, the answer marker and the tool
+      holds the UI, timers, tools, the answer marker and the tool
       stripping, calling the core through JSON commands
 - [x] 6.1 The answer mod, built in the skill's `answer-mod/` folder from the tag
       `answer-mod-approved-v0.2-9` on shared-skills (build v0.2-9,
@@ -1082,18 +1085,18 @@ each is left unused so that the other tasks keep their numbers.
       and the suggested rule blocking its force pushes and deletion;
       and the optional step that creates a lore repository, its clone and its
       configuration entry
-- [ ] 6.3 Polling: the four question sources (answer-service spec: *A
-      question asked of the person comes from one of four sources*), only
-      while open, the catch-up on opening, 60 seconds, poll positions,
+- [x] 6.3 Polling: the four question sources (answer-service spec: *A
+      question asked of the person comes from one of four sources*),
+      polled only while the answer service is open, once on opening to
+      catch up and then every 60 seconds, with poll positions,
       `ETag`s and the wait after a rate-limit refusal (*The poll reads
-      every GitHub question source*), reading every subscribed and lore
-      repository's questions branch through GitHub's API and fetching
-      every configured lore repository's default branch about every 60
-      seconds,
-      and a subscribed repository's default branch when filter 1 is
-      about to check a question placed in it. The `search` command reads
-      only these branches and clones, and issues only of their
-      repositories (answer-service spec: *The answer service's
+      every GitHub question source*). Each poll reads every subscribed and lore
+      repository's questions branch through GitHub's API, and runs
+      `git fetch` in every configured lore repository's clone, for its
+      default branch. When filter 1 is about to check a question placed
+      in a subscribed repository, that repository's clone is fetched. The
+      `search` command reads only the subscribed and lore repositories:
+      their questions branches, their clones and their issues (answer-service spec: *The answer service's
       filter 1 reads only subscribed and lore repositories*)
 - [ ] 6.4 Relaying: posts with the four reserved prefixes through the
       relay identity's skill as commands the service runs itself, not the
@@ -1119,8 +1122,9 @@ each is left unused so that the other tasks keep their numbers.
       discord-bot's warnings shown after each Discord relay post and edit;
       and, off GitHub, the relayed text logged with the relay post's URL
       as an unfetched `answer_link`
-- [ ] 6.5 State: the state folder, a question's state read from its
-      thread, closed questions, discussion records deleted once their
+- [x] 6.5 State: the state folder, which keeps each question's state
+      (answer-service spec: *A question's state is kept, never rebuilt
+      from a page*), closed questions, discussion records deleted once their
       question is answered or closed, the question on screen, and the lock,
       which a second session reports and offers to take over
 - [ ] 6.6 The discussion's context, `propose_reply` (refusing a call as
