@@ -13,6 +13,7 @@ The throwaway copy of the repository, where every mutant lives: <copy path>
 Each function's recheck command, run from the copy, which runs more of the
 tests near that function: <one line per function, e.g. observes — npx jest src/conditions.test.ts src/gh.test.ts -t "observes|evaluate", or observes — none>
 The gh shim directory: <shim directory>
+The time-limit runner: <runner path>
 The file the shim logs to: <log path>
 Your mutant cap: <cap, e.g. 20>
 
@@ -29,23 +30,34 @@ Your mutant cap: <cap, e.g. 20>
 - Leave a mutant applied when you report. If a revert does not leave the
   copy clean, stop running mutants and report `copy clean: no`.
 
-Run every test command from the copy, in this form:
+Run every test command from the copy, through the runner, in this form:
 
-  cd <copy path> && PATH="<shim directory>:$PATH" GH_SHIM_LOG="<log path>" <command>
+  cd <copy path> && PATH="<shim directory>:$PATH" GH_SHIM_LOG="<log path>" python3 -I <runner path> <seconds> -- <command>
 
-**The time budget.** Stop any run against a mutant that takes longer than
-three times what the same command took on the unmutated copy, or 30
-seconds, whichever is longer. Use your shell tool's own timeout setting,
-or the `timeout` command where it is installed; macOS has no `timeout`, so
-there the shell tool's setting is the way. A mutant that exceeds its
-budget counts as killed, and is reported as `killed: timeout`, so a reader
-can count it as killed or leave it out.
+The runner starts the command in a process group of its own, and at the
+time limit kills the whole group, test processes included, then prints a
+`timed-run:` line saying how long the command took and what it killed. A
+time limit on the shell around a command kills only that shell, and its
+test processes run on, unseen, for hours if a mutant made a loop endless.
+Set your shell tool's own timeout above the runner's limit plus 15
+seconds, so the runner always gets to clean up. Where the tool cannot wait
+that long, run the command in the background and wait for it to end. The
+runner runs `<command>` with no shell, so a command holding `&&`, `;`, a
+pipe or a variable assignment goes inside `sh -c '<command>'`.
+
+**The time budget.** `<seconds>` is 300 for the unmutated runs. For a run
+against a mutant, it is three times what the same command took on the
+unmutated copy, or 30 seconds, whichever is longer. A mutant whose run the
+runner reports `timed out` counts as killed, and is reported as
+`killed: timeout`, since a slow test run also times out, so a reader can
+count it as killed or leave it out.
 
 ## 1. The unmutated run
 
 Run each function's focused command on the copy before changing
-anything, and note how long each took: the time budget is measured from
-it. Rerun each
+anything, and note how long each took, from its `timed-run:` line: the
+time budget is measured from it. A focused command that times out at 300
+seconds is not focused: stop the whole run and report that. Rerun each
 test that fails, alone, in the test runner's serial mode if it has one
 (`--runInBand`, `-p 1`, `--workers=1`). A test that then passes is flaky;
 one that fails again is failing. Record both lists. A failing test kills
@@ -107,7 +119,7 @@ One at a time:
    - The first time you use a given recheck command, revert the mutant
      and run the command once on the unmutated copy, as section 1 runs
      a focused command: note how long it took and record its flaky and
-     failing tests. If it cannot run, or runs no test, treat it as
+     failing tests. If it cannot run, runs no test, or times out, treat it as
      `none` and say so in the report. Then apply the mutant again.
    - Run the recheck command with the mutant applied. It is killed by
      the same rule as step 2: a test that passed on the unmutated copy
