@@ -205,13 +205,15 @@ HitSource = Literal["decision-document", "issue", "questions-branch", "lore-entr
 
 
 class SearchHit(TypedDict):
-    """One of filter 1's hits. where: a path from the repository's root, or a URL. A
-    questions-branch hit also holds every BranchHit field (source
-    "questions-branch"). why: an input hit's reason, such as `not accepted`
-    or `unconfirmed`, as vet's first call prints it. committed: set only by
-    the answer service's search (filter1 with service=True), when the
-    newest commit to a decision's file was committed (ISO 8601), where that
-    can be read."""
+    """One of filter 1's hits. where: a path from the repository's root, or
+    a URL. The fields path, question, answer, reason, landed, filter and
+    said are BranchHit's, held only by a questions-branch hit (source
+    "questions-branch"). why: the words that label an input hit on the
+    first call of the inquisitor's vet command, such as `not accepted` or
+    `unconfirmed`. committed: the time a decision's file landed on the
+    branch searched (ISO 8601), set only by the function filter1 when the
+    answer service runs it (service=True), and only where git can read
+    that time."""
 
     source: HitSource
     label: Literal["decision", "input"]

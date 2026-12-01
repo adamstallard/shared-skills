@@ -697,6 +697,32 @@ class WorkerUnrelatedHistory(Igor):
         self.assertEqual({h["where"]: h["label"] for h in r["hits"]}, {"openspec/specs/retry/spec.md": "input"})
 
 
+class Landing(unittest.TestCase):
+    def test_a_merged_record_lands_with_its_merge(self) -> None:
+        # @scenario answer-service: A merged record lands with its merge
+        # A record committed long ago on a branch is dated by the merge that
+        # brought it onto main, and a later commit on main that leaves it
+        # alone does not change that date.
+        repo = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, repo)
+
+        def commit(date: str, *args: str) -> None:
+            subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+                           check=True, capture_output=True,
+                           env={**os.environ, "GIT_COMMITTER_DATE": date, "GIT_AUTHOR_DATE": date})
+        git(repo, "init", "-q", "-b", "main")
+        commit("2026-01-01T00:00:00+00:00", "commit", "-q", "--allow-empty", "-m", "init")
+        git(repo, "checkout", "-q", "-b", "topic")
+        write(repo, {"r.md": "Retries back off.\n"})
+        git(repo, "add", "r.md")
+        commit("2026-01-02T00:00:00+00:00", "commit", "-q", "-m", "record")
+        git(repo, "checkout", "-q", "main")
+        commit("2026-01-09T00:00:00+00:00", "merge", "-q", "--no-ff", "topic", "-m", "merge")
+        commit("2026-01-10T00:00:00+00:00", "commit", "-q", "--allow-empty", "-m", "later")
+        self.assertEqual(search.committed_at(repo, "main", "r.md"), "2026-01-09T00:00:00Z")
+        self.assertIsNone(search.committed_at(repo, "main", "missing.md"))
+
+
 class Command(Base):
     def private(self, data: object, mode: int = 0o600) -> str:
         d = Path(tempfile.mkdtemp())

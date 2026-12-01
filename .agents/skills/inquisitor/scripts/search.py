@@ -85,17 +85,24 @@ def read_tree(clone: Path, ref: str, prefixes: list[str]) -> dict[str, str] | No
 
 
 def committed_at(clone: Path, ref: str, path: str) -> str | None:
-    """When the newest commit on ref to path was committed (ISO 8601), or
-    None when it cannot be read."""
-    out = _git(clone, "log", "-1", "--format=%cI", ref, "--", path)
+    """When path's newest change landed on ref (ISO 8601): the committer
+    date of the newest first-parent commit on ref that changed path, such
+    as a pull request's merge, whatever the dates of the commits that
+    merge brought in (answer-service spec: *A record's file lands with the
+    commit that brought it*). None when git fails or no commit on ref
+    changed path."""
+    out = _git(clone, "log", "-1", "--first-parent", "--format=%cI", ref, "--", path)
     return (out or "").strip() or None
 
 
 def _stamp(hits: list[SearchHit], clone: Path, ref: str | None) -> list[SearchHit]:
-    """hits, with each decision whose file's newest commit time git can read
-    at ref holding that time. The answer service logs a filter 1 miss only
-    for a decision committed over 2 hours before the question was asked,
-    since the agent vetted the question at most 2 hours before asking it
+    """hits, the same list, after setting `committed` on each hit labelled
+    decision to its file's landing time at ref (committed_at), where git
+    can read it. The answer service compares that time with the question's
+    asked time: it logs a filter 1 miss only for a decision that landed
+    over 2 hours before the question was asked. The agent vetted the
+    question at most 2 hours before asking it, so such a decision was in
+    place then, and the agent's own filter 1 should have found it
     (answer-service spec: *Filter 1's answer by itself to an agent's
     question logs a miss*)."""
     for hit in hits:
