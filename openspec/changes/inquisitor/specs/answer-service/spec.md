@@ -409,8 +409,8 @@ it.
 
 #### Scenario: Two sentence questions naming different repositories settle nothing
 
-- **WHEN** an agent's comment asks two things in sentences ending in `?`,
-  both outside any open-questions section, one followed by
+- **WHEN** an Igor's handback asks two things in sentences ending in
+  `?`, both outside any open-questions section, one followed by
   `Concerns: o/web` and the other by `Concerns: o/api`
 - **THEN** no concerns line settles the question the two sentences make,
   and the service posts no `Inquisitor: ` reply to it by itself
@@ -431,15 +431,26 @@ writes no miss it cannot place privately*, or with no login configured.
   questions-branch files whose `repository` keys differ, which gets no
   miss file
 
-### Requirement: The answer service finds questions by the hiding reading alone
+### Requirement: The answer service reads an agent's post by its regions
 
-The answer service SHALL find a message's questions, open-questions
-items included, only by the inquisitor's hiding reading (inquisitor
-spec: *Questions in a post are found by two readings*).
+The answer service SHALL take the questions of a bot account's message,
+an Igor's handback excepted, only from the inquisitor's *An agent's post
+declares its questions in three regions*: each item under a question
+label, and nothing else. From any other message it SHALL take, outside
+`>` lines, closed fenced or indented code blocks and HTML comments
+filling whole lines, each open-questions item and each sentence ending
+in `?`.
 
-#### Scenario: A question in a code block is not shown
+#### Scenario: Only an agent's items are its questions
 
-- **WHEN** an agent's comment tagging the person holds a question only
+- **WHEN** an agent's bot comment tagging the person lists one question
+  under "Open questions", asks another in its running text, and holds
+  `Why not cache?` in a fenced block a `(not a question)` line follows
+- **THEN** the answer service shows only the item, as question 1
+
+#### Scenario: A person's question in a code block is not shown
+
+- **WHEN** a person's comment tagging the person holds a question only
   in a fenced code block
 - **THEN** the answer service shows no question from it
 
@@ -466,11 +477,10 @@ Any other message SHALL be one question, whose relay posts name no item.
 
 #### Scenario: A post with no open-questions section is one question
 
-- **WHEN** an agent's comment asks two things in two sentences ending in
-  `?`, with no open-questions section
-- **THEN** the answer service shows it as one question, though the
-  asking agent's first call of the inquisitor script counts each sentence, and a relay post about it
-  holds no number
+- **WHEN** a person's comment asks two things in two sentences ending
+  in `?`, with no open-questions section
+- **THEN** the answer service shows it as one question, and a relay post
+  about it holds no number
 - **AND** when the person's answer to it begins `question 2: `, the relay
   posts it as typed, and the post's one question shows as answered
 - **AND** a person's Linear message listing two questions under `Open
@@ -504,8 +514,8 @@ as unanswered.
 ### Requirement: A deferred item is numbered but not shown
 
 An item of an open-questions section begun by a deferral label, one of
-those the inquisitor's *A question in a post is a listed item or a
-sentence ending in a question mark* lists, such as "Not in this change",
+those the inquisitor's *An open-questions section runs from its label
+to the next* lists, such as "Not in this change",
 SHALL keep its place in the numbering but SHALL NOT be shown as a
 question, since the asking agent listed it as not done rather than asking
 it.
@@ -520,13 +530,13 @@ it.
 
 ### Requirement: Question sentences outside a message's list are one more question
 
-In a message split into items, the sentences ending in `?` outside its
-open-questions section SHALL together be one more question, numbered
-after the section's items, so none is dropped.
+In a person's message or an Igor's handback split into items, the
+sentences ending in `?` outside its open-questions section SHALL
+together be one more question, numbered after the section's items, so none is dropped.
 
 #### Scenario: A question sentence outside the list is one more question
 
-- **WHEN** an agent's comment lists two questions in its open-questions
+- **WHEN** a person's comment lists two questions in its open-questions
   section and asks a third in a sentence ending in `?` above it
 - **THEN** the answer service shows three questions, the sentence as
   question 3, and a relay post answering it holds `question 3: `
@@ -1128,12 +1138,12 @@ says, it puts the question that post asked about back in the queue.
 ### Requirement: Whom a message reaches is set by its mentions
 
 A bot account's message (*An agent's question comes from a bot account
-or a log file*) SHALL reach only the first person it mentions, or, if it
-mentions no one, each subscriber with write access to what its questions
-concern, and no one for a question with no place, except as the next two
-requirements and *A handback that mentions no one goes to the item's
-assignee* say; any other message, a relayed question included, SHALL
-reach each person it mentions.
+or a log file*) that mentions no one SHALL reach each subscriber with
+write access to what its questions concern, and no one for a question
+placed `other`. An Igor's handback that mentions someone SHALL reach
+only the first person it mentions. Any other message, a relayed question
+included, SHALL reach each person it mentions. Each rule holds except
+where the three requirements after it say otherwise.
 
 #### Scenario: A bot's message reaches only the first person it mentions
 
@@ -1156,28 +1166,12 @@ reach each person it mentions.
 - **WHEN** a person's comment mentions `@maya` and then the person
 - **THEN** the person's answer service shows it as a question
 
-#### Scenario: A bot's untagged Discord message reaches a mention pasted in code first
-
-- **WHEN** an agent's bot account posts on Discord ``` `<@111>`, should
-  <@222> cache it? ```, the first mention in a code span and no tag line
-  under the question
-- **THEN** the message reaches the answer service of the user whose
-  Discord id is `111`, and not that of the user whose id is `222`, since
-  a Discord mention counts on every line (*A Discord mention counts on
-  every line*)
-- **AND** with the tag line `<@222>` under the question, it reaches only
-  the answer service of the user whose id is `222`, since a tag line takes
-  the place of the first mention (*A bot's one-question message reaches
-  each person its tag lines mention*)
-
 ### Requirement: Each item of a bot's message reaches the person its tag line mentions
 
 In a bot account's message (*Whom a message reaches is set by its
 mentions*), an item of an open-questions section with a tag line (the
 inquisitor's *A tag line names the person a posted question tags*)
-SHALL reach only the person that line mentions. The question sentences
-outside the section, together one more question, SHALL reach each person
-a tag line under them mentions. An item, or that question, that tags no
+SHALL reach only the person that line mentions. An item that tags no
 one SHALL reach whom its message would reach if it mentioned no one.
 
 #### Scenario: Each item of a bot's post reaches the person its tag line names
@@ -1187,8 +1181,6 @@ one SHALL reach whom its message would reach if it mentioned no one.
   with the tag line naming the person
 - **THEN** the person's answer service shows item 2 and not item 1, and
   Maya's shows item 1, if she subscribes to that repository
-- **AND** a question sentence outside the section, with the tag line
-  naming the person, reaches the person and not Maya
 - **AND** an untagged third item reaches each subscriber with write
   access to what it concerns, or, in a handback, the assignee of the
   handed-back issue or pull request
@@ -1196,20 +1188,6 @@ one SHALL reach whom its message would reach if it mentioned no one.
   person whose Discord user id is `222`, and in a Linear comment one with
   the tag line `@maya`, Maya's Linear display name, or her profile link,
   reaches only Maya
-
-### Requirement: A bot's one-question message reaches each person its tag lines mention
-
-A bot account's message with no open-questions section, which is one
-question, and holds a tag line SHALL reach each person its tag lines mention, in place of only the
-first person it mentions, so no tagged person's question is lost.
-
-#### Scenario: Two tagged sentences in a message with no section reach both people
-
-- **WHEN** an agent's bot account posts, with no open-questions section,
-  two question sentences, one with the tag line `@maya` and one with the
-  tag line naming the person
-- **THEN** both the person's answer service and Maya's show it, as one
-  question, if she subscribes to that repository
 
 ### Requirement: A team or role mention reaches its members
 
@@ -1223,8 +1201,8 @@ mention leaves a question unanswered.
 
 #### Scenario: A team or role mention reaches its members and any person whose membership cannot be read
 
-- **WHEN** an agent's bot account asks a question mentioning `@o/devs`
-  first, the person's `gh` login is in `o/devs`, Bob's is not, and
+- **WHEN** an agent's bot account asks a question whose tag line is
+  `@o/devs`, the person's `gh` login is in `o/devs`, Bob's is not, and
   Maya's service cannot read her teams, all three subscribing to that
   repository
 - **THEN** the person's answer service and Maya's show it, and Bob's
@@ -1250,28 +1228,21 @@ theirs to look up.
 
 In a bot account's message, a mention of a person's relay identity, the
 bot account that posts for them, SHALL count as a mention of that person,
-in the first-mention rule of *Whom a message reaches is set by its
-mentions*. A bot account's message that mentions no person and replies to
+in a tag line and in the first-mention rule of *Whom a message reaches
+is set by its mentions*. A bot account's message that mentions no person and replies to
 a relay post SHALL reach that relay's person, since an agent's reply to a
 relay post usually mentions no one.
 
 #### Scenario: A bot's reply to a relay post that mentions no one reaches that relay's person
 
 - **WHEN** an agent's bot account replies to the person's relay post with
-  a question that mentions no one
+  a question whose item and message mention no one
 - **THEN** the person's answer service shows it as a question
-
-#### Scenario: A bot's reply to a relay post mentioning Maya first reaches Maya
-
-- **WHEN** an agent's bot account replies to the person's relay post with
-  a question that mentions `@maya` first
-- **THEN** the person's answer service does not show it, and Maya's does,
-  if she subscribes to that repository
 
 #### Scenario: A bot's message mentioning the relay first reaches the relay's person
 
-- **WHEN** an agent's bot account posts a question mentioning the
-  person's relay identity first and then `@maya`
+- **WHEN** an Igor's handback asks a question, mentioning the person's
+  relay identity first and then `@maya`
 - **THEN** the person's answer service shows it, and Maya's does not
 
 ### Requirement: A mention is read one way by the post hook and the answer service
@@ -1279,10 +1250,9 @@ relay post usually mentions no one.
 The post hook and the answer service SHALL read **mentions** one way,
 save that on Linear the hook alone counts a mention in a code span or on
 a line right after a `>` line. In a message's text, a mention is each
-`@` mention, such as `@login` or `@org/team`, on no `>` line and in
-nothing the hiding reading of the inquisitor's *Questions in a post are
-found by two readings* hides; a mention in a code span, link or inline
-HTML comment still counts.
+`@` mention, such as `@login` or `@org/team`, on no `>` line and in no
+closed fenced or indented code block or HTML comment filling whole lines;
+a mention in a code span, link or inline HTML comment still counts.
 Discord differs, below.
 
 #### Scenario: A GitHub mention counts outside quote lines and hidden text

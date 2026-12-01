@@ -30,8 +30,8 @@
 
 ## Rationale
 
-- **Rationale: Whom a message reaches is set by its mentions.**
-  This requirement sends a bot's message to the first person it mentions, and on Discord it reads that mention from code as well. Skipping code would need a parser for how Discord marks code, which Discord does not define. The cost is accepted: in a bot's message with no tag line, a `<@id>` mention pasted into code ahead of the person the question is for sends the question to that id's owner. A parser would err on fewer messages, but its errors could not be checked against any published rule, and an agent avoids the cost by putting a tag line under its question.
+- **Rationale: A Discord mention counts on every line.**
+  The post hook and the answer service read a Discord mention from code as well. Skipping code would need a parser for how Discord marks code, which Discord does not define. The cost is accepted: a `<@id>` pasted into code in a deferred item gets the post refused as tagging that id. A parser would err on fewer messages, but its errors could not be checked against any published rule.
   Evidence: Discord's markdown guide shows code blocks only by example and states no rule for how backtick runs pair, https://support.discord.com/hc/en-us/articles/210298617-Markdown-Text-101
   Evidence: a parser written to match Discord's code marking still disagreed with Discord on unequal backtick runs and empty fences after three rounds of fixes, commit d12741d24658106272be05369793102eada2523c
 

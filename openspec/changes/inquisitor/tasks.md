@@ -576,12 +576,11 @@ each is left unused so that the other tasks keep their numbers.
       the session shows where its answer will be recorded*), the three
       categories recorded by hash only, the refusals, and the records
       the hooks read, each deleted once it is more than 2 hours old
-- [x] 2.2b The `not asked` verdict, accepted only for a question the
-      plain reading found and the hiding reading did not, and the
-      first call's output marking each such question so the agent knows
-      `not asked` is open to it (inquisitor spec: *Only a question the
-      hiding reading misses may be not asked*; *Questions in a post are found
-      by two readings*)
+- [ ] 2.2b Remove the `not asked` verdict: `not asked` in
+      `contracts.VerdictName` and `calls.VERDICTS`, the second call's
+      check that only an `in_code` question may take it, the first call's
+      note beside a question that `not asked` is open to it, and the post hook's
+      `not asked` branch in `hooks._verdict_problem`
 - [x] 2.3 Filter 1's search. Items marked igor's are applied by
       `igor lore-search`, which igor PR #216 builds.
       - It searches decision documents, issues through `gh`, the
@@ -745,16 +744,28 @@ each is left unused so that the other tasks keep their numbers.
       service's files are never kept pending*). During an Igor's run it pushes nothing; igor PR #216's
       *An Igor publishes the citations its worker reports* covers it
 - [x] 2.5 One markdown parser in `qtext` both builds a question's text
-      and finds a post's questions, by each of the two readings, for the two calls, the post hook and
-      the answer service alike: a line classifier (code fence, `>` line,
-      list item, heading, bold label, colon label, record lines, prose's
-      footer) and an inline reducer that reads each line once, left to
-      right. An open-questions section begins only at a label that names
-      questions or a deferral label (inquisitor spec: *A question's text
-      and hash are built one way*; *Inline markup is reduced to its text
-      one way*; *A question in a post is a listed item or a sentence
-      ending in a question mark*; *Questions in a post are found by two
-      readings*; *A sentence and a question's terms are defined*)
+      and finds a message's questions for the answer service: a line
+      classifier (code fence, `>` line, list item, heading, bold label,
+      colon label, record lines, prose's footer) and an inline reducer
+      that reads each line once, left to right (inquisitor spec: *A
+      question's text and hash are built one way*; *Inline markup is
+      reduced to its text one way*; *A sentence and a question's terms
+      are defined*)
+- [ ] 2.5b The region reader in `qtext`, which the first call
+      (`vet --post`), the post hook and the answer service share: each
+      item of an open-questions section, asked under a question label and
+      deferred under a deferral label; the text each `(not a question)`
+      line covers; and each `?` outside those items and that text, a `?` in an
+      `http://` or `https://` URL excepted, reading code, `>` lines and
+      HTML comments as text (inquisitor spec: *An agent's post declares
+      its questions in three regions*; *An open-questions section runs
+      from its label to the next*; *A not-a-question line covers the text
+      above it*; *The markdown reading errs toward finding a question*). Remove what it makes moot:
+      `find_questions`' `in_code` mode and plain reading, `_backstop`,
+      `_item_sentences`, `FoundQuestion.in_code`, and the first call's and
+      post hook's calls of `find_questions(body, in_code=True)`.
+      `find_questions` keeps its hiding reading, for the answer service's
+      reading of a person's message or an Igor's handback
 - [x] 2.6 `tag`, choosing whom a post's question tags: the first candidate
       with write access, starting with the approver of the related earlier
       decision the second call recorded; else the login configured for
@@ -824,17 +835,22 @@ each is left unused so that the other tasks keep their numbers.
       a question whose latest verdict record gives it a category (inquisitor spec: *The post hook blocks a post holding a
       question with a category*); blocks a post with a
       question when it can't read its records; blocks a question whose raw
-      markdown matches the credential patterns; passes an untagged
-      question under a deferral label whose `deferred` verdict is less
-      than 2 hours old; blocks an item under a deferral label
-      without a `deferred` verdict, even with `ask` (*An item listed as
-      deferred needs a deferred verdict*); and blocks
-      every other unvetted question (inquisitor spec: *Questions in posts
-      pass the same filters*). It blocks a call any of whose titles holds
-      a question by the plain reading, telling the agent where to ask it
+      markdown matches the credential patterns; and checks each item's
+      verdict as task 3.2b says. It blocks a call any of whose titles holds
+      a `?` outside a URL, telling the agent where to ask it
       instead (*A title holding a question is refused*), and a call whose
-      Linear summary text holds a question the hiding reading finds
-      (*A question in Linear summary text is refused*)
+      Linear summary text holds such a `?` outside text a
+      `(not a question)` line covers (*A question in Linear summary text
+      is refused*)
+- [ ] 3.2b The post hook reads a post by the region reader (task 2.5b).
+      It blocks each `?` outside the regions, naming the text holding it.
+      It blocks an item with no verdict from the last 2 hours; one under a
+      question label without `ask`; and one under a deferral label without
+      `deferred`, or tagging anyone. These refusals name only the question
+      and its verdict, so `hooks._verdict_problem` drops the fixes it names
+      now: list it under a deferral label, take out the tag line, give it
+      an ask verdict (inquisitor spec: *Questions in posts pass the same
+      filters*)
 - [ ] 3.3 `hook.json` with both hooks, `"default": "enabled"`
 
 ## 4. Tests
@@ -865,7 +881,13 @@ each is left unused so that the other tasks keep their numbers.
 
 ## 5. Docs and registration
 
-- [ ] 5.1 `SKILL.md`: the filters, the two calls, writing a question at the
+- [ ] 5.1 `SKILL.md`: the three regions every `?` in an agent's post
+      lies in (inquisitor spec: *An agent's post declares its questions
+      in three regions*): every asked question, even a single one, an
+      item under a question label; every deferred one an untagged item
+      under a deferral label; an answered or decided question rewritten
+      as a statement; and code, quotes and rhetorical text covered by a
+      `(not a question)` line. Also the filters, the two calls, writing a question at the
       privacy of what it concerns, writing its answers as a numbered
       `label: effect` list (answer-service spec: *An agent's question
       offers the options its numbered list gives*), posting no more publicly than that,
@@ -1186,6 +1208,16 @@ each is left unused so that the other tasks keep their numbers.
         concerns line names, named by a hash of the reply's surface and id
         and either naming a `said_by` or hash-only (inquisitor spec: *A
         hash-only miss file shows nothing but that it exists*).
+- [ ] 6.11 The answer service reads a bot account's message, an Igor's
+      handback excepted, by the region reader (task 2.5b), taking only
+      its items, and routes an untagged item as its message would be if
+      it mentioned no one: drop, from `service/threads.asked`, the
+      sentences outside an agent's items as one more question, and from
+      `service/threads.reaches`, a bot's first mention for anything but a
+      handback (answer-service spec: *The answer service reads an
+      agent's post by its regions*; *Each item of a bot's message reaches
+      the person its tag line mentions*)
+
 ## 7. linear-app
 
 - [x] 7.1 Read the relay identity from `inquisitor.json`, and match every
