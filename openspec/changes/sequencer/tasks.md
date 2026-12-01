@@ -101,8 +101,9 @@ it.
 - [ ] 3.3 Name each item whose body could not be edited or holds
       unmatched markers, leaving that body as it is
 - [ ] 3.4 Each reviewer's next review, with reviewers from
-      `.github/sequencer.json` or GitHub's requests, and
-      `order --reviewers` for a dry run
+      `.github/sequencer.json` or GitHub's requests, `reviews_needed` as
+      *A configured number of reviews ends every listed reviewer's wait*
+      says, and `order --reviewers` for a dry run
 - [ ] 3.5 A test that no command calls a merge, approve, close or reopen
       API
 - [ ] 3.6 `order --json`, which edits nothing, naming each item by

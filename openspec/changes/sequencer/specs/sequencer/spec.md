@@ -1784,6 +1784,22 @@ current head* says. A team SHALL count as one reviewer.
   `li` reviewed it, and a push then gave #98 a new head commit
 - **THEN** #98 awaits `li` again
 
+### Requirement: A configured number of reviews ends every listed reviewer's wait
+
+A pull request SHALL await none of its configured reviewers once
+`reviews_needed` of them have submitted a counting review of its current
+head. That field of `.github/sequencer.json` defaults to all of them.
+Requested reviewers, and those `order --reviewers` names, SHALL each be
+awaited. A `reviews_needed` below 1, above the `reviewers` list's length,
+or without a list SHALL make any command exit non-zero, publishing
+nothing and naming the field.
+
+#### Scenario: One needed review takes a pull request off every queue
+
+- **WHEN** `.github/sequencer.json` lists the reviewers `maya` and `li`
+  with `reviews_needed` 1, and `li` submits a review of #97's head commit
+- **THEN** #97 awaits neither, until a push gives it a new head commit
+
 ### Requirement: Only a dry run takes a reviewer list
 
 `order --reviewers <login>,...` SHALL use that list in place of the
