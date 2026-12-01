@@ -72,7 +72,7 @@ def me(cfg: config.Config, store: state.Store) -> threads.Me:
         return {"&" + str(r) for r in cast(list[Any], roles)} if isinstance(roles, list) else None
 
     return threads.Me(login=github.session_login(cfg.login), linear=accounts.get("linear-person"),
-                      discord=discord, relays={k: v for k, v in accounts.items() if k in ("github", "linear", "discord")},
+                      discord=discord, relays={k: v for k, v in accounts.items() if k in ("github", "linear", "discord", "discord-id")},
                       groups=groups)
 
 

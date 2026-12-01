@@ -285,6 +285,13 @@ def run_checks(cfg: config.Config, store: state.Store) -> list[SetupCheck]:
         account = relay_account(surface, result)
         if account is not None:
             store.setdefault("relay_accounts", {})[surface] = account
+        # A bot's tag line, the line under a question naming whom it asks,
+        # names the Discord relay as `<@id>`. Me.names_relay matches that
+        # id against relay_accounts["discord-id"]; without it, such a tag
+        # line reaches no one.
+        user_id = result.get("userId") if surface == "discord" and result else None
+        if isinstance(user_id, str):
+            store.setdefault("relay_accounts", {})["discord-id"] = user_id
         shown.append(cast(SetupCheck, dict(identity)))
         for sub in s.get("subscriptions", []):
             cid = channel_id(sub)

@@ -27,7 +27,7 @@ Run it once per session, before posting:
 python3 $D check
 ```
 
-It reports the bot's name, its servers, its default channel and what the bot may
+It reports the bot's name and user id, its servers, its default channel and what the bot may
 do there, whether `@name` mentions work, whether it can read what other people
 write (`messageContent`), and two things from the bot's configuration that you
 need:

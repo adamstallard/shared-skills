@@ -10,7 +10,7 @@ from unittest import mock
 import common
 import config
 from common import Refused
-from service import host, setup, state
+from service import host, setup, sources, state
 from test_state import CONFIG, World
 
 GH_CHECK = {"ok": True, "app": "answers", "permissions": {"issues": "write", "pull_requests": "write"},
@@ -339,6 +339,18 @@ class Found(unittest.TestCase):
         store["relay_accounts"] = {}
         setup.run_checks(config.load(), store)
         self.assertEqual(store.get("relay_accounts", {}).get("linear"), "lin-relay")
+
+    def test_the_discord_relays_user_id_comes_from_its_check(self) -> None:
+        # @scenario answer-service: A tag line naming the relay reaches the relay's person
+        # A `<@id>` tag line can name the relay only once setup has stored its id.
+        w = world(self)
+        w.skill_results["discord-bot --identity dbot check"] = ({**DISCORD_CHECK, "userId": "555"}, "")
+        store = state.load()
+        store["relay_accounts"] = {}
+        setup.run_checks(config.load(), store)
+        self.assertEqual(store.get("relay_accounts", {}).get("discord"), "dbot")
+        self.assertEqual(store.get("relay_accounts", {}).get("discord-id"), "555")
+        self.assertEqual(sources.me(config.load(), store).relays.get("discord-id"), "555")
 
     def test_an_unsubscribed_channels_check_is_dropped(self) -> None:
         cfg: dict[str, Any] = {"login": "adam", "lore": [],

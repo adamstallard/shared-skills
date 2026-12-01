@@ -6,6 +6,7 @@ from typing import Any
 
 from qtext import Tag
 from service import threads
+from service.protocol import Surface
 from test_state import ME, msg
 
 ISSUE = "https://github.com/o/api/issues/7"
@@ -160,6 +161,39 @@ class Reach(unittest.TestCase):
         [asked] = threads.asked(m)
         self.assertEqual(threads.reaches(m, me, asked, False, False), "me")
         self.assertEqual(threads.reaches(m, maya, asked, False, False), "other")
+
+    def test_a_tag_line_naming_the_relay_matches_on_each_surface(self) -> None:
+        # @scenario answer-service: A tag line naming the relay reaches the relay's person
+        # On GitHub `@<slug>` names the App `<slug>[bot]`; on Discord `<@id>`
+        # names the relay bot by the user id that setup recorded.
+        me = threads.Me(login="adam", relays={"github": "relay-app[bot]", "discord": "relay-bot",
+                                              "discord-id": "555"})
+        maya = threads.Me(login="maya", relays={"github": "maya-app[bot]", "discord": "maya-bot",
+                                                "discord-id": "556"})
+        cases: list[tuple[Surface, str, str]] = [("github", "@relay-app", "relay-app"), ("discord", "<@555>", "555")]
+        for surface, tag, mention in cases:
+            with self.subTest(surface=surface):
+                m = msg("1", "b[bot]", listed("Should we cache?", tag), bot=True, surface=surface,
+                        mentions=[mention])
+                [asked] = threads.asked(m)
+                self.assertEqual(threads.reaches(m, me, asked, False, False), "me")
+                self.assertEqual(threads.reaches(m, maya, asked, False, False), "other")
+        # names_relay, which a person's message goes through too, matches the
+        # slug only on GitHub, and only for a relay login ending in `[bot]`.
+        self.assertTrue(me.names_relay("relay-app", "github"))
+        self.assertFalse(me.names_relay("relay-app", "discord"))
+        self.assertFalse(threads.Me(login="adam", relays={"github": "relay-app"}).names_relay("relay", "github"))
+        # A `[bot]` suffix counts only on GitHub, and a person with no relay
+        # configured has no relay a name can match.
+        self.assertFalse(threads.Me(login="adam", relays={"linear": "app[bot]"}).names_relay("app", "linear"))
+        self.assertFalse(threads.Me(login="adam").names_relay("relay-app", "github"))
+        # A Discord read gives each message's author as a user id. The relay
+        # bot's own message is a relay post by that id alone, even after the
+        # bot's display name changed.
+        post = msg("9", "555", "User says: yes", bot=True, surface="discord", mentions=[])
+        post["name"] = "renamed-bot"
+        self.assertTrue(threads.is_relay(post, me))
+        self.assertFalse(threads.is_relay(post, maya))
 
     def test_bot_replies_to_the_relay(self) -> None:
         # @scenario answer-service: A bot's reply to a relay post that mentions no one reaches that relay's person

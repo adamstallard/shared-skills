@@ -1702,6 +1702,7 @@ class InviteUrl(unittest.TestCase):
                        ("GET", "/applications/@me"): {"id": self.APP, "flags": 1 << 19}})
         result = d.cmd_check(api, {"defaultChannel": "agents"}, args(identity="acme"))
         self.assertEqual((result["identity"], result["bot"], result["messageContent"]), ("acme", "acme-bot", True))
+        self.assertEqual(result["userId"], BOT)
         self.assertFalse(result["servers"]["ok"])
         self.assertIn("--identity=acme invite-url", result["servers"]["error"])
 
