@@ -2932,11 +2932,12 @@ class Finding(NamedTuple):
     missing: str
 
 
-def item_changed(old, new, spans):
+def item_changed(old, new, spans, above=True):
     """Whether an item differs in new from old, the text when its brief was
     printed: a line of it changed or removed, or a line added inside it or
-    directly above or below it. spans are its (first, last) line pairs in
-    old; with none, the whole text is the item, as for a post."""
+    directly above or below it. spans are its (first, last) line numbers in
+    old, counted from 1, both included; with none, the whole text is the item, as for a post. With above
+    false, a line added directly above a span does not count."""
     if not spans:
         return old != new
     # Lines as git counts them, so the spans' numbers hold. No autojunk: it
@@ -2945,11 +2946,31 @@ def item_changed(old, new, spans):
     for tag, start, end, _, _ in matcher.get_opcodes():
         for first, last in spans:
             # start and end index old's lines from 0; an insert has start == end.
-            if tag == "insert" and first - 1 <= start <= last:
+            if tag == "insert" and first - (1 if above else 0) <= start <= last:
                 return True
             if tag in ("replace", "delete") and start < last and end >= first:
                 return True
     return False
+
+
+def read_in(path, text, spans):
+    """The (first, last, above) triples of text that an item with these spans
+    is judged in. For a doc passage, they are the lines the brief copies with
+    it, so a fix anywhere there counts, such as on another line of a
+    sentence that runs over several; otherwise they are its spans. above
+    says whether a line added directly above counts: not when the lines
+    start at a heading, since a line added there joins the section before."""
+    if not path or kind_of(path) == "comment":
+        return [(first, last, True) for first, last in spans]
+    lines = text.replace("\r", "").split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    if not lines:
+        return [(first, last, True) for first, last in spans]
+    headings = {number for number, _ in _headings(lines, _heading_pattern(path))}
+    return [(start, end, start not in headings) for first, last in spans
+            for start, end in _section(lines, (max(1, min(first, len(lines))),
+                                               max(1, min(last, len(lines)))), path)]
 
 
 def quote_removed(quote, old, new):
@@ -3127,11 +3148,12 @@ def read_dispositions(path, token, findings, items):
 
 
 def check_cold_read(token, record, report, dispositions, current):
-    """Refused unless the report answers the brief recorded for this token;
+    """Raises Refused unless the report answers the brief recorded for this token;
     every finding and every item's understood line has a disposition; each
-    one marked fixed is in an item that has changed since the brief, or,
-    for a finding, its quoted words are gone from the item's file; and
-    each one kept says a person was asked.
+    one marked fixed is in an item that has changed since the brief (for a
+    doc passage, anywhere in the section it is read in), or, for a finding,
+    its quoted words are gone from the item's file; and each one kept says
+    a person was asked.
     current(path) gives a file's text as it is signed; a post's path is "",
     and current gives the post's text. Returns a ColdResult."""
     brief = record.get("cold")
@@ -3156,7 +3178,11 @@ def check_cold_read(token, record, report, dispositions, current):
         return texts[path], now[path]
 
     def unchanged(item):
-        return not item_changed(*current_text(item), spans[item - 1])
+        old, new = current_text(item)
+        return not (item_changed(old, new, spans[item - 1])
+                    or any(item_changed(old, new, [(first, last)], above=above)
+                           for first, last, above in read_in(paths[item - 1], old,
+                                                             spans[item - 1])))
 
     def quote_kept(finding):
         return not quote_removed(finding.quote, *current_text(finding.item))
