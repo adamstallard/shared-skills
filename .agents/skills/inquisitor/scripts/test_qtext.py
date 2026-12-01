@@ -1015,6 +1015,78 @@ class Regions(unittest.TestCase):
         regions = read_regions("Open questions:\n\n- Q?\n  # h\nlazy\n  > quote?\n")
         self.assertEqual(regions.strays, (Stray(5, "> quote?"),))
 
+    def test_after_a_blank_line_only_the_text_column_continues_an_item(self) -> None:
+        # @scenario inquisitor: A question mark outside the regions is blocked
+        # As on GitHub: under `- ` text starts 2 columns in, under `1. ` 3.
+        for body, line in (("Open questions:\n- Q?\n\n Why?\n", 3),
+                           ("Open questions:\n\n1. Q?\n\n  Why?\n", 4)):
+            with self.subTest(body=body):
+                regions = read_regions(body)
+                self.assertEqual([q.at for q in regions.items], [tuple(range(line - 2, line - 1))])
+                self.assertEqual(regions.strays, (Stray(line, "Why?"),))
+                self.assertEqual(texts(find_questions(body))[1:], ["Why?"])
+        regions = read_regions("Open questions:\n\n1. Q?\n\n   Why?\n")
+        self.assertEqual((regions.items[0].at, regions.strays), ((2, 4), ()))
+
+    def test_a_list_item_less_indented_than_an_items_text_is_its_sibling(self) -> None:
+        # @scenario inquisitor: A question's text posted as a listed item is found with that text
+        found = find_questions("Open questions:\n\n- Is A ok?\n - Is B ok?\n1. Is C ok?\n   - Is D ok?\n")
+        self.assertEqual([(q.item, question_text(q.question)) for q in found],
+                         [(1, "Is A ok?"), (2, "Is B ok?"), (3, "Is C ok? - Is D ok?")])
+
+    def test_no_lazy_line_continues_an_item_after_a_fence_or_heading(self) -> None:
+        # @scenario inquisitor: A question mark outside the regions is blocked
+        for block in ("- ```sh\n  x\n  ```\n", "- Q?\n  ## h\n"):
+            with self.subTest(block=block):
+                body = f"Open questions:\n\n{block}lazy?\n"
+                self.assertEqual([s.text for s in read_regions(body).strays], ["lazy?"])
+                self.assertIn("lazy?", texts(find_questions(body)))
+
+    def test_a_comment_or_fence_less_indented_than_an_items_text_ends_it(self) -> None:
+        # @scenario inquisitor: A question mark outside the regions is blocked
+        # A fence line less indented than the item's text column ends the
+        # item, though the reader takes an unclosed fence as text. So does
+        # a comment with any line that indented. After a fence line past the
+        # column, an unindented line ends the item.
+        for block, last in (("1. Q?\n<!-- note -->\n   Why?\n", "Why?"),
+                            ("- Q?\n\n<!-- c -->\n  Why?\n", "Why?"),
+                            ("- Q?\n  <!--\n  c\n-->\n  Why?\n", "Why?"),
+                            ("1. Should we run this?\n   ```sh\n   make test\n```\nOr is CI enough?\n",
+                             "Or is CI enough?"),
+                            ("10. Q?\n  ```\n  more?\n", "more?"),
+                            ("- Q?\n   ```\nWhy?\n", "Why?")):
+            with self.subTest(block=block):
+                body = f"Open questions:\n\n{block}"
+                self.assertEqual([s.text for s in read_regions(body).strays], [last])
+                self.assertTrue(any(t.endswith(last) for t in texts(find_questions(body))))
+
+    def test_a_line_at_the_text_column_continues_an_item_after_a_blank_line(self) -> None:
+        # @scenario inquisitor: A question mark outside the regions is blocked
+        # A break at the column stays in the item, and the lazy line after it does not.
+        body = "## Open questions\n\n- First?\n\n  ---\ntext?\n"
+        self.assertEqual([s.text for s in read_regions(body).strays], ["text?"])
+        self.assertIn("text?", texts(find_questions(body)))
+
+    def test_a_lazy_label_line_stays_in_its_item(self) -> None:
+        # @scenario inquisitor: A deferred question may be listed in a post
+        found = find_questions("## Open questions\n\n- First?\nDeferred:\n- Second?\n")
+        self.assertEqual([(texts([q])[0], q.deferred) for q in found],
+                         [("First? Deferred:", False), ("Second?", False)])
+
+    def test_an_item_at_the_parents_text_column_is_nested(self) -> None:
+        # @scenario inquisitor: A deferred question may be listed in a post
+        # A label at the parent's text column is inside the parent, so the
+        # section does not change.
+        found = find_questions("## Open questions\n\n- P?\n  - C?\n  **Deferred**\n- N?\n")
+        self.assertEqual([(q.item, q.deferred) for q in found if texts([q])[0] == "N?"], [(2, False)])
+
+    def test_a_fence_at_a_nested_items_text_column_is_code(self) -> None:
+        # @scenario inquisitor: An item holds the code block and quote indented under it
+        for body in ("- a\n  - b\n    ```\n    is this code?\n    ```\n",
+                     "1. a\n   - b\n\n    ```\n    code?\n    ```\n"):
+            with self.subTest(body=body):
+                self.assertEqual(find_questions(body), [])
+
     def test_a_not_a_question_line_covers_a_whole_setext_heading(self) -> None:
         # @scenario inquisitor: A not-a-question line covers back to the previous label
         self.assertEqual(read_regions("Should we\nretry?\n===\n(not a question)\n").strays, ())

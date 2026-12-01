@@ -361,6 +361,13 @@ class Post(Base):
         command = "python3 /abs/discord_bot.py post --channel 1 --message-file m.md"
         self.assertEqual(self.deferred_item("Should we X?\n  <!-- <@123> -->", command), 2)
 
+    # A mention after a blank line, indented less than the item's text,
+    # is outside the item on GitHub, so the deferred item tags no one.
+    # @scenario inquisitor: A deferred question that tags a person, team or role is blocked
+    def test_deferred_mention_outside_the_items_text_column(self) -> None:
+        self.assertEqual(self.deferred_item("Should we X?\n\n cc @bob"), 0)
+        self.assertEqual(self.deferred_item("Should we X?\n\n  cc @bob"), 2)
+
     # @scenario inquisitor: A deferred question that tags a person, team or role is blocked
     def test_deferred_tag_or_mention_further_into_the_item(self) -> None:
         for item in ("Should we X?\n  ```\n  code\n  ```\n  @alice",
