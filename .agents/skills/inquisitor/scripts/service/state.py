@@ -22,6 +22,7 @@ import json
 import os
 import re
 import secrets
+from collections import Counter
 from collections.abc import Generator
 from pathlib import Path
 from typing import Any, Literal, NotRequired, TypedDict, cast
@@ -376,18 +377,56 @@ def _merge_list(base: list[Any], mine: list[Any], theirs: list[Any]) -> list[Any
 _FINAL = ("answered", "handled", "closed", "waiting", "ignored", "passed")
 
 
+def _merge_queue(base: list[Any], mine: list[Any], theirs: list[Any]) -> list[Any]:
+    """Theirs, less each entry mine removed from base, then mine's
+    additions. Equal entries are counted as separate copies, so an entry
+    added on one side that equals one the other side removed stays."""
+    def key(x: Any) -> str:
+        return json.dumps(x, sort_keys=True)
+    removed = Counter(map(key, base)) - Counter(map(key, mine))
+    added = Counter(map(key, mine)) - Counter(map(key, base))
+    out: list[Any] = []
+    for x in theirs:
+        if removed[key(x)] > 0:
+            removed[key(x)] -= 1
+        else:
+            out.append(x)
+    for x in mine:
+        if added[key(x)] > 0:
+            added[key(x)] -= 1
+            out.append(x)
+    return out
+
+
+# The store's notices and a question's thread_replies are queues. Each
+# answer-service command is a request that loads state.json, works, and
+# saves; requests can overlap. A request adds entries to a queue, or
+# handles every entry and deletes the key. _merge_queue merges them, with
+# a missing key read as empty, so a request that deletes the key removes
+# only the entries in the copy it loaded.
+_QUEUES = ("notices", "thread_replies")
+
+
 def _merge(base: Any, mine: dict[str, Any], theirs: Any) -> None:
-    """Bring into mine, in place, each change theirs made to base. Where
-    both changed one value: a delete on either side wins, since records
-    such as a pending answer or a preview are deleted once used; a status
-    in _FINAL on mine's side wins; otherwise theirs wins, since mine
-    computed its value from a copy theirs had already moved past. Two
+    """Bring into mine, in place, each change theirs made to base. mine is
+    the store this request is saving; base, the copy it loaded; theirs,
+    what is on disk now, saved by other requests since. Where both changed
+    one value, in a queue of _QUEUES the entries merge by _merge_queue.
+    Elsewhere a delete on either side wins, since records such as a
+    pending answer are deleted once used; a status in _FINAL on mine's
+    side beats one outside _FINAL on theirs; otherwise theirs wins, since
+    mine computed its value from a copy theirs had already moved past. Two
     dicts merge key by key, and two lists by _merge_list."""
     b = cast(dict[str, Any], base) if isinstance(base, dict) else {}
     t = cast(dict[str, Any], theirs) if isinstance(theirs, dict) else {}
     for key in set(b) | set(mine) | set(t):
         bv, mv, tv = b.get(key, _MISSING), mine.get(key, _MISSING), t.get(key, _MISSING)
         if tv == bv or mv == tv:
+            continue
+        if key in _QUEUES:
+            merged = _merge_queue(*(cast(list[Any], v) if isinstance(v, list) else [] for v in (bv, mv, tv)))
+            if merged or mv is not _MISSING:
+                mine[key] = merged
             continue
         if mv == bv:
             if tv is _MISSING:

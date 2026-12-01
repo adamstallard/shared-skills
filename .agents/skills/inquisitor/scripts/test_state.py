@@ -402,6 +402,72 @@ class SlowRequests(unittest.TestCase):
         self.assertEqual([q["id"] for q in state.queue(state.load())],
                          ["github:o/api#7:12", "github:o/api#7:11"])
 
+    def test_a_notice_added_while_another_request_empties_the_queue_survives(self) -> None:
+        # @scenario answer-service: A deleted thread's question leaves with a notice
+        # That notice must reach the person even when another request
+        # empties the notices meanwhile. A request that empties them by
+        # deleting the key removes only the notices in the copy it loaded,
+        # whichever request saves first.
+        World(self)
+        store = state.load()
+        cast(dict[str, Any], store)["notices"] = [{"text": "n1"}]
+        state.save(store)
+        # A new notice equal to one the emptier loaded, as when two log file
+        # pushes fail for the same reason, is a new notice and survives too.
+        for emptier_first, added in ((False, "n2"), (True, "n2"), (False, "n1"), (True, "n1")):
+            emptier, adder = state.load(), state.load()
+            if emptier_first:
+                emptier.pop("notices", None)
+                state.save(emptier)
+                adder.setdefault("notices", []).append(cast(Any, {"text": added}))
+                state.save(adder)
+            else:
+                adder.setdefault("notices", []).append(cast(Any, {"text": added}))
+                state.save(adder)
+                emptier.pop("notices", None)
+                state.save(emptier)
+            self.assertEqual(cast(dict[str, Any], state.load()).get("notices"), [{"text": added}])
+            reset = state.load()
+            cast(dict[str, Any], reset)["notices"] = [{"text": "n1"}]
+            state.save(reset)
+        # Two requests that each add a notice keep both, in the order saved.
+        emptier = state.load()
+        emptier.pop("notices", None)
+        state.save(emptier)
+        first, second = state.load(), state.load()
+        first.setdefault("notices", []).append(cast(Any, {"text": "first"}))
+        second.setdefault("notices", []).append(cast(Any, {"text": "second"}))
+        state.save(first)
+        state.save(second)
+        self.assertEqual(cast(dict[str, Any], state.load()).get("notices"), [{"text": "first"}, {"text": "second"}])
+        # A request that never touched the notices restores none of those
+        # another request emptied while it ran.
+        emptier, other = state.load(), state.load()
+        emptier.pop("notices", None)
+        state.save(emptier)
+        cast(dict[str, Any], other)["screen"] = "elsewhere"
+        state.save(other)
+        self.assertFalse(cast(dict[str, Any], state.load()).get("notices"))
+
+    def test_a_thread_reply_recorded_while_another_request_empties_them_survives(self) -> None:
+        # @scenario answer-service: A new reply stops the post
+        # Before posting, the service reads the question's thread and empties
+        # its thread_replies. A reply that a poll records meanwhile stays on
+        # disk, so it stops the next post.
+        w = World(self)
+        w.question("a")
+        old = {"url": "https://x/1", "text": "old", "at": "2026-10-20T09:00:00Z"}
+        new = {"url": "https://x/2", "text": "new", "at": "2026-10-20T09:05:00Z"}
+        store = state.load()
+        state.questions(store)["a"]["thread_replies"] = [cast(Any, old)]
+        state.save(store)
+        check, poll = state.load(), state.load()
+        state.questions(poll)["a"].setdefault("thread_replies", []).append(cast(Any, new))
+        state.save(poll)
+        state.questions(check)["a"].pop("thread_replies", None)
+        state.save(check)
+        self.assertEqual(state.questions(state.load())["a"].get("thread_replies"), [new])
+
     def test_both_sides_changes_survive_a_clash(self) -> None:
         # @scenario answer-service: A question set aside stays at the queue's end
         # The set-aside saved first survives the slower save, beside the
