@@ -566,7 +566,11 @@ class SlowRequests(unittest.TestCase):
         self.assertEqual(state.load().get("pending", {}), {})
 
     def test_a_turn_end_keeps_its_turn_two_first_in_the_judge_queue(self) -> None:
-        # @scenario answer-service: A message awaits judgement until its turn ends
+        # @scenario answer-service: A judging prompt that never reaches the model is put before it again
+        # "judge" lists each message awaiting judgement with the turn it awaits.
+        # A turn end moving A to turn 2 and a poll adding C save at once: both
+        # changes survive, and A stays first, the next message the mod puts
+        # before the model.
         World(self)
         store = state.load()
         raw = cast(dict[str, Any], store)
