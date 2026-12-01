@@ -2294,7 +2294,8 @@ asks, or by a deferral label, which it defers; or text a
 `(not a question)` line covers. A `?` in a URL, a
 run of non-space characters starting `http://` or `https://`, SHALL NOT
 count. The first call and the post hook SHALL take each item as one
-question.
+question: its list entry as GitHub renders it, on every surface, an
+indented code block or quote included.
 
 #### Scenario: A question mark outside the regions is blocked
 
@@ -2304,6 +2305,14 @@ question.
 - **THEN** the post hook blocks the post, naming the text holding the `?`
 - **AND** an agent asking a single question lists it as the only item
   under a question label such as "Open questions"
+
+#### Scenario: An item holds the code block and quote indented under it
+
+- **WHEN** an item of an open-questions section is followed by an
+  indented fenced block holding `a ? b : c`, an indented `>` line, and
+  then an indented line holding only `@alice`
+- **THEN** the block's `?` lies in the item, and `@alice` is the item's
+  tag line
 
 #### Scenario: A question mark in a URL needs no region
 
@@ -2363,8 +2372,11 @@ the next heading, bold label or section start.
 
 A line holding only `(not a question)` SHALL cover the lines above it
 back to the previous such line, heading, bold label or section start, or
-else the body's start, but no item. A `?` in code, on a `>` line or in
-an HTML comment SHALL need a region like any other.
+else the body's start, skipping any item. A heading, bold label or
+section start it stops at SHALL be covered too, and a section start
+still begins its section. Such a line inside an
+item SHALL cover nothing. A `?` in code, on a `>` line or in an HTML
+comment SHALL need a region like any other.
 
 #### Scenario: A not-a-question line covers back to the previous label
 
@@ -2373,6 +2385,16 @@ an HTML comment SHALL need a region like any other.
   `a ? b : c`, and a line holding only `(not a question)`
 - **THEN** that line covers the paragraph and the block, which need no
   vetting, and the item stays a question
+- **AND** a line holding only `(not a question)` right below the heading
+  `## Why this change?` covers that heading
+
+#### Scenario: A not-a-question line inside an item covers nothing
+
+- **WHEN** a post holds the paragraph `Why cache?`, then an
+  open-questions item whose next line, indented under it, is
+  `(not a question)`
+- **THEN** that line covers nothing, so the paragraph's `?` blocks the
+  post
 
 ### Requirement: The markdown reading errs toward finding a question
 

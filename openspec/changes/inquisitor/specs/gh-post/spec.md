@@ -77,9 +77,10 @@ A simple command, past any leading assignments and the leading keywords
 the scenario *A command line splits into simple commands* lists, SHALL
 **clearly post** only when it is a command that *A gh pr or gh issue
 command clearly posts when it may send text*, *A gh api call clearly
-posts when it sends text* or *A skill's script clearly posts by its
-subcommand* names, or that *A command run by a variable clearly posts
-as the command would* names.
+posts when it sends text*, *A skill's script clearly posts by its
+subcommand*, *A script named by an expanded variable posts as a skill's
+would* or *A command run by a variable clearly posts as the command
+would* names.
 
 #### Scenario: A post after assignments or keywords clearly posts
 
@@ -153,6 +154,21 @@ any `--identity` options, by a `gh` command that posts, alone or after
   in which it finds linear-app's script (*The reader reads linear-app's
   post and edit only from a body file*) put `python3` before it, so the
   post hooks block it
+
+### Requirement: A script named by an expanded variable posts as a skill's would
+
+A script named by a variable the line assigns a word that is not
+literal, such as `L=$(…)`, SHALL clearly post when its subcommand is a
+discord-bot post word or `post` or `edit`, as discord-bot's or
+linear-app's would.
+
+#### Scenario: A script path from a substitution posts as discord-bot's would
+
+- **WHEN** a hook asks about `L=$(ls /abs/discord_bot.py); python3 "$L"
+  post --channel ops --message-file m.md`, and about the same line with
+  `linear_app.py` and `post --issue ENG-5 --body-file c.md`
+- **THEN** the reader reports each as unreadable, since nothing in it
+  shows which script the variable names
 
 ### Requirement: A gh pr or gh issue command clearly posts when it may send text
 

@@ -1207,11 +1207,12 @@ theirs to look up.
 ### Requirement: A bot's message to a relay reaches the relay's person
 
 In a bot account's tag line, a mention of a person's relay identity, the
-bot account that posts for them, SHALL count as a mention of that person.
-An untagged item of a bot account's message replying to a relay post
-(*A reply to a relay post is read per surface*) SHALL reach that relay's
-person instead, since an agent's reply to a relay post
-usually tags no one.
+bot account that posts for them, SHALL count as a mention of that person:
+on GitHub `@<slug>` for the App whose login is `<slug>[bot]`, and on
+Discord `<@id>` naming the relay bot's user id, which setup reads from
+discord-bot's check. An untagged item of a bot account's message
+replying to a relay post (*A reply to a relay post is read per surface*)
+SHALL reach that relay's person.
 
 #### Scenario: A bot's reply to a relay post that mentions no one reaches that relay's person
 
@@ -1224,6 +1225,9 @@ usually tags no one.
 - **WHEN** an agent's bot account asks a question whose tag line names
   the person's relay identity, and Maya also subscribes with write access
 - **THEN** the person's answer service shows it, and Maya's does not
+- **AND** so it does for the tag line `@relay-app` on GitHub, when the
+  person's relay App's login is `relay-app[bot]`, and for `<@555>` on
+  Discord, when the person's relay bot's user id is `555`
 
 ### Requirement: A mention is read one way by the post hook and the answer service
 
@@ -3528,6 +3532,20 @@ always for a question with no thread.
 - **THEN** the recorded answer is shown beside it, and nothing is posted
   by itself
 
+### Requirement: A record's file lands with the commit that brought it
+
+A record's file SHALL count as landed at the committer date of the
+commit that brought its newest change onto its branch: on a default
+branch, the first-parent commit, such as a pull request's merge; on a
+questions branch, which holds no merges, the newest commit to the file.
+
+#### Scenario: A merged record lands with its merge
+
+- **WHEN** a pull request whose commits are days old merges a decision
+  record 1 hour before an agent's question is asked
+- **THEN** the record's file landed 1 hour before the question, so
+  answering the question by itself under filter 1 logs no miss
+
 ### Requirement: Agreeing to a shown recorded answer is a filter 1 decline
 
 Agreeing to a recorded answer shown beside an agent's question is a
@@ -3539,12 +3557,12 @@ logs a miss* counts as recorded before vetting.
 #### Scenario: Agreeing on a question with no thread is a filter 1 decline
 
 - **WHEN** the person agrees to a fourth-source question's shown
-  recorded answer, whose file's newest commit is 3 hours older than the
-  question's asked time
+  recorded answer, whose file landed 3 hours before the question's asked
+  time
 - **THEN** nothing is posted, a handled file naming the questions-branch
   file is pushed, and a miss against filter 1 is logged
-- **AND** for a record whose file's newest commit is 1 hour older, or
-  newer, no miss is logged
+- **AND** for a record whose file landed 1 hour before, or later, no
+  miss is logged
 
 #### Scenario: Agreeing in a thread on a questions-branch question pushes no answer file
 
@@ -3636,25 +3654,25 @@ cite SHALL push nothing.
 When the answer service answers an agent's question by itself under
 filter 1, it SHALL log a miss against filter 1 when, and only when, the
 answer was recorded before the agent vetted the question. It SHALL count an answer as
-recorded before vetting when the newest commit to the file holding it is
-more than 2 hours older than the question's asked time (*A question is
-asked when its message was posted or a poll first found it*), since the
-post hook passes no question vetted over 2 hours earlier.
+recorded before vetting when the file holding it last landed on its
+branch (*A record's file lands with the commit that brought it*) more
+than 2 hours before the question's asked time (*A question is asked when
+its message was posted or a poll first found it*).
 
 #### Scenario: An agent's question answered by itself logs a miss
 
 - **WHEN** the answer service answers an agent's GitHub question by
-  itself under filter 1, with a record whose file's newest commit is 3
-  hours older than the question's asked time
+  itself under filter 1, with a record whose file landed 3 hours before
+  the question's asked time
 - **THEN** it logs a miss against filter 1 whose `said` is
   `answer service: clearly filter 1`
 
 #### Scenario: An answer recorded after vetting logs no miss
 
 - **WHEN** the answer service answers an agent's question by itself
-  under filter 1, with a record whose file's newest commit is 1 hour
-  older than the question's asked time, or newer, even when the file's first
-  commit is older
+  under filter 1, with a record whose file landed 1 hour before the
+  question's asked time, or later, even when the file's first commit is
+  older
 - **THEN** it posts the answer and logs no miss
 
 ### Requirement: No automatic post repeats one in its chain of replies

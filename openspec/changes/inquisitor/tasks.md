@@ -1256,8 +1256,8 @@ each is left unused so that the other tasks keep their numbers.
           decline, a person's question or an item question; and a miss
           against filter 1 for an agent's question the answer service
           answers by itself, or whose shown recorded answer the person
-          agrees to, with a record whose file's newest commit is more than 2
-          hours older than the question's asked time (answer-service spec: *Filter 1's answer by itself to
+          agrees to, with a record whose file landed more than 2
+          hours before the question's asked time (answer-service spec: *Filter 1's answer by itself to
           an agent's question logs a miss*; *Agreeing to a shown recorded
           answer is a filter 1 decline*);
         - a `Recorded answer: ` post the answer service makes without
