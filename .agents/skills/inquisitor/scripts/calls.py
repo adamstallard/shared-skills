@@ -20,7 +20,7 @@ import secrets
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, NotRequired, TypedDict, cast
+from typing import Any, Literal, TypedDict, cast
 
 import config
 import github
@@ -32,8 +32,8 @@ from credentials import matches_credentials
 from formats import is_repository
 from private_files import read_private, write_private
 from qtext import (NOT_RECORDED_PREFIX, PERSON_REQUIRED_FORMAT, RECORDED_PREFIX, RELATED_PREFIX,
-                   FoundQuestion, Question, find_questions, line_kind, question_hash, question_text,
-                   reduce_markup)
+                   FoundQuestion, Question, Stray, line_kind, question_hash, question_text,
+                   read_regions, reduce_markup)
 
 # A verdict, and the token that leads to it, last 2 hours (inquisitor spec:
 # *The second call records all its verdicts or none*; *The two calls' files
@@ -41,7 +41,7 @@ from qtext import (NOT_RECORDED_PREFIX, PERSON_REQUIRED_FORMAT, RECORDED_PREFIX,
 LIFE = 2 * 60 * 60
 
 CATEGORIES: tuple[Category, ...] = ("vulnerability", "secret", "personal")
-VERDICTS: tuple[VerdictName, ...] = ("answered", "deferred", "decided", "ask", "not asked")
+VERDICTS: tuple[VerdictName, ...] = ("answered", "deferred", "decided", "ask")
 _KINDS = ("picker", "post", "text")
 _HASH = re.compile(r"[0-9a-f]{64}")
 _TOKEN = re.compile(r"[0-9a-f]{32}")
@@ -63,26 +63,18 @@ and `changes` (what each other answer would change), and optionally `related`, t
 earlier decision among its filter 1 hits, and `requires`, the skill that requires a person to
 decide it, which skips filters 2 and 4.
 A question another installed skill requires a person to decide skips filters 2 and 4.
-A question marked as found only by reading code and HTML as text may instead get the verdict
-`not asked`, with no field, when the post does not ask it: it is code, or text GitHub hides.
 Then run the second call, the verdicts in a private file or on standard input:
   inquisitor.py vet --pass <token> --verdicts <file|->
   {"version": 1, "verdicts": [{"question": 1, "verdict": "ask", "field": {...}}]}"""
 
 
 class _TokenQuestion(TypedDict):
-    """plain_only: true for a question in a post found only when code and
-    HTML are read as text (the plain reading), not when they are hidden as
-    GitHub hides them (the hiding reading). The second call accepts `not asked`
-    only for such a question, and only when it has no category."""
-
     hash: str
     kind: str
     concerns: Concerns
     files: list[str]
     category: str | None
     first_option: str | None
-    plain_only: NotRequired[bool]
 
 
 class _Token(TypedDict):
@@ -131,8 +123,8 @@ def run(args: VetArgs) -> int:
                           "question's concerns")
         return _first_call(_read_questions(args.questions), [])
     assert args.post is not None
-    found, questions = _read_post(args.post, args.repository, args.lore)
-    return _first_call(questions, found)
+    found, questions, strays = _read_post(args.post, args.repository, args.lore)
+    return _first_call(questions, found, strays)
 
 
 # -- the first call -------------------------------------------------------------
@@ -247,9 +239,11 @@ def _concerns_line(found: FoundQuestion) -> Concerns | None:
 
 
 def _read_post(path: str, repository: str | None,
-               lore: str | None) -> tuple[list[FoundQuestion], list[QuestionIn]]:
-    """The questions find_questions finds in the post, and each as the first
-    call takes it. What a question concerns comes from its own
+               lore: str | None) -> tuple[list[FoundQuestion], list[QuestionIn], tuple[Stray, ...]]:
+    """Three things: the post's items as read, each item as the first call
+    takes it, and the lines holding a `?` outside its regions (inquisitor
+    spec: *An agent's post declares its questions in three regions*). What
+    a question concerns comes from its own
     `Concerns: owner/repo` or `Concerns: lore owner/repo` line, else from
     --repository or --lore, else from the working tree's origin; with none
     of these it concerns nothing."""
@@ -259,7 +253,8 @@ def _read_post(path: str, repository: str | None,
     if repository is not None and lore is not None:
         raise Refused("give --repository or --lore, not both")
     body = read_private(path)
-    found = find_questions(body, in_code=True)
+    regions = read_regions(body)
+    found = list(regions.items)
     default: Concerns = ({"repository": repository} if repository else {"lore": lore} if lore
                          else {})
     if not default:
@@ -270,19 +265,18 @@ def _read_post(path: str, repository: str | None,
     for n, f in enumerate(found, 1):
         raw = "\n".join((f.raw, *f.lines))
         if matches_credentials(raw):
-            where = f"item {f.item}" if f.item is not None else "a sentence outside any list"
-            raise Refused(f"question {n} of the post ({where}) holds a string shaped like a "
+            raise Refused(f"question {n} of the post (item {f.item}) holds a string shaped like a "
                           "credential, link targets included; take it out of the post")
         concerns = _concerns_line(f) or dict(default)
         questions.append({"kind": "post", "question": f.question.question,
                           "concerns": cast(Concerns, concerns)})
-    # A line scanned_line names that follows a statement rather than a
-    # question belongs to no question, so the scan above misses it.
+    # A line scanned_line accepts can sit outside every item, where the
+    # scan above never reaches it, so every line is scanned here.
     for line in body.splitlines():
         if scanned_line(line) and matches_credentials(line):
             raise Refused("a Related or tag line of the post holds a string shaped like a "
                           "credential; take it out of the post")
-    return found, questions
+    return found, questions, regions.strays
 
 
 def scanned_line(line: str) -> bool:
@@ -294,19 +288,6 @@ def scanned_line(line: str) -> bool:
     `@alice ghp_…`. The line_kind test catches a Linear profile link, whose
     path can hold a credential."""
     return line.strip().startswith((RELATED_PREFIX.strip(), "@")) or line_kind(line) == "tag"
-
-
-def _plain_only(found: FoundQuestion | None) -> bool:
-    """Whether `not asked` is open to the question: whether find_questions
-    set in_code on it. in_code marks a question only the plain reading
-    found, the reading that takes code and HTML as text (inquisitor spec:
-    *Questions in a post are found by two readings*). qtext's _backstop
-    also sets it on a question made from a `?` that ends no question of
-    either reading, and in_code holds no way to tell the two kinds apart,
-    so `not asked` is open to a backstop question too, though the spec
-    (*Only a question the hiding reading misses may be not asked*) opens it
-    only to the first kind."""
-    return found is not None and found.in_code
 
 
 def _first_option(label: str) -> str:
@@ -323,8 +304,6 @@ def _describe(n: int, q: QuestionIn, digest: str, found: FoundQuestion | None) -
         head += f", item {found.item}"
         if found.deferred:
             head += ", listed as deferred: it needs a `deferred` verdict"
-    if _plain_only(found):
-        head += ", found only reading code and HTML as text: `not asked` is open to it"
     if "category" in q:
         return f"{head}, category {q['category']}): hash {digest}"
     text = question_text(Question(q["kind"], q["question"], tuple(q.get("options", []))))
@@ -351,15 +330,27 @@ def _hit_lines(result: SearchResult) -> list[str]:
     return lines
 
 
-def _first_call(questions: list[QuestionIn], found: list[FoundQuestion]) -> int:
+def _stray_lines(strays: tuple[Stray, ...]) -> list[str]:
+    """A line for each line of the post holding a `?` outside its regions;
+    the post hook blocks a post holding any."""
+    return [f"Outside every region, so the post hook blocks it: "
+            f"{'a line holding a string shaped like a credential' if matches_credentials(s.text) else s.text}"
+            for s in strays]
+
+
+def _first_call(questions: list[QuestionIn], found: list[FoundQuestion],
+                strays: tuple[Stray, ...] = ()) -> int:
     if not questions:
-        print("The post holds no question; there is nothing to vet and no token.")
+        print("\n".join(["The post holds no item; there is nothing to vet and no token.",
+                         *_stray_lines(strays)]))
         print_json({"version": VERSION, "token": None, "questions": []})
         return 0
     here = _working_repository()
     kept: list[_TokenQuestion] = []
     shown: list[dict[str, Any]] = []
     out = [FILTERS, ""]
+    if strays:
+        out += [*_stray_lines(strays), ""]
     if igor_run():
         out.append(f"Running as in an Igor's run, because IGOR_RUN is {igor_run()}.")
         out.append("")
@@ -377,13 +368,11 @@ def _first_call(questions: list[QuestionIn], found: list[FoundQuestion]) -> int:
         out.append("")
         kept.append({"hash": digest, "kind": q["kind"], "concerns": concerns,
                      "files": q.get("files", []), "category": q.get("category"),
-                     "first_option": _first_option(options[0]) if options else None,
-                     "plain_only": _plain_only(found_q)})
+                     "first_option": _first_option(options[0]) if options else None})
         entry: dict[str, Any] = {"question": n, "hash": digest, "kind": q["kind"], "search": result}
         if found_q is not None:
             entry["item"] = found_q.item
             entry["deferred"] = found_q.deferred
-            entry["plain_only"] = _plain_only(found_q)
         shown.append(entry)
     token = secrets.token_hex(16)
     _clean_tokens()
@@ -440,7 +429,7 @@ def _text(value: Any) -> str | None:
 
 _FIELDS: dict[str, tuple[str, ...]] = {
     "answered": ("citation",), "deferred": ("where",), "decided": ("where",),
-    "ask": ("recommended", "changes"), "not asked": (),
+    "ask": ("recommended", "changes"),
 }
 
 
@@ -448,8 +437,6 @@ _FIELDS: dict[str, tuple[str, ...]] = {
 # question's hash. Questions sharing a text share one record, so they must
 # agree on these. first_option stays out because a picker's first option
 # is never recorded (*The two calls' files and records stay private*).
-# plain_only stays out because it is never recorded either, and because
-# comparing it would refuse the same text in running text and in code.
 _RECORDED = ("kind", "concerns", "files", "category")
 
 
@@ -471,17 +458,8 @@ def _check_verdicts(obj: dict[str, Any], token: _Token, from_file: bool) -> list
             raise Refused(f"question {n} has two verdicts")
         verdict = v.get("verdict")
         if verdict not in VERDICTS:
-            raise Refused(f"question {n}: the verdict must be answered, deferred, decided, ask or "
-                          "not asked")
+            raise Refused(f"question {n}: the verdict must be answered, deferred, decided or ask")
         question = token["questions"][n - 1]
-        if verdict == "not asked":
-            if not question.get("plain_only") or question["category"] is not None:
-                raise Refused(f"question {n}: only a question in a post that the first call found "
-                              "only by reading code and HTML as text may be `not asked`")
-            if set(v) - {"question", "verdict"}:
-                raise Refused(f"question {n}: `not asked` carries no field, related or requires")
-            seen[n] = v
-            continue
         field: Any = v.get("field")
         if not isinstance(field, dict):
             raise Refused(f"question {n}: the verdict {verdict} needs its field")
@@ -584,8 +562,6 @@ def _record(question: _TokenQuestion, v: dict[str, Any], now: float) -> VerdictR
     verdict = cast(VerdictName, v["verdict"])
     record: VerdictRecord = {"version": VERSION, "hash": question["hash"], "verdict": verdict,
                              "time": now}
-    if verdict == "not asked":
-        return record
     if question["category"] is not None:
         record["category"] = cast(Category, question["category"])
         return record

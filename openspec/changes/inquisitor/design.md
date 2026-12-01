@@ -11,9 +11,10 @@ if the fact does not hold.
   as unable to post and asks nowhere. Once igor builds what igor PR #216
   specifies, task 0.9 also checks that igor sets `IGOR_RUN`, the variable
   by which the script tells an Igor's run apart.
-- **Can the agent open, and write in, a repository's private security
-  advisory?** (task 0.10) That needs private vulnerability reporting
-  enabled, or an admin or security-manager role. If not, an agent asks a
+- **Can the agent open, and write in, a public repository's private
+  security advisory?** (task 0.10) That needs private vulnerability
+  reporting enabled, or the agent holding an admin or security-manager
+  role; GitHub offers no advisories on a private repository. If it cannot, an agent asks a
   vulnerability question only of the person, through the picker, records
   the question and answer nowhere, uses the answer only in the fix's code,
   and reports only that a vulnerability question is blocking.
@@ -37,23 +38,19 @@ if the fact does not hold.
   permission refusal from one of the post's content, so it counts it as
   refused for its text: the answer stays pending, each post refused, until
   the person edits or drops it.
-- **Can the answer mod tell a judging turn, which it starts for the model
-  to judge one message, from the person's?** (task 0.45) A verdict must
-  come from the judging prompt. So if a prompt the person submits while a judging turn runs can join it, the mod refuses
-  every `record_verdict` call made after that prompt until the turn ends,
-  and the refused call's message awaits judgement again. If the mod cannot
-  tell which turn a call runs in, it assumes every such prompt joins the
-  turn.
-- **Do the URL `gh pr comment` prints and an Igor's handback URL equal the
-  URL the answer service builds?** (task 0.23) If not, the asking agent's
-  `asked_in`, the Igor's recorded handback URL and the answer service all
-  use one canonical form.
-- **How does each surface report a refused post?** (task 0.25) A refusal
-  the answer service cannot place counts as refused for its text, so the
+- **Does a prompt the person submits while a judging turn runs join that
+  turn?** (task 0.45) A verdict must answer the judging prompt, which the
+  mod starts for the model to judge one message. So if the person's prompt
+  joins, the mod refuses every `record_verdict` call made after that
+  prompt until the turn ends, and the refused call's message awaits judgement again.
+- **Does an Igor's handback URL equal the URL the answer service builds?**
+  (task 0.23) If not, the Igor's recorded handback URL and the answer
+  service use one canonical form.
+- **How does each surface report a post refused for lack of
+  permission?** (task 0.25) A refusal
+  the answer service cannot tell is for lack of permission counts as
+  refused for its text, so the
   answer waits for the person.
-- **Do the person-required and concerns lines come back unchanged from
-  Linear and Discord?** (task 0.28) If not, the answer service matches the
-  form each surface returns.
 - **Can the person's Linear key read Linear's GitHub-integration links?**
   (task 0.35) If not, setup's guess for a Linear team names nothing, and
   setup asks the person.

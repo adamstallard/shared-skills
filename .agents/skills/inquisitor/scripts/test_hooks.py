@@ -20,12 +20,13 @@ from unittest import mock
 import hooks
 import post_hook
 from common import verdicts_dir
-from qtext import (PERSON_REQUIRED_FORMAT, UNTAGGED_LINE, Question, find_questions, question_hash,
-                   question_text)
+from qtext import PERSON_REQUIRED_FORMAT, UNTAGGED_LINE, Question, question_hash, question_text, read_regions
 
 HERE = Path(__file__).resolve().parent
 TOKEN = "ghp_" + "a" * 36
 SPEC_TRACE_LINE = PERSON_REQUIRED_FORMAT.format(skill="spec-trace")
+# The start of a body listing one question under a question label.
+OPEN = "Open questions:\n\n- "
 
 
 def post_hash(text: str) -> str:
@@ -57,7 +58,7 @@ class Base(unittest.TestCase):
         path = directory / f"{digest}.json"
         data: dict[str, Any] = {"version": 1, "hash": digest, "verdict": verdict,
                                 "time": time.time() - age, **extra}
-        if verdict != "not asked" and "category" not in extra and "field" not in extra:
+        if "category" not in extra and "field" not in extra:
             data["field"] = ({"recommended": "yes", "changes": "none"} if verdict == "ask"
                              else {"citation": "lore#1"} if verdict == "answered"
                              else {"where": "the report"})
@@ -155,7 +156,7 @@ class Picker(Base):
     # @scenario inquisitor: A picker question whose latest verdict is not ask is blocked
     def test_stopped(self) -> None:
         digest = picker_hash(self.Q, self.OPTIONS)
-        for verdict in ("answered", "deferred", "decided", "not asked"):
+        for verdict in ("answered", "deferred", "decided"):
             with self.subTest(verdict=verdict):
                 self.record(digest, "ask", age=60)
                 self.record(digest, verdict)
@@ -213,33 +214,56 @@ class Post(Base):
 
     # @scenario inquisitor: A post with an unvetted question is blocked
     def test_unvetted(self) -> None:
-        code, err = self.post("We could retry. Should retries back off?\n",
-                              "gh pr create --title Retries --body-file body.md")
+        body = f"We could retry.\n\n{OPEN}Should retries back off?\n"
+        code, err = self.post(body, "gh pr create --title Retries --body-file body.md")
         self.assertEqual(code, 2)
-        self.assertIn("Should retries back off?", err)
-        self.assertIn("vet --post", err)
+        self.assertIn("the question 'Should retries back off?' has no verdict from the last 2 hours\n",
+                      err)
+        self.assertNotIn("vet", err)
         self.record(post_hash("Should retries back off?"), "ask")
-        self.assertEqual(self.post("We could retry. Should retries back off?\n",
-                                   "gh pr create --title Retries --body-file body.md")[0], 0)
+        self.assertEqual(self.post(body, "gh pr create --title Retries --body-file body.md")[0], 0)
+
+    # @scenario inquisitor: A question mark outside the regions is blocked
+    def test_a_question_mark_outside_the_regions(self) -> None:
+        self.record(post_hash("Should retries back off?"), "ask")
+        for body, text in (("We could retry. Should we?\n", "We could retry. Should we?"),
+                           ("> Should we?\n", "> Should we?"),
+                           ("```\na ? b : c\n```\n", "a ? b : c")):
+            with self.subTest(body=body):
+                code, err = self.post(body + f"\n{OPEN}Should retries back off?\n")
+                self.assertEqual(code, 2)
+                self.assertIn(f"a `?` lies outside every region in {text!r}", err)
+        body = f"{OPEN}Should retries back off?\n\nWhy not cache?\n\n```\na ? b\n```\n(not a question)\n"
+        self.assertEqual(self.post(body)[0], 0)
+        code, err = self.post(f"Rotate {TOKEN}?\n\n{OPEN}Should retries back off?\n")
+        self.assertEqual(code, 2)
+        self.assertIn("a `?` lies outside every region in a line holding a string shaped like a credential", err)
+        self.assertNotIn(TOKEN, err)
+
+    # @scenario inquisitor: A question mark in a URL needs no region
+    def test_a_question_mark_in_a_url(self) -> None:
+        for body in ("See https://x/?page=2 now.\n", "See [page 2](https://x/?page=2).\n"):
+            with self.subTest(body=body):
+                self.assertEqual(self.post(body), (0, ""))
 
     # The question's latest verdict is answered or decided.
     # @scenario inquisitor: A post question whose latest verdict is answered or decided is blocked
     def test_stopped(self) -> None:
         digest = post_hash("Should retries back off?")
-        for verdict, field in (("answered", "citation: lore#1"), ("decided", "where: the report")):
+        for verdict, field in (("answered", "lore#1"), ("decided", "the report")):
             with self.subTest(verdict=verdict):
                 self.record(digest, "ask", age=60)
                 self.record(digest, verdict)
-                code, err = self.post("Should retries back off?\n")
+                code, err = self.post(f"{OPEN}Should retries back off?\n")
                 self.assertEqual(code, 2)
-                self.assertIn(f"latest verdict is {verdict}", err)
-                self.assertIn(field, err)
+                self.assertIn(f"the question 'Should retries back off?' has the verdict {verdict}\n", err)
+                self.assertNotIn(field, err)
 
     # @scenario inquisitor: A post is blocked when the verdict records cannot be read
     def test_records_unreadable(self) -> None:
         verdicts_dir().mkdir(parents=True)
         (verdicts_dir() / f"{post_hash('Should retries back off?')}.json").write_text("{bad")
-        code, err = self.post("Should retries back off?\n")
+        code, err = self.post(f"{OPEN}Should retries back off?\n")
         self.assertEqual(code, 2)
         self.assertIn("verdict records cannot be read", err)
         self.assertEqual(self.post("No question here.\n")[0], 0)
@@ -249,7 +273,7 @@ class Post(Base):
         verdicts_dir().mkdir(parents=True)
         os.chmod(verdicts_dir(), 0)
         self.assertEqual(self.post("No question here.\n")[0], 0)
-        self.assertEqual(self.post("Should retries back off?\n")[0], 2)
+        self.assertEqual(self.post(f"{OPEN}Should retries back off?\n")[0], 2)
 
     # The scenario lets a title holding no question through; a reserved prefix
     # applies to bodies, not titles.
@@ -258,17 +282,21 @@ class Post(Base):
         self.assertEqual(self.post("No question.\n", "gh pr create --title 'User says: retries' "
                                    "--body-file body.md")[0], 0)
 
-    # The deferred question is asked in running text, under no deferral
+    # The deferred question is listed under a question label, not a deferral
     # label such as "Not in this change:".
-    # @scenario inquisitor: A deferred question outside a deferral label's list is blocked
-    def test_deferred_in_running_text(self) -> None:
+    # @scenario inquisitor: A question listed under the wrong label is blocked
+    def test_deferred_under_a_question_label(self) -> None:
         self.record(post_hash("Should retries back off?"), "deferred")
         for command in ("gh issue comment 7 --body-file body.md",
                         "gh issue create --title Retries --body-file body.md"):
-            with self.subTest(command=command):
-                code, err = self.post("Should retries back off?\n", command)
-                self.assertEqual(code, 2)
-                self.assertIn("needs an ask verdict", err)
+            for body in (f"{OPEN}Should retries back off?\n", f"{OPEN}Should retries back off?\n  @alice\n"):
+                with self.subTest(command=command, body=body):
+                    code, err = self.post(body, command)
+                    self.assertEqual(code, 2)
+                    self.assertIn("the question 'Should retries back off?', listed under a question "
+                                  "label, has the verdict deferred\n", err)
+                    self.assertNotIn("ask verdict", err)
+                    self.assertNotIn("take out", err)
 
     # @scenario inquisitor: A deferred question may be listed in a post
     def test_deferred_listed(self) -> None:
@@ -295,7 +323,7 @@ class Post(Base):
         """Post `item` as the only item under a deferral label, its found
         question recorded deferred; the hook's exit code."""
         body = f"Not in this change:\n\n- {item}\n"
-        for found in find_questions(body, in_code=True):
+        for found in read_regions(body).items:
             self.record(question_hash(question_text(found.question)), "deferred")
         if command.startswith("python3"):
             self.write("m.md", body)
@@ -346,7 +374,7 @@ class Post(Base):
     def test_deferred_mention_in_a_body_with_carriage_returns(self) -> None:
         body = ("Not in this change:\n\n- Should we X?\r  ask @alice now\n"
                 "  Related: https://github.com/o/r/pull/3\n")
-        for found in find_questions(body, in_code=True):
+        for found in read_regions(body).items:
             self.record(question_hash(question_text(found.question)), "deferred")
         self.assertEqual(self.tool("mcp__github__add_issue_comment", owner="o", repo="r",
                                    issue_number=7, body=body)[0], 2)
@@ -369,11 +397,11 @@ class Post(Base):
                      "Related: https://linear.app/acme/profiles/maya"):
             with self.subTest(line=line):
                 body = f"Not in this change:\n\n- Should retries back off?\n  {line}\n"
-                for found in find_questions(body, in_code=True):
+                for found in read_regions(body).items:
                     self.record(question_hash(question_text(found.question)), "deferred")
                 code, err = self.tool("mcp__linear__save_comment", issueId="X-1", body=body)
                 self.assertEqual(code, 2)
-                self.assertIn("needs an ask verdict", err)
+                self.assertIn("has the verdict deferred, and a deferred item tags no one", err)
                 self.assertEqual(self.post(body)[0], 0)
 
     # An `@alice` inside the URL of an item's `Related:` line tags alice:
@@ -409,7 +437,7 @@ class Post(Base):
             with self.subTest(item=item):
                 self.assertEqual(self.deferred_item(item), 2)
 
-    # A mention on a `>` line, or in code the hiding reading hides, does not count.
+    # A mention on a `>` line, or in a code block or an HTML comment, does not count.
     # @scenario inquisitor: A deferred question may be listed in a post
     def test_deferred_mention_in_hidden_code_or_a_quote(self) -> None:
         for item in ("Should retries back off?\n\n  ```\n  @alice\n  ```",
@@ -429,23 +457,23 @@ class Post(Base):
         self.record(post_hash(question), "deferred")
         code, err = self.post(f"Not in this change:\n\n- {question}\n")
         self.assertEqual(code, 2)
-        self.assertIn("needs an ask verdict", err)
+        self.assertIn("has the verdict deferred, and a deferred item tags no one", err)
 
     # @scenario inquisitor: A deferred question that tags a person, team or role is blocked
     def test_deferred_tagged(self) -> None:
         self.record(post_hash("Should retries back off?"), "deferred")
         code, err = self.post("Not in this change:\n\n- Should retries back off?\n  @alice\n")
         self.assertEqual(code, 2)
-        self.assertIn("was vetted deferred, so it must tag no one: take out any tag line and "
-                      "other mention", err)
+        self.assertIn("the question 'Should retries back off?' has the verdict deferred, and a "
+                      "deferred item tags no one\n", err)
         # A mention on an ordinary line of the item, not a tag or `Related:`
-        # line, is part of the question's text, so the refusal says to vet
-        # it again once the mention is out.
+        # line, tags too, and the refusal names no fix.
         self.record(post_hash("Should retries back off?\nAsk @alice first."), "deferred")
         code, err = self.post("Not in this change:\n\n- Should retries back off?\n"
                               "  Ask @alice first.\n")
         self.assertEqual(code, 2)
-        self.assertIn("vet it again if that changes its text", err)
+        self.assertIn("a deferred item tags no one", err)
+        self.assertNotIn("vet", err)
 
     # An MCP tool's body can hold a lone carriage return, which a gh body
     # file read as text cannot. It ends a line, so the tag line after it is
@@ -453,27 +481,11 @@ class Post(Base):
     # @scenario inquisitor: A deferred question that tags a person, team or role is blocked
     def test_deferred_tag_line_after_a_carriage_return(self) -> None:
         body = "Not in this change:\n\n- Should we X?\r  @alice\n"
-        for found in find_questions(body, in_code=True):
+        for found in read_regions(body).items:
             self.record(question_hash(question_text(found.question)), "deferred")
         code, err = self.tool("mcp__linear__save_comment", issueId="X-1", body=body)
         self.assertEqual(code, 2)
-        self.assertIn("take out any tag line", err)
-
-    # A deferred question outside a deferral label's list is blocked
-    # whatever it tags, and its refusal names every fix.
-    # @scenario inquisitor: A deferred question outside a deferral label's list is blocked
-    def test_deferred_outside_a_deferral_label_names_every_fix(self) -> None:
-        self.record(post_hash("Should retries back off?"), "deferred")
-        for body in ("Should retries back off?\n@alice\n",
-                     "Open questions:\n\n- Should retries back off?\n  @alice\n",
-                     "Should retries back off?\n"):
-            with self.subTest(body=body):
-                code, err = self.post(body)
-                self.assertEqual(code, 2)
-                self.assertIn("so it must be listed under a deferral label such as \"Not in this "
-                              "change\" and tag no one: list it there and take out any tag line "
-                              "and other mention", err)
-                self.assertIn("or it needs an ask verdict", err)
+        self.assertIn("a deferred item tags no one", err)
 
     # In a body whose lines end in lone carriage returns, the hook numbers
     # lines as the mention reading does. Misnumbered, the @bob line would
@@ -482,7 +494,7 @@ class Post(Base):
     # @scenario inquisitor: A deferred question may be listed in a post
     def test_deferred_listed_in_a_body_of_carriage_returns(self) -> None:
         body = "Not in this change:\r\r- Should we X?\r\rOther text @bob\r"
-        for found in find_questions(body, in_code=True):
+        for found in read_regions(body).items:
             self.record(question_hash(question_text(found.question)), "deferred")
         self.assertEqual(self.tool("mcp__linear__save_comment", issueId="X-1", body=body)[0], 0)
 
@@ -490,18 +502,20 @@ class Post(Base):
     def test_stale(self) -> None:
         digest = post_hash("Should retries back off?")
         self.record(digest, "ask", age=2 * 3600 + 5)
-        code, err = self.post("Should retries back off?\n")
+        code, err = self.post(f"{OPEN}Should retries back off?\n")
         self.assertEqual(code, 2)
         self.assertIn("Should retries back off?", err)
         self.record(digest, "deferred", age=2 * 3600 + 5)
         self.assertEqual(self.post("Not in this change:\n\n- Should retries back off?\n")[0], 2)
 
-    # @scenario inquisitor: A question with an ask verdict listed as deferred is blocked
+    # @scenario inquisitor: A question listed under the wrong label is blocked
     def test_ask_listed_as_deferred(self) -> None:
         self.record(post_hash("Should retries back off?"), "ask")
         code, err = self.post("Not done:\n\n- Should retries back off?\n")
         self.assertEqual(code, 2)
-        self.assertIn("Open questions", err)
+        self.assertIn("the question 'Should retries back off?', listed under a deferral label, has "
+                      "the verdict ask\n", err)
+        self.assertNotIn("Open questions", err)
         self.assertEqual(self.post("Open questions:\n\n- Should retries back off?\n")[0], 0)
 
     # @scenario inquisitor: A call that sends no post passes the post hook
@@ -566,7 +580,7 @@ class Post(Base):
         for name in ("mcp__github__add_issue_comment", "mcp__claude_ai_GitHub__add_issue_comment"):
             with self.subTest(name=name):
                 code, err = self.tool(name, owner="o", repo="r", issue_number=7,
-                                      body="Should retries back off?")
+                                      body=f"{OPEN}Should retries back off?")
                 self.assertEqual(code, 2)
                 self.assertIn("Should retries back off?", err)
 
@@ -620,18 +634,21 @@ class Post(Base):
     # @scenario inquisitor: A question in a Linear project's summary is refused
     def test_linear_summary(self) -> None:
         self.record(post_hash("Should retries back off?"), "ask")
-        code, err = self.tool("mcp__linear__save_project", id="p", summary="Should retries back off?")
-        self.assertEqual(code, 2)
-        self.assertIn("issue's description or a comment", err)
+        for summary in ("Should retries back off?", f"{OPEN}Should retries back off?",
+                        "Backoff:\n\n```\nretry?\n```\n"):
+            with self.subTest(summary=summary):
+                code, err = self.tool("mcp__linear__save_project", id="p", summary=summary)
+                self.assertEqual(code, 2)
+                self.assertIn("issue's description or a comment", err)
         self.assertEqual(self.tool("mcp__linear__save_project", id="p",
-                                   summary="Backoff:\n\n```\nretry?\n```\n")[0], 0)
+                                   summary="Backoff:\n\n```\nretry?\n```\n(not a question)\n")[0], 0)
         self.assertEqual(self.tool("mcp__linear__save_project", id="p",
                                    summary="User says: go")[0], 2)
 
     # @scenario inquisitor: A Discord message through discord-bot is vetted
     def test_discord(self) -> None:
         command = "python3 /abs/discord_bot.py post --message-file m.md"
-        self.write("m.md", "Should retries back off?")
+        self.write("m.md", f"{OPEN}Should retries back off?")
         code, err = self.call(hooks.run_post, self.bash(command))
         self.assertEqual(code, 2)
         self.assertIn("Should retries back off?", err)
@@ -644,12 +661,12 @@ class Post(Base):
                                    body="User says: yes")[0], 2)
         question = "Should this repository adopt spec-trace?"
         self.record(post_hash(question), "ask", requires="spec-trace")
-        code, err = self.tool("mcp__linear__save_issue", id="X-1", description=question)
+        code, err = self.tool("mcp__linear__save_issue", id="X-1", description=OPEN + question)
         self.assertEqual(code, 2)
         self.assertIn("person-required line", err)
         self.assertEqual(self.tool("mcp__linear__save_issue", id="X-1",
-                                   description=f"{question}\n{SPEC_TRACE_LINE}")[0], 0)
-        self.write("m.md", question)
+                                   description=f"{OPEN}{question}\n  {SPEC_TRACE_LINE}")[0], 0)
+        self.write("m.md", OPEN + question)
         self.assertEqual(self.call(hooks.run_post, self.bash(
             "python3 /abs/discord_bot.py post --message-file m.md"))[0], 2)
 
@@ -658,16 +675,16 @@ class Post(Base):
     def test_person_required(self) -> None:
         question = "Should this repository adopt spec-trace?"
         self.record(post_hash(question), "ask", requires="spec-trace")
-        self.assertEqual(self.post(f"{question}\n{SPEC_TRACE_LINE}\n")[0], 0)
-        for body in (f"{question}\n",
-                     f"{question}\n{PERSON_REQUIRED_FORMAT.format(skill='prose')}\n"):
+        self.assertEqual(self.post(f"{OPEN}{question}\n  {SPEC_TRACE_LINE}\n")[0], 0)
+        for body in (f"{OPEN}{question}\n",
+                     f"{OPEN}{question}\n  {PERSON_REQUIRED_FORMAT.format(skill='prose')}\n"):
             with self.subTest(body=body):
                 code, err = self.post(body)
                 self.assertEqual(code, 2)
                 self.assertIn(question, err)
         other = "Should retries back off?"
         self.record(post_hash(other), "ask")
-        code, err = self.post(f"{other}\n{SPEC_TRACE_LINE}\n")
+        code, err = self.post(f"{OPEN}{other}\n  {SPEC_TRACE_LINE}\n")
         self.assertEqual(code, 2)
         self.assertIn(other, err)
 
@@ -675,7 +692,7 @@ class Post(Base):
     def test_app_identity(self) -> None:
         question = "Should retries back off?"
         self.record(post_hash(question), "ask", identity="bot")
-        body = f"{question}\n@alice\n"
+        body = f"{OPEN}{question}\n  @alice\n"
         code, err = self.post(body, "gh pr comment 5 --body-file body.md")
         self.assertEqual(code, 2)
         self.assertIn("--identity bot", err)
@@ -686,36 +703,15 @@ class Post(Base):
     def test_category(self) -> None:
         self.record(post_hash("Can the path traversal be exploited?"), "ask",
                     category="vulnerability")
-        code, err = self.post("Can the path traversal be exploited?\n")
+        code, err = self.post(f"{OPEN}Can the path traversal be exploited?\n")
         self.assertEqual(code, 2)
         self.assertIn("security advisory", err)
-
-    # @scenario inquisitor: A question in a code block is not asked
-    # The plain reading reads code as text; the hiding reading skips it.
-    # @scenario inquisitor: A question in code is found by the plain reading alone
-    def test_not_asked_in_code(self) -> None:
-        body = "Run this:\n\n```\nretry --why?\n```\n"
-        self.assertEqual(self.post(body)[0], 2)
-        self.record(post_hash("retry --why?"), "not asked")
-        self.assertEqual(self.post(body)[0], 0)
-
-    # @scenario inquisitor: A not asked question posted in running text is blocked
-    def test_not_asked_in_running_text(self) -> None:
-        self.record(post_hash("retry --why?"), "not asked")
-        for body in ("Should we run retry --why?\n\nretry --why?\n",
-                     "Should we run retry --why?\n\nretry --why?\n@alice\n"):
-            with self.subTest(body=body):
-                code, err = self.post(body)
-                self.assertEqual(code, 2)
-                self.assertIn("the question 'retry --why?' was vetted not asked: it may appear "
-                              "only in code or an HTML comment", err)
-                self.assertNotIn("ask verdict", err.split("retry --why?' was vetted")[1])
 
     # @scenario inquisitor: A token added to a link target after vetting is blocked
     def test_token_in_link_target(self) -> None:
         self.record(post_hash("Should we use [the docs](https://x/)?"), "ask")
-        self.assertEqual(self.post("Should we use [the docs](https://x/)?\n")[0], 0)
-        code, err = self.post(f"Should we use [the docs](https://x/?token={TOKEN})?\n")
+        self.assertEqual(self.post(f"{OPEN}Should we use [the docs](https://x/)?\n")[0], 0)
+        code, err = self.post(f"{OPEN}Should we use [the docs](https://x/?token={TOKEN})?\n")
         self.assertEqual(code, 2)
         self.assertIn("credential", err)
 
@@ -738,7 +734,7 @@ class Post(Base):
     # @scenario inquisitor: Signing after vetting keeps the post vetted
     def test_signed(self) -> None:
         self.record(post_hash("Should retries back off?"), "ask")
-        self.assertEqual(self.post("Should retries back off?\n\nprose ✓ 3f2a91\n")[0], 0)
+        self.assertEqual(self.post(f"{OPEN}Should retries back off?\n\nprose ✓ 3f2a91\n")[0], 0)
 
 
 # -- the scripts and hook.json ---------------------------------------------------
@@ -762,7 +758,7 @@ class Scripts(Base):
         self.assertEqual(commands["scripts/check-post.sh"]["event"], "PreToolUse")
         self.record(picker_hash("Should retries back off?", ["Yes", "No"]), "ask")
         self.record(post_hash("Should we cap at a minute?"), "ask")
-        (self.dir / "c.md").write_text("Should we cap at a minute?\n", encoding="utf-8")
+        (self.dir / "c.md").write_text(f"{OPEN}Should we cap at a minute?\n", encoding="utf-8")
         picker = json.dumps(picker_payload(("Should retries back off?", ["Yes", "No"])))
         post = json.dumps({"tool_name": "Bash", "cwd": str(self.dir), "tool_input": {
             "command": "gh pr comment 5 --body-file c.md"}})

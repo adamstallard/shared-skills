@@ -249,7 +249,8 @@ class LinearReads(unittest.TestCase):
             with self.subTest(form=form):
                 case = self.MEASURED[f"plain-{form}"]
                 self.assertEqual(case["body"], case["sent"])
-                com = {"id": "c1", "body": "Should we cache the index?\n" + case["body"].removeprefix("hello "),
+                com = {"id": "c1", "body": "Open questions:\n\n- Should we cache the index?\n  "
+                       + case["body"].removeprefix("hello "),
                        "bodyData": case["bodyData"], "createdAt": "2026-11-29T09:00:00Z",
                        "url": "https://linear.app/o/issue/ENG-1#comment-c1",
                        "user": {"id": "app-1", "name": "agent", "app": True}}
@@ -287,7 +288,8 @@ class LinearReads(unittest.TestCase):
         from test_state import ME
         body_data = {"type": "doc", "content": [{"type": "paragraph", "content": [
             {"type": "suggestion_userMentions", "attrs": {"id": "lin-adam", "label": "adam-l"}}]}]}
-        node = {"id": "c1", "body": "Should we cache the index?\n@adam-l", "bodyData": json.dumps(body_data),
+        node = {"id": "c1", "body": "Open questions:\n\n- Should we cache the index?\n  @adam-l",
+                "bodyData": json.dumps(body_data),
                 "createdAt": "2026-10-20T09:00:00Z", "url": "https://linear.app/o/issue/ENG-1#comment-c1",
                 "user": {"id": "app-1", "name": "agent", "app": True}, "botActor": None, "parent": None}
         def linear(query: str, variables: dict[str, Any], key: str) -> tuple[Any, str]:
