@@ -47,6 +47,19 @@ def logged(w: World, kind: str) -> list[tuple[list[str], dict[str, Any]]]:
     return [(a, p) for a, p in w.logs if p.get("kind") == kind]
 
 
+WEB_QID = "github:o/web#7:11"
+WEB_URL = "https://github.com/o/web/issues/7#issuecomment-11"
+
+
+def ready_web(w: World, **fields: Any) -> None:
+    """A question asked in an issue of the public o/web, the one the answer
+    mod shows the person."""
+    w.lock()
+    w.question(WEB_QID, url=WEB_URL, re_url=WEB_URL, channel_key="github:o/web",
+               thread={"surface": "github", "channel": "o/web", "repository": "o/web", "number": 7,
+                       "message": "11"}, **fields)
+    w.thread = [msg("11", "maya", "@adam Should retries back off?", "2026-10-20T09:00:00Z", url=WEB_URL)]
+
 class Answers(unittest.TestCase):
     def test_an_answer_is_posted_with_its_prefix(self) -> None:
         # @scenario answer-service: An answer is posted with its prefix
@@ -61,6 +74,19 @@ class Answers(unittest.TestCase):
         self.assertEqual(w.posts[0][2], pv["post"])
         self.assertEqual(state.load().get("relay_posts", {})[QID]["id"], "5001")
         self.assertEqual(w.rec().get("status"), "answered")
+
+    def test_a_confirmed_answer_naming_a_private_repository_is_relayed(self) -> None:
+        # @scenario inquisitor: A person's confirmed answer is relayed in its thread
+        # The question is in an issue of the public o/web; the answer names the private o/api.
+        # Posting the preview is the person's confirmation.
+        w = World(self)
+        ready_web(w)
+        pv = preview(qid=WEB_QID, text="Match o/api's retry policy.")
+        self.assertEqual(post(pv)["status"], "posted")
+        relay_name, thread, text = w.posts[0]
+        self.assertEqual(text, f"User says: Match o/api's retry policy.\n\nRe: {WEB_URL}")
+        self.assertEqual(thread.get("repository"), "o/web")
+        self.assertEqual(relay_name, "answers")
 
     def test_a_description_and_a_review_thread(self) -> None:
         # @scenario answer-service: A question in a description is named by its item
@@ -508,6 +534,19 @@ class Declines(unittest.TestCase):
         self.assertIn("--confirm-visible", args)
         self.assertEqual(payload["branch"], {"repository": "o/web"})
         self.assertNotIn("asked_in", payload)
+
+    def test_a_confirmed_decline_note_goes_into_its_miss_file(self) -> None:
+        # @scenario inquisitor: A person's confirmed decline note goes into its miss file
+        # Posting the preview confirms the decline. The miss stays on o/web, so it needs
+        # no confirmation that it is more visible.
+        w = World(self)
+        ready_web(w, concerns="o/web", settled=True)
+        note = "o/api already retries this way"
+        post(preview("decline", qid=WEB_QID, reason=2, filter=4, note=note))
+        args, payload = logged(w, "miss")[0]
+        self.assertEqual(payload["branch"], {"repository": "o/web"})
+        self.assertEqual(payload["miss"]["said"], note)
+        self.assertNotIn("--confirm-visible", args)
 
     def test_a_person_required_question_declines_only_with_filter_1(self) -> None:
         # @scenario answer-service: A question spec-trace requires reaches the person

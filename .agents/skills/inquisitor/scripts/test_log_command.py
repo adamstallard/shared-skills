@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Literal
 from unittest import mock
 
+import branch_search
 import branches
 import config
 import github
@@ -257,6 +258,8 @@ class Questions(Fakes):
         self.here = "o/api"
         self.refused(question(branch={"lore": "o/lore"}), "more visible than o/api")
         self.refused(question(branch={"lore": "o/internal-lore"}), "more visible than o/api")
+        # @scenario inquisitor: The confirmation sends no unanswered question
+        # Even with confirm_visible, the unanswered question is refused.
         self.refused(question(branch={"lore": "o/lore"}), "more visible", confirm_visible=True)
         self.assertFalse((self.tmp / "state" / "inquisitor" / "pending").exists())
 
@@ -315,6 +318,36 @@ class Answers(Fakes):
         f = self.written()
         assert isinstance(f, LogFile) and f.answer is not None
         self.assertEqual((f.answer.answered_by, f.answer.authority), ("alice", "decision"))
+
+    def test_answer_without_write_access_is_input_on_the_branch(self) -> None:
+        # @scenario inquisitor: An answer without authority leaves the question open
+        self.comments[REPLY] = github.Comment(url=REPLY, text="Back off.", login="mallory",
+                                              author_type="User", node_id="N")
+        self.log(answer({"answered_by": "mallory", "authority": "decision", "answer_link": REPLY}))
+        push = self.pushed[-1]
+        self.assertEqual(push["repository"], "o/api")
+        self.assertTrue(push["path"].startswith("questions/"))
+        f = self.written()
+        assert isinstance(f, LogFile) and f.answer is not None
+        self.assertEqual(f.answer.authority, "input")
+        # label_branch, filter 1's labelling, labels the input answer as input, so
+        # it answers nothing.
+        labelled = branch_search.label_branch(
+            [branches.BranchFile(path=push["path"], content=push["content"], added_by="c" * 40)],
+            "o/api", False, branch_search.Checks())
+        self.assertEqual((labelled[0].hit["label"], labelled[0].hit.get("reason")),
+                         ("input", "input"))
+
+    def test_thread_answer_is_not_logged_on_a_more_visible_lore_branch(self) -> None:
+        # @scenario inquisitor: An answer given only in the thread is not logged on the lore repository
+        # The question was asked in an issue of the private o/api (POST). Without
+        # confirm_visible, nothing reaches the public o/lore's questions branch.
+        self.here = "o/api"
+        self.comments[REPLY] = github.Comment(url=REPLY, text="Yes.", login="alice",
+                                              author_type="User", node_id="N")
+        self.refused(answer({"answered_by": "alice", "authority": "decision", "answer_link": REPLY},
+                            branch={"lore": "o/lore"}, asked_in=POST), "more visible")
+        self.assertFalse((self.tmp / "state" / "inquisitor" / "pending").exists())
 
     def test_unreadable_comment_is_not_logged(self) -> None:
         # @scenario inquisitor: A linked comment the script cannot read is not logged
@@ -593,8 +626,10 @@ class Misses(Fakes):
 
     def test_confirmed_miss_drops_asked_by(self) -> None:
         # @scenario inquisitor: A miss file's keys
-        # A confirmed miss drops asked_by, as *The answerer's confirmation can send a record
-        # somewhere more visible* requires.
+        # @scenario inquisitor: A confirmed miss drops who asked
+        # A confirmed miss drops asked_by and asked_in and takes the branch's repository as
+        # asked_from, as the spec's requirement *The answerer's confirmation can send a
+        # record somewhere more visible* says.
         self.here = "o/api"
         self.log({"kind": "miss", "branch": {"lore": "o/lore"}, "question": "Q?",
                   "miss": {"filter": "3", "said": "obvious", "said_by": "alice",
@@ -602,7 +637,7 @@ class Misses(Fakes):
                  confirm_visible=True)
         f = self.written()
         assert isinstance(f, MissFile)
-        self.assertEqual((f.asked_by, f.asked_from), (None, "o/lore"))
+        self.assertEqual((f.asked_by, f.asked_in, f.asked_from), (None, None, "o/lore"))
 
     def test_taken_miss_name_pushes_nothing(self) -> None:
         # @scenario inquisitor: A retried push of a miss already on the branch pushes nothing

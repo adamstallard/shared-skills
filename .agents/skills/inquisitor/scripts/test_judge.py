@@ -345,6 +345,25 @@ class RecordedAnswers(unittest.TestCase):
         self.assertEqual(cite[:5], ["cite", "--lore", "o/lore", "--entry", "retry-backoff"])
 
 
+    def test_a_lore_entry_of_unreadable_visibility_is_not_named(self) -> None:
+        # @scenario inquisitor: A lore entry whose repository's visibility can't be read counts as private
+        # The question is in an issue of the public o/web; o/lore's visibility
+        # cannot be read, so nothing is posted and no citation is sent.
+        w = World(self)
+        judging(w, thread={"surface": "github", "channel": "o/web", "repository": "o/web", "number": 7, "message": "11"})
+        w.hits = [{"source": "lore-entry", "label": "decision", "repository": "o/lore",
+                   "where": "entries/retry-backoff.md", "path": "entries/retry-backoff.md", "quote": "", "terms": 2}]
+        both(filter_="1", hit=1)
+        self.assertEqual(w.posts, [])
+        self.assertFalse([a for a, _ in w.logs if a[0] == "cite"])
+        self.assertIn("recorded", w.rec())
+        w2 = World(self)
+        w2.visibility["o/lore"] = "public"
+        judging(w2, thread={"surface": "github", "channel": "o/web", "repository": "o/web", "number": 7, "message": "11"})
+        w2.hits = w.hits
+        both(filter_="1", hit=1)
+        self.assertEqual(len(w2.posts), 1)
+
 class Deleting(unittest.TestCase):
     def test_the_later_automatic_reply_is_deleted(self) -> None:
         # @scenario answer-service: Of two machines' automatic replies, the later one is deleted

@@ -214,6 +214,16 @@ class FirstCall(Base):
         self.assertEqual(token["questions"][1]["concerns"], {"repository": "o/api", "asked_from": "o/api"})
 
 
+    def test_post_question_defaults_to_the_working_repository(self) -> None:
+        # @scenario inquisitor: A question whose repository the agent cannot tell concerns the current work's
+        # The item has no Concerns line and vet gets no --repository, so the
+        # question concerns the working tree's origin, o/web.
+        post = self.file("Open questions:\n\n- Should retries back off?\n")
+        with mock.patch("calls._working_repository", return_value="o/web"):
+            _, objs = self.run_vet(calls.VetArgs(post=post))
+        token = json.loads((self.state / "inquisitor" / "tokens" / f"{objs[-1]['token']}.json").read_text())
+        self.assertEqual(token["questions"][0]["concerns"], {"repository": "o/web", "asked_from": "o/web"})
+
 class SecondCall(Base):
     def test_each_verdict_with_its_field_recorded(self) -> None:
         # @scenario inquisitor: Each verdict carries its field
