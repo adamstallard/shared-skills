@@ -423,6 +423,64 @@ class GithubApp(Reader):
                                "repos/o/r/issues/comments/9 -f body=x")
 
 
+class ClearlyPosts(Reader):
+    """A command that clearly posts, but whose body the reader cannot
+    take, is reported Unreadable, which makes the post hook block it. Each
+    test uses the commands its own tagged scenario names."""
+
+    def assert_unread(self, *commands):
+        for command in commands:
+            with self.subTest(command=command):
+                self.assertIsInstance(self.read(command), Unreadable)
+
+    # @scenario gh-post: A post after assignments or keywords clearly posts
+    # A gh post after an earlier command, an environment assignment or a
+    # shell keyword such as `if`.
+    def test_a_post_after_assignments_or_keywords(self):
+        self.assert_unread("cd x && GH_REPO=o/r gh pr comment 5 --body x",
+                           "if FOO=1 gh pr comment 5 --body x; then :; fi")
+
+    # @scenario gh-post: A post verb that may send text clearly posts
+    # A variable may expand into a body, unless it stands for the verb's one
+    # target or an option's value. A variable in place of the command group,
+    # or a GH_TOKEN assignment, also leaves the command unread.
+    def test_a_post_verb_that_may_send_text(self):
+        self.assert_unread("gh pr comment 5 $X", 'gh pr create "$@"',
+                           "gh pr edit 5 --add-label $L --body x", "gh $N comment 5 --body x",
+                           "GH_TOKEN=x gh pr comment 5 --body x")
+        self.assert_no_post("gh pr close $N", "gh pr edit $N --add-label x",
+                            "gh pr edit 5 --add-label $L", "gh pr close 5 --milestone $X")
+        # These options take no value, so a variable after one is a further
+        # argument that may hold text; after an option that takes a value,
+        # such as `--milestone $X` above, the variable is that value. The
+        # reader does not check the options per verb, so `close` tries all.
+        for option in ("--draft", "-d", "--remove-milestone", "--fill", "--fill-first",
+                       "--fill-verbose", "--web", "-w", "--no-maintainer-edit", "--dry-run",
+                       "--approve", "--request-changes", "--edit-last", "--delete-last",
+                       "--yes"):
+            self.assert_unread(f"gh pr close 5 {option} $X")
+
+    # @scenario gh-post: A gh api call that sends text clearly posts
+    # Any field sent with -f or -F counts as text, a graphql query included.
+    def test_a_gh_api_call_that_sends_text(self):
+        self.assert_unread('gh api graphql -f query="$Q"', "gh api graphql -F query=@q.graphql",
+                           "cd x && gh api repos/o/r/issues/5/comments -f body=hi")
+        self.assert_no_post("gh api -X DELETE repos/o/r/issues/comments/9",
+                            "gh api repos/o/r/git/refs/heads/x -X DELETE")
+
+    # @scenario gh-post: A line the reader can't split is judged by what it mentions
+    # When the post reader cannot split a line into commands, the line is
+    # unreadable if its text holds a word sequence from the spec's closed
+    # list of gh post verbs, `gh api` among them; `gh pr view` and
+    # `gh pr merge` are not on it.
+    def test_a_line_it_cannot_split(self):
+        self.assert_unread(
+            "git commit -m \"$(cat <<'EOF'\nTeach the reader about gh pr comment\nEOF\n)\"",
+            "echo `date`; gh api user")
+        self.assert_no_post("git commit -F msg.txt", "echo `date`; gh pr view 5",
+                            'gh pr merge 5 --body "$(cat c)"')
+
+
 class LineEndings(Reader):
     """A body file is read as the tool sends it: gh and linear-app send its
     bytes, carriage returns included; discord-bot opens it with newline
