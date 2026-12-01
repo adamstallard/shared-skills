@@ -3650,17 +3650,28 @@ cite SHALL push nothing.
 ### Requirement: Filter 1's answer by itself to an agent's question logs a miss
 
 When the answer service answers an agent's question by itself under
-filter 1, it SHALL log a miss against filter 1, since the asking agent's
-own filter 1 should have found the record. The miss goes where *The
-answer service logs its misses on the questions branch of what the
-question concerns* says.
+filter 1, it SHALL log a miss against filter 1 when, and only when, the
+answer was recorded before the agent vetted the question, since only then
+could the agent's own filter 1 have found it. It SHALL count an answer as
+recorded before vetting when the newest commit to the file holding it is
+more than 2 hours older than the question's asking, since the post hook
+passes no verdict older than 2 hours.
 
 #### Scenario: An agent's question answered by itself logs a miss
 
 - **WHEN** the answer service answers an agent's GitHub question by
-  itself under filter 1
+  itself under filter 1, with a record whose file's newest commit is 3
+  hours older than the question's asking
 - **THEN** it logs a miss against filter 1 whose `said` is
   `answer service: clearly filter 1`
+
+#### Scenario: An answer recorded after vetting logs no miss
+
+- **WHEN** the answer service answers an agent's question by itself
+  under filter 1, with a record whose file's newest commit is 1 hour
+  older than the question's asking, or newer, even when the file's first
+  commit is older
+- **THEN** it posts the answer and logs no miss
 
 ### Requirement: No automatic post repeats one in its chain of replies
 

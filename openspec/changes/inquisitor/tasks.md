@@ -1186,9 +1186,12 @@ each is left unused so that the other tasks keep their numbers.
           wording after markup is reduced;
         - declining with its two reasons, the second only on an agent's
           question, and reason 2's posts;
-        - the misses on the questions branch, none for reason 1, for
-          a person's question or for an item question, and a miss against filter 1
-          for an agent's question the answer service answers by itself;
+        - the misses on the questions branch: none for a reason-1
+          decline, a person's question or an item question; and a miss
+          against filter 1 for an agent's question the answer service
+          answers by itself with a record whose file's newest commit is
+          more than 2 hours older than the question's asking (answer-service spec: *Filter 1's answer by itself to
+          an agent's question logs a miss*);
         - a `Recorded answer: ` post the answer service makes without
           the person, but no `Inquisitor: ` post, on a relayed question:
           one a bot account posted starting `User says: ` or
