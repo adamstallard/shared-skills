@@ -338,6 +338,12 @@ gh pr create --title "..." --body-file signed.md
 The second call, with `--pass`, may pass the same goals or none, and refuses
 other goals.
 
+If shared-skills' post reader is missing, as after a broken install, the
+hook cannot read what a tool call posts. It then blocks every tool call
+that may post: any shell command whose text holds the word `gh`,
+`discord_bot.py` or `linear_app.py`, and any GitHub MCP call. Its message
+says how to reinstall shared-skills.
+
 **A pull request body is written when it gets a first-time reader:** when a pull
 request whose body was never written goes to anyone for review, the
 person you work for included, and again for each new reader who joins

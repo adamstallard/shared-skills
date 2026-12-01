@@ -1936,6 +1936,8 @@ class ResultBlock(unittest.TestCase):
                             "tool_input": {"command": command}}),
                 ("claude", {"tool_name": "Bash", "cwd": str(root), "tool_input": {
                     "command": "python3 /s/discord_bot.py post --channel 1 --message hi"}}),
+                ("claude", {"tool_name": "Bash", "cwd": str(root), "tool_input": {
+                    "command": "python3 /s/linear_app.py delete --comment 9"}}),
                 ("claude", {"tool_name": "mcp__github__add_issue_comment", "cwd": str(root),
                             "tool_input": {"body": "hi"}}),
                 ("cursor", {"command": command, "cwd": str(root)}),
