@@ -10,7 +10,7 @@ from unittest import mock
 import common
 import config
 from common import Refused
-from service import host, setup, state
+from service import host, setup, sources, state, surfaces
 from test_state import CONFIG, World
 
 GH_CHECK = {"ok": True, "app": "answers", "permissions": {"issues": "write", "pull_requests": "write"},
@@ -136,10 +136,51 @@ class Checks(unittest.TestCase):
         w = world(self)
         c = find(checks(w), "linear", "ENG")
         self.assertIsNone(c["ok"])
+        self.assertIn("named no scopes", c["fix"])
         store = state.load()
         self.assertTrue(setup.is_on(store, "linear", "ENG"))
         setup.turn_off(store, "linear", "ENG", "Linear refused: permission")
         self.assertFalse(setup.is_on(store, "linear", "ENG"))
+
+    def test_a_linear_team_the_relay_cannot_post_in_is_off(self) -> None:
+        # @scenario answer-service: A team or channel the relay cannot post in is off
+        cfg = json.loads(json.dumps(CONFIG))
+        cfg["answer_service"]["linear"]["subscriptions"] = [{"id": "ENG"}, {"id": "OPS"}]
+        w = world(self, cfg)
+        granted = {**LINEAR_CHECK, "grantedScopes": ["read", "write"], "visibleTeams": ["ENG", "WEB"]}
+        w.skill_results["linear-app --identity lbot check"] = (granted, "")
+        found = checks(w)
+        self.assertTrue(find(found, "linear", "ENG")["ok"])
+        ops = find(found, "linear", "OPS")
+        self.assertFalse(ops["ok"])
+        self.assertIn("team OPS", ops["fix"])
+        store = state.load()
+        self.assertTrue(setup.is_on(store, "linear", "ENG"))
+        self.assertFalse(setup.is_on(store, "linear", "OPS"))
+        # A missing write scope fails every team's check, whether linear-app
+        # listed the teams or could not.
+        for teams in ({"visibleTeams": ["ENG", "OPS"]}, {"visibleTeamsError": "Linear refused"}):
+            with self.subTest(teams=teams):
+                w.skill_results["linear-app --identity lbot check"] = (
+                    {**LINEAR_CHECK, "grantedScopes": ["read"], **teams}, "")
+                found = checks(w)
+                for team in ("ENG", "OPS"):
+                    self.assertFalse(find(found, "linear", team)["ok"])
+                    self.assertIn("write scope", find(found, "linear", team)["fix"])
+                self.assertFalse(setup.is_on(state.load(), "linear", "ENG"))
+
+    def test_teams_linear_app_could_not_list_leave_the_check_not_checked(self) -> None:
+        # The scenario's last clause: a check that could not read the teams.
+        # @scenario answer-service: A team or channel the relay cannot post in is off
+        # @scenario answer-service: A posting check that cannot be read is shown as not checked
+        w = world(self)
+        w.skill_results["linear-app --identity lbot check"] = (
+            {**LINEAR_CHECK, "grantedScopes": ["read", "write"],
+             "visibleTeamsError": "could not read the teams the app user can see: Linear answered 500"}, "")
+        c = find(checks(w), "linear", "ENG")
+        self.assertIsNone(c["ok"])
+        self.assertIn("Linear answered 500", c["fix"])
+        self.assertTrue(setup.is_on(state.load(), "linear", "ENG"))
 
     def test_an_opening_reruns_a_failed_check(self) -> None:
         # @scenario answer-service: An opening reruns a failed check
@@ -324,6 +365,59 @@ class Found(unittest.TestCase):
         store["relay_accounts"] = {}
         setup.run_checks(config.load(), store)
         self.assertEqual(store.get("relay_accounts", {}).get("linear"), "lin-relay")
+
+    def test_the_discord_relays_user_id_comes_from_its_check(self) -> None:
+        # @scenario answer-service: A tag line naming the relay reaches the relay's person
+        # A `<@id>` tag line can name the relay only once setup has stored its id.
+        w = world(self)
+        w.skill_results["discord-bot --identity dbot check"] = ({**DISCORD_CHECK, "userId": "555"}, "")
+        store = state.load()
+        store["relay_accounts"] = {}
+        setup.run_checks(config.load(), store)
+        self.assertEqual(store.get("relay_accounts", {}).get("discord"), "dbot")
+        self.assertEqual(store.get("relay_accounts", {}).get("discord-id"), "555")
+        self.assertEqual(sources.me(config.load(), store).relays.get("discord-id"), "555")
+
+    def test_the_relays_user_id_comes_from_check_once(self) -> None:
+        # @scenario answer-service: The relay's user id comes from check
+        w = World(self)
+        w.lock()
+        w.skill_results["linear-app --identity lbot check"] = (LINEAR_CHECK, "")
+        store = state.load()
+        store["relay_accounts"] = {}
+        setup.run_checks(config.load(), store)
+        state.save(store)
+        asked: list[str] = []
+
+        def skill_json(name: str, script: str, args: list[str], stdin: str | None = None) -> tuple[Any, str]:
+            asked.append(" ".join([name, *args]))
+            return None, "not faked"
+        with mock.patch("service.host.skill_json", skill_json):
+            person = sources.me(config.load(), state.load())
+        self.assertTrue(person.names_relay("lin-relay", "linear"))
+        self.assertEqual([a for a in asked if "check" in a], [])
+        self.assertNotIn("token", json.dumps(state.load()).lower())
+
+    def test_a_pending_answer_returns_where_no_check_reads_posting_rights(self) -> None:
+        # @scenario answer-service: Where no check reads posting rights, the identity's own check returns the answer
+        # The channel's posting rights cannot be read, so the relay
+        # identity's own passing check puts the pending answer back in the queue.
+        from test_relay import post, preview, ready
+        w = world(self)
+        ready(w, surface="discord", url="discord:111/11", re_url="discord:111/11",
+              thread={"surface": "discord", "channel": "111", "message": "11"}, channel_key="discord:111")
+        w.sent = surfaces.Sent(
+            False, why="Missing Permissions (50013)", refusal="permission")
+        self.assertEqual(post(preview(text="Yes"))["status"], "pending")
+        # The channel's permissions cannot be read now, but the relay's own check passes.
+        w.skill_results["discord-bot --identity dbot check --channel 111"] = ({"ok": True}, "")
+        store = state.load()
+        setup.recheck(store)
+        self.assertEqual(state.questions(store)["github:o/api#7:11"].get("status"), "open")
+        self.assertEqual(store.get("pending", {})["github:o/api#7:11"]["text"], "Yes")
+        posting = find(cast(list[dict[str, Any]], setup.run_checks(config.load(), store)), "discord", "111")
+        self.assertIsNone(posting["ok"])
+        self.assertIn("not checked", posting.get("fix", ""))
 
     def test_an_unsubscribed_channels_check_is_dropped(self) -> None:
         cfg: dict[str, Any] = {"login": "adam", "lore": [],

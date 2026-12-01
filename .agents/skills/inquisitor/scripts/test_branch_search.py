@@ -306,6 +306,21 @@ class Named(Base):
         hits = self.labels([q2, a2], branch="o/lore", lore=True)
         self.assertIsNone(hits[q2.path]["answer"])
 
+    def test_relayed_answer_counts_through_its_answer_file(self) -> None:
+        # @scenario inquisitor: A relayed answer counts through its answer file
+        # The answer file names alice as answered_by, and the fake gives her
+        # write access to o/api. Its answer_link is the relay's post, which
+        # label_branch never reads: the answer's authority comes from the file.
+        relay_post = "https://github.com/o/api/issues/7#issuecomment-9"
+        q = bf(question_file(1))
+        a = bf(LogFile(name=name(2), asked="2026-10-02", question="Should retries back off?",
+                       repository="o/api", asked_from="o/api",
+                       answer=Answer(answered_by="alice", authority="decision",
+                                     recorded_in=relay_post, text="Back off.",
+                                     answer_link=relay_post, answers=(name(1),))))
+        hits = self.labels([q, a])
+        self.assertEqual((hits[q.path]["answer"], hits[q.path]["label"]), ("Back off.", "decision"))
+
     def test_input_answer_leaves_file_unanswered(self) -> None:
         # @scenario inquisitor: A log file named only by an input answer file is unanswered
         q, a = bf(question_file(1)), bf(answer_file(2, authority="input", answers=(name(1),)))
@@ -495,6 +510,15 @@ class Visibility(Base):
         hits = self.labels([unknown], branch="o/web", item="o/web")
         self.assertEqual(hits, {})
 
+
+    def test_asked_in_into_an_unreadable_repository_is_private(self) -> None:
+        # @scenario inquisitor: An asked_in into a repository of unreadable visibility is private
+        self.fake.vis = {"o/web": "public"}
+        f = question_file(1, repository="o/web", asked_from="o/web",
+                          asked_in="https://github.com/o/api/pull/1#issuecomment-2")
+        self.assertEqual(branch_search.file_visibility(f, "o/web", Checks()), "private")
+        self.fake.vis["o/api"] = "public"
+        self.assertEqual(branch_search.file_visibility(f, "o/web", Checks()), "public")
 
 class Landed(Base):
     def test_landed_values(self) -> None:

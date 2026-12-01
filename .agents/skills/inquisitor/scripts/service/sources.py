@@ -72,7 +72,7 @@ def me(cfg: config.Config, store: state.Store) -> threads.Me:
         return {"&" + str(r) for r in cast(list[Any], roles)} if isinstance(roles, list) else None
 
     return threads.Me(login=github.session_login(cfg.login), linear=accounts.get("linear-person"),
-                      discord=discord, relays={k: v for k, v in accounts.items() if k in ("github", "linear", "discord")},
+                      discord=discord, relays={k: v for k, v in accounts.items() if k in ("github", "linear", "discord", "discord-id")},
                       groups=groups)
 
 
@@ -194,7 +194,15 @@ def _item_question(store: state.Store, person: threads.Me, item: surfaces.Item, 
     if any(f.state in ("open", "waiting") and not f.passed for f in own):
         return
     at = item.request_at.get(lower, "")
-    if own and not any(f.post is not None and f.post.msg["at"] < at for f in own):
+    # The request is a question of its own only when each own question (the
+    # description's, or the newest handback's) has an answering relay post
+    # naming it from before the request. A later post is not enough: it may
+    # answer the request itself. A `User asks: ` post asks back and answers
+    # nothing, so threads.ANSWERING leaves it out.
+    earlier = [p for p in (threads.relay_post(m, person) for m in item.msgs if m["at"] < at)
+               if p is not None and p.prefix in threads.ANSWERING]
+    if not all(any(threads._names(p, f, item.url)  # pyright: ignore[reportPrivateUsage]
+                   for p in earlier) for f in own if not f.passed):
         return
     qid = f"{item.key}:request:{at or 'first'}"
     qs = state.questions(store)
@@ -818,10 +826,12 @@ def poll_branches(store: state.Store, cfg: config.Config, person: threads.Me, no
             holders = [r for r in qs.values() if any(f["path"] == path and f["branch"] == branch
                                                      for f in r.get("files", []))]
             if name in closed:
+                # A handled file closing this file settles the file's own
+                # question only. A thread copy holding the file is a question
+                # of its own and keeps the file in its list, so answering that
+                # copy still pushes a log file naming the file.
                 if fid in qs:
                     state.settle(store, fid, "closed")
-                for r in holders:
-                    r["files"] = [f for f in r.get("files", []) if not (f["path"] == path and f["branch"] == branch)]
                 continue
             if name in named:
                 if fid in qs and qs[fid].get("status") not in ("closed", "answered"):
@@ -839,10 +849,15 @@ def poll_branches(store: state.Store, cfg: config.Config, person: threads.Me, no
             digest = question_hash(question_text(Question(kind="post", question=p.question)))
             copy = None
             if p.asked_in is not None:
+                # A message with no open-questions section asks one question,
+                # so the file attaches to that message's question even when
+                # its words differ from the file's. A numbered item of an
+                # open-questions section is matched by its hash, so each
+                # item's file attaches only to its own item.
                 key = threads.url_key(p.asked_in)
                 copy = next((r for r in qs.values() if r.get("kind") == "message"
                              and threads.url_key(r.get("url", "")) == key
-                             and digest in r.get("hashes", [])), None)
+                             and ("item" not in r or digest in r.get("hashes", []))), None)
             if copy is not None:
                 if not any(f["path"] == path and f["branch"] == branch for f in copy.get("files", [])):
                     copy.setdefault("files", []).append(ref)

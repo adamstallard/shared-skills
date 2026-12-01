@@ -14,8 +14,8 @@ from dataclasses import dataclass, field
 from typing import Literal, NotRequired, TypedDict
 
 import qtext
-from qtext import (FoundQuestion, Question, Tag, find_questions, line_kind, question_hash, question_text, read_tag,
-                   reduce_markup)
+from qtext import (FoundQuestion, Question, Tag, find_questions, line_kind, question_hash, question_text,
+                   read_regions, read_tag, reduce_markup)
 from service.protocol import Surface
 
 PREFIXES = ("User says: ", "User asks: ", "Recorded answer: ", "Inquisitor: ")
@@ -85,7 +85,8 @@ class Msg(TypedDict):
 class Me:
     """The person running the service: who they are on each surface, and
     their relay identities' accounts (a GitHub App's `<slug>[bot]` login, a
-    Linear app user's id, a Discord bot's name or user id)."""
+    Linear app user's id, a Discord bot's name) in relays by surface, with
+    the Discord bot's user id in relays under the key "discord-id"."""
 
     login: str | None
     linear: str | None = None
@@ -105,6 +106,19 @@ class Me:
     def same(self, a: str | None, b: str | None) -> bool:
         return a is not None and b is not None and a.lower() == b.lower()
 
+    def names_relay(self, name: str, surface: Surface) -> bool:
+        """Whether a mention of name names the person's relay on surface
+        (answer-service spec: *A bot's message to a relay reaches the
+        relay's person*): the relay's account on surface, or on GitHub
+        `<slug>` for the App `<slug>[bot]`, or on Discord the relay bot's
+        user id."""
+        relay = self.relay(surface)
+        if self.same(name, relay):
+            return True
+        if surface == "github" and relay is not None and relay.lower().endswith("[bot]"):
+            return self.same(name, relay[:-len("[bot]")])
+        return surface == "discord" and self.same(name, self.relays.get("discord-id"))
+
     def named(self, name: str, surface: Surface, place: str | None = None, login: str | None = None) -> bool:
         """Whether a mention of name reaches the person. It does when name
         is the person's account on surface, or login when given, or their
@@ -113,7 +127,7 @@ class Me:
         be read; the groups are read once per surface, and on Discord once
         per channel (answer-service spec: *A team or role mention reaches
         its members*)."""
-        if self.same(name, login or self.person(surface)) or self.same(name, self.relay(surface)):
+        if self.same(name, login or self.person(surface)) or self.names_relay(name, surface):
             return True
         if not ("/" in name if surface == "github" else surface == "discord" and name.startswith("&")):
             return False
@@ -162,7 +176,8 @@ def is_relay(msg: Msg, me: Me) -> bool:
     """Whether one of the person's relay identities posted msg. On Discord,
     a read gives both the bot's name and its id, and either may match."""
     relay = me.relay(msg["surface"])
-    return me.same(msg["author"], relay) or (msg["surface"] == "discord" and me.same(msg["name"], relay))
+    return me.same(msg["author"], relay) or (msg["surface"] == "discord" and (
+        me.same(msg["name"], relay) or me.same(msg["author"], me.relays.get("discord-id"))))
 
 
 def relay_post(msg: Msg, me: Me) -> RelayPost | None:
@@ -219,8 +234,7 @@ class Asked:
     that is one question. hashes: the hashes a questions-branch file may
     hold this question under. tags: the mentions its tag lines hold. lines:
     the lines after it. deferred: it is listed under a deferral label, so
-    the message does not ask it now. split: it is an item of a message
-    split into one question per item, however many items it holds."""
+    the message does not ask it now."""
 
     msg: Msg
     item: int | None
@@ -229,7 +243,6 @@ class Asked:
     tags: tuple[Tag, ...] = ()
     lines: tuple[str, ...] = ()
     deferred: bool = False
-    split: bool = False
 
 
 def _hash(q: FoundQuestion) -> str:
@@ -243,17 +256,32 @@ def _tags(lines: tuple[str, ...]) -> tuple[Tag, ...]:
 
 def splits(msg: Msg) -> bool:
     """Whether a message's open-questions items are questions of their own:
-    on GitHub whoever wrote it, elsewhere a bot account's."""
+    on GitHub whoever wrote it, since an agent may post there under its
+    person's login, elsewhere a bot account's (answer-service spec: *Each
+    item of an open-questions section is its own question*)."""
     return msg["surface"] == "github" or msg["bot"]
 
 
+def by_agent(msg: Msg) -> bool:
+    """Whether msg is an agent's, read by its regions: posted by a bot
+    account, and neither a Discord crosspost nor a relayed question, one
+    starting `User says: ` or `User asks: ` (answer-service spec: *A
+    relayed question is a person's question*)."""
+    return msg["bot"] and not msg["crosspost"] and not msg["text"].startswith(("User says: ", "User asks: "))
+
+
 def asked(msg: Msg) -> list[Asked]:
-    """The questions a message asks, found by qtext.find_questions alone
-    (answer-service spec: *The answer service finds questions by the hiding
-    reading alone*): each item of an open-questions section, deferred ones
-    numbered but marked, then the sentences outside it as one more question;
-    a message with no section is one question; none when find_questions
-    finds no question."""
+    """The questions a message asks (answer-service spec: *The answer
+    service reads an agent's post by its regions*). An agent's message asks
+    only its open-questions items, read by qtext.read_regions, deferred ones
+    numbered but marked, and with no item asks nothing. A person's message
+    asks nothing when qtext.find_questions finds no question in it. When
+    splits(msg) holds and it has a section, it asks each item, deferred
+    ones numbered but marked, then the sentences outside the section as
+    one more question. Otherwise the whole message is one question."""
+    if by_agent(msg):
+        return [Asked(msg, q.item, q.question.question, {_hash(q)}, _tags(q.lines), q.lines, q.deferred)
+                for q in read_regions(msg["text"]).items]
     found = find_questions(msg["text"])
     if not found:
         return []
@@ -264,13 +292,13 @@ def asked(msg: Msg) -> list[Asked]:
         hashes.add(question_hash(question_text(Question(kind="text", question=msg["text"]))))
         lines = tuple(line for q in found for line in q.lines)
         return [Asked(msg, None, msg["text"], hashes, _tags(lines), lines)]
-    out = [Asked(msg, q.item, q.question.question, {_hash(q)}, _tags(q.lines), q.lines, q.deferred, True)
+    out = [Asked(msg, q.item, q.question.question, {_hash(q)}, _tags(q.lines), q.lines, q.deferred)
            for q in items]
     if loose:
         number = max(q.item or 0 for q in items) + 1
         lines = tuple(line for q in loose for line in q.lines)
         out.append(Asked(msg, number, "\n".join(q.raw for q in loose), {_hash(q) for q in loose},
-                         _tags(lines), lines, False, True))
+                         _tags(lines), lines))
     return out
 
 
@@ -342,14 +370,11 @@ def reaches(msg: Msg, me: Me, asked_q: Asked | None, replies_to_my_relay: bool, 
     requirements after that one). A mention of the person's relay counts
     as a mention of the person.
 
-    - A message no bot posted, a crosspost, or a bot's post starting
-      `User says: ` or `User asks: ` reaches the person when any of its
-      mentions names them, and otherwise someone else ("other").
-    - A bot's question with tag lines reaches whom they name (_tagged).
-      A question whose tags all name no one on its surface falls to the
+    - A message no agent posted (by_agent) reaches the person when any of
+      its mentions names them, and otherwise someone else ("other").
+    - An agent's item with tag lines reaches whom they name (_tagged).
+      An item whose tags all name no one on its surface falls to the
       next rule.
-    - Failing that, a question not asked as an item of its own (asked_q's
-      split unset) reaches whom its message's first mention names.
     - Failing that, it reaches the person when it replies to their relay
       post; the issue's or pull request's assignee when the caller marks
       the message as a handback (the comment in which an Igor agent hands
@@ -358,14 +383,11 @@ def reaches(msg: Msg, me: Me, asked_q: Asked | None, replies_to_my_relay: bool, 
       once it has placed the question in a repository."""
     surface = msg["surface"]
     place = msg.get("place")
-    relayed = msg["bot"] and msg["text"].startswith(("User says: ", "User asks: "))
-    if not msg["bot"] or msg["crosspost"] or relayed:
+    if not by_agent(msg):
         return "me" if any(me.named(m, surface, place) for m in msg["mentions"]) else "other"
     tags = [hit for t in asked_q.tags if (hit := _tagged(t, msg, me)) is not None] if asked_q else []
     if tags:
         return "me" if any(tags) else "other"
-    if msg["mentions"] and not (asked_q is not None and asked_q.split):
-        return "me" if me.named(msg["mentions"][0], surface, place) else "other"
     if replies_to_my_relay:
         return "me"
     if handback:
@@ -495,7 +517,6 @@ def read_thread(key: str, msgs: list[Msg], me: Me, igor: set[str], assignee_is_m
         p = relay_post(m, me)
         if p is not None:
             posts[m["id"]] = p
-    relay = me.relay(msgs[0]["surface"]) if msgs else None
     by_url = {url_key(m["url"]): m for m in msgs}
     asker_of: dict[str, str] = {}
     for p in posts.values():
@@ -530,9 +551,9 @@ def read_thread(key: str, msgs: list[Msg], me: Me, igor: set[str], assignee_is_m
                 asked_q.replies.append(m)
                 continue
         relayed = m["bot"] and m["text"].startswith(("User says: ", "User asks: "))
-        agent = m["bot"] and not m["crosspost"] and not relayed
+        agent = by_agent(m)
         handback = m["id"] in {h["id"] for h in handbacks}
-        mentions_relay = any(me.same(x, relay) for x in m["mentions"])
+        mentions_relay = any(me.names_relay(x, m["surface"]) for x in m["mentions"])
         for a in asked(m):
             if a.deferred:
                 continue

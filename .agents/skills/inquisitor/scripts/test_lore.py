@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -284,6 +285,75 @@ class Command(unittest.TestCase):
         self.assertIn("cannot read o/lore's pull requests", str(caught.exception))
         self.assertEqual([w[3] for w in self.writes], ["repos/o/lore/git/refs"])
 
+    def test_the_pull_request_leaves_the_clone_alone(self) -> None:
+        # @scenario inquisitor: A lore pull request is opened with no clone
+        # The configured clone exists; opening the pull request leaves it exactly as it was.
+        clone = Path(self.cfg.lore[0].path)
+        clone.mkdir()
+        env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_NOSYSTEM": "1"}
+
+        def git(*args: str) -> str:
+            return subprocess.run(["git", "-C", str(clone), *args], check=True, env=env,
+                                  capture_output=True, text=True).stdout
+
+        git("init", "-q", "-b", "main")
+        (clone / "README.md").write_text("lore\n", encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-q", "-m", "init")
+        (clone / "draft.md").write_text("unsaved\n", encoding="utf-8")
+
+        def state() -> tuple[str, str, str]:
+            return (git("rev-parse", "HEAD"), git("branch", "-a"),
+                    git("status", "--porcelain", "--untracked-files=all"))
+
+        before = state()
+        self.assertEqual(self.propose()["url"], "https://github.com/o/lore/pull/9")
+        self.assertEqual(state(), before)
+        # Each gh call the command made was `gh api`.
+        self.assertTrue(all(args[0] == "api" for args in self.gh))
+        # An id o/lore's default branch already holds is refused, the clone again untouched.
+        self.writes.clear()
+        self.refused("the id taken is taken", id="taken")
+        self.assertEqual(state(), before)
+
+    def test_no_branch_on_lore_opens_nothing(self) -> None:
+        # @scenario inquisitor: A lore repository the account cannot push to gets no pull request
+        self.failing.add("POST repos/o/lore/git/refs")
+        with self.assertRaises(Refused) as caught:
+            lore.run(lore.LoreArgs(input=self.input()))
+        self.assertIn("cannot create the branch inquisitor/lore-retry-backoff on o/lore",
+                      str(caught.exception))
+        self.assertFalse(any("repos/o/lore/pulls" in a for w in self.writes for a in w))
+        self.assertEqual(self.commits, {})
+
+    def test_a_leftover_branch_is_reused_proposed_or_accepted(self) -> None:
+        # @scenario inquisitor: A leftover branch decides what lore does
+        # The lore command's choice, by the pull requests from its own branch left on o/lore.
+        self.refs.add("refs/heads/inquisitor/lore-retry-backoff")
+        closed: dict[str, str | None] = {"html_url": "https://github.com/o/lore/pull/3",
+                                         "state": "closed", "merged_at": None}
+        # Every pull request from the leftover branch closed unmerged: the branch is reused.
+        self.pulls = [closed]
+        self.assertEqual(self.propose()["url"], "https://github.com/o/lore/pull/9")
+        # Beside the closed one, an open pull request is refused as "already proposed" and a
+        # merged one as "accepted". Only the attempt to create the branch is sent: no commit and
+        # no pull request.
+        others: list[tuple[dict[str, str | None], str]] = [
+            ({"html_url": "https://github.com/o/lore/pull/4", "state": "open", "merged_at": None},
+             "already proposed"),
+            ({"html_url": "https://github.com/o/lore/pull/5", "state": "closed",
+              "merged_at": "2026-11-01T00:00:00Z"}, "accepted")]
+        for other, says in others:
+            self.pulls = [closed, other]
+            self.writes.clear()
+            self.commits.clear()
+            with self.assertRaises(Refused) as caught:
+                lore.run(lore.LoreArgs(input=self.input()))
+            self.assertIn(says, str(caught.exception))
+            self.assertEqual([w[3] for w in self.writes], ["repos/o/lore/git/refs"])
+            self.assertEqual(self.commits, {})
+
     def test_body_line_ends_are_lf(self) -> None:
         # @scenario inquisitor: A proposed entry goes in entries/
         # The entry in entries/ has LF line ends, whatever the body was given with.
@@ -339,6 +409,10 @@ class Command(unittest.TestCase):
     def test_promotion_of_more_private_file_needs_confirmation(self) -> None:
         # @scenario inquisitor: An unconfirmed promotion of a more private file opens nothing
         # @scenario inquisitor: A logged answer is promoted to lore
+        # @scenario inquisitor: An entry from a question asked in a private repository needs confirmation
+        # The question file below is about the public o/web but was asked from the private
+        # o/api, and the private source sets its privacy: unconfirmed, it opens no pull request
+        # to the public o/lore; confirmed, it does.
         name = "2026-10-21-should-retries-back-off-a1b2c3.md"
         text = render(LogFile(name=name, asked="2026-10-21", question="Should retries back off?",
                               repository="o/web", asked_from="o/api"))
