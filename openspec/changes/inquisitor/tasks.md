@@ -106,7 +106,19 @@ each is left unused so that the other tasks keep their numbers.
       watches it. Not measured: whether a headless session that is not an
       Igor worker can post, and `IGOR_RUN`
 - [ ] 0.10 Whether the agent can open, and write in, a repository's private
-      security advisory, and what access that needs
+      security advisory, and what access that needs. Measured 2026-11-30
+      on a private test repository: GitHub answered `404` to four calls,
+      enabling and reading private vulnerability reporting, creating a
+      draft advisory and reporting privately. It did so for the
+      repository's admin through `gh`, and for a GitHub App installed on
+      it, which could read the repository.
+      GitHub documents advisories and private reporting for public
+      repositories only: creating an advisory needs the admin or security
+      manager role, and editing one needs that role or being the
+      advisory's collaborator; a classic
+      token needs the `repo` or `repository_advisories:write` scope, and an
+      App the `repository_advisories` permission. Not measured: a public
+      repository
 - [x] 0.11 GitHub's API gives a comment's or review's text and author
       (inquisitor spec: *The log command takes answered_by from the session
       or the linked comment*). Measured 2026-11-04 for an issue comment's author only: GraphQL's
@@ -163,11 +175,21 @@ each is left unused so that the other tasks keep their numbers.
       *An automatic post is deleted when another relay post came first*
       needs: an app user called the GraphQL mutation `commentDelete`,
       through Linear's MCP server, on its own comment on a test issue;
-      it returned success, and the issue then listed no comments. Not
-      measured: mentions of the person, the line each mention is on, an
-      assignment's time,
-      anything read with the person's key, and that no person's account
-      can have `user.app` `true`, which only the schema's description says
+      it returned success, and the issue then listed no comments.
+      Measured 2026-11-30 with the app identity's key on a test issue: a
+      poll of the team's comments by `createdAt` found the new ones; each
+      mention, here of the identity itself, was a `suggestion_userMentions`
+      node with `attrs.id` and `attrs.label`, and the line it sat on could
+      be read, for one mention on the line after an `Inquisitor:` line and
+      for another mid-line; a reply's
+      `parent` named its comment, whose `children` listed it; a filter of
+      `body` containing `"@<name>"` found the mentioning comments; and
+      right after an assignment `issue.history` returned no entries, so it
+      gave no assignment time then. Not
+      measured: anything read with the person's key, mentions of the
+      person and an assignment's time included, and that no person's
+      account can have `user.app` `true`, which only the schema's
+      description says
 - [ ] 0.17 That a `discord-bot` identity, as merged in shared-skills PR #1,
       can read a subscribed channel's history and threads, see a mention
       of the answer service's person by user id, and a reply to a
@@ -181,8 +203,15 @@ each is left unused so that the other tasks keep their numbers.
       and a thread's, a reply holds a `message_reference` to its message,
       the identity edits its own message and, as *An automatic post is
       deleted when another relay post came first* needs, deletes it, and
-      a bot's message has `author.bot` `true`. Not measured: a mention of the person's user
-      id, a webhook's message, and the Message Content read
+      a bot's message has `author.bot` `true`. Measured 2026-11-30 in a
+      test channel: a message mentioning a user by id, here the bot itself,
+      read back as `<@id>` in `content` with that user in `mentions`, read
+      by id and in the channel's listing; a reply's `message_reference`
+      held its message's id; the bot's messages had `webhook_id` null; and
+      the bot, whose application flags held Message Content, read a
+      person's message that did not mention it, content included. Not
+      measured: a webhook's message, which Discord documents as carrying
+      `webhook_id`, with the webhook as its author, not a user
 - [x] 0.18 That a command the mod runs with `$.process.run` reaches no
       `PreToolUse` hook, so no post hook, on GitHub, Linear or Discord,
       sees a relay post. Done 2026-11-26, Claude Code 2.1.332, a test mod
@@ -273,18 +302,36 @@ each is left unused so that the other tasks keep their numbers.
       owner: `gh issue comment` printed
       `https://github.com/<owner>/<repo>/issues/<n>#issuecomment-<id>`,
       the same string as that comment's REST `html_url` and GraphQL
-      `url`. Not measured: the URL `gh pr comment` prints, and an Igor's handback URL
+      `url`. Measured 2026-11-30 on a private repository: `gh pr comment`
+      printed `https://github.com/<owner>/<repo>/pull/<n>#issuecomment-<id>`,
+      the same string as that comment's REST `html_url` and GraphQL `url`.
+      Not measured: an Igor's handback URL
 - [ ] 0.25 How GitHub, Linear and Discord each report a relay post refused
       for its text, such as its length, against one refused for lack of
       permission. This is the mapping the answer-service spec's *A pending
-      answer that no check returns waits for the person* uses
-- [ ] 0.28 Post the lines `Inquisitor: a person must decide this
+      answer that no check returns waits for the person* uses. Measured
+      2026-11-30: Linear refused a comment over 100,000 characters with
+      HTTP 200 and a GraphQL error whose `extensions` held code
+      `INVALID_INPUT`, `userError` `true` and `userPresentableMessage`
+      "body must be shorter than or equal to 100000 characters.", and,
+      refused for neither text nor permission, a comment on an unknown or
+      deleted issue with code `INPUT_ERROR`,
+      "Entity not found: Issue", `statusCode` 400 and `userError` `true`;
+      Discord refused a message over 2,000 characters with HTTP 400, code
+      50035 and "Must be 2000 or fewer in length."; GitHub accepted a
+      comment of 65,537 characters from the person and from an App. Not
+      measured: GitHub's refusal of a text, and any refusal for lack of
+      permission, since none of the test identities lacked one
+- [x] 0.28 Post the lines `Inquisitor: a person must decide this
       (required by spec-trace).` and `Concerns: o/web` in a Linear comment
       and a Discord message, read each back as the answer service would,
       and record whether their words come back unchanged once markup is
       reduced, or the form each surface returns (answer-service spec: *A question with a
       person-required line gets no filter 2 to 4 reply*; *A concerns line
-      settles what an agent's question concerns*)
+      settles what an agent's question concerns*). Done 2026-11-30: both
+      lines came back unchanged in a test Linear comment's `body` and in
+      the `content` of a test Discord message posted with discord-bot's
+      `post`
 - [ ] 0.29 Whether an Igor's host has Python and the inquisitor skill
       installed for the Igor's own process, not only for its workers, so
       the Igor can run `branch-search` (inquisitor spec: *The Igor reads
@@ -367,7 +414,12 @@ each is left unused so that the other tasks keep their numbers.
 - [ ] 0.35 Whether the person's Linear key reads the GitHub links that
       Linear's GitHub integration puts on a team's issues (answer-service
       spec: *Setup guesses the repositories a Linear or Discord channel
-      concerns*)
+      concerns*). Measured 2026-11-30 with the linear-app identity's key
+      only: it read the integration's attachments, `sourceType` `github`,
+      on 8 of one public team's 80 newest issues, and attachments of
+      `sourceType` `github`, `githubCommit` and `api` among another public
+      team's 56 newest. Not measured: the
+      person's key
 - [x] 0.37 That a mod can submit a prompt of its own into its session's
       conversation while the person is not typing, have the model answer
       it with a tool call, unattended, and detect when the model's reply in
@@ -441,12 +493,22 @@ each is left unused so that the other tasks keep their numbers.
       #64: every revision, the original included, was there
 - [ ] 0.44 Whether a Linear app user that can see a private team, and is
       not its member, can comment on that team's issues (answer-service
-      spec: *A posting check reads what each surface grants*)
+      spec: *A posting check reads what each surface grants*). Not
+      measurable on 2026-11-30: the linear-app user saw only two public
+      teams, neither of which it belonged to; this needs a private team
 - [ ] 0.45 Whether the answer mod can tell which turn a `record_verdict`
       call runs in, and whether a prompt the person submits while a
       judging turn runs starts a turn of its own (answer-service spec:
       *The answer mod takes record_verdict only in a judging turn it
-      started*)
+      started*). Read 2026-11-30 from the mod API's types in Claude Code
+      2.1.332 (`claude-code.d.ts`): `tool.call` and `tool.run` carry no
+      turn id, and `agentId` only on a subagent's call; `turn.start` mints
+      a `turnId` that `turn.complete` echoes, so, with one turn running at
+      a time, the mod can attribute a main-conversation call to the running
+      turn; and `prompt.submit` carries the running turn's `turnId` when the
+      person types over it, the types saying the engine queues every such
+      prompt. Not measured: whether a queued prompt joins the running turn
+      or waits for it to end
 - [x] 0.46 Whether the answer mod learns that a judging prompt it sent
       was dropped before it reached the model, as when a hook in Claude
       Code's settings refuses it, and how (answer-service spec: *A message

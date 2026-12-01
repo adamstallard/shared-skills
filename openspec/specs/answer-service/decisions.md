@@ -115,13 +115,14 @@
   Evidence: a ruleset can "Restrict deletions" and "Block force pushes", https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#restrict-deletions; of GitHub's repository roles, only Admin can "Manage branch protection rules and repository rulesets", https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/repository-roles-for-an-organization#permissions-for-each-role; and `git push --force` replaces a branch even when the push loses commits, https://git-scm.com/docs/git-push
 
 - **Rationale: Setup checks each relay identity before its channels are used.**
-  The Discord relay reads messages that do not mention the bot, which needs Discord's privileged Message Content intent, so setup checks that `messageContent` is `true`. discord-bot's setup has the person turn the intent on, and its `check` reports `messageContent` from the bot's application flags.
+  The Discord relay reads messages that do not mention the bot, which needs Discord's privileged Message Content intent, so setup checks that `messageContent` is `true`. discord-bot's setup has the person turn the intent on, and its `check` reports `messageContent` from the bot's application flags. With the intent on, the bot read a person's message that did not mention it.
   Evidence: Discord documents Message Content as a privileged intent, https://discord.com/developers/docs/events/gateway#message-content-intent
   Evidence: discord-bot's setup turns it on, https://github.com/adamstallard/shared-skills/commit/369ae16d02898cd68ba98241a7ee685b6492002c; its `check` reads it from the application's flags, https://github.com/adamstallard/shared-skills/commit/f83b167e6b52f8ad7f607bed6133b2d0e19fea6c
+  Evidence: the 2026-11-30 measurement, recorded in task 0.17, [tasks.md](../../changes/inquisitor/tasks.md)
 
 - **Rationale: A question with a person-required line gets no filter 2 to 4 reply.**
-  This entry explains how the service finds the line: by its fixed wording once inline markup is reduced to its text, which works only where a surface returns the words as posted. Task 0.23 found on 2026-11-19 that Linear returns a comment's text unchanged.
-  Evidence: the 2026-11-19 measurement, recorded in task 0.23, [tasks.md](../../changes/inquisitor/tasks.md)
+  This entry explains how the service finds the line, and a concerns line too: by its fixed wording once inline markup is reduced to its text, which works only where a surface returns the words as posted. Posted in a Linear comment and a Discord message, the person-required and concerns lines came back unchanged.
+  Evidence: the 2026-11-30 measurement, recorded in task 0.28, [tasks.md](../../changes/inquisitor/tasks.md)
 
 - **Rationale: A relay post is posted by a host command, unvetted.**
   A relay post carries words the person already confirmed, or a fixed text of the answer service's own, so no hook may block or reword it; a command the answer mod runs on the host is not a tool call, so no `PreToolUse` hook, the post hooks included, sees it.
