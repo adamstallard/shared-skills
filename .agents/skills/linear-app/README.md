@@ -161,14 +161,15 @@ holding its client ID, is a **relay identity**:
 
 If `inquisitor.json` exists but cannot be read, or `answer_service`,
 `answer_service.linear` or `answer_service.linear.relay` has the wrong
-type, or the relay's client ID cannot be read from the keychain, every
-identity counts as a relay identity until that is fixed, since any of them
-might be the relay: none takes credentials from the environment, and
-`token`, `headers` and `wire` refuse. A relay name no identity can have,
-such as `a/b`, makes no identity a relay identity, but the commands
-`token`, `headers` and `wire` still refuse for every identity, since
-linear-app cannot tell which one was meant. Either way each refusal, and
-every other command's warnings, say what is wrong and how to fix it.
+type, or the relay is a name no identity can have, such as `a/b`, or the
+relay's client ID cannot be read from the keychain (always so on a host
+with no keychain tool), every identity counts as a relay identity until
+that is fixed, since any of them might be the relay or hold its client ID:
+none takes credentials from the environment, each command deletes any
+token the state folder holds for the identity it runs for, and `token`,
+`headers` and `wire` refuse. Each
+refusal, and every other command's warnings, say what is wrong and how to
+fix it.
 
 A known limit: linear-app looks for `shared-skills/inquisitor.json` only
 under `${XDG_CONFIG_HOME:-$HOME/.config}`. A command run with
