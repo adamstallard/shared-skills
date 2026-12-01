@@ -16,7 +16,7 @@ Owned by P0. Standard library only.
 from typing import Literal, NotRequired, TypedDict
 
 Category = Literal["vulnerability", "secret", "personal"]
-VerdictName = Literal["answered", "deferred", "decided", "ask", "not asked"]
+VerdictName = Literal["answered", "deferred", "decided", "ask"]
 QuestionKind = Literal["picker", "post", "text"]
 
 
@@ -94,13 +94,13 @@ class VerdictIn(TypedDict):
     printed it, from 1. related: the URL of a related earlier decision from
     the question's filter 1 hits (ask only). requires (ask only): the name
     of the skill whose rules need a person to decide the question,
-    lowercase letters, digits and `-`. field: given for every verdict but
-    `not asked`, which carries none; the type cannot say so, so the second
-    call refuses a verdict breaking it."""
+    lowercase letters, digits and `-`. field: the verdict's field, which
+    the type cannot tie to the verdict, so the second call refuses a field
+    that does not match it."""
 
     question: int
     verdict: VerdictName
-    field: NotRequired[AnsweredField | WhereField | AskField]
+    field: AnsweredField | WhereField | AskField
     related: NotRequired[str]
     requires: NotRequired[str]
 

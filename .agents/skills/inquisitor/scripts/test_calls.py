@@ -153,7 +153,7 @@ class FirstCall(Base):
 
     def test_post_question_holding_a_token_refused(self) -> None:
         # @scenario inquisitor: A question holding a secret is refused in a post
-        post = self.file(f"Intro.\n\nShould we rotate {TOKEN} today?\n")
+        post = self.file(f"Intro.\n\nOpen questions:\n\n- Should we rotate {TOKEN} today?\n")
         with self.assertRaises(Refused) as cm:
             calls.run(calls.VetArgs(post=post))
         self.assertIn("question 1", str(cm.exception))
@@ -169,18 +169,20 @@ class FirstCall(Base):
 
     def test_token_in_link_target_refused(self) -> None:
         # @scenario inquisitor: A token in a link target is refused
-        post = self.file(f"Should we use [the docs](https://x/?token={TOKEN})?\n")
+        post = self.file(f"Open questions:\n\n- Should we use [the docs](https://x/?token={TOKEN})?\n")
         with self.assertRaises(Refused):
             calls.run(calls.VetArgs(post=post))
 
     def test_related_or_tag_line_after_a_line_ending_no_question_refused(self) -> None:
         # @scenario inquisitor: A Related or tag line after a line ending no question is scanned
-        # A line starting `Related:` or `@` that holds a credential is refused in three
-        # places: after a statement with a question later, after a statement at the post's
-        # end, and indented in a list. Such lines without a credential pass.
+        # A Related line, a tag line or a Linear profile link holding a credential is
+        # refused wherever it sits in the post: after a statement with an item later,
+        # after a statement at the post's end, or indented in a list. Such lines
+        # without a credential pass.
+        ask = "\nOpen questions:\n\n- Should retries cap?\n"
         for line in (f"Related: https://x/?token={TOKEN}", f"@{TOKEN}",
                      f"https://linear.app/acme/profiles/{TOKEN}"):
-            post = self.file(f"We chose backoff.\n{line}\n\nShould retries cap?\n")
+            post = self.file(f"We chose backoff.\n{line}\n{ask}")
             with self.assertRaises(Refused) as cm:
                 calls.run(calls.VetArgs(post=post, repository="o/api"))
             self.assertNotIn(TOKEN, str(cm.exception))
@@ -190,18 +192,22 @@ class FirstCall(Base):
         post = self.file(f"- We chose backoff.\n  Related: https://x/?token={TOKEN}\n")
         with self.assertRaises(Refused):
             calls.run(calls.VetArgs(post=post, repository="o/api"))
-        post = self.file("We chose backoff.\nRelated: https://x/pull/1\n@alice\n\nShould retries cap?\n")
+        post = self.file(f"We chose backoff.\nRelated: https://x/pull/1\n@alice\n{ask}")
         _, objs = self.run_vet(calls.VetArgs(post=post, repository="o/api"))
         self.assertEqual(len(objs[-1]["questions"]), 1)
 
     def test_post_questions_and_concerns(self) -> None:
         # @scenario inquisitor: A question about another repository names it
+        # The `?` outside the section is no question: the first call lists its line as one
+        # the post hook would block (inquisitor spec: *A question mark outside the regions
+        # is blocked*).
         post = self.file("## Open questions\n\n- Should retries back off?\n  Concerns: o/web\n"
                          "- Cap them?\n\nAnything else?\n")
-        _, objs = self.run_vet(calls.VetArgs(post=post, repository="o/api"))
+        text, objs = self.run_vet(calls.VetArgs(post=post, repository="o/api"))
         out = objs[-1]
-        self.assertEqual([q["item"] for q in out["questions"]], [1, 2, None])
-        self.assertEqual([q["deferred"] for q in out["questions"]], [False, False, False])
+        self.assertEqual([q["item"] for q in out["questions"]], [1, 2])
+        self.assertEqual([q["deferred"] for q in out["questions"]], [False, False])
+        self.assertIn("Outside every region, so the post hook blocks it: Anything else?", text)
         self.assertEqual(out["questions"][0]["hash"], question_hash("Should retries back off?"))
         token = json.loads((self.state / "inquisitor" / "tokens" / f"{out['token']}.json").read_text())
         self.assertEqual(token["questions"][0]["concerns"], {"repository": "o/web", "asked_from": "o/api"})
@@ -519,7 +525,7 @@ class AllOrNone(Base):
     def test_conflicting_verdicts_for_one_text_refused(self) -> None:
         # @scenario inquisitor: A question left without a verdict is refused
         # (one text keeps one record, so two verdicts for it cannot both be kept)
-        post = self.file("Should we retry?\n\nNot done:\n\n- Should we retry?\n")
+        post = self.file("Open questions:\n\n- Should we retry?\n\nNot done:\n\n- Should we retry?\n")
         _, objs = self.run_vet(calls.VetArgs(post=post, repository="o/api"))
         out = objs[-1]
         self.assertEqual(out["questions"][0]["hash"], out["questions"][1]["hash"])
@@ -629,7 +635,7 @@ class KeepIdentity(Base):
     ASK = {"verdict": "ask", "field": {"recommended": "Yes.", "changes": "No: hammering."}}
 
     def vet(self) -> tuple[str, Path]:
-        post = self.file("Should retries back off?\n@alice\n")
+        post = self.file("Open questions:\n\n- Should retries back off?\n  @alice\n")
         _, objs = self.run_vet(calls.VetArgs(post=post, repository="o/api"))
         return objs[-1]["token"], verdicts_dir() / f"{objs[-1]['questions'][0]['hash']}.json"
 
@@ -678,61 +684,22 @@ class KeepIdentity(Base):
         self.assertTrue((self.state / "inquisitor" / "tokens" / f"{token}.json").exists())
 
 
-class NotAsked(Base):
-    post = "Should retries back off?\n\n```\nwhy = 'Is this code?'\n```\n"
-
-    def vet_post(self) -> tuple[str, dict[str, Any]]:
-        text, objs = self.run_vet(calls.VetArgs(post=self.file(self.post)))
-        return text, objs[-1]
-
-    def test_question_in_code_is_not_asked(self) -> None:
-        # @scenario inquisitor: A question in a code block is not asked
-        # @scenario inquisitor: A question in code is found by the plain reading alone
+class Verdicts(Base):
+    def test_only_the_four_verdicts_are_taken(self) -> None:
         # @scenario inquisitor: Each verdict carries its field
-        # (`not asked` carries none; its record holds the version, hash, verdict and time only)
-        text, out = self.vet_post()
-        self.assertEqual([q["plain_only"] for q in out["questions"]], [False, True])
-        self.assertIn("found only reading code and HTML as text: `not asked` is open to it", text)
-        self.assertEqual(text.count("`not asked` is open to it"), 1)
-        ask = {"verdict": "ask", "field": {"recommended": "Yes.", "changes": "No: hammering."}}
-        result = self.second(out["token"], [{"question": 1, **ask},
-                                            {"question": 2, "verdict": "not asked"}])
-        self.assertEqual([line["question"] for line in result["lines"]], [1])
-        record = json.loads((verdicts_dir() / f"{out['questions'][1]['hash']}.json").read_text())
-        self.assertEqual(set(record), {"version", "hash", "verdict", "time"})
-        self.assertEqual(record["verdict"], "not asked")
-
-    def test_same_text_in_prose_and_code_is_one_question(self) -> None:
-        # Two readings' copies of one text count once, by their shared hash (inquisitor spec:
-        # *Questions in a post are found by two readings*; no scenario covers it). The hiding
-        # reading finds the copy in running text, so the one question is not plain_only, and the
-        # second call refuses `not asked` for it, as the next test shows.
-        self.post = "Should retries back off?\n\n```\nShould retries back off?\n```\n"
-        _, out = self.vet_post()
-        self.assertEqual([q["plain_only"] for q in out["questions"]], [False])
-
-    def test_question_the_hiding_reading_finds_cannot_be_not_asked(self) -> None:
-        # @scenario inquisitor: A question the hiding reading finds cannot be not asked
-        # Also refused: `not asked` with a field or related, for a question from a questions
-        # input (here a picker, which is never plain_only), and for one with a category. Each refusal records nothing and keeps the token.
-        _, out = self.vet_post()
-        token = out["token"]
-        ask = {"question": 1, "verdict": "ask",
-               "field": {"recommended": "Yes.", "changes": "No: hammering."}}
-        for verdicts in ([{"question": 1, "verdict": "not asked"}, {"question": 2, "verdict": "not asked"}],
-                         [ask, {"question": 2, "verdict": "not asked", "field": {"where": "x"}}],
-                         [ask, {"question": 2, "verdict": "not asked", "related": "https://x/1"}]):
-            with self.assertRaises(Refused):
-                self.second(token, verdicts)
-        self.assertEqual(self.records(), [])
+        # (a verdict outside `answered`, `deferred`, `decided` and `ask` is refused, and a post
+        # whose only `?` is in code holds no item to vet)
+        text, objs = self.run_vet(calls.VetArgs(post=self.file("Intro.\n\n```\nwhy = 'Is this code?'\n```\n")))
+        self.assertIsNone(objs[-1]["token"])
+        self.assertIn("Outside every region, so the post hook blocks it: why = 'Is this code?'", text)
+        self.assertNotIn("not asked", text)
         _, out = self.first([picker("Retry?", ["Yes", "No"])])
-        with self.assertRaises(Refused):
-            self.second(out["token"], [{"question": 1, "verdict": "not asked"}])
-        _, out = self.first([{**picker("Rotate it?", ["Yes", "No"]), "category": "secret"}], stdin=True)
-        with self.assertRaises(Refused):
-            self.second(out["token"], [{"question": 1, "verdict": "not asked"}], stdin=True)
+        for verdict in ("not asked", "skipped"):
+            with self.assertRaises(Refused) as cm:
+                self.second(out["token"], [{"question": 1, "verdict": verdict}])
+            self.assertIn("answered, deferred, decided or ask", str(cm.exception))
         self.assertEqual(self.records(), [])
-        self.assertTrue((self.state / "inquisitor" / "tokens" / f"{token}.json").exists())
+        self.assertTrue((self.state / "inquisitor" / "tokens" / f"{out['token']}.json").exists())
 
 
 if __name__ == "__main__":

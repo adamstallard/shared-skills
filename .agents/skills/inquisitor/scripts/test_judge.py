@@ -20,7 +20,11 @@ def judging(w: World, qid: str = QID, **fields: Any) -> None:
     store = state.load()
     store["judge"] = [{"message": qid, "turn": 1}]
     state.save(store)
-    w.thread = [msg("11", "api-bot[bot]", "@adam Should retries back off?", "2026-10-20T09:00:00Z", bot=True)]
+    # The thread's copy of the question, which the service reads again
+    # before posting, to find the question there and any reply since. QID
+    # names no item, so the copy is a person's message, the whole of which
+    # is one question; an agent's message would ask only its items.
+    w.thread = [msg("11", "maya", "@adam Should retries back off?", "2026-10-20T09:00:00Z")]
 
 
 def verdict(qid: str, turn: int, **fields: Any) -> dict[str, Any]:

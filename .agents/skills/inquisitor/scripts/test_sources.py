@@ -121,14 +121,15 @@ class Merging(unittest.TestCase):
         w.lock()
         w.gh_answers["issues/comments"] = surfaces.GhAnswer(200, None, [
             {"issue_url": "https://api.github.com/repos/o/api/issues/7", "updated_at": "2026-10-20T09:00:00Z"}])
-        q = msg("11", "api-bot[bot]", "@adam Should retries back off?", "2026-10-20T09:00:00Z", bot=True)
+        q = msg("11", "api-bot[bot]", "Open questions:\n\n- Should retries back off?\n  @adam\n",
+                "2026-10-20T09:00:00Z", bot=True)
         desc = msg("desc", "maya", "Fix retries", "2026-09-20T09:00:00Z", kind="description")
         w.items[7] = surfaces.Item("github:o/api#7", "https://github.com/o/api/issues/7", [desc, q], [], [], {},
                                    "o/api", 7)
         out = poll()
-        self.assertEqual([j["message"] for j in out["judge"]], ["github:o/api#7:11"])
+        self.assertEqual([j["message"] for j in out["judge"]], ["github:o/api#7:11#1"])
         self.assertEqual(out["questions"], [])
-        rec = w.rec("github:o/api#7:11")
+        rec = w.rec("github:o/api#7:11#1")
         self.assertEqual((rec.get("asked_at"), rec.get("asker")), ("2026-10-20T09:00:00Z", "agent"))
 
     def test_a_review_request_is_an_item_question(self) -> None:
@@ -227,7 +228,6 @@ class Concerns(unittest.TestCase):
         # @scenario answer-service: A collective's line names its lore repository
         # A collective is the owners a configured lore repository serves.
         # @scenario answer-service: A line naming a place outside the closed set settles nothing
-        # @scenario answer-service: Two sentence questions naming different repositories settle nothing
         import config
         from unittest import mock
         w = World(self, {**CONFIG, "lore": [{"path": "/x/team-lore", "owners": ["o"]}]})
@@ -526,7 +526,7 @@ class StuckItems(unittest.TestCase):
             asked.append(f"{repository}#{number}")
             return surfaces.Item("github:o/api#9", "https://github.com/o/api/issues/9",
                                  [msg("desc", "maya", "x", "2026-10-01T00:00:00Z", kind="description"),
-                                  msg("11", "api-bot[bot]", "@adam Ship it?", "2026-10-20T09:00:00Z", bot=True)],
+                                  msg("11", "maya", "@adam Ship it?", "2026-10-20T09:00:00Z")],
                                  repository="o/api", number=9)
         with mock.patch.object(surfaces, "github_item", item):
             poll()

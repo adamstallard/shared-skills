@@ -1,13 +1,15 @@
-"""Tests for qtext: a question's text and hash, inline markup, sentences
-and terms."""
+"""Tests for qtext: a question's text and hash, inline markup, sentences,
+terms, the regions of an agent's post and the questions in a person's
+message."""
 
 import hashlib
 import random
 import time
 import unittest
 
-from qtext import (UNTAGGED_LINE, FoundQuestion, Mention, Question, Tag, find_questions, line_kind,
-                   mentions, question_hash, question_text, read_tag, reduce_markup, sentences, terms)
+from qtext import (UNTAGGED_LINE, FoundQuestion, Mention, Question, Stray, Tag, find_questions,
+                   holds_question_mark, line_kind, mentions, question_hash, question_text, read_regions,
+                   read_tag, reduce_markup, sentences, terms)
 
 
 class QuestionText(unittest.TestCase):
@@ -184,7 +186,7 @@ class FindQuestions(unittest.TestCase):
         self.assertEqual(find_questions("## OpenSpec changes\n\n- inquisitor\n- sequencer\n"), [])
 
     def test_no_question_in_code_or_quotes(self) -> None:
-        # @scenario inquisitor: Only a closed fence makes a code block
+        # @scenario answer-service: A person's question in a code block is not shown
         body = "Intro.\n\n```\nIs this code?\n```\n\n> Should we?\n\n~~~py\nok?\n~~~\n"
         self.assertEqual(find_questions(body), [])
 
@@ -197,14 +199,12 @@ class FindQuestions(unittest.TestCase):
         self.assertEqual(texts(find_questions(deferred)), ["Should retries back off?"])
 
     def test_sentence_related_line(self) -> None:
-        # @scenario inquisitor: A sentence question's related-decision line is the next line
         # @scenario inquisitor: A question's sentence ends at its question mark
         body = ("We cap at v1.2 today. Should retries back off? Should they cap at a minute?\n"
                 "Related: https://github.com/o/r/pull/3\n")
         found = find_questions(body)
         self.assertEqual(texts(found), ["Should retries back off?", "Should they cap at a minute?"])
-        self.assertEqual(found[0].lines, ())
-        self.assertEqual(found[1].lines, ("Related: https://github.com/o/r/pull/3",))
+        self.assertEqual([f.lines for f in found], [(), ()])
         self.assertEqual([f.item for f in found], [None, None])
 
     def test_related_line_with_more_than_a_url(self) -> None:
@@ -213,15 +213,6 @@ class FindQuestions(unittest.TestCase):
         found = find_questions(body)
         self.assertEqual(texts(found), ["Should we retry? Related: the retry decision"])
         self.assertEqual(found[0].lines, ())
-
-    def test_both_lines_follow_a_sentence(self) -> None:
-        # @scenario inquisitor: Both lines follow a sentence question in order
-        body = ("Should we adopt spec-trace?\nRelated: https://github.com/o/r/pull/3\n"
-                "Inquisitor: a person must decide this (required by spec-trace).\n")
-        found = find_questions(body)
-        self.assertEqual(texts(found), ["Should we adopt spec-trace?"])
-        self.assertEqual(found[0].lines, ("Related: https://github.com/o/r/pull/3",
-                                          "Inquisitor: a person must decide this (required by spec-trace)."))
 
     def test_tag_line_keeps_the_hash(self) -> None:
         # @scenario inquisitor: Adding the tag line keeps the vetted hash
@@ -251,11 +242,6 @@ class FindQuestionsEdges(unittest.TestCase):
         # @scenario inquisitor: A question's sentence ends at its question mark
         self.assertEqual(texts(find_questions("See [Retry?](https://x)")), ["See Retry?"])
 
-    def test_multi_line_sentence_keeps_its_related_line(self) -> None:
-        # @scenario inquisitor: A sentence question's related-decision line is the next line
-        found = find_questions("Should we\nretry?\nRelated: https://github.com/o/r/pull/3\n")
-        self.assertEqual(found[0].lines, ("Related: https://github.com/o/r/pull/3",))
-
     def test_lazy_continuation_and_list_colon(self) -> None:
         # @scenario inquisitor: A plain line ending in a colon begins an open-questions section
         found = find_questions("Open questions:\n\n- Should we\nretry?\n")
@@ -274,7 +260,7 @@ class FindQuestionsMarkup(unittest.TestCase):
         self.assertEqual(texts(find_questions("Is \\`this? fine` or not.")), ["Is `this?"])
 
     def test_indented_code_block_holds_no_question(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
+        # @scenario answer-service: A person's question in a code block is not shown
         self.assertEqual(find_questions("Run this:\n\n    if ready? then\n        go\n\nDone."), [])
 
     def test_question_mark_in_link_title_or_tag(self) -> None:
@@ -299,7 +285,7 @@ class FindQuestionsReducedSentences(unittest.TestCase):
 
 class FindQuestionsIndentedCode(unittest.TestCase):
     def test_markup_inside_indented_code(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
+        # @scenario answer-service: A person's question in a code block is not shown
         self.assertEqual(find_questions("Example of the format:\n\n    **Open questions:**\n"
                                         "    - Should we retry?\n"), [])
         self.assertEqual(find_questions("Open questions:\n\n    - is this code?\n"), [])
@@ -307,7 +293,7 @@ class FindQuestionsIndentedCode(unittest.TestCase):
         self.assertEqual(texts(found), ["Should we retry?"])
 
     def test_code_after_a_list_and_a_block(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
+        # @scenario answer-service: A person's question in a code block is not shown
         for body in ("- Ran the tests\n\n## Logs\n\n    Continue? [y/N]\n",
                      "- Ran the tests\n\n```\nx\n```\n\n    Continue? [y/N]\n",
                      "- done\n\n> quoted\n\n    Continue? [y/N]\n"):
@@ -431,14 +417,6 @@ class IterationThree(unittest.TestCase):
         self.assertEqual(reduce_markup("**foo*bar*baz**"), "foobarbaz")
         self.assertEqual(reduce_markup("*foo**bar*"), "foo**bar")
 
-    def test_lines_after_a_question_in_a_heading(self) -> None:
-        # @scenario inquisitor: A sentence question's related-decision line is the next line
-        found = find_questions("### Should we retry?\nRelated: https://github.com/o/r/pull/3\nConcerns: o/r\n")
-        self.assertEqual(found[0].lines, ("Related: https://github.com/o/r/pull/3", "Concerns: o/r"))
-        found = find_questions("**Should we retry?**\nConcerns: o/r\n@alice\n")
-        self.assertEqual(found[0].lines, ("Concerns: o/r", "@alice"))
-
-
 class FailTowardFinding(unittest.TestCase):
     def test_angle_bracket_not_starting_a_letter_is_text(self) -> None:
         # @scenario inquisitor: Discord's angle-bracket forms and a single tilde stay as written
@@ -453,13 +431,6 @@ class FailTowardFinding(unittest.TestCase):
         # @scenario inquisitor: A question's sentence ends at its question mark
         self.assertEqual(texts(find_questions("Is it **ok?** Fine.\n")), ["Is it ok?"])
         self.assertEqual(texts(find_questions("Is it ok?** Fine.\n")), ["Is it ok?"])
-
-    def test_line_after_no_question_stays_in_the_scan(self) -> None:
-        # @scenario inquisitor: A sentence question's related-decision line is the next line
-        found = find_questions("Should we? x\nmore\nRelated: https://x.io/?token=abc\n")
-        self.assertEqual(found[0].lines, ())
-        self.assertIn("token=abc", found[0].raw)
-
 
 class RunTwoGaps(unittest.TestCase):
     def test_heading_question_followed_by_text(self) -> None:
@@ -477,13 +448,12 @@ class RunTwoGaps(unittest.TestCase):
         self.assertEqual(reduce_markup("Is a_ b_ ok?"), "Is a_ b_ ok?")
 
     def test_break_after_a_list_ends_it(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
+        # @scenario answer-service: A person's question in a code block is not shown
         self.assertEqual(find_questions("- item\n\n---\n\n    Continue? [y/N]\n"), [])
 
 
 class NoQuestionMissed(unittest.TestCase):
     def test_indented_text_without_a_blank_line_is_no_code(self) -> None:
-        # @scenario inquisitor: Only a closed fence makes a code block
         self.assertEqual(texts(find_questions("1. Run the setup:\n    ```\n    make\n    ```\n"
                                               "    Does this work on macOS?\n")), ["Does this work on macOS?"])
         self.assertEqual(texts(find_questions("- First point that is\nwrapped lazily.\n\n    Is this ok?\n")),
@@ -510,7 +480,6 @@ class NoQuestionMissed(unittest.TestCase):
             self.assertEqual(texts(find_questions(f"{label}\n\n- Which backend\n")), ["Which backend"], label)
 
     def test_inline_code_at_line_start_opens_no_fence(self) -> None:
-        # @scenario inquisitor: Only a closed fence makes a code block
         self.assertEqual(texts(find_questions("```npm ci``` fails here, should we pin it?\n\nMore text.\n")),
                          ["npm ci fails here, should we pin it?"])
 
@@ -525,13 +494,11 @@ class NoQuestionMissed(unittest.TestCase):
 
 class BlocksInsideItems(unittest.TestCase):
     def test_indented_fence_under_a_paragraph_opens_nothing(self) -> None:
-        # @scenario inquisitor: Only a closed fence makes a code block
         body = "Some context here\n    ```bash\nShould we ship?\n\nAnother question here?\n"
         self.assertEqual(texts(find_questions(body)), ["Some context here ```bash Should we ship?",
                                                        "Another question here?"])
 
     def test_block_inside_a_list_item_keeps_the_list(self) -> None:
-        # @scenario inquisitor: Only a closed fence makes a code block
         for head in ("- a\n\n  ```\n  code\n  ```\n", "- a\n  > quote\n", "- a\n\n  **Note**\n",
                      "- a\n  ---\n", "- a\n  ## Sub\n"):
             self.assertEqual(texts(find_questions(head + "\n    Should we ship?\n")), ["Should we ship?"], head)
@@ -717,7 +684,6 @@ class FindQuestionsProperties(unittest.TestCase):
 
 class OnlyClosedPlacedFencesHide(unittest.TestCase):
     def test_a_misplaced_or_unclosed_fence_is_text(self) -> None:
-        # @scenario inquisitor: Only a closed fence makes a code block
         for head in ("# Notes\n    ```\n", "# Notes\n\t```\n", "***\n    ```\n", "```\nx\n```\n    ```\n",
                      "Title\n=====\n    ```\n", "- a\n      ```\n", "- a\n\n        ```\n  ",
                      "- a\n  ```\n  make\n", "```\n"):
@@ -726,25 +692,22 @@ class OnlyClosedPlacedFencesHide(unittest.TestCase):
             self.assertTrue(found[0].endswith("Should we ship it?"), head)
 
     def test_a_closed_fence_in_its_place_hides_its_lines(self) -> None:
-        # @scenario inquisitor: Only a closed fence makes a code block
+        # @scenario answer-service: A person's question in a code block is not shown
         for body in ("```\nHidden?\n```\nShould we ship it?\n",
                      "- a\n\n  ```\n  Hidden?\n  ```\n\n    Should we ship it?\n",
                      "- a\n  ~~~~\n  Hidden?\n  ~~~\n  ~~~~\nShould we ship it?\n"):
             self.assertEqual(texts(find_questions(body)), ["Should we ship it?"], body)
 
     def test_a_fence_leaving_its_item_before_closing_is_text(self) -> None:
-        # @scenario inquisitor: Only a closed fence makes a code block
         found = texts(find_questions("- a\n  ```\nShould we ship it?\n  ```\n"))
         self.assertTrue(found and found[0].endswith("Should we ship it?"), found)
 
     def test_a_block_ending_a_section_item_keeps_the_list(self) -> None:
-        # @scenario inquisitor: Only a closed fence makes a code block
         for block in ("  > note\n", "  ```\n  x\n  ```\n"):
             found = find_questions(f"Open questions:\n- Which one\n{block}\n    Should we ship it?\n")
             self.assertEqual(texts(found), ["Which one", "Should we ship it?"], block)
 
     def test_many_unclosed_fences_read_fast(self) -> None:
-        # @scenario inquisitor: Only a closed fence makes a code block
         for body in ("```a\n" * 13000, "- a\n" + "  ```a\n" * 9000 + "b\n```\n"):
             start = time.perf_counter()
             find_questions(body)
@@ -789,7 +752,6 @@ class SanitizedTagNames(unittest.TestCase):
 
 class FencesAndTagsInContext(unittest.TestCase):
     def test_a_fence_under_a_nested_list_ends_with_its_item(self) -> None:
-        # @scenario inquisitor: Only a closed fence makes a code block
         for body, want in (
                 ("1. Step one\n   - detail\n   ```sh\n   run\n2. Is step two right?\n\n```sh\nother\n```\n",
                  "Is step two right?"),
@@ -799,7 +761,7 @@ class FencesAndTagsInContext(unittest.TestCase):
             self.assertTrue(any(t.endswith(want) for t in found), (body, found))
 
     def test_a_fence_on_an_item_marker_line_pairs_with_its_closer(self) -> None:
-        # @scenario inquisitor: Only a closed fence makes a code block
+        # @scenario answer-service: A person's question in a code block is not shown
         body = "- ```sh\n  npm ci\n  ```\n  Should this be npm install instead?\n  ```sh\n  npm install\n  ```\n"
         self.assertEqual(texts(find_questions(body)), ["Should this be npm install instead?"])
 
@@ -810,25 +772,17 @@ class FencesAndTagsInContext(unittest.TestCase):
         self.assertEqual(texts(find_questions("Is i<q for all q? Yes for i>0.\n")), ["Is i<q for all q?"])
         self.assertEqual(reduce_markup('Go <a href="x">here</a> <br/> </b >now'), 'Go <a href="x">here</a> <br/> </b >now')
 
-    def test_a_fence_in_an_html_block_hides_no_question_from_the_union(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        body = "<details>\n<summary>Log</summary>\n```\nShould we retry here?\n```\n</details>\n"
-        found = texts(find_questions(body, in_code=True))
-        self.assertTrue(any(t.endswith("Should we retry here?") for t in found), found)
-
-
 class MutationGapsRunThree(unittest.TestCase):
     def test_a_fence_pairs_with_its_nearest_closer(self) -> None:
-        # @scenario inquisitor: Only a closed fence makes a code block
+        # @scenario answer-service: A person's question in a code block is not shown
         self.assertEqual(texts(find_questions("- a\n  ```\n  Hidden?\n  ````\n  ```\nShown?\n```\n")),
                          ["``` Shown?"])
 
     def test_a_fence_four_columns_in_is_text_even_when_closed(self) -> None:
-        # @scenario inquisitor: Only a closed fence makes a code block
         self.assertEqual(texts(find_questions("Para\n    ```\nHidden?\n```\n")), ["Para ``` Hidden?"])
 
     def test_an_empty_items_text_starts_after_its_marker(self) -> None:
-        # @scenario inquisitor: Only a closed fence makes a code block
+        # @scenario answer-service: A person's question in a code block is not shown
         self.assertEqual(texts(find_questions("-\n     ```\n     Hidden?\n     ```\nAfter?\n")), ["After?"])
 
     def test_a_question_entity_reduces_once(self) -> None:
@@ -838,7 +792,7 @@ class MutationGapsRunThree(unittest.TestCase):
 
 class DemotedFenceChains(unittest.TestCase):
     def test_the_closer_of_a_fence_read_as_text_opens_nothing(self) -> None:
-        # @scenario inquisitor: Only a closed fence makes a code block
+        # @scenario answer-service: A person's question in a code block is not shown
         for body, want in (("- a\n    ```\n  Q?\n    ```\n    Shown?\n    ```\n", "Shown?"),
                            ("- a\n  <div>\n- ```\n\n  Q?\n  ```\n  Shown?\n  ```\n", "Shown?"),
                            ("<p/x\n```\n\n```\nShown?\n```\n", "Shown?"),
@@ -848,7 +802,6 @@ class DemotedFenceChains(unittest.TestCase):
             self.assertTrue(any(want in question_text(q.question) for q in found), (body, found))
 
     def test_an_unclosed_marker_line_fence_opens_no_code_span(self) -> None:
-        # @scenario inquisitor: Only a closed fence makes a code block
         for body in ("Intro.\n\n- ```sh\n  Should we ship? ```\n", "- ```\n  Is it ok?\n  run ``` now\n"):
             found = texts(find_questions(body))
             self.assertTrue(any("?" in t for t in found), (body, found))
@@ -856,7 +809,6 @@ class DemotedFenceChains(unittest.TestCase):
 
 class FencesInListsAndHtml(unittest.TestCase):
     def test_a_fence_is_placed_against_the_item_its_line_is_in(self) -> None:
-        # @scenario inquisitor: Only a closed fence makes a code block
         for body in ("- a\n  - b\n\n  para\n      ~~~\n      code?\n      ~~~\n",
                      "- a\n  - b\n\n  para\n      ```\n      code?\n      ````\n",
                      "-     x\n  para\n      ~~~\n      code?\n      ~~~\n",
@@ -865,148 +817,15 @@ class FencesInListsAndHtml(unittest.TestCase):
             self.assertTrue(any("code?" in question_text(q.question) for q in found), (body, found))
 
     def test_an_ordered_item_not_starting_at_one_does_not_interrupt_a_paragraph(self) -> None:
-        # @scenario inquisitor: Only a closed fence makes a code block
         for body in ("text\n2. ~~~\n   code?\n   ~~~\n", "text\n2. ```\n   code?\n   ````\n",
                      "Open questions:\n\ntext\n2. ~~~\n   code?\n   ~~~\n"):
             found = find_questions(body)
             self.assertTrue(any("code?" in question_text(q.question) for q in found), (body, found))
 
-    def test_a_fence_in_an_html_block_hides_no_question_from_the_union_in_a_list(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        for body in ("<span>\n~~~\nIs it ok?\n~~~\n</span>\n", "Intro.\n\n<a name=\"x\">\n~~~\nIs it ok?\n~~~\n",
-                     "- a\n\n    <div>\n    ~~~\n    Is it ok?\n    ~~~\n",
-                     "1. a\n   - b\n\n     <div>\n     ~~~\n     Is it ok?\n     ~~~\n     </div>\n"):
-            found = find_questions(body, in_code=True)
-            self.assertTrue(any("Is it ok?" in question_text(q.question) for q in found), (body, found))
-
-
-class SecondReading(unittest.TestCase):
-    def check(self, body: str, want: str) -> None:
-        found = [(question_text(q.question), q.in_code) for q in find_questions(body, in_code=True)]
-        self.assertTrue(any(want in text for text, _ in found), (body, found))
-
-    def test_an_escaped_fence_next_to_a_lone_backtick_hides_no_question(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        for body in ("`Is it ready?\n    ```\n", "Is `it ready?\n   ```\n", "<div>\nIs `it ready?\n```\n"):
-            self.check(body, "it ready?")
-
-    def test_lines_a_demoted_fence_shows_lose_no_sentence_question(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        for body in ("Open questions:\nSome text\n    ```\n```\ncode\n```\n2. Pick a color?\n",
-                     "Open questions:\nSome text\n    ```\n```\n## Notes\n```\n- Pick a color?\n",
-                     "Open questions:\nSome text\n<span>\n```\n## Notes\n```\n- Pick a color?\n"):
-            self.check(body, "Pick a color?")
-
-    def test_a_fence_on_a_line_that_is_no_item_hides_no_question(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        for body in ("Para\n    - ~~~ Is it ready?\n        ~~~\n", "Para\n    - ~~~\n      Is it ready?\n      ~~~\n",
-                     "Para\n    - ```\n      Is it ready?\n      ````\n",
-                     "- a\n      - ~~~\n        Is it ready?\n        ~~~\n",
-                     "- a\n  2. ~~~\n     Is it ready?\n     ~~~\n"):
-            self.check(body, "Is it ready?")
-
-    def test_only_the_second_reading_marks_a_question_in_code(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        body = "```\nShould we hide?\n```\nShould we ship it?\n"
-        self.assertEqual(texts(find_questions(body)), ["Should we ship it?"])
-        self.assertEqual([(question_text(q.question), q.in_code) for q in find_questions(body, in_code=True)],
-                         [("Should we hide?", True), ("Should we ship it?", False)])
-
-    def test_the_second_reading_repeats_no_question_the_first_found(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        for body in ("Open questions:\n- Retry policy\n  ***\n  Should we cap it?\n",
-                     "- ```sh\n  npm ci\n  ```\n  Should this be npm install instead?\n  ```sh\n  npm install\n  ```\n",
-                     "Some context here\n    ```bash\nShould we ship?\n\nAnother question here?\n"):
-            self.assertEqual(find_questions(body, in_code=True), find_questions(body), body)
-
-    def test_the_second_reading_stays_fast(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        for body in ("a? " * 20000, "```a\n" * 13000, "- ```a\nb?\n" * 6000):
-            start = time.perf_counter()
-            find_questions(body, in_code=True)
-            self.assertLess(time.perf_counter() - start, 2.0)
-
-
-class SecondReadingHidesNothing(unittest.TestCase):
-    def found(self, body: str) -> list[tuple[str, bool]]:
-        return [(question_text(q.question), q.in_code) for q in find_questions(body, in_code=True)]
-
-    def test_an_indented_code_misread_hides_no_question(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        for body in ("- First point\n**Note**\n\n    Should we ship this?\n",
-                     "- First point\n__Note:__\n\n    Should we ship this?\n",
-                     "> quoted\ncontinued\n2. step two\n\n    Should we ship this?\n",
-                     "1. a\n\n<!-- c -->\n2. b\n\n    Should we ship this?\n"):
-            self.assertTrue(any("Should we ship this?" in t for t, _ in self.found(body)), (body, self.found(body)))
-
-    def test_backticks_in_an_html_block_hide_no_question(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        found = self.found("<div>\n`a? b?` c\n</div>\n")
-        self.assertTrue(any(t.endswith("b?") for t, _ in found), found)
-
-    def test_an_item_question_followed_by_more_lines_is_not_repeated(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        for body in ("Open questions:\n- Should we cap it?\n  more context\n",
-                     "Open questions:\n- Should we cap it?\n  ***\n", "Open questions:\n- Should we cap it?\n  ``\n"):
-            self.assertEqual(find_questions(body, in_code=True), find_questions(body), body)
-
-    def test_a_hidden_question_inside_an_item_is_marked(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        self.assertEqual(self.found("Open questions:\n- ```\n  Hidden?\n  ```\n  Shown\n"),
-                         [("``` Shown", False), ("Hidden?", True)])
-
-    def test_long_items_and_crowded_lines_stay_fast(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        crowded = " ".join(f"{a}{b}{c}?" for a in "abcdefghijklmnopqrstuvw" for b in "abcdefghijklmnopqrstuvw"
-                           for c in "abcdefghijklmnopqrstuvw")
-        for body in ("## Open questions\n- x" + "\n  x" * 16000, crowded):
-            start = time.perf_counter()
-            find_questions(body, in_code=True)
-            self.assertLess(time.perf_counter() - start, 2.0)
-
-
-class SecondReadingParsesLess(unittest.TestCase):
-    def found(self, body: str) -> list[str]:
-        return [question_text(q.question) for q in find_questions(body, in_code=True)]
-
-    def check(self, body: str, want: str) -> None:
-        self.assertTrue(any(want in t for t in self.found(body)), (body, self.found(body)))
-
-    def test_a_question_sharing_a_tail_with_another_is_kept(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        self.assertIn("and so why?", self.found("<div>\nso why? `x. and so why?`\n</div>\n"))
-
-    def test_backticks_across_table_cells_hide_no_question(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        for body in ("| Cmd | Note |\n|---|---|\n| `a | Is it ok? | b` |\n",
-                     "| a | b |\n|---|---|\n| `x | y |\n| Is it ok? | ` |\n",
-                     "| a | b | c |\n|---|---|---|\n| `x` | `y | Is it ok? | `z` |\n"):
-            self.check(body, "Is it ok?")
-
-    def test_an_html_block_opened_on_an_item_line_parses_nothing(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        for body in ("- <details>\n  `Is it ok?` yes\n", "1. <details><summary>Notes</summary>\n   `Is it ok?` yes\n",
-                     "- <summary>`Is it ok?` yes\n"):
-            self.check(body, "Is it ok?")
-
-    def test_no_line_in_an_html_block_parses_markdown(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        for body, want in (("<details>\n- `Is it ok?` yes\n", "Is it ok?"), ("<details>\n## `Is it ok?` yes\n", "Is it ok?"),
-                           ("<div>\n**Questions `a?` b:**\n", "a?")):
-            self.check(body, want)
-
-    def test_an_indented_marker_inside_a_paragraph_splits_no_code_span(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        self.check("`x\n    - y` Is it ok? `\n", "Is it ok?")
-        self.check("` q0? \n    * `q1?`\n", "q1?")
-
-
 class RoundFiveScenarios(unittest.TestCase):
     def test_a_question_in_a_quote_is_not_a_question(self) -> None:
-        # @scenario inquisitor: A question in a quote is not a question
         body = "> Should we ship?\n> Or wait?\n"
         self.assertEqual(find_questions(body), [])
-        self.assertEqual(find_questions(body, in_code=True), [])
 
     def test_a_quote_left_open_stays_in_the_question(self) -> None:
         # @scenario inquisitor: A quote left open stays in the question
@@ -1031,98 +850,37 @@ class RoundFiveScenarios(unittest.TestCase):
                          [(1, "Retry policy"), (2, "Cache size"), (3, "Log level")])
 
     def test_only_a_closed_fence_makes_a_code_block(self) -> None:
-        # @scenario inquisitor: Only a closed fence makes a code block
+        # @scenario answer-service: A person's question in a code block is not shown
         for body in ("Intro.\n\n```\nShould we ship?\n",):
             self.assertTrue(any("Should we ship?" in t for t in texts(find_questions(body))), body)
         self.assertEqual(find_questions("Intro.\n\n```\nShould we ship?\n```\n"), [])
         self.assertEqual(find_questions("Intro.\n\n    ```\n    Should we ship?\n    ```\n"), [])
 
-    def test_a_question_in_code_is_found_by_the_plain_reading_alone(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
+    def test_a_question_mark_starting_a_sentence_ends_it(self) -> None:
+        # @scenario inquisitor: A question's sentence ends at its question mark
+        self.assertEqual([question_text(q.question) for q in find_questions("? what")], ["?"])
+
+    def test_a_person_s_question_in_code_is_not_found(self) -> None:
+        # @scenario answer-service: A person's question in a code block is not shown
         body = ("Intro.\n\n```\nShould we ship?\n```\n\n    Is it indented?\n\nRun `retry --why?` now.\n\n"
                 "<!-- Should we wait? -->\n\nSee <!-- why? --> here.\n")
         self.assertEqual(texts(find_questions(body)), ["Run retry --why?", "See <!-- why?"])
-        found = find_questions(body, in_code=True)
-        self.assertEqual([(t, q.in_code) for t, q in zip(texts(found), found)],
-                         [("Should we ship?", True), ("Is it indented?", True), ("Run retry --why?", False),
-                          ("<!-- Should we wait?", True), ("See <!-- why?", False)])
 
     def test_the_hiding_reading_hides_a_comment_across_whole_lines(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
         body = "Is it ready?\n<!-- Is it?\nReally? -->\nIs it done?\n"
         self.assertEqual(texts(find_questions(body)), ["Is it ready?", "Is it done?"])
-        self.assertEqual([(t, q.in_code) for t, q in zip(texts(find_questions(body, in_code=True)),
-                                                         find_questions(body, in_code=True))],
-                         [("Is it ready?", False), ("<!-- Is it?", True), ("Really?", True), ("Is it done?", False)])
 
     def test_a_comment_sharing_a_line_with_text_is_text(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
         for body in ("Is it ready? <!-- why? --> ok\n", "<!-- note --> Is it shown?\n", "<!-- a\nb --> Is it shown?\n",
                      "Intro.\n\n<!-- c --> Is it shown?\n"):
-            self.assertTrue(all(not q.in_code for q in find_questions(body, in_code=True)), body)
             self.assertTrue(any(t.endswith("shown?") or t.endswith("why?") for t in texts(find_questions(body))), body)
 
 
-class PlainReadingHidesNothing(unittest.TestCase):
-    def found(self, body: str) -> list[tuple[str, bool]]:
-        return [(question_text(q.question), q.in_code) for q in find_questions(body, in_code=True)]
-
-    def test_a_question_mark_markup_hides_comes_back_marked(self) -> None:
-        # @scenario inquisitor: A question mark both readings pass over is still vetted
-        # Neither reading ends a sentence at a `?` in a link destination, a URL or an image
-        # title, so qtext's backstop makes one ending there, and in_code=True returns it marked
-        # (in_code True). A URL's `?` with a letter after it ends nothing, and a span title's
-        # `?` ends a sentence the hiding reading finds, so neither is the backstop's.
-        for body, want in (("See [a](Why?) ok.\n", "See [a](Why?"),
-                           ("<!-- c --> See [the docs](https://x/search?)\n", "<!-- c --> See [the docs](https://x/search?"),
-                           ('![a](b.png "Is it?") end\n', '![a](b.png "Is it?')):
-            self.assertEqual(find_questions(body), [], body)
-            self.assertEqual(self.found(body), [(want, True)], body)
-        self.assertEqual(self.found("See https://x.io/search?q=1 now.\n"), [])
-        self.assertEqual(self.found('Go <span title="Why?">x</span> on.\n'), [('Go <span title="Why?', False)])
-
-    def test_a_question_in_a_code_span_reaches_the_union_with_its_hash(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        self.assertEqual(self.found("Run `retry --why?` now.\n"), [("Run retry --why?", False)])
-        self.assertEqual(self.found("Use `x`? Or y?\n"), [("Use x?", False), ("Or y?", False)])
-
-    def test_the_union_matches_questions_by_hash(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        self.assertEqual(self.found("Should we ship?\n\n```\nShould we ship?\n```\n\nShould we ship?\n"),
-                         [("Should we ship?", False)])
-        self.assertEqual(self.found("```\nIs it?\n```\n\n    Is it?\n"), [("Is it?", True)])
-
-    def test_an_item_sentence_is_found_by_the_hiding_reading(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        body = "## Open questions\n\n- Use `x`? Or y?\n- Cap it? It is 5 now.\n"
-        self.assertEqual(find_questions(body, in_code=True), find_questions(body))
-
-    def test_code_and_comment_lines_read_alone_in_the_plain_reading(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        self.assertEqual(self.found("Intro\n```sh\nnpm ci\n```\nShould we pin it?\n"), [("Should we pin it?", False)])
-        self.assertEqual(self.found("Intro\n<!--\nIs it hidden?\n-->\nShould we pin it?\n"),
-                         [("<!-- Is it hidden?", True), ("Should we pin it?", False)])
-
-    def test_a_break_in_an_item_hides_no_later_code_question_from_the_union(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        body = "## Open questions\n- Should we ship?\n  ***\nNotes follow.\n\n    Is the cache warm?\n"
-        self.assertIn(("Is the cache warm?", True), self.found(body))
-
+class LinksAndComments(unittest.TestCase):
     def test_a_one_line_comment_of_closing_marks_ends_a_paragraph(self) -> None:
         # @scenario inquisitor: A question's sentence ends at its question mark
-        # Both readings hide the comment, so in_code adds nothing.
         for body, want in (("Is it?\n<!-->\nIs that?\n", ["Is it?", "Is that?"]), ("a\n<!--->\nb? c\n", ["b?"])):
             self.assertEqual(texts(find_questions(body)), want)
-            self.assertEqual(find_questions(body, in_code=True), find_questions(body))
-
-    def test_every_hidden_code_line_reaches_the_plain_reading(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        self.assertEqual(self.found("    a\n    Is it?\n"), [("a Is it?", True)])
-        self.assertEqual(self.found("```why? x\ncode\n```\n"), [("```why?", True)])
-
-    def test_an_autolink_question_is_found_by_both_readings(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        self.assertEqual(self.found("See <https://x/a?> now.\n"), [("See https://x/a?", False)])
 
     def test_a_quote_after_a_space_in_a_link_tail_is_no_title(self) -> None:
         # @scenario inquisitor: A question's sentence ends at its question mark
@@ -1134,23 +892,6 @@ class PlainReadingHidesNothing(unittest.TestCase):
         for body in ('<b title="[">x</b>](u "q1?")\n', '<b title="[x](u ">q1?</b>")\n', '<!-- [ -->](u "q1? or not")\n'):
             self.assertTrue(any("q1?" in t for t in texts(find_questions(body))), body)
 
-    def test_a_link_spans_no_paragraph_break_inside_an_item(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        for body in ('## Questions\n- [x](\n\n  "q1?")\n', "## Questions\n- Pick [x](\n\n  'q1? or q2?')\n",
-                     '## Questions\n- [x](\n  <!--\n  -->\n  "q1?")\n'):
-            self.assertTrue(any("q1?" in t for t in texts(find_questions(body, in_code=True))), body)
-
-    def test_code_lines_read_literally_in_the_plain_reading(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        for body in ('```\n[x](u "q1?")\n```\n', '    [x](u "q1?")\n', '<!--\n[x](u "q1?")\n-->\n'):
-            self.assertTrue(any("q1?" in t and flag for t, flag in self.found(body)), (body, self.found(body)))
-
-    def test_a_question_with_a_related_line_after_an_item_break_reaches_the_union(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        body = ("## Open questions\n- Should we ship?\n  ***\nNotes follow.\n\n    Is the cache warm?\n"
-                "Related: https://x/1\n")
-        self.assertIn(("Is the cache warm?", True), self.found(body))
-
     def test_an_autolink_reduces_to_its_address_and_ends_no_text_early(self) -> None:
         # @scenario inquisitor: Each kind of inline markup reduces to its text
         self.assertEqual(reduce_markup("<a@b.co>"), "a@b.co")
@@ -1158,130 +899,140 @@ class PlainReadingHidesNothing(unittest.TestCase):
 
     def test_a_comment_indented_under_a_paragraph_is_text(self) -> None:
         # @scenario inquisitor: A question's sentence ends at its question mark
-        # The comment is text in the paragraph, so both readings find the question.
+        # The comment is text in the paragraph, so the question is found.
         body = "Some text here\n    <!-- note -->\n    Should we retry?\n"
         self.assertEqual(texts(find_questions(body)), ["Some text here <!-- note --> Should we retry?"])
-        self.assertEqual(find_questions(body, in_code=True), find_questions(body))
-
-    def test_every_question_mark_a_misread_hides_comes_back_marked(self) -> None:
-        # @scenario inquisitor: A question mark both readings pass over is still vetted
-        # Each misread link swallows the `?` in its title, so neither reading ends a sentence
-        # there, and qtext's backstop returns one ending in it.
-        for body in ('## Questions\n- [a\n\n  b](u "Should we retry?")\n',
-                     '## Questions\n- [a <!--\n\n  b -->](u "Should we retry?")\n',
-                     '## Questions\n- [a `x\n\n  b` c](u "Should we retry?")\n',
-                     'Intro <span title="<[">](u "Should we retry?") end.\n',
-                     'Intro <span\ntitle="[">](u "Should we retry?") end.\n',
-                     'Intro <![CDATA[ [ ]]>](u "Should we retry?") end.\n',
-                     'Intro [x](u\u00a0"Should we retry?") end.\n',
-                     '## Notes\n    [x](u "Should we retry?")\n', '---\n    [x](u "Should we retry?")\n',
-                     '- a\n<!-- x -->\n    [x](u "Should we retry?")\n'):
-            self.assertTrue(any(t.endswith("Should we retry?") for t, _ in self.found(body)), (body, self.found(body)))
-
-    def test_a_question_mark_before_closing_emphasis_is_covered(self) -> None:
-        # @scenario inquisitor: A question mark both readings pass over is still vetted
-        # A `_` or `*` closing emphasis after the `?` keeps either reading from ending a
-        # sentence there, and qtext's backstop returns one, its text ending at the `?` or
-        # taking the closing `_` too, depending on how the reading reduced the emphasis.
-        for body, want in (("# H\n    <!--\n_q1?_\n    -->\n", "q1?"), ("---\n    <!-- note\nWhat about _this?_\n-->\n", "this?"),
-                           ("<details>\n```\n\n# Should we _ship?_\n\n```\n", "ship?")):
-            self.assertTrue(any(t.endswith(want) or t.endswith(want + "_") for t, _ in self.found(body)), (body, self.found(body)))
-
-    def test_a_literal_mark_after_closing_emphasis_hides_no_question_mark(self) -> None:
-        # @scenario inquisitor: A question mark both readings pass over is still vetted
-        # A `~` or `*` after the closing emphasis still leaves the `?` to qtext's backstop.
-        for x in ("_q1?_~b", "_q1?_*b", "_q1?_**b", "_q1?_~~b", "__q1?__~b", "Ship _q1?_~maybe"):
-            body = f"# H\n    <!--\n{x}\n    -->\n"
-            self.assertTrue(any("q1?" in t for t, _ in self.found(body)), (body, self.found(body)))
 
     def test_comment_floods_stay_linear(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
         for body in ("<!--" * 16384, "<!-- -" * 10923, "<!--\n" * 13107, "-->\n<!--\n" * 6553, "<!--\n" + "x -->\n" * 10922):
             start = time.perf_counter()
-            find_questions(body, in_code=True)
+            find_questions(body)
+            read_regions(body)
             self.assertLess(time.perf_counter() - start, 2.0)
 
 
-class BackstopAndLinkTails(unittest.TestCase):
-    def found(self, body: str) -> list[tuple[str, bool]]:
-        return [(question_text(q.question), q.in_code) for q in find_questions(body, in_code=True)]
-
-    def test_the_backstop_skips_related_lines(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        self.assertEqual(self.found("a\nRelated: https://x?\n"), [])
-
-    def test_a_backstop_sentence_starts_after_the_sentence_before_it(self) -> None:
-        # @scenario inquisitor: A question mark both readings pass over is still vetted
-        # `&#63;` in a code span stays as written, so no reading takes it for a `?`; qtext's
-        # backstop does, starting its sentence after the sentence or `?` before it.
-        self.assertEqual(self.found("`a. b&#63;` c\n"), [("b?", True)])
-        self.assertEqual(self.found("`a&#63; b&#63;`\n"), [("`a?", True), ("b?", True)])
-
-    def test_a_character_reference_counts_as_a_mark(self) -> None:
-        # @scenario inquisitor: A question mark both readings pass over is still vetted
-        # A `&#63;` in a code span, which no reading reads as a `?`, makes qtext's backstop
-        # return a question ending there: "`?", from the line's previous `?` to it.
-        self.assertIn(("`?", True), self.found("&#63; `&#63;` x. q?\n"))
-
-    def test_an_item_claims_only_sentences_wholly_its_own_and_in_order(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        self.assertIn(("p <!-- q?", True), self.found("## Questions\n- p\n    <!-- q? -->\n  p <!-- q? z\n"))
-        self.assertIn(("q?", True), self.found('## Questions\n- p q? [y](u "t\n  - q?")\n'))
-
+class LinkTails(unittest.TestCase):
     def test_a_link_tail_reads_whitespace_and_titles_as_commonmark_does(self) -> None:
         # @scenario inquisitor: Each kind of inline markup reduces to its text
         self.assertEqual(texts(find_questions("[a]( u) q?\n")), ["a q?"])
         self.assertEqual(texts(find_questions('[a](u "x\ny") q?\n')), ["a q?"])
         self.assertEqual(reduce_markup('[a](u "x\n\nb q?")'), '[a](u "x\n\nb q?")')
 
-    def test_a_line_after_a_whole_line_comment_follows_a_break(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        self.assertEqual(find_questions("a\n<!-- x -->\n    q?\n"), [])
-        self.assertEqual(self.found("a\n<!-- x -->\n    q?\n"), [("q?", True)])
-
     def test_an_item_keeps_a_paragraph_break_no_title_spans(self) -> None:
         # @scenario inquisitor: A post question's text drops its list marker and markup
-        # Both readings read the item's text alike, so in_code adds nothing.
         body = '## Questions\n- [a](u\n\n  "t") q?\n'
         self.assertEqual(texts(find_questions(body)), ['[a](u "t") q?'])
-        self.assertEqual(find_questions(body, in_code=True), find_questions(body))
 
-    def test_code_keeps_its_markup_in_the_plain_reading(self) -> None:
-        # @scenario inquisitor: A question in code is found by the plain reading alone
-        self.assertEqual(self.found("```\n*q?*\n```\n"), [("*q?", True)])
+def items(body: str) -> list[str]:
+    return [question_text(q.question) for q in read_regions(body).items]
 
 
-class RoundEightScenarios(unittest.TestCase):
-    def found(self, body: str) -> list[tuple[str, bool]]:
-        return [(question_text(q.question), q.in_code) for q in find_questions(body, in_code=True)]
+def strays(body: str, sections: bool = True) -> list[str]:
+    return [s.text for s in read_regions(body, sections).strays]
 
-    def test_a_question_mark_both_readings_pass_over_is_still_vetted(self) -> None:
-        # @scenario inquisitor: A question mark both readings pass over is still vetted
-        # A `_` after the `?` keeps either reading from ending a sentence there, so the hiding
-        # reading alone finds nothing. qtext's backstop then makes the question, which
-        # in_code=True returns marked as the plain reading's alone (in_code True), though the
-        # line holds no code.
-        self.assertEqual(find_questions("Ship _v2?_now\n"), [])
-        self.assertEqual(self.found("Ship _v2?_now\n"), [("Ship _v2?", True)])
 
-    def test_a_question_mark_character_reference_reduces_to_a_question_mark(self) -> None:
-        # @scenario inquisitor: Each kind of inline markup reduces to its text
-        self.assertEqual(texts(find_questions("Ship it&#63;\n")), ["Ship it?"])
+class Regions(unittest.TestCase):
+    def test_a_question_mark_on_any_line_of_a_title_counts(self) -> None:
+        # @scenario inquisitor: A question in a title is refused on every surface
+        self.assertTrue(holds_question_mark("Retries\nwith backoff?"))
+        self.assertFalse(holds_question_mark("Retries\nwith backoff"))
 
-    def test_a_plain_reading_sentence_inside_a_section_item_is_that_items(self) -> None:
-        # @scenario inquisitor: A plain-reading sentence inside a section item is that item's
-        self.assertEqual(self.found("## Open questions\n- Ship it? Or wait?\n"),
-                         [("Ship it? Or wait?", False)])
+    def test_a_not_a_question_line_inside_an_item_covers_nothing(self) -> None:
+        # @scenario inquisitor: A not-a-question line covers back to the previous label
+        body = "## Open questions\n\nWhy cache?\n\n- Should we X?\n  (not a question)\n"
+        self.assertEqual(read_regions(body).strays, (Stray(line=2, text="Why cache?"),))
+
+    def test_a_not_a_question_line_covers_a_whole_setext_heading(self) -> None:
+        # @scenario inquisitor: A not-a-question line covers back to the previous label
+        self.assertEqual(read_regions("Should we\nretry?\n===\n(not a question)\n").strays, ())
+
+    def test_a_question_mark_outside_the_regions_is_a_stray(self) -> None:
+        # @scenario inquisitor: A question mark outside the regions is blocked
+        for body, want in (("Summary.\n\nShould retries back off?\n", ["Should retries back off?"]),
+                           ("> Should we?\n", ["> Should we?"]),
+                           ("```\na ? b : c\n```\n", ["a ? b : c"]),
+                           ("    Is it indented?\n", ["Is it indented?"]),
+                           ("<!-- Should we wait? -->\n", ["<!-- Should we wait? -->"]),
+                           ("Ship it&#63;\n", ["Ship it&#63;"])):
+            with self.subTest(body=body):
+                self.assertEqual(strays(body), want)
+                self.assertEqual(read_regions(body).items, ())
+        regions = read_regions("Why?\n\nOpen questions:\n\n1. Should retries back off?\n")
+        self.assertEqual(regions.strays, (Stray(0, "Why?"),))
+        self.assertEqual([question_text(q.question) for q in regions.items], ["Should retries back off?"])
+
+    def test_a_question_mark_in_a_url_needs_no_region(self) -> None:
+        # @scenario inquisitor: A question mark in a URL needs no region
+        for body in ("See https://x/?page=2 now.\n", "See [page 2](https://x/?page=2).\n",
+                     "See <https://x/?page=2>.\n", "Related: http://x/?a=1\n"):
+            with self.subTest(body=body):
+                self.assertEqual(strays(body), [])
+        self.assertEqual(strays("See https://x/?page=2. Why?\n"), ["See https://x/?page=2. Why?"])
+        self.assertEqual(strays("See ftp://x/?page=2\n"), ["See ftp://x/?page=2"])
+        self.assertTrue(holds_question_mark("Retry with backoff?"))
+        self.assertFalse(holds_question_mark("See https://x/?page=2"))
+
+    def test_a_not_a_question_line_covers_back_to_the_previous_label(self) -> None:
+        # @scenario inquisitor: A not-a-question line covers back to the previous label
+        body = ("Open questions:\n\n1. Should retries back off?\n\nWhy not cache? We tried it.\n\n"
+                "```\na ? b : c\n```\n(not a question)\n")
+        regions = read_regions(body)
+        self.assertEqual(regions.strays, ())
+        self.assertEqual([question_text(q.question) for q in regions.items], ["Should retries back off?"])
+        # It stops at the previous such line, or at a heading, which it then
+        # covers too, and covers nothing below itself.
+        self.assertEqual(strays("Why?\n(not a question)\nAnd this?\n(not a question)\nLast?\n"), ["Last?"])
+        self.assertEqual(strays("Before?\n\n## Why this change?\n\nBecause?\n\n(not a question)\n"), ["Before?"])
+        self.assertEqual(strays("Before?\n\n**Why?**\n(not a question)\n"), ["Before?"])
+        self.assertEqual(strays("Before?\n\nWhy\n===\n(not a question)\n"), ["Before?"])
+        # Only a line holding just the words counts, and none in code, a
+        # comment, a quote or an item.
+        for body in ("Why?\n*(not a question)*\n", "Why?\n- (not a question)\n", "Why?\n> (not a question)\n",
+                     "Why?\n```\n(not a question)\n```\n", "Why?\n<!--\n(not a question)\n-->\n",
+                     "Open questions:\n\n- Ship?\n  (not a question)\n\nWhy?\n"):
+            with self.subTest(body=body):
+                self.assertIn("Why?", strays(body))
+
+    def test_an_igor_s_handback_lists_its_question_and_labels_a_quote(self) -> None:
+        # @scenario inquisitor: An Igor's handback lists its question and labels a quote
+        body = ("<!-- igor:handback -->\nThe worker stopped on one question.\n\n"
+                "> retry: should I back off? (y/n)\n\n(not a question)\n\n"
+                "Open questions:\n\n1. Should retries back off?\n   Concerns: o/api\n   @alice\n")
+        regions = read_regions(body)
+        self.assertEqual(regions.strays, ())
+        self.assertEqual([(q.item, question_text(q.question)) for q in regions.items],
+                         [(1, "Should retries back off?")])
+        self.assertEqual(regions.items[0].lines, ("   Concerns: o/api", "   @alice"))
+
+    def test_items_read_as_find_questions_reads_them(self) -> None:
+        # @scenario inquisitor: A question's text posted as a listed item is found with that text
+        # @scenario inquisitor: Signing after vetting keeps the post vetted
+        body = ("Open questions:\n\n- Should we retry?\n  @alice\n- Cap at 10?\n\n"
+                "Not in this change:\n\n- Caching\n")
+        self.assertEqual(list(read_regions(body).items), [q for q in find_questions(body) if q.item is not None])
+        self.assertEqual(items(body), ["Should we retry?", "Cap at 10?", "Caching"])
+        self.assertEqual([q.deferred for q in read_regions(body).items], [False, False, True])
+        signed = body.rstrip("\n") + "\nprose ✓ 3f2a91\n"
+        self.assertEqual(read_regions(signed), read_regions(body))
+
+    def test_without_sections_an_item_is_no_region(self) -> None:
+        # @scenario inquisitor: A question in a Linear project's summary is refused
+        body = "Open questions:\n\n- Should we retry?\n"
+        self.assertEqual(strays(body, sections=False), ["- Should we retry?"])
+        self.assertEqual(read_regions(body, sections=False).items, ())
+        self.assertEqual(strays("```\na ? b\n```\n(not a question)\n", sections=False), [])
 
 
 class Mentions(unittest.TestCase):
-    """mentions() leans toward finding a mention: only a mention on a `>`
-    line, or in code the hiding reading hides, does not count."""
+    """mentions() leans toward finding a mention. Off Discord, a mention on
+    a `>` line, or in code or an HTML comment find_questions skips, does
+    not count; on Discord, every mention counts."""
 
     def names(self, body: str) -> list[str]:
         return [m.name for m in mentions(body)]
 
     def test_every_login_counts_outside_hidden_code_and_quotes(self) -> None:
+        # @scenario answer-service: A GitHub mention counts outside quote lines and hidden text
         self.assertEqual(self.names("Ask @alice, `@bob`, [@carol](https://x/) <!-- @dave -->"),
                          ["alice", "bob", "carol", "dave"])
         self.assertEqual(self.names("_cc @alice_ and **@bob**"), ["alice", "bob"])
