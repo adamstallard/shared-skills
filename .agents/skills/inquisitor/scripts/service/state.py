@@ -14,6 +14,7 @@ Standard library only.
 """
 
 import contextlib
+import copy
 import datetime
 import fcntl
 import hashlib
@@ -315,13 +316,127 @@ def read_json(path: Path) -> Any:
         return None
 
 
-def load() -> Store:
+# A copy of each store as it was when loaded or last saved, keyed by the
+# store object's id(), so save can tell this request's changes from those
+# another request saved meanwhile: a poll holds its store while it reads
+# the network, and a set-aside or post the person makes in another request
+# lands on disk during that time. Each entry also holds the store itself,
+# since Python reuses an id once its object is freed.
+_bases: dict[int, tuple[Store, Any]] = {}
+_MISSING = object()
+
+
+@contextlib.contextmanager
+def _state_turn() -> Generator[None, None, None]:
+    """Hold an exclusive flock on `state.mutex` while the block runs.
+    Callers hold it for one read or one read-merge-write of state.json, and
+    never while waiting on the network."""
+    os.makedirs(folder(), mode=0o700, exist_ok=True)
+    fd = os.open(folder() / "state.mutex", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _read_store() -> Store:
     value = read_json(folder() / "state.json")
     return cast(Store, value) if isinstance(value, dict) else Store()
 
 
+def load() -> Store:
+    with _state_turn():
+        store = _read_store()
+    _bases[id(store)] = (store, copy.deepcopy(store))
+    return store
+
+
+def _merge_list(base: list[Any], mine: list[Any], theirs: list[Any]) -> list[Any]:
+    """Theirs, less what mine removed from base, with mine's additions.
+    Additions placed before the first item mine kept from base go first,
+    as judge.turn_end puts a message's turn-2 request at the front of the
+    judge queue; the rest go last."""
+    gone = [x for x in base if x not in mine]
+    lead: list[Any] = []
+    for x in mine:
+        if x in base:
+            break
+        lead.append(x)
+    out = lead + [x for x in theirs if x not in gone and x not in lead]
+    return out + [x for x in mine if x not in base and x not in out]
+
+
+# Statuses that take a question out of the queue for good. On a status
+# both sides changed, one of these on mine's side beats any other on
+# theirs. SETTLED differs: it holds "pending", whose answer may return.
+_FINAL = ("answered", "handled", "closed", "waiting", "ignored", "passed")
+
+
+def _merge(base: Any, mine: dict[str, Any], theirs: Any) -> None:
+    """Bring into mine, in place, each change theirs made to base. Where
+    both changed one value: a delete on either side wins, since records
+    such as a pending answer or a preview are deleted once used; a status
+    in _FINAL on mine's side wins; otherwise theirs wins, since mine
+    computed its value from a copy theirs had already moved past. Two
+    dicts merge key by key, and two lists by _merge_list."""
+    b = cast(dict[str, Any], base) if isinstance(base, dict) else {}
+    t = cast(dict[str, Any], theirs) if isinstance(theirs, dict) else {}
+    for key in set(b) | set(mine) | set(t):
+        bv, mv, tv = b.get(key, _MISSING), mine.get(key, _MISSING), t.get(key, _MISSING)
+        if tv == bv or mv == tv:
+            continue
+        if mv == bv:
+            if tv is _MISSING:
+                del mine[key]
+            else:
+                mine[key] = copy.deepcopy(cast(object, tv))
+        elif mv is _MISSING:
+            continue
+        elif tv is _MISSING:
+            del mine[key]
+        elif isinstance(mv, dict) and isinstance(tv, dict):
+            _merge(bv, cast(dict[str, Any], mv), tv)
+        elif isinstance(mv, list) and isinstance(tv, list):
+            mine[key] = _merge_list(cast(list[Any], bv) if isinstance(bv, list) else [],
+                                    cast(list[Any], mv), cast(list[Any], tv))
+        elif not (key == "status" and mv in _FINAL and tv not in _FINAL):
+            mine[key] = copy.deepcopy(cast(object, tv))
+
+
+def _tidy(store: Store) -> None:
+    """Restore three rules a merge can break. A question with a category
+    keeps neither its text nor its replies' text on disk (answer-service
+    spec: *A question with a category keeps no file of its own*). A settled
+    question is not set aside. A reply both sides changed, which the list
+    merge keeps twice, is kept once: the first copy, which is theirs."""
+    for rec in store.get("questions", {}).values():
+        if rec.get("has_category"):
+            rec.pop("text", None)
+            rec["replies"] = [{**r, "text": ""} for r in rec.get("replies", [])]
+        if rec.get("status") in SETTLED:
+            rec.pop("set_aside", None)
+        if "replies" in rec:
+            seen: set[str] = set()
+            kept: list[Reply] = []
+            for r in rec["replies"]:
+                if r["url"] not in seen:
+                    seen.add(r["url"])
+                    kept.append(r)
+            rec["replies"] = kept
+
+
 def save(store: Store) -> None:
-    write_json(folder() / "state.json", store)
+    """Write store, keeping what other requests saved since it was loaded
+    or last saved: those changes are merged into store first, under a short
+    lock. A store that load() did not return is written as it is."""
+    with _state_turn():
+        entry = _bases.get(id(store))
+        if entry is not None:
+            _merge(entry[1], cast(dict[str, Any], store), _read_store())
+            _tidy(store)
+        write_json(folder() / "state.json", store)
+    _bases[id(store)] = (store, copy.deepcopy(store))
 
 
 def questions(store: Store) -> dict[str, QRec]:
