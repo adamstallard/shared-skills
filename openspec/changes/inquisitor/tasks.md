@@ -616,11 +616,13 @@ each is left unused so that the other tasks keep their numbers.
       clearly posts when it may send text*; *A gh api call clearly posts
       when it sends text*; *A command mentions a gh post verb by one of
       a closed list of word sequences*)
-- [ ] 1.11 The library reads linear-app's `post` and `edit` (gh-post
+- [x] 1.11 The library reads linear-app's `post` and `edit` (gh-post
       spec: *The reader reads linear-app's post and edit only from a body
       file*; *A skill's script clearly posts by its subcommand*; *A
+      script run by an unread variable posts as a skill's would*; *A
       command mentions a gh post verb by one of a closed list of word
-      sequences*)
+      sequences*, whose list, despite its name, also holds linear-app's
+      `post` and `edit`)
 
 ## 2. The script
 
@@ -638,10 +640,10 @@ each is left unused so that the other tasks keep their numbers.
       the session shows where its answer will be recorded*), the three
       categories recorded by hash only, the refusals, and the records
       the hooks read, each deleted once it is more than 2 hours old
-- [ ] 2.2b Remove the `not asked` verdict: `not asked` in
+- [x] 2.2b Remove the `not asked` verdict: `not asked` in
       `contracts.VerdictName` and `calls.VERDICTS`, the second call's
-      check that only an `in_code` question may take it, the first call's
-      note beside a question that `not asked` is open to it, and the post hook's
+      check that only a question found in code may take it, the first call's
+      note that a question may take `not asked`, and the post hook's
       `not asked` branch in `hooks._verdict_problem`
 - [x] 2.3 Filter 1's search. Items marked igor's are applied by
       `igor lore-search`, which igor PR #216 builds.
@@ -813,10 +815,10 @@ each is left unused so that the other tasks keep their numbers.
       question's text and hash are built one way*; *Inline markup is
       reduced to its text one way*; *A sentence and a question's terms
       are defined*)
-- [ ] 2.5b The region reader in `qtext`, which the first call
-      (`vet --post`), the post hook and the answer service share: each
-      item of an open-questions section, asked under a question label and
-      deferred under a deferral label; the text each `(not a question)`
+- [x] 2.5b The region reader in `qtext`, which the first call
+      (`vet --post`), the post hook and the answer service share, finding each
+      item of an open-questions section, asked when under a question label
+      and deferred when under a deferral label; the text each `(not a question)`
       line covers; and each `?` outside those items and that text, a `?` in an
       `http://` or `https://` URL excepted, reading code, `>` lines and
       HTML comments as text (inquisitor spec: *An agent's post declares
@@ -826,8 +828,9 @@ each is left unused so that the other tasks keep their numbers.
       `find_questions`' `in_code` mode and plain reading, `_backstop`,
       `_item_sentences`, `FoundQuestion.in_code`, and the first call's and
       post hook's calls of `find_questions(body, in_code=True)`.
-      `find_questions` keeps its hiding reading, for the answer service's
-      reading of a person's message or an Igor's handback
+      `find_questions` keeps its reading that hides code, quotes and HTML
+      comments, for the answer service's
+      reading of a person's message
 - [x] 2.6 `tag`, choosing whom a post's question tags: the first candidate
       with write access, starting with the approver of the related earlier
       decision the second call recorded; else the login configured for
@@ -887,7 +890,7 @@ each is left unused so that the other tasks keep their numbers.
       only), blocking with exit 2 a picker question whose latest verdict
       record is not `ask`, and letting the call through on any other
       outcome, a crash or unreadable verdict records included
-- [ ] 3.2 `scripts/check-post.sh`: `PreToolUse` on Bash, the GitHub MCP
+- [x] 3.2 `scripts/check-post.sh`: `PreToolUse` on Bash, the GitHub MCP
       tools and the Linear MCP's tools, through
       `.agents/lib/gh-shell/`. Every check below applies to a Discord or
       Linear message the reader returns too. It blocks a post holding a
@@ -895,10 +898,11 @@ each is left unused so that the other tasks keep their numbers.
       through github-app's script (inquisitor spec: *A tag made for an
       App's post goes out only through github-app*). It blocks a post in which a
       question whose `ask` names a requiring skill lacks its
-      person-required line, or another question carries one. It blocks every post holding
+      person-required line, or a question whose `ask` names no requiring
+      skill carries one. It blocks every post holding
       a question whose latest verdict record gives it a category (inquisitor spec: *The post hook blocks a post holding a
       question with a category*); blocks a post with a
-      question when it can't read its records; blocks a question whose raw
+      question when it can't read the questions' verdict records; blocks a question whose raw
       markdown matches the credential patterns; and checks each item's
       verdict as task 3.2b says. It blocks a call any of whose titles holds
       a `?` outside a URL, telling the agent where to ask it
@@ -906,14 +910,15 @@ each is left unused so that the other tasks keep their numbers.
       Linear summary text holds such a `?` outside text a
       `(not a question)` line covers (*A question in Linear summary text
       is refused*)
-- [ ] 3.2b The post hook reads a post by the region reader (task 2.5b).
+- [x] 3.2b The post hook reads a post by the region reader (task 2.5b).
       It blocks each `?` outside the regions, naming the text holding it.
       It blocks an item with no verdict from the last 2 hours; one under a
       question label without `ask`; and one under a deferral label without
       `deferred`, or tagging anyone. These refusals name only the question
-      and its verdict, so `hooks._verdict_problem` drops the fixes it names
-      now: list it under a deferral label, take out the tag line, give it
-      an ask verdict (inquisitor spec: *Questions in posts pass the same
+      and its verdict, since a fix would read as a hint to vet the
+      question again just to get past the hook, so `hooks._verdict_problem` no longer suggests
+      listing the item under a deferral label, taking out its tag line or
+      giving it an ask verdict (inquisitor spec: *Questions in posts pass the same
       filters*)
 - [x] 3.3 `hook.json` registering both hook scripts, `check-ask.sh` and
       `check-post.sh`, with `"default": "enabled"`
@@ -946,25 +951,27 @@ each is left unused so that the other tasks keep their numbers.
 
 ## 5. Docs and registration
 
-- [ ] 5.1 `SKILL.md`: the three regions every `?` in an agent's post
+- [x] 5.1 `SKILL.md`: the three regions every `?` in an agent's post
       lies in (inquisitor spec: *An agent's post declares its questions
-      in three regions*): every asked question, even a single one, an
-      item under a question label; every deferred one an untagged item
-      under a deferral label; an answered or decided question rewritten
-      as a statement; and code, quotes and rhetorical text covered by a
-      `(not a question)` line. Also the filters, the two calls, writing a question at the
-      privacy of what it concerns, writing its answers as a numbered
+      in three regions*): every asked question, even a single one, is an
+      item under a question label; every deferred one is an untagged item
+      under a deferral label; and code, quotes and rhetorical text are
+      covered by a `(not a question)` line. An answered or decided
+      question is rewritten as a statement. Also the filters, the two calls, writing a question at the
+      privacy of what it concerns, writing its answer options as a numbered
       `label: effect` list (answer-service spec: *An agent's question
-      offers the options its numbered list gives*), posting no more publicly than that,
+      offers the options its numbered list gives*), posting it no more publicly than what it concerns allows,
       that the person is accountable for what is posted as their relay
       and where, since no hook checks where a relay post goes
       (answer-service spec: *The person answers for what their relay posts*), the
       questions other skills require a person to decide (the agent runs
-      only filters 1 and 3 on them), the
+      only filters 1 and 3 on them, since filters 2 and 4 would let it
+      defer or decide them itself), the
       person-required line and a picker question's record line copied
       exactly from the second call, the concerns line beside a question in
       a post or message, preparing,
-      holding a question that blocks no step until the round's end while
+      holding back a question that blocks no step until the round ends (at a
+      hand-back or the end of the turn) while
       going on with its recommended answer, batching and tagging (on Linear
       and Discord too: the tag line and how to pick whom it tags), the order with prose, logging answers and
       misses, the three categories recorded by hash only, what a headless
@@ -986,7 +993,7 @@ each is left unused so that the other tasks keep their numbers.
       skills that turn on a hook
 - [ ] 5.4 `manage-skills` installs it and wires its hooks: check with
       `skills.py install inquisitor` and `skills.py doctor`
-- [ ] 5.5 github-app's `SKILL.md`: every example that runs `python3 $G`
+- [x] 5.5 github-app's `SKILL.md`: every example that runs `python3 $G`
       sets `G` in the same command, or writes the script's full path, so
       the post hooks don't block it
 - [ ] 5.6 `README.md` says the following. Setup suggests a rule, which
@@ -997,24 +1004,25 @@ each is left unused so that the other tasks keep their numbers.
       question from the person (the answer-service decision
       record's *Rationale: Setup suggests a rule guarding each questions
       branch*).
-- [ ] 5.7 Change bug-hunter's SKILL.md so that Step 9 runs each
-      recommendation in its report through the inquisitor skill's four
-      filters before asking about it: a root cause, a finding too large
-      for the change, anything left unresolved when the run aborted, and
-      a property from the hunt (Step 3) worth keeping as a permanent
-      guard. The builder sets when each kind passes a filter, and those
+- [x] 5.7 Change bug-hunter's SKILL.md so that, at Step 9, the agent
+      runs each recommendation in bug-hunter's report (a root cause, a finding too large
+      for the change, anything left unresolved when the run aborted, or
+      a property from the hunt, Step 3, worth keeping as a permanent
+      guard) through the inquisitor skill's four filters before asking
+      about it. Whoever builds this task sets, in that SKILL.md, when
+      a filter stops each of these kinds, and those
       conditions are reviewed with the implementation
-- [ ] 5.8 Add to bug-hunter's SKILL.md the inquisitor spec's rules for a
+- [x] 5.8 Add to bug-hunter's SKILL.md the inquisitor spec's rules for a
       weakness whose advisory is unpublished. When the advisory's publisher
       says the private fork merges only at publication, the regression
       test lands in the private fork, and fork commit messages may
-      describe the weakness. Without that, the test lands nowhere until publication, and then on a
+      describe the weakness. Without the publisher's word, the test lands nowhere until publication, and then on a
       public branch (*Before publication, a weakness's test and
       description reach only the private fork*). Commit messages on a
       public branch never describe the weakness before publication (*A
       weakness is not described in public text before its advisory is
       published*)
-- [ ] 5.10 Make prose's `_may_post` count a command naming
+- [x] 5.10 Make prose's `_may_post` count a command naming
       `linear_app.py` as one that may post, as it does `discord_bot.py`,
       with a test. `_may_post`, in `.agents/skills/prose/scripts/prose.py`,
       judges a call when the shared post reader is missing, and prose
@@ -1130,15 +1138,15 @@ each is left unused so that the other tasks keep their numbers.
         question, a questions-branch question included; and the wording
         and placement of the notice for a post held back because a reply
         arrived
-- [ ] 6.2 The `answer_service` section of `inquisitor.json`, and setup:
+- [x] 6.2 The `answer_service` section of `inquisitor.json`, and setup:
       the person's GitHub login, without which it does not complete; the
       candidates; each relay check, the Linear posting check reading the
       scopes and teams from linear-app's `check` (answer-service spec:
       *A posting check reads what each surface grants*), and the Linear
       relay's user id kept from that `check` (*The service reads the
-      Linear relay's user id from linear-app's check*); saving the file with the person's
-      own keys kept; a failed identity's surface or a failed channel left
-      off and checked again at each opening; the Linear key stored in
+      Linear relay's user id from linear-app's check*); saving the file with its other
+      settings kept; the surface of a relay identity that fails its
+      check, or a failed channel, left off and checked again each time the answer service opens; the Linear key stored in
       the keychain by a command the person runs, never through the prompt
       (*The person's Linear key never passes through the prompt*); each Linear or Discord channel's `repos`, guessed from its
       history (answer-service spec: *Setup guesses the repositories a
@@ -1160,7 +1168,7 @@ each is left unused so that the other tasks keep their numbers.
       `search` command reads only the subscribed and lore repositories:
       their questions branches, their clones and their issues (answer-service spec: *The answer service's
       filter 1 reads only subscribed and lore repositories*)
-- [ ] 6.4 Relaying: posts with the four reserved prefixes through the
+- [x] 6.4 Relaying: posts with the four reserved prefixes through the
       relay identity's skill as commands the service runs itself, not the
       model's tool calls, on every surface; on Linear those commands are
       linear-app's `post`, `edit` and `delete`, a refusal's cause read
@@ -1177,7 +1185,7 @@ each is left unused so that the other tasks keep their numbers.
       preview's line saying the answer also reaches the run on its item
       (answer-service spec: *The preview says when an answer also reaches
       a more visible item's run*); an answer whose last line
-      starts `Re: `, which a reader would take for the post's own `Re: ` line, sent back for rewording,
+      starts `Re: ` sent back to the person for rewording, since a person reading the post would take that line for the post's own `Re: ` line, which ends the post,
       and answer files pushed as *An answer is recorded by a new log
       file* and *An edit to a questions-branch answer pushes a new log
       file* set;
@@ -1189,19 +1197,19 @@ each is left unused so that the other tasks keep their numbers.
       from a page*), closed questions, discussion records deleted once their
       question is answered or closed, the question on screen, and the lock,
       which a second session reports and offers to take over
-- [ ] 6.6 The discussion's context, `propose_reply` (refusing a call as
+- [x] 6.6 The discussion's context, `propose_reply` (refusing a call as
       *Claude's draft goes to the prompt box, never to a post* and
-      *propose_reply refuses a draft the prompt box would run* say, and filling the record's URL for a filter 1
+      *propose_reply refuses a draft the prompt box would run* say, and filling the recorded answer's URL for a filter 1
       decline), `record_verdict` and the code's checks of each call
       (answer-service spec: *The model's judgements reach the service's
       code only through record_verdict*), the core listing each message
-      awaiting judgement at every poll until its turn ends, with the mod
+      awaiting judgement at every poll until the turn judging it ends, with the mod
       keeping no queue of its own (*A message awaits judgement until its
       turn ends*), and the rephrased answer's
       post. SKILL.md tells an agent
-      that records an answer from a relay post to log its rephrasing and
-      summary
-- [ ] 6.6a The session's tool restriction, as task 0.34 found it: the
+      that records an answer from a relay post to log that post's
+      rephrased question and discussion lines
+- [x] 6.6a The session's tool restriction, as task 0.34 found it: the
       model gets only its conversation, `propose_reply`, `record_verdict`
       and Read, Grep and Glob (answer-service spec: *The service's model
       has no shell, no writing tool and no web fetch*), the mod's
@@ -1214,12 +1222,12 @@ each is left unused so that the other tasks keep their numbers.
       `install-mod` and `uninstall-mod` commands
       (*The script installs the answer mod*); and the mod opening the
       answer service only in a session `answer` started, by the marker
-      task 0.30 confirmed (*Only a
+      that task 0.30 confirmed (*Only a
       session with the answer marker opens the answer service*). SKILL.md
       tells an agent using the skill, when the person wants to answer the questions asked
       of them, to offer to install the answer mod and then to tell them
       to run `answer`
-- [ ] 6.7 prose's SKILL.md says that a relay post gets
+- [x] 6.7 prose's SKILL.md says that a relay post gets
       no prose pass, because it is the person's words, and an automatic
       post none, because its text is fixed
 - [ ] 6.8 Tests, each tagged `@scenario answer-service: <Scenario name>`,
@@ -1279,14 +1287,14 @@ each is left unused so that the other tasks keep their numbers.
         concerns line names, named by a hash of the reply's surface and id
         and either naming a `said_by` or hash-only (inquisitor spec: *A
         hash-only miss file shows nothing but that it exists*).
-- [ ] 6.11 The answer service reads every bot account's message, an
+- [x] 6.11 The answer service reads every bot account's message, an
       Igor's handback included, by the region reader (task 2.5b), taking
-      only its items. It routes an untagged item to the subscribers with
-      write access, to the person whose relay post it replies to, or to a
-      handback's assignee. Drop
-      from `service/threads.asked` the sentences outside a bot's items as
-      one more question, and the one question a bot's message with no
-      section made; and from `service/threads.reaches`, a bot message's
+      only its items. It routes an untagged item to the person whose relay
+      post its message replies to; failing that, in a handback, to the
+      work item's assignee; otherwise to the subscribers with write access. Drop
+      from `service/threads.asked` its reading of the sentences outside a
+      bot's items as one more question, and the single question it made of a bot's message
+      with no section; and from `service/threads.reaches`, a bot message's
       routing to the first person it mentions, which tag lines and those
       fallbacks replace (answer-service spec: *The answer service reads an
       agent's post by its regions*; *Whom a message reaches is set by its
@@ -1320,7 +1328,7 @@ each is left unused so that the other tasks keep their numbers.
 - [x] 7.6 Say in linear-app's SKILL.md and README what a relay identity
       is, which commands it refuses, and that `post` and `edit` take
       their text from `--body-file`
-- [ ] 7.7 Treat every identity as a relay identity whenever the relay
+- [x] 7.7 Treat every identity as a relay identity whenever the relay
       setting cannot be read, including when it names `a/b`, which is no
       identity name, and say why in each refusal; say so in linear-app's
       SKILL.md; cache a

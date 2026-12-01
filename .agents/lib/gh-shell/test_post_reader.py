@@ -461,9 +461,12 @@ class FifoBody(Reader):
 
 
 class UnreadVariables(Reader):
-    # @scenario gh-post: A script path from a substitution posts as discord-bot's would
-    # The reader takes such a call, to linear-app's script too, as a post
-    # it cannot read, and reports it unreadable.
+    # @scenario gh-post: A script path from a substitution clearly posts as discord-bot's or linear-app's would
+    # On a line naming discord-bot's or linear-app's script, a variable
+    # set to `$(…)` hides which script runs, so a call through it clearly
+    # posts, and the reader reports it unreadable, when its subcommand
+    # would make either script post. The checks below cover each form of
+    # such a call, and nearby lines that send no post.
     def test_a_script_path_from_a_substitution(self):
         for command in ('L=$(ls /abs/discord_bot.py); python3 "$L" post --channel ops --message-file m.md',
                         'L=$(ls /abs/linear_app.py); python3 "$L" post --issue ENG-5 --body-file c.md',
