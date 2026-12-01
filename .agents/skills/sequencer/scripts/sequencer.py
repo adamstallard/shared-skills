@@ -3,10 +3,14 @@
 it in the order's issue and in a block in each ordered item's body.
 
     sequencer.py order [--json] [--reviewers <login>,...]
-    sequencer.py publish [--code-edges <file>] [--model none|igor]
+    sequencer.py publish [--code-edges <file>] [--model none|api|igor]
+    sequencer.py setup-ci [--model-step none|api-key|igor] [--trust-app <slug>]... [--force]
 
+--model api runs the model step in one Claude API call, with the key in
+ANTHROPIC_API_KEY; setup-ci's api-key writes a workflow that runs it so.
 --model igor labels the order's issue `sequencer: check code` while a pair
-is unchecked, for a Sequencer Igor, the AI teammate that runs the model step.
+is unchecked, for a Sequencer Igor: an AI teammate from adamstallard/igor
+that watches for the label and runs the model step.
 
 Run it in a clone of the repository, with gh signed in. It never merges,
 approves, closes or reopens anything. Standard library only.
@@ -22,6 +26,13 @@ import uuid
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any, Callable, cast
+
+# `python3 -I` leaves the script's own directory off sys.path.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# Run as a script, this module is __main__, and setup_ci's
+# `from sequencer import ...` would load a second copy with its own Refused
+# class, which main would not catch.
+sys.modules.setdefault("sequencer", sys.modules[__name__])
 
 import record
 import render
@@ -419,6 +430,14 @@ def publish(repo: Repo, cli: OpenSpec, step: ModelStep, out: Callable[[str], Non
             extra.append(note)
             out(note)
         changed = True
+    text0 = render.issue_text(order, extra, {})
+    full0 = len(render.place(repo.body(issue.number), render.mark_out_of_date(text0))) > render.LIMIT
+    if step.mode == "api" and not full0:
+        import model_api
+        note = model_api.run(rec, ctx.inputs, order, now_dt.strftime("%Y-%m-%d"))
+        if note:
+            extra.append(note)
+        changed = True
     if changed:
         order = compute(replace(ctx.inputs, previous=replace(ctx.inputs.previous, record=rec)))
 
@@ -599,8 +618,12 @@ def parser() -> argparse.ArgumentParser:
     o.add_argument("--reviewers", help="comma-separated logins, in place of the configured and requested ones")
     pb = sub.add_parser("publish", help="publish the order", allow_abbrev=False)
     pb.add_argument("--code-edges", metavar="FILE", help="the model step's edges file")
-    pb.add_argument("--model", choices=("none", "igor"), default="none")
+    pb.add_argument("--model", choices=("none", "api", "igor"), default="none")
     pb.add_argument("--reviewers", help=argparse.SUPPRESS)
+    s = sub.add_parser("setup-ci", help="write the workflow and pin the order's issue", allow_abbrev=False)
+    s.add_argument("--model-step", choices=("none", "api-key", "igor"), default="none")
+    s.add_argument("--trust-app", action="append", default=[], metavar="SLUG")
+    s.add_argument("--force", action="store_true")
     return p
 
 
@@ -614,6 +637,9 @@ def main(argv: list[str] | None = None, repo: Repo | None = None, cli: OpenSpec 
         if args.command == "order":
             reviewers = [r.strip() for r in args.reviewers.split(",") if r.strip()] if args.reviewers else None
             return cmd_order(repo, cli, args.json, reviewers)
+        if args.command == "setup-ci":
+            import setup_ci
+            return setup_ci.run(repo, args.model_step, args.trust_app, args.force, print)
         if args.reviewers is not None:
             raise Refused(f"publish takes no reviewer list: reviewers come from {CONFIG}, "
                           "or from GitHub's review requests")

@@ -139,7 +139,7 @@ it.
 
 ## 5. The CI workflow
 
-- [ ] 5.1 `.agents/skills/sequencer/ci/sequencer.yml`: every trigger
+- [x] 5.1 `.agents/skills/sequencer/ci/sequencer.yml`: every trigger
       *The workflow recomputes the order on GitHub events and once a day*
       names, one concurrency group, `pull_request_target` reading pull
       requests as data, the sequencer script fetched from the shared-skills commit `setup-ci`
@@ -148,14 +148,14 @@ it.
       pins a CLI version of 1.16.1 or later. The workflow also takes a
       `workflow_dispatch` run, with an edges file as its input or none, as *The workflow
       publishes an edges file a dispatched run carries* says
-- [ ] 5.2 The three model-step choices: none; `ANTHROPIC_API_KEY` through
+- [x] 5.2 The three model-step choices: none; `ANTHROPIC_API_KEY` through
       `publish --model api`, one API call with no tools, made in every
       run that can publish an order while a pair is unchecked, whose
       reply the script parses and validates; an Igor, through the label
       `sequencer: check code`. With the API key, the pairs a failed call
       covered wait, as *With an API key, a pair whose call failed waits
       for a revision or the next day* says
-- [ ] 5.3 `setup-ci [--model-step none|api-key|igor] [--trust-app <slug>]...
+- [x] 5.3 `setup-ci [--model-step none|api-key|igor] [--trust-app <slug>]...
       [--force]`, where `igor` is task 5.2's third choice. It first
       checks that whoever runs it is a writer, as *setup-ci runs only as
       a writer* says. It refuses an existing workflow file without
@@ -164,7 +164,7 @@ it.
       the default branch's workflow pins, while that issue is open and
       labelled `sequencer`; else the only open labelled issue, when a
       writer opened it; else a new one. It fills the template's
-      `trusted-apps` setting from three sources: the github-app identities whose installation tokens can
+      `SEQUENCER_TRUSTED_APPS` setting from three sources: the github-app identities whose installation tokens can
       read the repository it runs in, each `--trust-app`, and the list in the default
       branch's workflow
 - [ ] 5.4 Run the workflow in this repository

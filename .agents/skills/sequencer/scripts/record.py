@@ -427,15 +427,17 @@ def real_unchecked(rec: Record, pairs: set[Pair]) -> set[frozenset[str]]:
     return rec.unchecked() & _key_pairs(rec, pairs)
 
 
-def take(rec: Record, f: EdgesFile, pairs: set[Pair]) -> int:
-    """Take each pair of f whose two hashes match the legend as checked, its
-    code edges becoming f's; rewrite `unchecked:`. The number of pairs
-    taken. A mark stays on a row written exactly as before."""
+def take(rec: Record, f: EdgesFile, pairs: set[Pair], asked: set[Pair] | None = None) -> int:
+    """Record as checked each pair of f that is in pairs (and in asked, where
+    given) and whose two hashes match the legend; its code edges become f's.
+    Then rewrite the `unchecked:` rows for pairs. Returns the number of
+    pairs taken. A row whose text the rewrite leaves unchanged keeps its
+    ` failed` mark."""
     key_pairs = _key_pairs(rec, pairs)
     unchecked = rec.unchecked() & key_pairs
     taken = 0
     for p in f.pairs:
-        if p not in pairs:
+        if p not in pairs or (asked is not None and p not in asked):
             continue
         a, b = sorted(p)
         ka, kb = rec.key_for(a), rec.key_for(b)

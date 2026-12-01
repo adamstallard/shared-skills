@@ -392,15 +392,13 @@ class Blocks(unittest.TestCase):
         r.add_pull(82)
         r.add_pull(83)
         r.refuse_edits = {83}
-        reads = 0
         real_body = r.body
 
         def body(n: int) -> str:
-            nonlocal reads
-            if n == 40:
-                reads += 1
-                if reads == 2:
-                    r.issues[40].body = r.issues[40].body.replace(render.END, "")
+            # Someone deletes the order's issue's end marker once #82's
+            # block is edited.
+            if n == 40 and any(e[0] == 82 for e in r.edits):
+                r.issues[40].body = r.issues[40].body.replace(render.END, "")
             return real_body(n)
 
         with mock.patch.object(r, "body", body):
