@@ -1069,13 +1069,63 @@ class Citations(unittest.TestCase):
 
 class Survivors(unittest.TestCase):
     def test_a_category_answer_is_not_kept_pending(self) -> None:
+        # @scenario answer-service: An answer to a question with a category pushes only a handled file
+        # With nothing kept, the post is reported failed, with a `why` saying
+        # so, not as a pending answer, and the question stays open to answer again. The
+        # handled file is pushed all the same, once the answer is confirmed.
+        for refusal in ("off", "text", "permission"):
+            w = World(self)
+            ready(w, has_category=True, files=[FILE])
+            if refusal == "off":
+                store = state.load()
+                setup.turn_off(store, "github", "o/api", "off")
+                state.save(store)
+            else:
+                w.sent = surfaces.Sent(False, why="refused", refusal=cast(Any, refusal))
+            out = post(preview(text="the password is hunter2"))
+            self.assertEqual(state.load().get("pending", {}), {})
+            self.assertEqual(out["status"], "failed")
+            self.assertIn("keeps no pending answer", out.get("why", ""))
+            self.assertNotIn("returns", out)
+            self.assertEqual(w.rec().get("status"), "open")
+            self.assertEqual(len(logged(w, "handled")), 1)
+            # Answered again after the failure, it pushes no second handled file.
+            post(preview(text="the password is hunter2"))
+            self.assertEqual(len(logged(w, "handled")), 1)
+
+    def test_a_category_question_gets_one_handled_file_per_file(self) -> None:
+        # @scenario answer-service: An answer to a question with a category pushes only a handled file
+        # After a failed answer, a file attached since still gets its handled
+        # file, and a later decline with nothing posted owes none again for a
+        # file already handled.
+        later = {**FILE, "path": "questions/2026-10-02-retries-123456.md"}
         w = World(self)
-        ready(w, has_category=True)
+        ready(w, has_category=True, files=[FILE])
+        w.sent = surfaces.Sent(False, why="refused", refusal="text")
+        post(preview(text="a"))
         store = state.load()
-        setup.turn_off(store, "github", "o/api", "off")
+        state.questions(store)[QID].setdefault("files", []).append(cast(Any, later))
         state.save(store)
-        post(preview(text="the password is hunter2"))
-        self.assertEqual(state.load().get("pending", {}), {})
+        w.sent = surfaces.Sent(True, id="5001", url="https://github.com/o/api/issues/7#issuecomment-5001")
+        post(preview(text="a"))
+        self.assertEqual(sorted(str(p.get("closes")) for _, p in logged(w, "handled")),
+                         ["2026-10-01-retries-abcdef.md", "2026-10-02-retries-123456.md"])
+        w = World(self)
+        ready(w, has_category=True, files=[FILE])
+        w.sent = surfaces.Sent(False, why="refused", refusal="text")
+        post(preview(text="a"))
+        post(preview("decline", reason=1, filter=1, note="no"))
+        self.assertEqual(w.rec().get("status"), "closed")
+        self.assertEqual(len(logged(w, "handled")), 1)
+        # Declined with nothing posted, reopened and then answered, it owes
+        # no second handled file either.
+        w = World(self)
+        ready(w, has_category=True, files=[FILE])
+        post(preview("decline", reason=1, filter=1, note="no"))
+        self.assertTrue(state.reopen({"command": "reopen", "session_id": "s1", "question": QID})["ok"])
+        w.sent = surfaces.Sent(True, id="5002", url="https://github.com/o/api/issues/7#issuecomment-5002")
+        post(preview(text="a"))
+        self.assertEqual(len(logged(w, "handled")), 1)
 
     def test_a_handling_relay_post_stops_the_answer(self) -> None:
         w = World(self)

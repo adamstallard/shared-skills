@@ -536,9 +536,11 @@ class PreviewResponse(TypedDict):
 
 class PostResponse(TypedDict):
     """status "posted", "pending" (not posted, and kept as a pending
-    answer unless the question has a category or no thread), "held" (a
-    reply arrived since the preview) or "failed". returns: set only when
-    the answer was kept, what returns it to the queue, as in state.Pending."""
+    answer), "held" (a reply arrived since the preview) or "failed".
+    returns, with "pending": what puts the answer back in the person's
+    queue: "check" (its channel's posting check passing), "poll" (a later
+    poll reading its channel without error) or "never" (only the person
+    editing or dropping it)."""
 
     version: int
     ok: Literal[True]

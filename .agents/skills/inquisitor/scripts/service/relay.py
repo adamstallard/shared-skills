@@ -93,10 +93,6 @@ def blob_url(repository: str, branch: str, path: str) -> str:
 
 # -- pending answers ------------------------------------------------------------------------------
 
-def _file_key(f: state.FileRef) -> str:
-    return f"{f['branch']}|{f['lore']}|{f['path']}"
-
-
 def _owe_kept(store: state.Store, rec: state.QRec,
               plans: list[tuple[dict[str, Any], list[str]]] | str) -> list[str] | None:
     """Record as owed (pushed by push_owed) the answer files of an answer
@@ -104,7 +100,7 @@ def _owe_kept(store: state.Store, rec: state.QRec,
     those answer files name, or None when no answer file is owed."""
     if not rec.get("files") or not _owe_all(store, rec, plans, "answer", False):
         return None
-    return [_file_key(f) for f in rec.get("files", [])]
+    return [record.file_key(f) for f in rec.get("files", [])]
 
 
 def _joined(a: list[str] | None, b: list[str] | None) -> list[str] | None:
@@ -193,7 +189,7 @@ def drop_pending(request: PendingDropRequest) -> DoneResponse | ErrorResponse:
         # files at the time; only a file attached after that push is still
         # unanswered, and gets a handled file below.
         named = set(kept.get("named", []))
-        left = cast(state.QRec, {**rec, "files": [f for f in rec.get("files", []) if _file_key(f) not in named]})
+        left = cast(state.QRec, {**rec, "files": [f for f in rec.get("files", []) if record.file_key(f) not in named]})
         for h in record.handled_plans(left):
             record.owe(store, "handled", rec["id"], h)
         state.settle(store, rec["id"], "closed")
@@ -855,13 +851,18 @@ def post(request: PostRequest) -> PostResponse | ErrorResponse:
     on = not rec.get("no_thread") and setup.posts_to(store, cfg, rec["surface"], channel)
 
     def done(status: Literal["posted", "pending", "held", "failed"], why: str = "", url: str | None = None) -> PostResponse:
+        kept_now = store.get("pending", {}).get(rec["id"]) if status == "pending" else None
+        if status == "pending" and kept_now is None:
+            # keep_pending kept nothing, as for a question with a category:
+            # nothing waits to be relayed, so the post failed.
+            status = "failed"
+            why = f"{why}; nothing was kept to relay later, since a question with a category keeps no pending answer"
         notices = store.pop("notices", [])
         warnings.extend(n["text"] for n in notices)
         state.save(store)
         response: PostResponse = {"version": VERSION, "ok": True, "status": status, "warnings": warnings}
         if why:
             response["why"] = why
-        kept_now = store.get("pending", {}).get(rec["id"]) if status == "pending" else None
         if kept_now is not None:
             response["returns"] = kept_now["returns"]
         if url:
@@ -871,8 +872,7 @@ def post(request: PostRequest) -> PostResponse | ErrorResponse:
     if action in ("decline", "agree") and req.get("reason", 2 if action == "agree" else 1) == 1:
         state.settle(store, rec["id"], "closed")
         rec["declined_nothing"] = True
-        for h in record.handled_plans(rec):
-            record.owe(store, "handled", rec["id"], h)
+        record.owe_handled(store, rec)
         warnings += [n["text"] for n in record.push_owed(store)]
         return done("posted")
 
@@ -888,8 +888,10 @@ def post(request: PostRequest) -> PostResponse | ErrorResponse:
         if revision and not rec.get("has_category"):
             rec["revision"] = cast(Any, revision)
         if rec.get("has_category"):
-            for h in record.handled_plans(rec):
-                record.owe(store, "handled", rec["id"], h)
+            # The handled file is owed as soon as the person posts the
+            # answer, even if the post then fails, and pushed with the next
+            # owed pushes; a retry after a failure owes none again.
+            record.owe_handled(store, rec)
         plans = record.answer_plans(picked, login, text, revision, True)
         if rec.get("no_thread"):
             _owe_all(store, rec, plans, "answer", False)
@@ -1032,8 +1034,7 @@ def _post_nothing(store: state.Store, rec: state.QRec, picked: state.QRec, req: 
         else:
             record.owe(store, "miss", rec["id"], plan[0], plan[1])
         _cite(store, rec, req)
-    for h in record.handled_plans(rec):
-        record.owe(store, "handled", rec["id"], h)
+    record.owe_handled(store, rec)
     state.settle(store, rec["id"], "closed")
     if not rec.get("no_thread") and rec.get("kind") == "message":
         rec["declined_nothing"] = True

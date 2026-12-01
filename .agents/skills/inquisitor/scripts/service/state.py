@@ -120,14 +120,19 @@ class QRec(_QKey, total=False):
     handled file, or asked in a Discord thread since deleted), "pending"
     (answered, not relayed). kind: "message", "item" (an item question),
     "file" (a questions-branch log file). agent: an agent's question.
-    relayed: a relayed question. concerns: the place a concerns line or a
-    holding file settles; place: the place judged or picked;
+    relayed: a relayed question. concerns: the place named by the
+    question's Concerns line or by a questions-branch file holding it;
+    place: the place judged or picked;
     concerns_lore and place_lore: that place is a lore repository. files:
-    questions-branch log files holding it. judged: turn 2 has ended.
+    questions-branch log files holding it. judged: the judge's second turn
+    on the message has ended.
     replies: the replies the person has been shown. On Discord: also_read,
     the other places its message is read in; thread_replies, later messages in
-    its place not yet shown, which hold a post; asker_id, the asker's user
-    id; answered_at, when the asker last answered a `User asks: ` post."""
+    its place not yet shown, each of which holds back a post until the
+    person has seen it; asker_id, the asker's user
+    id; answered_at, when the asker last answered a `User asks: ` post.
+    handled_for: the keys (record.file_key) of the files whose handled
+    file is owed or pushed, so no later answer or decline owes it again."""
 
     kind: Literal["message", "item", "file"]
     asker: Literal["person", "agent", "item", "questions-branch"]
@@ -147,6 +152,7 @@ class QRec(_QKey, total=False):
     status: Status
     set_aside: bool
     declined_nothing: bool
+    handled_for: list[str]
     thread: Thread
     no_thread: bool
     channel_key: str
