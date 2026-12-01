@@ -19,7 +19,11 @@ steps.
 The model leaves out what does not interleave:
 
 - It has two changes, so one pair; a pair's state depends only on its two
-  changes.
+  changes. The two stay in two pull requests. Two changes of one pull
+  request become a pair when it splits, and *A pair split from one pull
+  request is unchecked* keeps that pair unchecked: a run reads both
+  changes under one pull request in the legend, and a lost update can
+  only bring back that older legend.
 - A change's hash is a version that only grows.
 - The record's row forms are not modelled; one pair needs one
   `unchecked:` row.

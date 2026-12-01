@@ -778,6 +778,20 @@ repositories, as in
   order's issue does not name
   #16 among the items with relations not listed
 
+### Requirement: A pull request whose changed files GitHub cuts short is named
+
+GitHub lists at most 3,000 of a pull request's changed files, so a pull
+request with 3,000 listed may have more. The script SHALL order by the
+files listed, and the order's issue SHALL name each pull request with
+3,000 listed, as in `Pull requests whose changed files GitHub may have cut
+short: #96.`
+
+#### Scenario: A pull request with 3,000 listed files is named
+
+- **WHEN** GitHub lists 3,000 changed files for #96
+- **THEN** the order places #96 by those files, and the order's issue says
+  `Pull requests whose changed files GitHub may have cut short: #96.`
+
 ### Requirement: A private blocker in another repository is never listed
 
 The order's issue SHALL NOT name the blocker of a "blocked by" relation,
@@ -1043,13 +1057,13 @@ as checked.
 ### Requirement: The order's issue records which pairs were checked
 
 The order's issue SHALL record the model step's results in three lists:
-`legend:`, one line per change in a pair, giving its key, its repository
-as `<owner>/<repo>`, its name and its full hash; `code edges:`, one row `X>Y <reason>` per code
-edge, X coming after Y, so an edge each way is two rows; and
-`unchecked:`. A run SHALL read
-as unchecked every pair any row covers, in whatever form, and every
-other pair of listed changes as checked, with only the edges `code
-edges:` gives.
+`legend:`, one line for each change that is in a pair: key, `<owner>/<repo>`, name,
+full hash and pull request as `#<number>`; `code edges:`, one row
+`X>Y <reason>` per code edge, X coming after Y; and `unchecked:`. A run
+SHALL read as unchecked every pair any `unchecked:` row covers, in either
+row form, and
+every other pair of listed changes as checked, with only the edges
+`code edges:` gives.
 
 #### Scenario: The record lists only edges and unchecked pairs
 
@@ -1058,14 +1072,15 @@ edges:` gives.
   `sequencer-ranks`, finding only that `sequencer-ranks` calls
   `claim_item()` from `add-claims-table`, `claim-retries` has opened since, and
   keys `a3` and `a4` left with their merged changes
-- **THEN** the record reads, in the repository `octo/app`, with each
-  change's full hash in place of `<hash>`:
+- **THEN** the record reads, in the repository `octo/app`, where #82,
+  #85, #88 and #95 hold the four changes, with each change's full hash in
+  place of `<hash>`:
   ```
   legend:
-  a1 octo/app add-claims-table <hash>
-  a2 octo/app sequencer-ranks <hash>
-  a5 octo/app claim-audit-log <hash>
-  a6 octo/app claim-retries <hash>
+  a1 octo/app add-claims-table <hash> #82
+  a2 octo/app sequencer-ranks <hash> #85
+  a5 octo/app claim-audit-log <hash> #88
+  a6 octo/app claim-retries <hash> #95
   code edges:
   a2>a1 calls claim_item()
   unchecked:
@@ -1184,6 +1199,19 @@ SHALL become the file's, none if it gives none. `publish` then writes
   revised and #77 merges
 - **THEN** `publish` takes the edge between #82 and #90, and drops each
   pair the file gives that holds #95's or #77's change
+
+### Requirement: A pair split from one pull request is unchecked
+
+A run SHALL count as unchecked every pair whose two changes the record's
+legend gave the same pull request. Two changes of one pull request are no
+pair (Terms: *A pair of changes*), so no model step checked them; they
+become a pair when the pull request splits.
+
+#### Scenario: A pair split from one pull request is unchecked
+
+- **WHEN** the legend gives `a1` and `a2` the pull request #10, and a push
+  moves `a2`'s change, unchanged, into #12
+- **THEN** the next run counts the pair of `a1` and `a2` as unchecked
 
 ### Requirement: A full order's issue keeps the last order, marked out of date
 
@@ -1469,9 +1497,10 @@ access run `setup-ci`.
 
 ### Requirement: Broken markers in the order's issue stop the run
 
-A marker line is a whole line that is exactly `<!-- sequencer:begin -->`
-or `<!-- sequencer:end -->`. Where the order's issue holds marker lines but
-not exactly one begin line followed by one end line, the script SHALL
+A marker line is a whole line, outside code fences, that is exactly
+`<!-- sequencer:begin -->` or `<!-- sequencer:end -->`. Where the order's
+issue holds marker lines but not exactly one begin line followed by one
+end line, the script SHALL
 publish nothing and say so, since the order's issue holds the stored code
 edges and cycle marks that later runs read back.
 
@@ -1592,6 +1621,13 @@ last.
   `prose ✓ 3f2a91`
 - **THEN** its new block sits just before that line, which stays the
   body's last line
+
+#### Scenario: A marker quoted in a code fence is no marker
+
+- **WHEN** #91, which has no block, quotes a block, markers included,
+  inside a code fence in its body
+- **THEN** the script leaves the quoted block as it is, and adds #91's
+  block at the body's end, after the code fence
 
 #### Scenario: A new block goes at the end of a body with no prose footer
 
