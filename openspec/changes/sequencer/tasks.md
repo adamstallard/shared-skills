@@ -17,112 +17,114 @@ it.
 
 ## 1. Reading the repository
 
-- [ ] 1.1 `.agents/skills/sequencer/scripts/sequencer.py`, checked by
+- [x] 1.1 `.agents/skills/sequencer/scripts/sequencer.py`, checked by
       `pyright --strict`: read the open issues and pull requests through
       `gh`, with creation times, closing references, `Part of` lines,
       issues' blocked-by relations, requested reviewers, the review-request events
       in each pull request's timeline, drafts and changed files
-- [ ] 1.2 Find each open change on the default branch and on each open pull
+- [x] 1.2 Find each open change on the default branch and on each open pull
       request's head, and the pull request it belongs to
-- [ ] 1.3 Read each change's deltas through OpenSpec's CLI, 1.16.1 or later,
+- [x] 1.3 Read each change's deltas through OpenSpec's CLI, 1.16.1 or later,
       and report a missing or older CLI as *The script reads OpenSpec
       changes only through the OpenSpec CLI* says. The script runs the
       CLI with the default branch's OpenSpec settings, as *The CLI reads
       the default branch's OpenSpec settings* says
-- [ ] 1.4 List as not checked a change the CLI refuses, with the CLI's
+- [x] 1.4 List as not checked a change the CLI refuses, with the CLI's
       reason. List as not checked, too, a change whose directory holds a
       symlink or anything else but regular files and directories, and read
       none of that change's files, as *A change holding anything but files
       and directories is not checked* says
-- [ ] 1.5 Select the issues the order holds, as *The order holds every
+- [x] 1.5 Select the issues the order holds, as *The order holds every
       open pull request and the issues linked to the work* says
 
 ## 2. The rules
 
-- [ ] 2.1 Modifies and cites edges, with their reasons
-- [ ] 2.2 `Depends on` lines, outside code fences, with `#<number>` and
+- [x] 2.1 Modifies and cites edges, with their reasons
+- [x] 2.2 `Depends on` lines, outside code fences, with `#<number>` and
       `<owner>/<repo>#<number>` references whose owner and repository
       names hold only the characters *A Depends on line names items by
       number, with or without their repository* allows; issues'
       blocked-by relations; `Builds on:` lines in a
       change's `proposal.md`; and a base branch that is another open
       pull request's head branch
-- [ ] 2.3 Merge waits between pull requests that change a file in common,
+- [x] 2.3 Merge waits between pull requests that change a file in common,
       only where a writer opened the earlier one
-- [ ] 2.4 The topological order: items no rule orders go earliest opened
+- [x] 2.4 The topological order: items no rule orders go earliest opened
       first; each cycle takes one place, its members ranked earliest
-      opened first and its line marked `ordered by rule`, unless an
-      override counts, which puts its member first
-- [ ] 2.5 The backticked names, such as `claim_item()`, that both
+      opened first and its line marked `ordered by rule`, unless a
+      writer's `#<n> first` override counts, which puts the member it
+      names first
+- [x] 2.5 The backticked names, such as `claim_item()`, that both
       changes' `tasks.md` files hold, printed for the model step for each
       pair of changes
-- [ ] 2.6 The record of checked pairs in the order's issue: its legend,
+- [x] 2.6 The record of checked pairs in the order's issue: its legend,
       `code edges:` and `unchecked:` lists, updated each run; taking the code
       edges of each pair in an edges file whose two changes' hashes match
-      the legend's current ones, and dropping the rest; refusing
+      the legend's current ones, and dropping the file's other pairs; refusing
       an edges file as *publish takes an edges file only when each
       change names the repository publish runs in* says; and the
       full-issue check and what a full issue does, as *A full order's
       issue keeps the last order, marked out of date* and *A full
       order's issue with no order to keep is left as it is* say
-- [ ] 2.7 The statements of what the order did not check, as *The order
+- [x] 2.7 The statements of what the order did not check, as *The order
       says plainly what it did not check* and *The order names the
       changes whose code no model step checks* say
-- [ ] 2.8 A test that two runs on the same inputs give byte-identical text
-- [ ] 2.9 Count an edge only when a writer opened every item whose text
+- [x] 2.8 A test that two runs on the same inputs give byte-identical text
+- [x] 2.9 Count an edge only when a writer opened every item whose text
       sets it, counting each issue or pull request that a trusted App's
       bot opened as opened by a writer, as *Only the Apps the workflow
       trusts count as writers* says, and list the rest as not counted,
       and cap each listing for an item no writer opened, as *The order's
       issue lists at most 10 entries of each listing for an item no
       writer opened* says
-- [ ] 2.10 List links to outside items, as *A link to an outside item is
+- [x] 2.10 List links to outside items, as *A link to an outside item is
       listed as not counted* says, within task 2.9's limit, leaving out each private blocker in
       another repository, as *A private blocker in another repository is
       never listed* says
-- [ ] 2.11 Tie issues to pull requests: place each issue with its pull
+- [x] 2.11 Tie issues to pull requests: place each issue with its pull
       requests, list each pull request tied to no issue, and name in a
       pull request's block each issue GitHub will not close
 
 ## 3. Publishing
 
-- [ ] 3.1 Find the order's issue: where the workflow exists, the one its
+- [x] 3.1 Find the order's issue: where the workflow exists, the one its
       `SEQUENCER_ORDER_ISSUE` pins, ignoring and naming every other issue
       labelled `sequencer`; otherwise the labelled issue a writer opened,
-      created when none is open, stopping on two or more and on one a
-      non-writer opened; stop on broken markers
+      created when none is open, stopping on two or more labelled issues
+      and on a labelled issue a non-writer opened; stop on broken markers
       in it; and tell an App in a session without the workflow to run
       `setup-ci`
-- [ ] 3.2 Write the order's issue and each item's block between the
+- [x] 3.2 Write the order's issue and each item's block between the
       markers, each opening with its heading, each block giving its place
       without the number of places, editing a body only when that text
       changes, rereading each body just before writing it, and removing
       the block of an item that leaves the order
-- [ ] 3.3 Name each item whose body could not be edited or holds
+- [x] 3.3 Name each item whose body could not be edited or holds
       unmatched markers, leaving that body as it is
-- [ ] 3.4 Each reviewer's next review, with reviewers from
+- [x] 3.4 Each reviewer's next review, with reviewers from
       `.github/sequencer.json` or GitHub's requests, `reviews_needed` as
       *A configured number of reviews ends every listed reviewer's wait*
       says, and `order --reviewers` for a dry run
-- [ ] 3.5 A test that no command calls a merge, approve, close or reopen
+- [x] 3.5 A test that no command calls a merge, approve, close or reopen
       API
-- [ ] 3.6 `order --json`, which edits nothing, naming each item by
+- [x] 3.6 `order --json`, which edits nothing, naming each item by
       repository and number, and printing a change's files only where a
       writer opened its pull request
-- [ ] 3.7 End a pull request's wait for a reviewer or a team as *A pull
+- [x] 3.7 End a pull request's wait for a reviewer or a team as *A pull
       request awaits a reviewer until they review its current head*
       says, counting only a review that approves, requests changes, has
       its own body, or starts a comment thread
-- [ ] 3.8 Write outside text inert, as *Text from a pull request or the
+- [x] 3.8 Write outside text inert, as *Text from a pull request or the
       model is written inert* says
-- [ ] 3.9 Fall back where the token cannot read permissions or "blocked by" relations, and say so; where the repository has the
+- [x] 3.9 Fall back where the token cannot read permissions or "blocked by" relations, and say so; where the repository has the
       workflow, whose runs name in the order's issue each fallback they
-      applied, have the script apply each named fallback in a session or
-      an Igor's run too, as *Sessions and Igors apply the fallbacks for
+      applied, have the script apply each named fallback in a session as
+      well, or in a run by an Igor, one of adamstallard/igor's AI
+      teammates, as *Sessions and Igors apply the fallbacks for
       reads the order's issue says were not made* says. After a refused
       read that no requirement gives a fallback, publish nothing, as *A
       refused read with no fallback publishes nothing* says
-- [ ] 3.10 Where the default branch holds the workflow, have a session's
+- [x] 3.10 Where the default branch holds the workflow, have a session's
       `publish` dispatch it instead of editing, as *Where the workflow
       exists, a session's publish dispatches it* says
 
