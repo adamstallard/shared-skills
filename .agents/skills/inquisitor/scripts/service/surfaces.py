@@ -1,18 +1,18 @@
-"""Reading the three surfaces into threads.Msg lists, and the relay
-identities' posts, edits and deletes.
+"""Reading the three surfaces into threads.Msg lists, and the posts, edits
+and deletes of each surface's relay identity: the bot account its skill
+posts as for the person.
 
 GitHub is read with the person's `gh` login and Linear with the person's
 key from the keychain, held in memory; Discord is read and posted on by the
 Discord relay (answer-service spec: *The answer service reads with the
 person's credentials, except on Discord*). Relay posts go out through the
-relay skills' scripts as host commands, their text in a private file
-(*A relay post is posted by a host command, unvetted*).
+relay skills' scripts, which the service runs itself through service.host,
+their text in a private file (*A relay post is posted by a host command,
+unvetted*). On Linear the script is linear-app, run with `post`, `edit` or
+`delete`; it holds the relay's token, so no request this module makes
+carries that token.
 
-This module does not call linear-app's `post`, `edit` and `delete`
-commands, so a Linear relay post, edit or delete fails, saying so, and the
-answer stays pending.
-
-Standard library only.
+Standard library only, besides this skill's own modules.
 """
 
 import datetime
@@ -405,6 +405,54 @@ def _github_app(relay: str, method: str, path: str, payload: dict[str, Any] | No
         return None, "github-app's answer was not JSON"
 
 
+# Linear's GraphQL error codes and types saying the relay's token may not
+# make the request.
+_LINEAR_DENIED = {"forbidden", "authentication_error", "authentication error", "unauthorized"}
+
+
+def _linear_refusal(answer: dict[str, Any]) -> Literal["permission", "text", "failed"]:
+    """The refusal kind of linear-app's failed command, from what it passes
+    on, Linear's HTTP `status` and its `errors`: "failed" when no status came
+    back, so Linear was never reached; "permission" on 401, 403 or a denied
+    error code; "text" for any other refusal."""
+    status = answer.get("status")
+    if not isinstance(status, int):
+        return "failed"
+    if status in (401, 403):
+        return "permission"
+    for error in cast(list[Any], answer.get("errors") if isinstance(answer.get("errors"), list) else []):
+        ext = cast(dict[str, Any], error).get("extensions") if isinstance(error, dict) else None
+        if isinstance(ext, dict) and any(str(cast(dict[str, Any], ext).get(k, "")).lower() in _LINEAR_DENIED
+                                         for k in ("code", "type")):
+            return "permission"
+    return "text"
+
+
+def _linear_app(relay: str, args: list[str], text: str | None) -> Sent | dict[str, Any]:
+    """Run linear-app as the relay, text in a private file named by
+    --body-file and deleted once the command returns: its JSON result when
+    it says ok, else the failed Sent."""
+    file = state.private_input(text) if text is not None else None
+    try:
+        done = host.skill("linear-app", "linear_app.py",
+                          ["--identity", relay, *args, *(["--body-file", str(file)] if file else [])])
+    finally:
+        if file is not None:
+            file.unlink(missing_ok=True)
+    try:
+        value: Any = json.loads(done.out) if done.out.strip() else None
+    except ValueError:
+        value = None
+    if not isinstance(value, dict):
+        return Sent(False, why=done.err.strip() or f"linear-app exited {done.code}", refusal="failed")
+    answer = cast(dict[str, Any], value)
+    if answer.get("ok") is True:
+        return answer
+    error = answer.get("error")
+    return Sent(False, why=str(error) if error else f"linear-app exited {done.code}",
+                refusal=_linear_refusal(answer))
+
+
 def post(relay: str, thread: state.Thread, text: str) -> Sent:
     """Post text in a thread as the relay."""
     surface = thread.get("surface")
@@ -434,9 +482,13 @@ def post(relay: str, thread: state.Thread, text: str) -> Sent:
             return Sent(False, why=why, refusal=_refusal(why))
         return Sent(True, str(result.get("messageId")), str(result.get("url", "")), state.iso(state.now()),
                     warnings=tuple(str(w) for w in cast(list[Any], result.get("warnings") or [])))
-    return Sent(False, why="the Linear relay does not post: calling linear-app's post command is "
-                           "task 6.4 of the inquisitor change",
-                refusal="failed")
+    args = ["post", "--issue", thread.get("issue_id") or thread.get("issue", "")]
+    if thread.get("parent"):
+        args += ["--parent", thread.get("parent", "")]
+    result = _linear_app(relay, args, text)
+    if isinstance(result, Sent):
+        return result
+    return Sent(True, str(result.get("id")), linear_url(str(result.get("url", ""))), state.iso(state.now()))
 
 
 def edit(relay: str, thread: state.Thread, post_id: str, text: str) -> Sent:
@@ -459,9 +511,10 @@ def edit(relay: str, thread: state.Thread, post_id: str, text: str) -> Sent:
         if result is None:
             return Sent(False, why=why, refusal=_refusal(why))
         return Sent(True, post_id, warnings=tuple(str(w) for w in cast(list[Any], result.get("warnings") or [])))
-    return Sent(False, why="the Linear relay does not edit: calling linear-app's edit command is "
-                           "task 6.4 of the inquisitor change",
-                refusal="failed")
+    result = _linear_app(relay, ["edit", "--comment", post_id], text)
+    if isinstance(result, Sent):
+        return result
+    return Sent(True, post_id, linear_url(str(result.get("url", ""))))
 
 
 def delete(relay: str, thread: state.Thread, post_id: str) -> Sent:
@@ -475,8 +528,8 @@ def delete(relay: str, thread: state.Thread, post_id: str) -> Sent:
                                       ["--identity", relay, "delete", "--channel", thread.get("channel", ""),
                                        "--message-id", post_id])
         return Sent(result is not None, post_id, why=why)
-    return Sent(False, why="the Linear relay does not delete: calling linear-app's delete command is "
-                           "task 6.4 of the inquisitor change")
+    result = _linear_app(relay, ["delete", "--comment", post_id], None)
+    return result if isinstance(result, Sent) else Sent(True, post_id)
 
 
 def read_thread(thread: state.Thread, relay: str | None, linear_key: str | None) -> list[Msg] | str:
