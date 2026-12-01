@@ -30,8 +30,8 @@
 
 ## Rationale
 
-- **Rationale: Whom a message reaches is set by its mentions.**
-  This requirement sends a bot's message to the first person it mentions, and on Discord it reads that mention from code as well. Skipping code would need a parser for how Discord marks code, which Discord does not define. The cost is accepted: in a bot's message with no tag line, a `<@id>` mention pasted into code ahead of the person the question is for sends the question to that id's owner. A parser would err on fewer messages, but its errors could not be checked against any published rule, and an agent avoids the cost by putting a tag line under its question.
+- **Rationale: A Discord mention counts on every line.**
+  The post hook and the answer service read a Discord mention from code as well. Skipping code would need a parser for how Discord marks code, which Discord does not define. The cost is accepted: a `<@id>` pasted into code in a deferred item gets the post refused as tagging that id. A parser would err on fewer messages, but its errors could not be checked against any published rule.
   Evidence: Discord's markdown guide shows code blocks only by example and states no rule for how backtick runs pair, https://support.discord.com/hc/en-us/articles/210298617-Markdown-Text-101
   Evidence: a parser written to match Discord's code marking still disagreed with Discord on unequal backtick runs and empty fences after three rounds of fixes, commit d12741d24658106272be05369793102eada2523c
 
@@ -102,12 +102,12 @@
   Evidence: GitHub returns a private repository's issues to any request authenticated as a person who can read that repository, https://docs.github.com/en/rest/issues/issues#get-an-issue
   Evidence: OWASP lists, among prompt injection's mitigations, restricting the model's privileges to the minimum it needs, https://genai.owasp.org/llmrisk/llm01-prompt-injection/
 
-- **Rationale: A handback that mentions no one goes to the item's assignee.**
-  An Igor claims an item assigned to a person only when that person hands it over, so the assignee gave the Igor the work and is the right reader for its question.
+- **Rationale: A handback's untagged question goes to the item's assignee.**
+  An Igor claims an item assigned to a person only once the item's holder field names the Igor, so the item is the assignee's work the Igor took on, and the assignee is the right reader for its question.
   Evidence: igor's work-claiming requirement *An item someone else holds is not claimed*, under which an Igor claims an item assigned to a person only once the item's holder field, Linear's delegate or GitHub's `igor:` label, names that Igor, https://github.com/adamstallard/igor/blob/7d969cd6ab7820e143c2802a9ead44b3a91332b0/openspec/specs/work-claiming/spec.md#L465
 
 - **Rationale: A handback is an Igor's comment holding igor's marker.**
-  An Igor claims Linear items as well as GitHub ones, so it hands back on Linear too. If an Igor's Linear comment were never a handback, it would be an ordinary bot message, so one that mentions no one reaches every subscriber with write access, not the assignee who handed the Igor the work.
+  An Igor claims Linear items as well as GitHub ones, so it hands back on Linear too. If an Igor's Linear comment were never a handback, it would be an ordinary bot message, so its untagged question would reach every subscriber with write access, not the assignee who handed the Igor the work.
   Evidence: igor's work-claiming requirement *An item someone else holds is not claimed*, under which an Igor claims a Linear item once Linear's delegate field names it, https://github.com/adamstallard/igor/blob/7d969cd6ab7820e143c2802a9ead44b3a91332b0/openspec/specs/work-claiming/spec.md#L465
 
 - **Rationale: Setup suggests a rule guarding each questions branch.**

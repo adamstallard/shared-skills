@@ -87,10 +87,10 @@ Code.
 *A post* is a pull request description, review or comment, or an issue or
 issue comment, sent through `gh` or a GitHub MCP tool, and its questions
 are those in its body. A bot account's Linear or Discord message holds
-open-questions sections and items as a post does (*A question in a post is a listed item
-or a sentence ending in a question mark*). *A question tags* a
-person when its tag line (*A tag line names the person a posted question
-tags*), list item or sentence mentions them, a team they are in or a
+open-questions sections and items as a post does (*An agent's post
+declares its questions in three regions*). *A question tags* a
+person when its list item, its tag line (*A tag line names the person a
+posted question tags*) included, mentions them, a team they are in or a
 Discord role they hold, by the `answer-service` spec's mention rules,
 starting at *A mention is read one way by the post hook and the answer
 service*. An Igor's Linear
@@ -178,9 +178,8 @@ between them later is cheap; the agent chooses one.
 #### Scenario: A rhetorical question is rewritten
 
 - **WHEN** the agent finds a rhetorical question in a post's body
-- **THEN** the agent rewrites it there as a statement, which is the whole
-  record of the choice, and records the verdict `decided` naming the post as
-  where the choice is recorded
+- **THEN** the agent rewrites it there as a statement, or puts a
+  `(not a question)` line below it, and records nothing
 
 #### Scenario: A question with one option of merit is decided by filter 3
 
@@ -196,13 +195,14 @@ between them later is cheap; the agent chooses one.
 - **THEN** filter 4 stops the question, the agent chooses one, and asks
   nobody
 
-### Requirement: A rhetorical question outside a post is rewritten with nothing recorded
+### Requirement: A rhetorical question is rewritten with nothing recorded
 
-A rhetorical question outside a post, one the agent would have put to the
-picker or in its report, SHALL be rewritten there as a statement with
-nothing recorded: the agent passes it to neither of the script's two calls,
-and if the first call already took it, runs the first call again without
-it, since the second call refuses a question left without a verdict.
+A rhetorical question, in a post, the picker or the agent's report, SHALL
+be rewritten there as a statement, or in a post left above a
+`(not a question)` line, with nothing recorded: the agent passes
+it to neither of the script's two calls, and if the first call already
+took it, runs the first call again without it, since the second call
+refuses a question left without a verdict.
 
 #### Scenario: A rhetorical question meant for the picker is rewritten with nothing recorded
 
@@ -1039,9 +1039,9 @@ The Igor SHALL run a worker's `miss-check` only on the repository its
 handback record's concerns lines name for the question the reply
 answers, since injected text could make a worker name one where an
 attacker can push a backing miss file. Reading the reply by id, the Igor
-takes it as answering its `question <n>: `, or question 1 if the
-handback has no open-questions section. Otherwise, or if the reply's
-`Re: ` line links no handback of the Igor's, the reply stays input.
+takes it as answering the question its `question <n>: ` numbers. If that
+question's concerns lines name another repository, or the reply's `Re: `
+line links no handback of the Igor's, the reply stays input.
 
 #### Scenario: A miss check on a repository the question never concerned is not run
 
@@ -1052,16 +1052,6 @@ handback has no open-questions section. Otherwise, or if the reply's
   worker
 - **AND** so it does for a reply whose `Re: ` line links another
   handback, whatever the worker's copy of the reply says
-
-#### Scenario: An unnumbered reply to two unlisted questions is checked against number 1
-
-- **WHEN** an Igor's handback asks two sentence questions and has no
-  open-questions section, so both share number 1 in its handback record,
-  and a reply with no `question <n>: ` asks for `miss-check` on the
-  repository the record's concerns line names for number 1
-- **THEN** the Igor runs the `miss-check`
-- **AND** had the two questions' concerns lines named two repositories,
-  it runs none, and the reply is input
 
 ### Requirement: An Igor worker's search covers only its working tree beyond lore
 
@@ -1501,20 +1491,10 @@ refuse its `ask`.
 ### Requirement: A related-decision line is one URL on a line of its own
 
 A question's **related-decision line** SHALL be `Related: ` and one URL with
-no spaces, and nothing else, on a line of its own after the question's
-first line: one of its own lines for a picker question or list item, or,
-for a sentence, the line directly after the one it ends on, belonging to
-the last question that ends there. It is never part of a sentence and holds
-no question. The picker hook and the post hook SHALL block one holding a
-string matching the credential patterns.
-
-#### Scenario: A sentence question's related-decision line is the next line
-
-- **WHEN** a post's running text has a line ending in "Should retries back
-  off? Should they cap at a minute?", and the next line is
-  `Related: https://github.com/o/r/pull/3`
-- **THEN** that line is the related-decision line of "Should they cap at a
-  minute?", and is part of neither question's text
+no spaces, and nothing else, on one of a picker question's or list item's
+own lines after its first. The picker hook and the post hook SHALL block
+a related-decision line holding a string matching the credential
+patterns.
 
 #### Scenario: A `Related:` line holding more than a URL is part of the question
 
@@ -1619,13 +1599,6 @@ the second call prints it, `<skill>` being the requiring skill's name.
   line, and the post hook's reserved-prefix block does not apply, since the
   post starts with the question, not `Inquisitor: `
 
-#### Scenario: Both lines follow a sentence question in order
-
-- **WHEN** a sentence question has a related earlier decision and a skill
-  that requires it
-- **THEN** its related-decision line comes directly after the line it ends
-  on, and its person-required line next
-
 ### Requirement: The second call checks a requiring skill, and the post hook its line
 
 The second call SHALL refuse an `ask` naming a requiring skill unless
@@ -1689,6 +1662,20 @@ thread counting as a private repository.
   of *A log file's repository keys and links are checked before use*
 - **THEN** that line is no concerns line, and the hooks match it as part
   of the question's text
+
+### Requirement: An Igor's handback declares its questions as a post does
+
+An Igor's handback comment SHALL keep every `?` inside one of the regions
+of *An agent's post declares its questions in three regions*: an item
+under a question or deferral label, or text a `(not a question)` line
+covers. No hook checks it, since the answer service reads it by those regions alone.
+
+#### Scenario: An Igor's handback lists its question and labels a quote
+
+- **WHEN** an Igor's handback asks its worker's one question and quotes
+  a log line holding a `?`
+- **THEN** the question is the only item under "Open questions", with
+  any tag line under it, and a `(not a question)` line follows the quote
 
 ### Requirement: An Igor writes the concerns line of a question in its handback
 
@@ -1951,7 +1938,7 @@ The skill's script SHALL take questions in two calls. The **first call**
 SHALL take them as the person would see them, print the four filters and
 filter 1's search results for each, and issue a token, recording no verdict.
 The **second call** SHALL take the token and a verdict per question,
-`answered`, `deferred`, `decided`, `ask` or `not asked`, with any field
+`answered`, `deferred`, `decided` or `ask`, with any field
 and, for an `ask`, any **related earlier decision**: one the agent names
 from the question's filter 1 hits.
 
@@ -1969,7 +1956,6 @@ from the question's filter 1 hits.
   of the work"; `decided` where the choice is recorded; and `ask` the
   recommended answer, a picker option's label or, for a question in a
   post, a sentence, and what changes under each other answer
-- **AND** `not asked` carries no field
 
 #### Scenario: The related decision is named at the second call
 
@@ -2013,34 +1999,6 @@ only what *Some questions are recorded by hash only* allows.
   verdict for one of them, or names a question that the token's first call
   did not take
 - **THEN** the second call refuses, records nothing, and keeps the token
-
-### Requirement: Only a question the hiding reading misses may be not asked
-
-The second call SHALL accept `not asked` only for a question with no
-category that the first call found in a post by the plain reading alone
-(*Questions in a post are found by two readings*), recording only the
-verdict and time. The post hook SHALL pass a `not asked` question only
-where the hiding reading does not find it.
-
-#### Scenario: A question in a code block is not asked
-
-- **WHEN** the first call takes a post whose only question mark is in a
-  fenced code block, and the second call gives that question `not asked`
-- **THEN** the second call records the verdict, prints no line to copy,
-  and the post hook lets the post through within the verdict's 2 hours
-
-#### Scenario: A question the hiding reading finds cannot be not asked
-
-- **WHEN** the second call gives `not asked` to a question in a post's
-  running text, to a picker question, or to a question with a category
-- **THEN** it refuses, records nothing, and keeps the token
-
-#### Scenario: A not asked question posted in running text is blocked
-
-- **WHEN** a question recorded `not asked` from a code block is posted,
-  within 2 hours, in a post's running text
-- **THEN** the post hook blocks the post, and says the question needs an
-  `ask` verdict
 
 ### Requirement: One question text keeps one record
 
@@ -2104,8 +2062,8 @@ delete each record over 2 hours old, and nothing else.
 A question's **text** SHALL be built in four steps: drop
 related-decision, tag, person-required, concerns and picker record lines, matched trimmed; take its
 parts, inline markup reduced to text (a picker question's `question` field
-then its options' labels; a post question's list item without its marker, or
-its sentence; any other text whole); make whitespace runs one space,
+then its options' labels; a post question's list item without its marker;
+else the whole text); make whitespace runs one space,
 trimming each part; join the parts with one LF. Its **hash** SHALL be the
 SHA-256 of that text as UTF-8, in lowercase hex.
 
@@ -2173,7 +2131,7 @@ lowercased, each counted once.
 
 #### Scenario: A question's sentence ends at its question mark
 
-- **WHEN** a paragraph of a post reads `We cap at v1.2 today. Should
+- **WHEN** a paragraph of a message reads `We cap at v1.2 today. Should
   retries back off? I think so.`
 - **THEN** its question's sentence is `Should retries back off?`, the `.`
   in `v1.2` ending no sentence
@@ -2226,8 +2184,8 @@ each question but one holding a string the credential patterns match.
 
 #### Scenario: A picker question whose latest verdict is not ask is blocked
 
-- **WHEN** a question's most recent verdict is `answered`, `deferred`,
-  `decided` or `not asked`, even after an earlier `ask`
+- **WHEN** a question's most recent verdict is `answered`, `deferred` or
+  `decided`, even after an earlier `ask`
 - **THEN** the hook blocks it, and names the verdict and the field the
   second call recorded with it
 
@@ -2263,18 +2221,18 @@ no further setting, and neither hook SHALL spend a verdict record.
 
 ### Requirement: Questions in posts pass the same filters
 
-A `PreToolUse` hook, the **post hook**, SHALL block a post holding a
-question with no verdict, or whose most recent verdict is not `ask`,
-`deferred` or `not asked` (*Only a question the hiding reading misses
-may be not asked*), or is over 2 hours old, or holding any question when it cannot read
-its verdict records. A recent `deferred` verdict SHALL pass only an
-untagged item under a deferral label; anywhere else, a new issue included, a question needs an `ask`
-verdict.
+A `PreToolUse` hook, the **post hook**, SHALL block a post holding a `?`
+outside the regions of *An agent's post declares its questions in three
+regions*, naming the text holding it. It SHALL block an item whose
+latest verdict is missing, over 2 hours old, or not the one its label
+needs (`ask`, or `deferred` for a deferral label), a deferred item that
+tags anyone, and any item when it cannot read its records, naming only
+the question and any verdict: a fix would read as a hint to vet again.
 
 #### Scenario: A post with an unvetted question is blocked
 
 - **WHEN** an agent runs `gh pr create --body-file body.md` and the body
-  asks a question that no second call recorded as `ask`
+  lists under "Open questions" a question that no second call recorded
 - **THEN** the hook blocks the command and names the question
 
 #### Scenario: A post question whose latest verdict is answered or decided is blocked
@@ -2286,17 +2244,16 @@ verdict.
 #### Scenario: A post is blocked when the verdict records cannot be read
 
 - **WHEN** an agent runs `gh issue comment 7 --body-file body.md`, the body
-  holds a question, and the post hook cannot read its verdict records
+  holds an item, and the post hook cannot read its verdict records
 - **THEN** the hook blocks the command, since a published post cannot be
   taken back
 
-#### Scenario: A deferred question outside a deferral label's list is blocked
+#### Scenario: A question listed under the wrong label is blocked
 
-- **WHEN** a post, such as a comment `gh issue comment 7 --body-file
-  body.md` sends or a new issue `gh issue create --body-file body.md`
-  opens, asks in its running text a question whose most recent verdict is
-  `deferred`
-- **THEN** the hook blocks the post, and says the question needs an `ask`
+- **WHEN** a post lists, under "Open questions", a question whose most
+  recent verdict is `deferred`, or, under "Not done", one whose most recent
+  verdict is `ask`
+- **THEN** the hook blocks the post, naming only the question and its
   verdict
 
 #### Scenario: A deferred question may be listed in a post
@@ -2311,8 +2268,7 @@ verdict.
 - **WHEN** a post lists, under "Not in this change", a question whose most
   recent verdict is `deferred`, and the item tags `@alice`, the team
   `@o/devs`, or, in a Discord message, the role `<@&789>`
-- **THEN** the hook blocks the post, and says the question needs an `ask`
-  verdict
+- **THEN** the hook blocks the post, naming the question and its verdict
 
 #### Scenario: A mention on a related-decision line tags
 
@@ -2330,15 +2286,51 @@ verdict.
 - **THEN** the hook blocks the post and names the question, and the agent
   runs the two calls on it again
 
-### Requirement: A question in a post is a listed item or a sentence ending in a question mark
+### Requirement: An agent's post declares its questions in three regions
 
-The first call and post hook SHALL find a post's questions alike: each list
-item in an **open-questions section**, and each other sentence ending in
-`?` in its body. A section SHALL run from a **section start** to the next
-heading, bold label or section start. A section start is a heading, a
-**bold label** (a line all bold but for a final colon) or a plain line
-ending in `:`, each beginning with a question or deferral label the
-scenarios list.
+Every `?` in a post SHALL lie in one of three **regions**: an item of an
+**open-questions section** begun by a question label, which the post
+asks, or by a deferral label, which it defers; or text a
+`(not a question)` line covers. A `?` in a URL, a
+run of non-space characters starting `http://` or `https://`, SHALL NOT
+count. The first call and the post hook SHALL take each item as one
+question.
+
+#### Scenario: A question mark outside the regions is blocked
+
+- **WHEN** a post asks `Should retries back off?` in its running text, or
+  its only `?` is on a `>` line or in a fenced code block, with no
+  `(not a question)` line below it
+- **THEN** the post hook blocks the post, naming the text holding the `?`
+- **AND** an agent asking a single question lists it as the only item
+  under a question label such as "Open questions"
+
+#### Scenario: A question mark in a URL needs no region
+
+- **WHEN** a post's only `?` is in `https://x/?page=2`, bare or as a
+  link's destination
+- **THEN** the post hook lets it through with no region
+
+#### Scenario: Signing after vetting keeps the post vetted
+
+- **WHEN** a body is vetted and then signed by prose, which appends its
+  footer, such as `prose ✓ 3f2a91`, as its last line
+- **THEN** the hook finds the same questions and lets the post through
+
+#### Scenario: A question's text posted as a listed item is found with that text
+
+- **WHEN** any question's text holding no `*`, `_`, `` ` ``, `~`, `[`,
+  `<` or `\`, and not made only of `-` and spaces, is posted as the only
+  item of an open-questions section
+- **THEN** the post's one question is that item, with the same text and
+  hash
+
+### Requirement: An open-questions section runs from its label to the next
+
+A section SHALL run from a **section start**, a heading, a **bold label**
+(a line all bold but for a final colon) or a plain line ending in `:`,
+each beginning with a question or deferral label the scenarios list, to
+the next heading, bold label or section start.
 
 #### Scenario: A plain line ending in a colon begins an open-questions section
 
@@ -2359,7 +2351,7 @@ scenarios list.
 #### Scenario: A colon line that names no questions begins nothing
 
 - **WHEN** a post has the line "Open a terminal and run:" followed by a
-  list of commands, none ending in a question mark
+  list of commands, none holding a `?`
 - **THEN** the post holds no question
 
 #### Scenario: A heading that starts with another word is not an open-questions section
@@ -2367,72 +2359,20 @@ scenarios list.
 - **WHEN** a post has a heading "OpenSpec changes" followed by a list
 - **THEN** the items of that list are not questions
 
-#### Scenario: A question in a quote is not a question
+### Requirement: A not-a-question line covers the text above it
 
-- **WHEN** a post's only question marks are in lines starting with `>`
-- **THEN** the post holds no question
+A line holding only `(not a question)` SHALL cover the lines above it
+back to the previous such line, heading, bold label or section start, or
+else the body's start, but no item. A `?` in code, on a `>` line or in
+an HTML comment SHALL need a region like any other.
 
-#### Scenario: Signing after vetting keeps the post vetted
+#### Scenario: A not-a-question line covers back to the previous label
 
-- **WHEN** a body is vetted and then signed by prose, which appends its
-  footer, such as `prose ✓ 3f2a91`, as its last line
-- **THEN** the hook finds the same questions and lets the post through
-
-#### Scenario: A question's text posted as a listed item is found with that text
-
-- **WHEN** any question's text holding no `*`, `_`, `` ` ``, `~`, `[`,
-  `<` or `\`, and not made only of `-` and spaces, is posted as the only
-  item of an open-questions section
-- **THEN** the post's one question is that item, with the same text and
-  hash
-
-### Requirement: Questions in a post are found by two readings
-
-The first call and the post hook SHALL take every question either of
-two readings finds, a question both find counting once by its hash: the
-**hiding reading**, which finds none in a closed fenced code block, an indented
-code block or an HTML comment that occupies whole lines, and the
-**plain reading**, which hides none of them. Neither reading SHALL find a
-question in `>` lines or prose's footer. A question only the plain
-reading finds SHALL be marked so in the first call's output.
-
-#### Scenario: A question in code is found by the plain reading alone
-
-- **WHEN** a post's only question marks are in a closed fenced code
-  block, an indented code block, and an HTML comment whose `<!--` starts
-  a line, after any indentation, and whose `-->` ends a line, the same or
-  a later one
-- **THEN** the first call takes each of those questions, marked as found
-  by the plain reading alone, and the post hook vets each
-- **AND** a question in an inline code span, or in an HTML comment
-  sharing a line with other text, is found by both readings
-
-#### Scenario: A plain-reading sentence inside a section item is that item's
-
-- **WHEN** an open-questions section holds the item `- Ship it? Or
-  wait?`, and the plain reading, which finds no open-questions section,
-  finds its two sentences wholly on the item's line and inside the
-  item's text
-- **THEN** each sentence counts as the item's, and the first call takes
-  the one question `Ship it? Or wait?`, found by both readings
-
-### Requirement: A question mark both readings pass over ends a question of its own
-
-The first call and the post hook SHALL take, for each `?` with no letter
-or digit right after it that ends no question either reading found,
-outside `>` lines, prose's footer and related-decision and tag lines, a
-question found by the plain reading alone, so no misread markup hides a
-question. It holds the text between this `?` and
-the last earlier `?` on its line with no letter or digit after it, or
-the last `.` or `!` followed by whitespace, whichever is later; or else
-from the line's start.
-
-#### Scenario: A question mark both readings pass over is still vetted
-
-- **WHEN** a post's only line reads `Ship _v2?_now`, whose `?` ends no
-  sentence, since a `_` follows it
-- **THEN** the first call takes the question `Ship _v2?`, marked as
-  found by the plain reading alone, so the agent may give it `not asked`
+- **WHEN** a post's open-questions section holds one item, followed by a
+  paragraph reading `Why not cache? We tried it.`, a fenced block holding
+  `a ? b : c`, and a line holding only `(not a question)`
+- **THEN** that line covers the paragraph and the block, which need no
+  vetting, and the item stays a question
 
 ### Requirement: The markdown reading errs toward finding a question
 
@@ -2447,36 +2387,12 @@ is found.
 - **THEN** each is a thematic break, not an item, and ends the list but
   not the section
 
-#### Scenario: Only a closed fence makes a code block
-
-- **WHEN** a post holds a line of three backticks with no closing fence
-  after it
-- **THEN** the hiding reading reads it and the lines after it as text,
-  so a question there is found by both readings
-- **AND** a closed fence indented less than 4 columns into its context
-  makes a code block; a fence line indented 4 columns or more opens no
-  fence, and its lines are an indented code block, which is a code block
-  too
-
 #### Scenario: A setext heading begins a section
 
 - **WHEN** a post has a line `Open questions` underlined by `===`,
   followed by a list
 - **THEN** the line and its underline are a heading, which begins an
   open-questions section, so each item of the list is a question
-
-### Requirement: An item listed as deferred needs a deferred verdict
-
-The post hook SHALL pass an item of a section begun by a deferral label
-only with a `deferred` verdict, since the `answer-service` spec's *A
-deferred item is numbered but not shown* never shows it to the person.
-
-#### Scenario: A question with an ask verdict listed as deferred is blocked
-
-- **WHEN** a post lists, under "Not done", a question whose most recent
-  verdict is `ask`
-- **THEN** the hook blocks the post, and says that a question the post
-  asks belongs under a question label such as "Open questions"
 
 ### Requirement: The post hook vets what the shared post reader returns
 
@@ -2551,9 +2467,9 @@ failure SHALL block the call.
 
 ### Requirement: A title holding a question is refused
 
-The post hook SHALL find questions in each title the shared post reader
-returns by the plain reading, and SHALL block a call any of whose titles
-holds one, telling the agent to ask the question in a post's body
+The post hook SHALL block a call any of whose titles, as the shared post
+reader returns them, holds a `?` outside a URL (*An agent's post
+declares its questions in three regions*), telling the agent to ask the question in a post's body
 instead, or, for a Linear call, in an issue's description or a comment,
 because only a post is vetted, and read by the answer service. It SHALL
 let any other title through.
@@ -2575,7 +2491,7 @@ let any other title through.
 
 The post hook SHALL block a call whose Linear summary text (gh-post
 spec: *A Linear write tool's titles and descriptions are read*) holds a
-question the hiding reading finds, as in any body, whatever verdict the
+`?` outside a URL and outside text a `(not a question)` line covers, whatever verdict the
 inquisitor's second call recorded for it, telling the agent to ask it in
 an issue's description or a comment, since the answer service reads no
 other Linear text. It SHALL apply no other rule to Linear summary text
@@ -2589,7 +2505,7 @@ but the reserved-prefix block.
 - **THEN** the post hook blocks the call and tells the agent to ask it
   in an issue's description or a comment
 - **AND** it lets the call through when the summary's only `?` is in a
-  fenced code block
+  fenced code block a `(not a question)` line follows
 - **AND** of the other post-hook rules, only the reserved-prefix block
   applies to a summary: one starting `User says: ` is blocked
 
@@ -2761,8 +2677,8 @@ drops it when the agent passes none.
   the same question
 - **THEN** the post hook still blocks the question posted with a plain
   `gh pr comment`
-- **AND** a later second call that records `deferred` or `not asked`
-  for it drops the identity, and so does asking the script whom to tag
+- **AND** a later second call that records `deferred` for it drops the
+  identity, and so does asking the script whom to tag
   again without one
 
 ### Requirement: A candidate or login that cannot be checked is skipped
@@ -4977,9 +4893,7 @@ taking the reply as input.
 An `Inquisitor: ` reply holding `question <n>: ` after its prefix SHALL be
 about item `<n>`, counted from 1, among the open-questions items of the post,
 or Linear or Discord message, it replies to or names in its `Re: ` line
-(the line linking what it answers),
-or, one past the last item, about that message's sentences ending in `?`
-outside its open-questions section, while *A numbered reply stands only
+(the line linking what it answers), while *A numbered reply stands only
 while its message's items are unchanged*.
 
 #### Scenario: A numbered reply settles only its item
@@ -4990,19 +4904,11 @@ while its message's items are unchanged*.
 - **THEN** the agent acts on it for the second item only, and the first
   and third stand
 
-#### Scenario: A reply one past the last item settles the sentences outside the list
-
-- **WHEN** an agent's post lists two questions in its open-questions
-  section and asks another in a sentence ending in `?` outside it, and a
-  reply starting `Inquisitor: question 3: filter 4` has its miss file
-- **THEN** the agent acts on it for that sentence only, and both items
-  stand
-
 ### Requirement: A numbered reply stands only while its message's items are unchanged
 
 A numbered `Inquisitor: ` reply SHALL stand only while the open-questions
-items of the message it is about, as *A question in a post is a listed
-item or a sentence ending in a question mark* finds them, are the same as
+items of the message it is about, as *An agent's post declares its
+questions in three regions* finds them, are the same as
 in the revision the reply saw, the newest one older than the reply,
 read on GitHub from the edit history (`userContentEdits`). Otherwise, or
 when that revision cannot be read, as on a Linear or Discord message
@@ -5028,23 +4934,17 @@ edited since the reply, it SHALL be input.
   or Discord message edited after the reply
 - **THEN** the reply is input
 
-### Requirement: An unnumbered Inquisitor reply covers its whole post
+### Requirement: An unnumbered Inquisitor reply is input
 
-An `Inquisitor: ` reply with no `question <n>: ` SHALL cover every
-question in the post, or Linear or Discord message, it replies to or
-names, when that message has no open-questions section, and the agent
-SHALL act on it for each. A reply to one with an open-questions section
-is input, since it names no item.
+An `Inquisitor: ` reply with no `question <n>: ` SHALL be input, since
+every question an agent asks is an item, and the reply names none.
 
-#### Scenario: An unnumbered reply to a post asking two things unlisted covers both
+#### Scenario: An unnumbered reply is input
 
-- **WHEN** an agent's post asks two things in two sentences ending in
-  `?`, with no open-questions section, and a reply starting
-  `Inquisitor: filter 4`, with no `question <n>: `, has its miss file
-- **THEN** the agent acts on the reply for both questions, choosing one
-  option for each and recording what it chose and why
-- **AND** such a reply to a post, or to a bot's Linear or Discord message,
-  with an open-questions section is input
+- **WHEN** an agent's post lists one question under "Open questions", and
+  a reply starting `Inquisitor: filter 4`, with no `question <n>: `, has
+  its miss file
+- **THEN** the agent takes the reply as input
 
 ### Requirement: A question that should not have been asked is logged as a miss
 
