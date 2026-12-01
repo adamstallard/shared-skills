@@ -352,5 +352,12 @@ class Lessons(SkillText):
         self.assertEqual([m["path"] for m in listed["misses"]], [f"misses/{digest}.md"])
 
 
+class Relay(SkillText):
+    def test_the_person_answers_for_their_relay(self) -> None:
+        # @scenario answer-service: The instructions make the person answer for their relay
+        self.states("**The person answers for what their relay posts, and where**: no hook "
+                    "checks where a relay post goes.")
+
+
 if __name__ == "__main__":
     unittest.main()

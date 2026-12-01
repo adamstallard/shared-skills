@@ -8,6 +8,7 @@ from service import relay, setup, state, surfaces
 from test_state import World, msg
 
 QID = "github:o/api#7:11"
+REAL_POST = surfaces.post
 URL = "https://github.com/o/api/issues/7#issuecomment-11"
 FILE = {"branch": "o/api", "path": "questions/2026-10-01-retries-abcdef.md", "lore": False,
         "repository": "o/api", "asked_from": "o/api", "asked_in": URL}
@@ -261,6 +262,29 @@ class Records(unittest.TestCase):
         self.assertNotIn("answer_link", payload["answer"])
         self.assertTrue(state.load().get("pending", {})[QID].get("pushed"))
 
+    def test_an_answer_pushed_at_once_pushes_a_new_file_only_when_edited(self) -> None:
+        # @scenario answer-service: An edited answer pushed at once pushes a new file when posted
+        # The answer's log file was pushed while the answer sat pending;
+        # posting it pushes another only if its text was edited.
+        for text, files in (("Yes, capped at a minute.", 2), ("Yes", 1)):
+            with self.subTest(text=text):
+                w = World(self)
+                ready(w, files=[FILE])
+                store = state.load()
+                setup.turn_off(store, "github", "o/api", "off")
+                state.save(store)
+                self.assertEqual(post(preview(text="Yes"))["status"], "pending")
+                store = state.load()
+                store.get("checks", {})["github:o/api"]["ok"] = True
+                relay.return_pending(store, "check")
+                state.save(store)
+                self.assertEqual(post(preview(text=text))["status"], "posted")
+                found = logged(w, "answer")
+                self.assertEqual(len(found), files)
+                if files == 2:
+                    self.assertEqual(found[1][1]["answer"]["answers"], ["2026-10-01-retries-abcdef.md"])
+                    self.assertEqual(found[1][1]["answer"]["answer_link"], w.sent.url)
+
     def test_no_thread_is_logged_and_retried(self) -> None:
         # @scenario answer-service: A questions-branch question is answered by a new file
         # @scenario answer-service: A failed push of an answer with no thread is retried
@@ -290,6 +314,7 @@ class Records(unittest.TestCase):
     def test_an_answer_no_file_holds_is_recorded_or_not(self) -> None:
         # @scenario answer-service: An answer to a question no file holds is recorded too
         # @scenario answer-service: An answer the service cannot place is relayed, not recorded
+        # @scenario answer-service: Without a lore repository, repository questions are still recorded
         w = World(self)
         ready(w, place="o/api")
         post(preview(text="Yes"))
@@ -386,6 +411,18 @@ class Previews(unittest.TestCase):
         pv = preview(text="Yes", place="o/web")
         self.assertEqual(pv["record"]["place"], "o/web")
         self.assertTrue(any("recorded answer" in x for x in pv["warnings"]))
+
+
+    def test_a_concerns_line_keeps_a_declines_miss_on_its_branch(self) -> None:
+        # @scenario answer-service: A concerns line keeps a decline's miss on its branch
+        w = World(self)
+        ready(w, surface="discord", url="discord:111/11", re_url="discord:111/11",
+              thread={"surface": "discord", "channel": "111", "message": "11"}, channel_key="discord:111",
+              concerns="o/web", settled=True)
+        self.assertEqual(preview(text="Yes", place="o/api")["record"]["place"], "o/api")
+        self.assertFalse(preview("decline", reason=2, filter=3, place="o/api")["ok"])
+        post(preview("decline", reason=2, filter=3))
+        self.assertEqual(logged(w, "miss")[0][1]["branch"], {"repository": "o/web"})
 
 
 class Declines(unittest.TestCase):
@@ -548,6 +585,20 @@ class Declines(unittest.TestCase):
         self.assertEqual(payload["miss"]["said"], note)
         self.assertNotIn("--confirm-visible", args)
 
+    def test_a_confirmed_record_names_its_own_branchs_repository(self) -> None:
+        # @scenario answer-service: A confirmed record names its own branch's repository
+        w = World(self)
+        w.visibility["o/lore"] = "public"
+        w.write["o/lore"] = True
+        ready(w, concerns="o/lore", concerns_lore=True, settled=True)
+        pv = preview("decline", reason=2, filter=3)
+        self.assertTrue(any("o/lore is more visible" in x for x in pv["warnings"]))
+        post(pv)
+        args, payload = logged(w, "miss")[0]
+        self.assertEqual(args[args.index("--asked-from") + 1], "o/lore")
+        self.assertIn("--confirm-visible", args)
+        self.assertEqual(payload["branch"], {"lore": "o/lore"})
+
     def test_a_person_required_question_declines_only_with_filter_1(self) -> None:
         # @scenario answer-service: A question spec-trace requires reaches the person
         # person_required=True: the question carries spec-trace's person-required line.
@@ -687,6 +738,92 @@ class MoreRecords(unittest.TestCase):
         self.assertEqual(payload["question"], "Should retries back off?")
 
 
+    def test_an_edits_preview_warns_before_a_more_visible_record(self) -> None:
+        # @scenario answer-service: An edit's preview warns before a more visible record
+        w = World(self)
+        discord = {"surface": "discord", "url": "discord:111/11", "re_url": "discord:111/11",
+                   "thread": {"surface": "discord", "channel": "111", "message": "11"}, "channel_key": "discord:111"}
+        ready(w, status="answered", concerns="o/web", settled=True, **discord)
+        store = state.load()
+        store["relay_posts"] = {QID: {"question": QID, "surface": "discord", "id": "13", "url": "discord:111/13",
+                                      "channel": "111",
+                                      "text": "Recorded answer: see the record below.\nRecorded in: u\n\nRe: discord:111/11"}}
+        state.save(store)
+        pv = preview("edit", text="Back off.")
+        self.assertEqual(pv["record"]["place"], "o/web")
+        self.assertTrue(any("o/web is more visible" in x for x in pv["warnings"]))
+        self.assertEqual((w.edits, w.logs), ([], []))
+        post(pv)
+        self.assertEqual(w.edits[0][0], "13")
+        self.assertEqual(logged(w, "answer")[0][1]["branch"], {"repository": "o/web"})
+
+
+
+ENTRY = "https://github.com/o/lore/blob/main/entries/retry-1.md"
+ENTRY_HIT: dict[str, Any] = {"source": "lore-entry", "label": "decision", "repository": "o/lore",
+                             "where": "entries/retry-1.md", "quote": "Retries back off.", "terms": 2,
+                             "committed": "2026-10-20T06:00:00Z"}
+
+
+def cites(w: World) -> list[list[str]]:
+    return [a[:5] for a, _ in w.logs if a and a[0] == "cite"]
+
+
+class Citations(unittest.TestCase):
+    def test_a_filter_1_decline_with_no_thread_still_cites_its_entry(self) -> None:
+        # @scenario answer-service: A filter-1 decline with no thread still cites its entry
+        w = World(self)
+        w.visibility["o/lore"] = "private"
+        w.write["o/lore"] = True
+        ready(w, kind="file", no_thread=True, files=[{**FILE, "asked_in": None}], concerns="o/api", settled=True,
+              hit=ENTRY_HIT, recorded={"recorded_in": ENTRY, "quote": "Retries back off."})
+        pv = preview("decline", reason=2, filter=1, recorded_in=ENTRY)
+        self.assertIsNone(pv["post"])
+        post(pv)
+        self.assertEqual(w.posts, [])
+        self.assertIn("recorded", w.rec())
+        self.assertEqual(cites(w), [["cite", "--lore", "o/lore", "--entry", "retry-1"]])
+
+    def test_citing_another_entry_than_the_one_shown_sends_none(self) -> None:
+        # @scenario answer-service: Citing an inactive or out-of-scope entry sends none
+        # Filter 1 shows only an active entry in scope, so an entry the
+        # person names that is not the one shown may be inactive or out of
+        # scope, and gets no citation.
+        other = "https://github.com/o/lore/blob/main/entries/old-retry-2.md"
+        for fields in ({"hit": ENTRY_HIT, "recorded": {"recorded_in": ENTRY, "quote": ""}}, {}):
+            with self.subTest(shown=bool(fields)):
+                w = World(self)
+                w.write["o/lore"] = True
+                ready(w, concerns="o/api", settled=True, **fields)
+                post(preview("decline", reason=2, filter=1, recorded_in=other))
+                self.assertEqual(cites(w), [])
+
+
+    def test_a_record_that_is_no_lore_entry_sends_no_citation(self) -> None:
+        # No scenario: a recorded_in that is no lore entry's URL, while the
+        # question also has a lore entry filter 1 showed. The post goes on,
+        # citing nothing.
+        w = World(self)
+        w.write["o/lore"] = True
+        ready(w, concerns="o/api", settled=True, hit=ENTRY_HIT,
+              recorded={"recorded_in": ENTRY, "quote": ""})
+        post(preview("decline", reason=2, filter=1,
+                     recorded_in="https://github.com/o/api/blob/main/docs/decisions.md"))
+        self.assertEqual(cites(w), [])
+
+    def test_a_decline_at_another_filter_cites_nothing(self) -> None:
+        # No scenario: among declines, only one at filter 1 cites the entry
+        # filter 1 showed; declined at filter 3 or 4, the same question
+        # pushes no citation.
+        for filt in (3, 4):
+            with self.subTest(filter=filt):
+                w = World(self)
+                w.write["o/lore"] = True
+                ready(w, concerns="o/api", settled=True, hit=ENTRY_HIT,
+                      recorded={"recorded_in": ENTRY, "quote": ""})
+                post(preview("decline", reason=2, filter=filt))
+                self.assertEqual(cites(w), [])
+
 class Survivors(unittest.TestCase):
     def test_a_category_answer_is_not_kept_pending(self) -> None:
         w = World(self)
@@ -771,6 +908,137 @@ class Found(unittest.TestCase):
         ready(w, has_category=True)
         post(preview(text="the password is hunter2"))
         self.assertNotIn("hunter2", (state.folder() / "state.json").read_text())
+
+    def test_a_secret_answer_is_on_disk_only_until_posted(self) -> None:
+        # @scenario answer-service: A secret question's previewed answer is on disk only until posted
+        import os
+        import stat
+        from unittest import mock
+        w = World(self)
+        ready(w, has_category=True)
+
+        def files_holding(text: str) -> list[str]:
+            return [str(p) for p in state.folder().rglob("*") if p.is_file() and text in p.read_text()]
+        pv = preview(text="the password is hunter2")
+        held = files_holding("hunter2")
+        self.assertTrue(held)
+        for path in held:
+            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+        post(pv)
+        self.assertEqual(files_holding("hunter2"), [])
+        # The relay's command reads the text from a private file, deleted
+        # once the command returns.
+        during: list[list[str]] = []
+
+        def skill_json(name: str, script: str, args: list[str], stdin: str | None = None) -> tuple[Any, str]:
+            during.append(files_holding("hunter2"))
+            return {"ok": True, "messageId": "300", "url": "u"}, ""
+        with mock.patch.object(surfaces, "post", REAL_POST), mock.patch("service.host.skill_json", skill_json):
+            surfaces.post("dbot", {"surface": "discord", "channel": "111", "message": "11"},
+                          "User says: the password is hunter2")
+        self.assertTrue(during[0])
+        self.assertEqual(files_holding("hunter2"), [])
+        # A preview and an input file an earlier session left are deleted
+        # when the service next opens.
+        preview(text="the password is swordfish")
+        state.private_input("the password is swordfish")
+        self.assertTrue(files_holding("swordfish"))
+        w.open()
+        self.assertEqual(files_holding("swordfish"), [])
+
+    def test_no_answer_service_file_holds_the_relays_token(self) -> None:
+        # @scenario answer-service: No answer-service file holds a relay identity's token
+        import os
+        from unittest import mock
+        from common import config_path
+        w = World(self)
+        ready(w, surface="discord", url="discord:111/11", re_url="discord:111/11",
+              thread={"surface": "discord", "channel": "111", "message": "11"}, channel_key="discord:111")
+        w.thread = [msg("11", "maya", "<@900> Should retries back off?", "2026-10-20T09:00:00Z", surface="discord")]
+        calls: list[tuple[str, list[str]]] = []
+
+        def skill_json(name: str, script: str, args: list[str], stdin: str | None = None) -> tuple[Any, str]:
+            calls.append((name, args))
+            return {"ok": True, "messageId": "300", "url": "discord:111/300"}, ""
+        token = "MTIzNDU2Nzg5MDEyMzQ1Njc4.relay-token"
+        with mock.patch.object(surfaces, "post", REAL_POST), mock.patch("service.host.skill_json", skill_json), \
+                mock.patch.dict(os.environ, {"DISCORD_BOT_TOKEN": token}):
+            self.assertEqual(post(preview(text="Yes"))["status"], "posted")
+        self.assertEqual([(n, a[:3]) for n, a in calls], [("discord-bot", ["--identity", "dbot", "post"])])
+        written = [p for p in state.folder().rglob("*") if p.is_file()] + [config_path()]
+        self.assertTrue(written)
+        self.assertFalse([str(p) for p in written if token in p.read_text()])
+
+    def test_a_discord_relayed_answers_file_holds_the_text_sent(self) -> None:
+        # @scenario answer-service: A log file of a Discord-relayed answer holds the text before mentions are rewritten
+        from unittest import mock
+        w = World(self)
+        ready(w, surface="discord", url="discord:111/11", re_url="discord:111/11",
+              thread={"surface": "discord", "channel": "111", "message": "11"}, channel_key="discord:111",
+              files=[{**FILE, "asked_in": "https://discord.com/channels/1/111/11"}])
+        w.thread = [msg("11", "maya", "<@900> Should retries back off?", "2026-10-20T09:00:00Z", surface="discord")]
+        sent: list[str] = []
+
+        def skill_json(name: str, script: str, args: list[str], stdin: str | None = None) -> tuple[Any, str]:
+            from pathlib import Path
+            sent.append(Path(args[args.index("--message-file") + 1]).read_text())
+            return {"ok": True, "messageId": "300", "url": "discord:111/300"}, ""
+        with mock.patch.object(surfaces, "post", REAL_POST), mock.patch("service.host.skill_json", skill_json):
+            post(preview(text="Ask @maya, she owns it."))
+        self.assertEqual(logged(w, "answer")[0][1]["answer"]["text"], sent[0])
+        self.assertTrue(sent[0].startswith("User says: Ask @maya, she owns it."))
+
+    def test_a_linear_relayed_answer_keeps_its_link_unfetched(self) -> None:
+        # @scenario answer-service: A questions-branch answer relayed on Linear keeps its link unfetched
+        import json
+        from unittest import mock
+        from service import host
+        w = World(self)
+        link = "https://linear.app/o/issue/ENG-1#comment-0a1b2c3d"
+        ready(w, surface="linear", url="https://linear.app/o/issue/ENG-1#comment-11",
+              re_url="https://linear.app/o/issue/ENG-1#comment-11",
+              thread={"surface": "linear", "issue": "ENG-1", "issue_id": "i1", "message": "11"},
+              channel_key="linear:ENG", files=[{**FILE, "asked_in": "https://linear.app/o/issue/ENG-1#comment-11"}])
+        w.thread = [msg("11", "lin-bot", "@lin-adam Should retries back off?", "2026-10-20T09:00:00Z",
+                        surface="linear", mentions=["lin-adam"])]
+        sent: list[str] = []
+        fetched: list[Any] = []
+
+        def skill(name: str, script: str, args: list[str], stdin: str | None = None) -> host.Done:
+            from pathlib import Path
+            sent.append(Path(args[args.index("--body-file") + 1]).read_text())
+            return host.Done(0, json.dumps({"ok": True, "id": "c1", "url": link}), "")
+        def linear(query: str, variables: dict[str, Any], key: str) -> tuple[dict[str, Any] | None, str]:
+            fetched.append(query)
+            return None, "not faked"
+        with mock.patch.object(surfaces, "post", REAL_POST), mock.patch("service.host.skill", skill), \
+                mock.patch("service.host.linear", linear):
+            self.assertEqual(post(preview(text="Yes, capped."))["status"], "posted")
+        payload = logged(w, "answer")[0][1]["answer"]
+        self.assertEqual(payload["text"], sent[0])
+        self.assertTrue(payload["text"].startswith("User says: Yes, capped."))
+        self.assertEqual(payload["answer_link"], link)
+        self.assertEqual((fetched, w.gh_asked), ([], []))
+
+    def test_the_answer_service_writes_only_to_the_state_folder(self) -> None:
+        # @scenario answer-service: The answer service writes only to the state folder
+        from service import sources
+        w = World(self)
+        ready(w, files=[FILE])
+
+        def everything() -> dict[str, float]:
+            return {str(p): p.stat().st_mtime for p in w.home.rglob("*") if p.is_file()}
+        before = everything()
+        sources.poll({"command": "poll", "session_id": "s1"})
+        state.set_screen({"command": "screen.set", "session_id": "s1", "question": QID})
+        post(preview(text="Yes"))
+        changed = [p for p, t in everything().items() if before.get(p) != t]
+        self.assertTrue(changed)
+        folder = str(state.folder())
+        self.assertEqual([p for p in changed if not p.startswith(folder + "/")], [])
+        # Its clones of subscribed repositories are in the state folder too.
+        import search
+        self.assertTrue(str(search.subscribed_clone("o/api")).startswith(folder + "/"))
 
     def test_asking_on_a_question_with_no_thread_is_refused(self) -> None:
         w = World(self)

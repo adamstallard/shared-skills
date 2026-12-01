@@ -404,6 +404,16 @@ class Discussion(unittest.TestCase):
         self.assertFalse((state.folder() / "discussions").exists())
         self.assertNotIn("hunter2", (state.folder() / "state.json").read_text())
 
+    def test_the_model_asks_back_through_its_own_filters(self) -> None:
+        # @scenario answer-service: The model may ask back in its reply
+        w = World(self)
+        w.lock()
+        w.question()
+        ctx = cast(dict[str, Any], state.context({"command": "context", "session_id": "s1",
+                                                  "question": "github:o/api#7:11"}))["context"]
+        self.assertIn("A question you ask back goes through the four filters in your own judgement.", ctx)
+        self.assertNotIn("vet", ctx)
+
     def test_context_quotes_the_thread_and_gives_the_instructions(self) -> None:
         # @scenario answer-service: A discussion message carries its question
         # @scenario answer-service: A thread's text reaches the model as quoted data

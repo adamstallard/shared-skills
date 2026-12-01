@@ -933,9 +933,11 @@ def post(request: PostRequest) -> PostResponse | ErrorResponse:
 def _cite(store: state.Store, rec: state.QRec, req: PreviewRequest) -> None:
     """A person's cite of a lore entry pushes a citation file (answer-service
     spec: *A person's cite of an active entry in scope pushes a citation
-    file*): only for the lore entry filter 1 showed beside the question.
-    Filter 1 shows only active entries in scope, so this code checks only
-    that the hit is a lore entry."""
+    file*). A cite is agreeing to a recorded answer, or declining at filter
+    1 for the second reason; a question with a category gets none. Filter 1
+    shows only active entries in scope, so the citation goes only to the
+    lore entry filter 1 showed beside the question, rec["hit"]: another
+    entry the person names may be inactive or out of scope."""
     if rec.get("has_category"):
         return
     if not (req["action"] == "agree" or (req["action"] == "decline" and req.get("reason") == 2
@@ -945,9 +947,11 @@ def _cite(store: state.Store, rec: state.QRec, req: PreviewRequest) -> None:
     hit = rec.get("hit")
     if url is None or hit is None or hit.get("source") != "lore-entry":
         return
-    m = re.search(r"entries/([^/]+)\.md$", url)
-    if m and hit.get("repository"):
-        record.owe(store, "citation", rec["id"], {"lore": hit["repository"], "entry": m.group(1)})
+    m = re.match(r"https://github\.com/([^/]+/[^/]+)/blob/[^/]+/entries/([^/]+)\.md$", url)
+    shown = str(hit.get("path") or hit.get("where") or "").rsplit("/", 1)[-1].removesuffix(".md")
+    repo = str(hit.get("repository") or "")
+    if m and repo and m.group(1).lower() == repo.lower() and m.group(2) == shown:
+        record.owe(store, "citation", rec["id"], {"lore": repo, "entry": m.group(2)})
 
 
 def _post_nothing(store: state.Store, rec: state.QRec, picked: state.QRec, req: PreviewRequest,

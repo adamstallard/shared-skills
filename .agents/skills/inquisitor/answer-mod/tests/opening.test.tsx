@@ -25,6 +25,19 @@ test('running answer opens the answer service with no prompt typed, named Answer
   expect(await shown(ui, /Ctrl\+C twice to leave/)).toBeDefined()
 })
 
+test('an open answer service polls about every minute', async ($, on) => {
+  // @scenario answer-service: The questions branches are read about every minute
+  // Each poll reads every questions branch and fetches every lore clone;
+  // scripts/test_sources.py checks that side, in the Python service the
+  // mod calls.
+  const s = session(on)
+  await s.start($)
+  expect(s.of('poll').length).toBe(1)
+  await s.clock.advance(60_000)
+  await s.clock.advance(60_000)
+  expect(s.of('poll').length).toBe(3)
+})
+
 test('a resumed session the launcher started opens the answer service again', async ($, on) => {
   // @scenario answer-service: Resuming the session reopens the answer service
   const s = session(on)
@@ -64,6 +77,20 @@ test('the strip keeps only the mod’s own tools and Read, Grep and Glob', async
   // @scenario answer-service: Only its own tools let it open
   expect(blocked(['Read', 'Grep', 'Glob', ...OWN])).toEqual([])
   expect(blocked(['Read', 'mcp__other__sneak'])).toEqual(['mcp__other__sneak'])
+})
+
+test('the model keeps no tool that posts, runs a command, writes a file, fetches a URL or opens the picker', async () => {
+  // @scenario answer-service: A thread's text cannot make the model post or record
+  // @scenario answer-service: The model fetches no URL
+  // @scenario answer-service: The model reads and searches files
+  // @scenario answer-service: The model may ask back in its reply
+  // Without AskUserQuestion the model can ask back only in its reply.
+  const engine = ['Bash', 'Write', 'Edit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'AskUserQuestion', 'Agent',
+    'Read', 'Grep', 'Glob', 'mcp__github__add_issue_comment', 'mcp__fetch__fetch', ...OWN].map(info)
+  // Read, Grep and Glob only read. The mod's own two tools are the only
+  // ones with an effect: propose_reply fills the prompt box, and
+  // record_verdict picks among fixed values.
+  expect(strip(engine).map(t => t.name)).toEqual(['Read', 'Grep', 'Glob', ...OWN])
 })
 
 test('a session holding the marker opens beside its own tools, other mods on, their tools gone', async ($, on) => {

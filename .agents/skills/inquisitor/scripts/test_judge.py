@@ -213,6 +213,30 @@ class Placing(unittest.TestCase):
         miss = next(p for _, p in w.logs if p.get("kind") == "miss")
         self.assertEqual(miss["branch"], {"repository": "o/web"})
 
+    def test_a_channels_repositories_place_its_questions(self) -> None:
+        # @scenario answer-service: A channel's repositories place its questions
+        from unittest import mock
+        from test_state import CONFIG
+        cfg = {**CONFIG, "lore": [{"path": "~/lore", "owners": ["o"]}]}
+        cases = [("Does the release script tag first?", "none", "o/web", False),
+                 ("What is our naming rule for services?", "o/lore", "o/lore", True),
+                 ("Does o/api's retry loop cap at five?", "o/api", "o/api", False),
+                 ("Does o/infra pin terraform?", "other", "other", False)]
+        for text, given, placed, lore in cases:
+            with self.subTest(text=text), mock.patch("config.origin_repository", return_value="o/lore"):
+                w = World(self, cfg)
+                judging(w, qid="discord:12", surface="discord", text=text, channel_key="discord:111",
+                        url="discord:111/12", thread={"surface": "discord", "channel": "111", "message": "12"})
+                verdict("discord:12", 1, question="yes", category="none", place=given, place_sure="yes")
+                end("discord:12", 1)
+                rec = w.rec("discord:12")
+                self.assertEqual((rec.get("place"), bool(rec.get("place_lore"))), (placed, lore))
+                if placed == "other":
+                    self.assertEqual(w.searched, [])
+                else:
+                    concerns = w.searched[0]["concerns"]
+                    self.assertEqual(concerns.get("lore" if lore else "repository"), placed)
+
     def test_a_doubtful_placement_is_shown(self) -> None:
         # @scenario answer-service: A doubtful placement is shown to the person
         w = World(self)
@@ -397,6 +421,26 @@ class Deleting(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class FileQuestions(unittest.TestCase):
+    def test_a_questions_branch_questions_recorded_answer_is_shown_not_posted(self) -> None:
+        # @scenario answer-service: A questions-branch question's recorded answer is shown, not posted
+        for asked_in in (None, "https://github.com/o/infra/issues/3#issuecomment-5"):
+            with self.subTest(asked_in=asked_in):
+                w = World(self)
+                w.visibility["o/api"] = "public"
+                fid = "file:o/api:questions/2026-10-01-x-abcdef.md"
+                judging(w, qid=fid, kind="file", no_thread=True, concerns="o/api", settled=True,
+                        url="https://github.com/o/api/blob/questions/questions/2026-10-01-x-abcdef.md",
+                        files=[{"branch": "o/api", "path": "questions/2026-10-01-x-abcdef.md", "lore": False,
+                                "repository": "o/api", "asked_from": "o/api", "asked_in": asked_in}])
+                w.hits = [DOC]
+                both(qid=fid, filter_="1", hit=1)
+                self.assertEqual(w.posts, [])
+                self.assertIn("recorded", w.rec(fid))
+                self.assertEqual(w.rec(fid).get("status"), "open")
 
 
 class Handled(unittest.TestCase):
