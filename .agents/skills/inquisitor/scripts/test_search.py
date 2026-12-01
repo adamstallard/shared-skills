@@ -15,6 +15,7 @@ from typing import Any
 from unittest import mock
 
 import branch_search
+import calls
 import branches
 import github
 import search
@@ -468,6 +469,30 @@ class Repository(Base):
         self.assertEqual(self.read, [])
         self.assertIn("questions branch of o/api: the question has a category, so nothing off the "
                       "machine is searched", r["not_searched"])
+
+    def test_first_call_searches_no_issues_for_a_secret_question(self) -> None:
+        # @scenario inquisitor: A question holding a secret is not searched for on GitHub
+        # The category marks it, so the question's text needs no secret in it.
+        self.configure([], login="alice")
+        self.issues = [{"url": "u1", "title": "Database password", "author": {"login": "alice"},
+                        "body": "The password is in the vault.", "comments": []}]
+        asked: list[list[str]] = []
+
+        def gh_json(args: list[str]) -> Any:
+            asked.append(args)
+            return self.issues
+
+        body = json.dumps({"version": 1, "questions": [
+            {"kind": "text", "question": "Which database password does staging use?",
+             "concerns": {"repository": "o/api"}, "category": "secret"}]})
+        out = io.StringIO()
+        with mock.patch.object(search, "gh_json", gh_json), \
+                mock.patch.object(calls, "_working_repository", return_value="o/api"), \
+                mock.patch("sys.stdin", io.StringIO(body)), redirect_stdout(out):
+            calls.run(calls.VetArgs(questions="-"))
+        self.assertEqual(asked, [])
+        self.assertIn("Not searched: issues of o/api: the question has a category, so nothing "
+                      "off the machine is searched", out.getvalue())
 
     def test_issue_limit_is_named(self) -> None:
         # @scenario inquisitor: An unsearched source is named

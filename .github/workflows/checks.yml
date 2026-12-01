@@ -34,6 +34,21 @@ jobs:
             echo "::endgroup::"
           done
           exit $status
+  answer-mod:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Claude Code's own test runner runs the mod's TypeScript tests. CI
+      # holds no Claude credentials, so a version whose runner needs a login
+      # breaks this job. Nothing in CI type-checks the mod: its type
+      # declarations exist only where a Claude Code session has loaded it.
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code@2.1.333
+      - name: The answer mod's tests
+        run: claude plugin test .agents/skills/inquisitor/answer-mod
   spec-check:
     runs-on: ubuntu-latest
     steps:
