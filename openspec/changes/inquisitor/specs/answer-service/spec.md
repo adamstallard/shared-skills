@@ -2018,6 +2018,27 @@ their answer service for good.
 - **AND** while its channel is off, the answer service offers no post,
   and the person may relay the text by hand and then drop the answer
 
+### Requirement: A settled question's kept answer is dropped at an opening
+
+Each opening of the queue SHALL drop each kept (pending) answer, returned
+to the queue or not, whose question is answered, handled, closed or
+ignored, whatever settled it, and tell the person once, in the transcript,
+with the answer's text. It SHALL drop none while a post is running, since
+that post may keep its answer again; the next opening drops them.
+
+#### Scenario: An answer kept for a question answered elsewhere is dropped
+
+- **WHEN** a kept answer has returned to the queue, and then the person's
+  other machine answers its question
+- **THEN** the next opening drops the kept answer and tells the person
+  once, in the transcript, with its text
+- **AND** a kept answer whose question is not settled stays
+
+#### Scenario: No kept answer is dropped while a post runs
+
+- **WHEN** the queue opens while a post is running
+- **THEN** it drops no kept answer
+
 ### Requirement: A questions-branch answer's file is pushed after its post
 
 When an answer gets an answer file and a fetch of its thread just before

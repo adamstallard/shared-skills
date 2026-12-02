@@ -352,17 +352,22 @@ _MISSING = object()
 
 
 @contextlib.contextmanager
-def _state_turn() -> Generator[None, None, None]:
-    """Hold an exclusive flock on `state.mutex` while the block runs.
-    Callers hold it for one read or one read-merge-write of state.json, and
-    never while waiting on the network."""
+def holding(name: str, how: int = fcntl.LOCK_EX) -> Generator[None, None, None]:
+    """Hold a flock on a file in the state folder while the block runs."""
     os.makedirs(folder(), mode=0o700, exist_ok=True)
-    fd = os.open(folder() / "state.mutex", os.O_RDWR | os.O_CREAT, 0o600)
+    fd = os.open(folder() / name, os.O_RDWR | os.O_CREAT, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        fcntl.flock(fd, how)
         yield
     finally:
         os.close(fd)
+
+
+def _state_turn() -> contextlib.AbstractContextManager[None]:
+    """Hold an exclusive flock on `state.mutex` while the block runs.
+    Callers hold it for one read or one read-merge-write of state.json, and
+    never while waiting on the network."""
+    return holding("state.mutex")
 
 
 def _read_store() -> Store:
@@ -534,18 +539,11 @@ def _lock_path() -> Path:
     return folder() / "lock"
 
 
-@contextlib.contextmanager
-def _lock_turn() -> Generator[None, None, None]:
+def _lock_turn() -> contextlib.AbstractContextManager[None]:
     """Make each read-check-write of the lock file run whole, by holding an
     exclusive flock on `lock.mutex` beside it, so a refresh cannot write back
     a lock another session just took over."""
-    os.makedirs(folder(), mode=0o700, exist_ok=True)
-    fd = os.open(folder() / "lock.mutex", os.O_RDWR | os.O_CREAT, 0o600)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        yield
-    finally:
-        os.close(fd)
+    return holding("lock.mutex")
 
 
 def read_lock() -> LockInfo | None:
@@ -725,7 +723,7 @@ def open_service(request: OpenRequest) -> OpenResponse:
     configuration, show setup in place of the queue. Otherwise clear the
     previews and private input files, rerun every check, retry owed pushes
     and land on the question last on screen."""
-    from service import record, setup
+    from service import record, relay, setup
     with _lock_turn():
         lock = read_lock()
         if (lock is not None and fresh(lock) and lock["session_id"] != request["session_id"]
@@ -749,6 +747,12 @@ def open_service(request: OpenRequest) -> OpenResponse:
     screen = _shown_screen(store)
     store["screen"] = screen
     save(store)
+    # A running post may keep its answer again, so while one runs nothing is
+    # dropped: the next opening does it.
+    with contextlib.suppress(BlockingIOError), holding("post.mutex", fcntl.LOCK_EX | fcntl.LOCK_NB):
+        store = load()
+        notices += relay.drop_settled(store)
+        save(store)
     return {"version": VERSION, "ok": True, "status": "opened", "screen": screen, "notices": notices}
 
 

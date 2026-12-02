@@ -5,6 +5,7 @@ World, the faked machine and surfaces every answer-service test uses,
 lives here."""
 
 import datetime
+import fcntl
 import json
 import os
 import re
@@ -762,6 +763,22 @@ class Reopen(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StateTurn(unittest.TestCase):
+    def test_a_save_holds_the_state_lock_while_it_writes(self) -> None:
+        World(self)
+        tried: list[str] = []
+        real = state.write_json
+
+        def write(path: Any, value: Any) -> None:
+            with self.assertRaises(BlockingIOError), state.holding("state.mutex", fcntl.LOCK_EX | fcntl.LOCK_NB):
+                pass
+            tried.append("held")
+            real(path, value)
+        with mock.patch.object(state, "write_json", write):
+            state.save(state.load())
+        self.assertEqual(tried, ["held"])
 
 
 class LockRace(unittest.TestCase):

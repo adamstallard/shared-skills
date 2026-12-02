@@ -28,6 +28,7 @@ export type Notice = {
     | 'channel-off'
     | 'rate-limit'
     | 'relay-warning'
+    | 'kept-dropped'
     | 'no-miss'
     | 'push-failed'
     | 'login'

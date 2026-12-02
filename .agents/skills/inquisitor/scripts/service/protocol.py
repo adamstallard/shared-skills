@@ -43,7 +43,7 @@ class Notice(TypedDict):
     rate-limit wait, discord-bot's warnings, why no miss was logged. kind
     is a closed list the mod renders; text is shown as is."""
 
-    kind: Literal["check-failed", "channel-off", "rate-limit", "relay-warning",
+    kind: Literal["check-failed", "channel-off", "rate-limit", "relay-warning", "kept-dropped",
                   "no-miss", "push-failed", "login", "lock-lost"]
     text: str
 

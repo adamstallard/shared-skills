@@ -193,10 +193,14 @@ async function refresh($: EngineInterface): Promise<void> {
 
 const NOTICE_WARNS: Notice['kind'][] = ['check-failed', 'channel-off', 'rate-limit', 'relay-warning', 'push-failed', 'login', 'lock-lost']
 
-/** The core's notices: each a toast, the last one in the band. */
+/**
+ * The core's notices. Each is a toast, and the last is also in the band, but
+ * a dropped answer's is a transcript line instead: it may be the text's only
+ * copy, and the line stays.
+ */
 async function showNotices($: EngineInterface, notices: readonly Notice[]): Promise<void> {
-  for (const n of notices) $.ui.toast(n.text)
-  const last = notices[notices.length - 1]
+  for (const n of notices) n.kind === 'kept-dropped' ? $.ui.log(n.text) : $.ui.toast(n.text)
+  const last = notices.filter(n => n.kind !== 'kept-dropped').at(-1)
   if (last) await update($, flashAtom, () => (NOTICE_WARNS.includes(last.kind) ? `Notice: ${last.text}` : last.text))
 }
 
