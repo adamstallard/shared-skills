@@ -138,6 +138,10 @@ _CHANNEL_KEYS = {"id", "repos"}
 _NAME = re.compile(r"[A-Za-z0-9_.-]{1,100}")
 
 
+def is_linear_user(text: str) -> bool:
+    return re.fullmatch(r"[A-Za-z0-9-]{1,64}", text) is not None
+
+
 def _check_section(section: Any) -> AnswerServiceConfig:
     """Returns section when every key in it is one the answer-service spec
     names and every value is well formed; otherwise refuses it. With only
@@ -163,7 +167,7 @@ def _check_section(section: Any) -> AnswerServiceConfig:
         if surface == "discord" and "user" in obj and not (isinstance(obj["user"], str) and obj["user"].isdigit()):
             raise Refused("answer_service.discord.user must be a Discord user id")
         if surface == "linear" and "user" in obj and not (
-                isinstance(obj["user"], str) and re.fullmatch(r"[A-Za-z0-9-]{1,64}", obj["user"])):
+                isinstance(obj["user"], str) and is_linear_user(obj["user"])):
             raise Refused("answer_service.linear.user must be a Linear user id")
         subs: Any = obj.get("subscriptions", [])
         if not isinstance(subs, list):

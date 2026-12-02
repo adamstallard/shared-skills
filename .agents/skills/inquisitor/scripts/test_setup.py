@@ -284,13 +284,51 @@ class Saving(unittest.TestCase):
             self.assertEqual(saved["user"], "u-7")
             self.assertNotIn("maya@example.com", common.config_path().read_text())
             self.assertEqual([a for a in asked if "email" in a[0]], [({"email": "maya@example.com"}, "lbot")])
-            section["linear"]["user"] = "nobody@example.com"
+            self.assertNotIn("unsaved", out)
+        del w
+
+    def save_unmatched(self, saved_user: str | None, data: dict[str, Any] | None) -> tuple[dict[str, Any], str]:
+        """Saves a new Discord channel with an email whose lookup gives data."""
+        cfg = json.loads(json.dumps(CONFIG))
+        cfg["answer_service"]["linear"].pop("user", None)
+        if saved_user is not None:
+            cfg["answer_service"]["linear"]["user"] = saved_user
+        world(self, cfg)
+
+        def linear(query: str, variables: dict[str, Any], relay: str | None) -> tuple[dict[str, Any] | None, str]:
+            return (data, "Linear answered 502") if "email" in variables else ({"teams": {"nodes": []}}, "")
+        section = json.loads(json.dumps(cfg["answer_service"]))
+        section["linear"]["user"] = "nobody@example.com"
+        section["discord"]["subscriptions"].append({"id": "999"})
+        with mock.patch.object(host, "linear", linear):
             out = cast(dict[str, Any], setup.save({"command": "setup.save", "session_id": "s1",
                                                    "config": section, "login": "adam"}))
-        self.assertFalse(out["ok"])
-        self.assertIn("nobody@example.com", out["error"])
-        self.assertEqual(json.loads(common.config_path().read_text())["answer_service"]["linear"]["user"], "u-7")
-        del w
+        return out, common.config_path().read_text()
+
+    def test_an_unmatched_email_saves_the_rest_and_keeps_the_user(self) -> None:
+        # @scenario answer-service: A Linear email that cannot be matched leaves the saved user unchanged
+        none: dict[str, Any] = {"users": {"nodes": []}}
+        cases: list[tuple[dict[str, Any] | None, str]] = [(none, "nobody@example.com"), (None, "Linear answered 502")]
+        for data, why in cases:
+            with self.subTest(why=why):
+                out, text = self.save_unmatched("u-7", data)
+                self.assertTrue(out["ok"], out)
+                self.assertIn(why, out["unsaved"])
+                self.assertIn(why, out["checks"][0]["fix"])
+                saved = json.loads(text)["answer_service"]
+                self.assertEqual(saved["linear"]["user"], "u-7")
+                self.assertIn({"id": "999"}, saved["discord"]["subscriptions"])
+                self.assertEqual(out["config"], saved)
+                self.assertNotIn("nobody@example.com", text)
+
+    def test_an_unmatched_email_with_no_saved_user_saves_none(self) -> None:
+        # @scenario answer-service: A Linear email that cannot be matched leaves the saved user unchanged
+        # A saved value that is not a user id counts as no saved user.
+        for before in (None, "old@example.com", "lin adam"):
+            with self.subTest(before=before):
+                out, text = self.save_unmatched(before, {"users": {"nodes": []}})
+                self.assertTrue(out["ok"], out)
+                self.assertNotIn("user", json.loads(text)["answer_service"]["linear"])
 
     def test_setup_asks_for_the_login(self) -> None:
         # @scenario answer-service: Setup asks for the GitHub login of a Discord-only person

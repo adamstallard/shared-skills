@@ -201,7 +201,10 @@ export async function enterSetup($: EngineInterface, draft: string, reopen: () =
         ...(now.login ? { login: now.login } : {}),
       })
       if (!res.ok) return say(`Not saved: ${res.error}`)
-      await put($, res)
+      const { unsaved, ...saved } = res
+      await put($, saved)
+      // Stays in setup, where the person can read why and give the email again.
+      if (unsaved) return say(`Notice: Saved, but ${unsaved}`)
       if (!res.complete) return say('Saved. Setup is not complete yet: it needs your GitHub login and a surface with both a relay and a channel.')
       await reopen()
       return 'Saved. The answer service opens.'

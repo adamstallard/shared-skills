@@ -762,6 +762,30 @@ for (const [deferred, post] of [[true, 'User says: Yes.'], [false, 'User says: Y
     expect(await shown(ui, /First one/)).toBeDefined()
   })
 
+test('a save whose Linear email was not matched says why and stays in setup', async ($, on) => {
+  // @scenario answer-service: A Linear email that cannot be matched leaves the saved user unchanged
+  let unsaved: string | undefined = 'no Linear user has the email nobody@example.com'
+  const s = session(on, {
+    core: {
+      open: () => ({ version: 1, ok: true, status: 'setup', notices: [] }),
+      'setup.status': () => ({ version: 1, ok: true, complete: false, config: {}, checks: [] }),
+      'setup.save': () => ({ version: 1, ok: true, complete: true, config: { linear: { relay: 'r', user: 'u-7' } }, checks: [], ...(unsaved ? { unsaved } : {}) }),
+    },
+  })
+  await s.start($)
+  const opened = s.of('open').length
+  await s.enter($, 'user nobody@example.com')
+  const said = await s.enter($, 's')
+  expect(said).toContain('nobody@example.com')
+  expect(said).toContain('Notice: Saved, but no Linear user has the email')
+  expect(s.of('open').length).toBe(opened)
+  unsaved = undefined
+  await s.enter($, 's')
+  // The second save sends the user that stayed saved, not the email.
+  expect(s.of('setup.save')[1]!['config']).toEqual({ linear: { relay: 'r', user: 'u-7' } })
+  expect(s.of('open').length).toBe(opened + 1)
+})
+
 test('a refused repository guess shows its reason', async ($, on) => {
   // No scenario: the mod shows why setup could not guess a team's repositories.
   const s = session(on, {

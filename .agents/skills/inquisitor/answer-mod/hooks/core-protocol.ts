@@ -257,6 +257,8 @@ export type SetupStatusResponse = Ok & {
   config: Record<string, unknown>
   checks: SetupCheck[]
   candidates?: Candidate[]
+  /** After a save whose Linear email was matched to no user: why not. */
+  unsaved?: string
 }
 export type GuessResponse = Ok & { repos: string[] }
 export type VerdictResponse = Ok & { accepted: boolean; why?: string }

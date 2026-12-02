@@ -557,16 +557,22 @@ SHALL keep keys it does not write.
 
 When the person gives setup their Linear email, setup SHALL save as the
 `linear` object's `user` the id of the workspace user holding that email,
-as the Linear relay reads the workspace's users, and SHALL refuse an
-email no user holds, saving nothing.
+found through the Linear relay. When no user holds the email or the relay
+cannot read the users, setup SHALL save every other change, leave a saved
+user id unchanged, and say why.
 
 #### Scenario: The person's Linear email becomes their user id
 
 - **WHEN** the person gives setup `maya@example.com`, and the Linear relay
   reads the workspace user `u-7` holding that email
 - **THEN** setup saves `u-7` as the `linear` object's `user`, and no email
-- **AND** given an email no workspace user holds, setup says so and saves
-  nothing
+
+#### Scenario: A Linear email that cannot be matched leaves the saved user unchanged
+
+- **WHEN** the person saves a new Discord channel together with an email
+  that no workspace user holds, or that the Linear relay cannot look up
+- **THEN** setup saves the Discord channel, leaves the saved user id as it
+  was, saves no email, and says why the Linear user was not changed
 
 ### Requirement: The person runs the service, and a relay identity posts for them
 

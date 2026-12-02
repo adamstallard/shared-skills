@@ -489,43 +489,53 @@ def status(request: SessionRequest) -> SetupStatusResponse | ErrorResponse:
 
 def save(request: SetupSaveRequest) -> SetupStatusResponse | ErrorResponse:
     """Save every channel the person chose, whatever its checks found, keep
-    every key not written, and check again."""
+    every key not written, and check again. When a Linear email is
+    matched to no user, a saved user id stays, any other saved `user` is
+    dropped, and the response's `unsaved` says why."""
     if not state.check_lock(request["session_id"]):
         return state.lost()
     login = request.get("login")
     answer_service = cast(dict[str, Any], request["config"])
-    linear = answer_service.get("linear")
-    if isinstance(linear, dict) and "@" in str(cast(dict[str, Any], linear).get("user", "")):
-        found = linear_user(cast(dict[str, Any], linear))
-        if found is None or found.startswith("!"):
-            return {"version": VERSION, "ok": False, "error": (found or "!")[1:] or "the Linear user could not be found"}
-        answer_service = {**answer_service, "linear": {**cast(dict[str, Any], linear), "user": found}}
+    unsaved = ""
     try:
+        linear = answer_service.get("linear")
+        if isinstance(linear, dict) and "@" in str(cast(dict[str, Any], linear).get("user", "")):
+            section = dict(cast(dict[str, Any], linear))
+            found, unsaved = linear_user(section)
+            del section["user"]
+            user = found or config.load().answer_service.get("linear", {}).get("user")
+            if isinstance(user, str) and config.is_linear_user(user):
+                section["user"] = user
+            answer_service = {**answer_service, "linear": section}
         config.save_answer_service(cast(config.AnswerServiceConfig, answer_service), login)
     except Refused as e:
         return {"version": VERSION, "ok": False, "error": str(e)}
     store = state.load()
     response = _status(config.load(), store)
+    if unsaved:
+        response["unsaved"] = unsaved
+        response["checks"].insert(0, {"surface": "linear", "name": "your Linear user, unchanged", "ok": False,
+                                      "fix": unsaved})
     state.save(store)
     return response
 
 
-def linear_user(linear: dict[str, Any]) -> str | None:
+def linear_user(linear: dict[str, Any]) -> tuple[str | None, str]:
     """The id of the Linear workspace user holding the email the person gave
-    as `user`, as the Linear relay reads the workspace's users, or a string
-    of "!" followed by why none was found (answer-service spec: *Setup finds the person's
+    as `user`, found through the Linear relay, or None and why none was
+    found (answer-service spec: *Setup finds the person's
     Linear user by email through the relay*)."""
     email = str(linear.get("user", "")).strip()
     relay = linear.get("relay")
     data, why = host.linear("query($email: String!) { users(filter: {email: {eqIgnoreCase: $email}}) { nodes { id } } }",
                             {"email": email}, relay if isinstance(relay, str) else None)
     if data is None:
-        return f"!the Linear users could not be read: {why}"
+        return None, f"Linear's users could not be read: {why}"
     nodes = cast(list[Any], cast(dict[str, Any], data.get("users") or {}).get("nodes") or [])
     found = cast(dict[str, Any], nodes[0]).get("id") if nodes else None
     if not isinstance(found, str):
-        return f"!no user of the Linear workspace has the email {email}, as the Linear relay reads them"
-    return found
+        return None, f"no Linear user has the email {email}"
+    return found, ""
 
 
 _GITHUB_URL = re.compile(r"https://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9._-]+)")

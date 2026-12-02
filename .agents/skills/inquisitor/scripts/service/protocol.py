@@ -225,8 +225,9 @@ class SetupSaveRequest(TypedDict):
     """Save setup's answers. config is inquisitor.json's answer_service
     section; login, the person's GitHub login, goes to inquisitor.json's
     top-level `login`. When the linear object's `user` is an email, the save
-    replaces it with the id of the Linear workspace user who has that
-    email, and is refused when no user has it."""
+    replaces it with the id of the Linear workspace user who has that email;
+    when no user has it or the lookup fails, a saved user id stays and the
+    response's `unsaved` says why."""
 
     command: Literal["setup.save"]
     session_id: str
@@ -471,7 +472,8 @@ class Candidate(TypedDict):
 
 
 class SetupStatusResponse(TypedDict):
-    """candidates: the channels setup offers."""
+    """candidates: the channels setup offers. unsaved: after a save
+    whose Linear email was matched to no user, why not."""
 
     version: int
     ok: Literal[True]
@@ -479,6 +481,7 @@ class SetupStatusResponse(TypedDict):
     config: dict[str, object]
     checks: list[SetupCheck]
     candidates: NotRequired[list[Candidate]]
+    unsaved: NotRequired[str]
 
 
 class GuessResponse(TypedDict):
