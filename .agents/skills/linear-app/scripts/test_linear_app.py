@@ -1122,6 +1122,47 @@ class PostEditDelete(RelayEnv):
         self.assertEqual((code, json.loads(out)), (0, {"ok": True, "identity": "answers-bot", "id": "c1"}))
         self.assertEqual(self.linear.comments, {})
 
+    def test_a_relay_reads_through_query_without_its_token(self):
+        # @scenario linear-app: A relay identity reads through query, and its token stays inside linear-app
+        code, out, _ = self.run_main(["--identity", "answers-bot", "query", "--query",
+                                      "query($t: String) { viewer { id } }", "--variables", '{"t": "ENG"}'])
+        result = json.loads(out)
+        self.assertEqual((code, result["ok"], result["data"]["viewer"]["id"]), (0, True, "user-1"))
+        self.assertNotIn("tok1", out)
+        self.assertEqual(self.linear.requests[-1][1]["variables"], {"t": "ENG"})
+
+    def test_query_refuses_anything_but_one_query(self):
+        # @scenario linear-app: query refuses anything but one query operation
+        for text in ('mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success } }',
+                     "subscription { issueUpdated { id } }", "query { viewer { id } } mutation { x }",
+                     "{ viewer { id } } { viewer { id } }", "fragment F on User { id }",
+                     "query { viewer { id } } fragment F on User { id }", "query { viewer { id }",
+                     'query { viewer(s: "unterminated) { id } }', "", "query"):
+            with self.subTest(text=text):
+                before = len(self.linear.requests)
+                code, out, _ = self.run_main(["--identity", "answers-bot", "query", "--query", text])
+                result = json.loads(out)
+                self.assertEqual((code, result["ok"]), (1, False))
+                self.assertIn("one query operation", result["error"])
+                self.assertEqual(len(self.linear.requests), before)
+        # Braces and keywords inside a string or a comment are text, not structure.
+        code, out, _ = self.run_main(["--identity", "answers-bot", "query", "--query",
+                                      '# mutation {\n{ viewer(s: "} mutation {", b: """ } """) { id } }'])
+        self.assertEqual(code, 0, out)
+
+    def test_query_accepts_strings_directives_and_a_last_comment(self):
+        for text in ('{ viewer(s: "abc") { id } }', '{ viewer(s: "a\\"} b") { id } }',
+                     "query @cached { viewer { id } }", "{ viewer { id } } # note"):
+            with self.subTest(text=text):
+                code, out, _ = self.run_main(["--identity", "answers-bot", "query", "--query", text])
+                self.assertEqual(code, 0, out)
+
+    def test_query_refuses_variables_that_are_not_an_object(self):
+        for raw in ("[1]", "not json"):
+            code, out, _ = self.run_main(["--identity", "answers-bot", "query", "--query", "{ viewer { id } }",
+                                          "--variables", raw])
+            self.assertEqual((code, json.loads(out)["ok"]), (1, False))
+
     def test_post_edit_and_delete_work_for_any_identity(self):
         code, out, _ = self.post(identity="default")
         self.assertEqual((code, json.loads(out)["id"]), (0, "c1"))
