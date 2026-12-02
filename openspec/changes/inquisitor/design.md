@@ -6,15 +6,19 @@ if the fact does not hold.
 
 ### Facts measured before building
 
-- **Can a headless session that is not an Igor worker post?** (task 0.9)
-  If it cannot, or the inquisitor script cannot tell, the session counts
-  as unable to post and asks nowhere. Once igor builds what igor PR #216
-  specifies, task 0.9 also checks that igor sets `IGOR_RUN`, the variable
-  by which the script tells an Igor's run apart.
+- **Does igor set `IGOR_RUN`, the variable by which the script tells an
+  Igor's run from any other session, as igor PR #216 specifies?** (task
+  0.9) Task 0.9 checks it once igor builds it. If igor does not, the
+  script counts an Igor's run as outside any run: it searches the
+  configured lore clones and may push to a questions branch, which in a
+  run only the Igor does.
 - **Can the agent open, and write in, a public repository's private
-  security advisory?** (task 0.10) That needs private vulnerability
-  reporting enabled, or the agent holding an admin or security-manager
-  role; GitHub offers no advisories on a private repository. If it cannot, an agent asks a
+  security advisory?** (task 0.10) GitHub offers no advisories on a
+  private repository. On a public one, an admin acting through `gh`
+  creates and writes in an advisory, and a GitHub App without the
+  `repository_advisories` permission can only file a private report;
+  whether an App granted that permission can write in one is still to
+  measure. If it cannot, an agent asks a
   vulnerability question only of the person, through the picker, records
   the question and answer nowhere, uses the answer only in the fix's code,
   and reports only that a vulnerability question is blocking.

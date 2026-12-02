@@ -103,8 +103,19 @@ each is left unused so that the other tasks keep their numbers.
       `session.start` gave `isInteractive` `false` under `claude -p` and `true` in the interactive session;
       `CLAUDECODE` and `CLAUDE_CODE_CHILD_SESSION` were `1` in both. The
       variable shows that an interactive session is open, not that anyone
-      watches it. Not measured: whether a headless session that is not an
-      Igor worker can post, and `IGOR_RUN`
+      watches it. Measured 2026-12-02 with `claude -p`, Claude Code
+      2.1.334, on a new public test repository: with no permission flags,
+      and with `--allowedTools "Bash(gh issue comment:*)"`, a lone
+      `gh issue comment … --body-file <signed file>` was blocked by
+      prose's first-call gate, a `PreToolUse` hook that requires
+      `prose.py start` before a session's first post, and never reached
+      GitHub. Told to run `prose.py start` first, the session posted, with
+      no permission flags, since this machine's user settings already
+      allowed both commands, and with `--allowedTools "Bash(python3:*)" "Bash(gh
+      issue comment:*)"`. So a headless session that is not an Igor
+      worker can post once it runs prose's first call; one with stricter
+      permission settings posts only where they allow those commands. Not
+      measured: `IGOR_RUN`, which waits on igor
 - [ ] 0.10 Whether the agent can open, and write in, a repository's private
       security advisory, and what access that needs. Measured 2026-11-30
       on a private test repository: GitHub answered `404` to four calls,
@@ -117,8 +128,19 @@ each is left unused so that the other tasks keep their numbers.
       manager role, and editing one needs that role or being the
       advisory's collaborator; a classic
       token needs the `repo` or `repository_advisories:write` scope, and an
-      App the `repository_advisories` permission. Not measured: a public
-      repository
+      App the `repository_advisories` permission. Measured 2026-12-02 on
+      a new public test repository: its admin, through `gh`, turned on
+      private vulnerability reporting, created a draft advisory, edited
+      its description and commented on it; the admin's own private report
+      into the repository got `403` "You are not authorized to report
+      advisories in this repository via private vulnerability reporting".
+      A GitHub App installed on the repository without the
+      `repository_advisories` permission got `403` "Resource not
+      accessible by integration" for creating, reading, editing and
+      commenting on an advisory, and its private report succeeded (`201`,
+      state `triage`). Not measured: an App granted
+      `repository_advisories: write`, and whether an App can write in a
+      private report it filed
 - [x] 0.11 GitHub's API gives a comment's or review's text and author
       (inquisitor spec: *The log command takes answered_by from the session
       or the linked comment*). Measured 2026-11-04 for an issue comment's author only: GraphQL's
@@ -190,7 +212,7 @@ each is left unused so that the other tasks keep their numbers.
       person and an assignment's time included, and that no person's
       account can have `user.app` `true`, which only the schema's
       description says
-- [ ] 0.17 That a `discord-bot` identity, as merged in shared-skills PR #1,
+- [x] 0.17 That a `discord-bot` identity, as merged in shared-skills PR #1,
       can read a subscribed channel's history and threads, see a mention
       of the answer service's person by user id, and a reply to a
       message of that person's relay, and edit
@@ -209,9 +231,21 @@ each is left unused so that the other tasks keep their numbers.
       by id and in the channel's listing; a reply's `message_reference`
       held its message's id; the bot's messages had `webhook_id` null; and
       the bot, whose application flags held Message Content, read a
-      person's message that did not mention it, content included. Not
-      measured: a webhook's message, which Discord documents as carrying
-      `webhook_id`, with the webhook as its author, not a user
+      person's message that did not mention it, content included.
+      Measured 2026-12-02 in the test channel: a message posted through a
+      channel webhook, read back by the identity by id and in the
+      channel's listing, had `webhook_id` equal to the webhook's id,
+      `author.id` equal to that same id with `author.bot` `true` and
+      `author.system` null, `application_id` null and `type` `0`. Discord
+      documents one form for every user mention, `<@id>` in `content` with
+      the user in `mentions`
+      (https://discord.com/developers/docs/reference#message-formatting),
+      so the bot's mention shows the form the person's takes. Discord
+      documents that `author.bot` marks a user belonging to an OAuth2
+      application
+      (https://discord.com/developers/docs/resources/user#user-object), so
+      no person's account carries it, and a webhook's message also carries
+      `webhook_id`
 - [x] 0.18 That a command the mod runs with `$.process.run` reaches no
       `PreToolUse` hook, so no post hook, on GitHub, Linear or Discord,
       sees a relay post. Done 2026-11-26, Claude Code 2.1.332, a test mod
@@ -319,9 +353,18 @@ each is left unused so that the other tasks keep their numbers.
       "Entity not found: Issue", `statusCode` 400 and `userError` `true`;
       Discord refused a message over 2,000 characters with HTTP 400, code
       50035 and "Must be 2000 or fewer in length."; GitHub accepted a
-      comment of 65,537 characters from the person and from an App. Not
-      measured: GitHub's refusal of a text, and any refusal for lack of
-      permission, since none of the test identities lacked one
+      comment of 65,537 characters from the person and from an App.
+      Measured 2026-12-02 in a test channel where the bot could view the
+      channel and read its history but was denied Send Messages and Send
+      Messages in Threads: reading the channel gave `200`, a short message
+      got HTTP 403, code 50013 and "Missing Permissions", and a message of
+      2,001 characters got HTTP 400, code 50035 and the length error, not
+      the permission one, so Discord checks a message's length before the
+      permission to post. Once the bot was also denied View Channel,
+      reading, a short message and a 2,001-character message each got
+      HTTP 403, code 50001 and "Missing Access": Discord checks access
+      before length. Not measured: GitHub's refusal of a text, and
+      Linear's and GitHub's refusals for lack of permission
 - [x] 0.28 Post the lines `Inquisitor: a person must decide this
       (required by spec-trace).` and `Concerns: o/web` in a Linear comment
       and a Discord message, read each back as the answer service would,
