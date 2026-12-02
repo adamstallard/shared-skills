@@ -123,11 +123,49 @@ def is_member(store: state.Store, team: str) -> bool:
 
 
 def hidden_team(store: state.Store, cfg: config.Config, team: str) -> bool:
-    """Whether a Linear team's questions are hidden: it is subscribed and the
-    person's member check has not passed, having failed or not run yet. An
-    unsubscribed team's records stay shown, as any unsubscribed channel's
-    do; posts_to still refuses to post there."""
-    return ("linear", team) in channels(cfg) and not is_member(store, team)
+    """Whether a Linear team's questions are hidden. A subscribed team is
+    hidden while the person's member check has not passed, having failed or
+    not run yet. An unsubscribed team is hidden from a read that found the
+    current Linear user is not a member until a read finds they are. With no
+    read yet it is shown, since a missing relay or user can leave it unread.
+    posts_to refuses to post in an unsubscribed team."""
+    if ("linear", team) in channels(cfg):
+        return not is_member(store, team)
+    user = cfg.answer_service.get("linear", {}).get("user")
+    left = store.get("left_teams", {})
+    return team in left and (not user or left[team] == user)
+
+
+def read_member(store: state.Store, relay: str | None, team: str, user: str) -> bool | str:
+    """linear_member's answer, kept in left_teams when the read worked."""
+    member = relay_calls.linear_member(relay, team, user)
+    if member is True:
+        store.get("left_teams", {}).pop(team, None)
+    elif member is False:
+        store.setdefault("left_teams", {})[team] = user
+    return member
+
+
+def check_unsubscribed(store: state.Store, cfg: config.Config) -> list[str]:
+    """Read the person's membership of each unsubscribed Linear team with a
+    question in the queue, pending or waiting to be judged. Returns the
+    teams this read, and not the last one, found the Linear user is not a
+    member of (answer-service spec: *A team the person left stays hidden
+    when it is not subscribed*)."""
+    linear = cfg.answer_service.get("linear", {})
+    user, relay = linear.get("user"), linear.get("relay")
+    if not isinstance(user, str) or not user or not relay:
+        return []
+    subscribed = {cid for s, cid in channels(cfg) if s == "linear"}
+    held = {rec["id"] for rec in state.queue(store)} | {e["message"] for e in store.get("judge", [])}
+    teams = {rec.get("channel_key", ":").split(":", 1)[1] for rec in state.questions(store).values()
+             if rec["surface"] == "linear" and (rec["id"] in held or rec.get("status") == "pending")}
+    gone: list[str] = []
+    for team in sorted(teams - subscribed):
+        was = store.get("left_teams", {}).get(team) == user
+        if read_member(store, relay, team, user) is False and not was:
+            gone.append(team)
+    return gone
 
 
 def check_member(store: state.Store, cfg: config.Config, team: str) -> bool:
@@ -142,7 +180,7 @@ def check_member(store: state.Store, cfg: config.Config, team: str) -> bool:
     elif not linear.get("relay"):
         check["fix"] = "no Linear relay is configured to read whether you are a member"
     else:
-        member = relay_calls.linear_member(linear.get("relay"), team, user)
+        member = read_member(store, linear.get("relay"), team, user)
         if isinstance(member, str):
             check["fix"] = f"whether you are a member could not be read: {member}"
         else:

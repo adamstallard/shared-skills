@@ -571,7 +571,8 @@ class LinearMembership3(unittest.TestCase):
         self.assertEqual([len(n) for n in said], [1, 0, 0])
 
     def test_an_unsubscribed_teams_pending_answer_stays_shown(self) -> None:
-        # No scenario: membership hides only a subscribed team's records.
+        # @scenario answer-service: Unsubscribing from a team the person left keeps it hidden
+        # A pending answer in an unsubscribed team stays shown.
         import copy
         from service import setup
         w = World(self)
@@ -589,6 +590,177 @@ class LinearMembership3(unittest.TestCase):
         setup.run_checks(config.load(), store)
         state.save(store)
         self.assertIn("linear:ENG-1:11", [v["id"] for v in sources.views(state.load(), config.load())])
+
+
+class UnsubscribedTeams(unittest.TestCase):
+    QIDS = ["linear:ENG-1:11", "linear:ENG-1:12"]
+
+    def world(self) -> World:
+        """Two open ENG questions, the first with an answer that had returned to the queue."""
+        w = World(self)
+        w.lock()
+        for qid in self.QIDS:
+            w.question(qid, surface="linear", channel_key="linear:ENG",
+                       thread={"surface": "linear", "issue": "ENG-1", "issue_id": "i1", "message": qid[-2:]})
+        store = state.load()
+        store.setdefault("pending", {})[self.QIDS[0]] = {"question": self.QIDS[0], "text": "Yes.",
+                                                         "why": "its channel is off", "returns": "never"}
+        state.save(store)
+        return w
+
+    def subscribe(self, w: World, *teams: str, user: str | None = "lin-adam") -> None:
+        cfg = json_copy(CONFIG)
+        cfg["answer_service"]["linear"]["subscriptions"] = [{"id": t} for t in teams]
+        del cfg["answer_service"]["linear"]["user"]
+        if user is not None:
+            cfg["answer_service"]["linear"]["user"] = user
+        w.config(cfg)
+
+    def poll(self) -> dict[str, Any]:
+        from unittest import mock
+        with mock.patch.object(surfaces, "linear_items", return_value=[]):
+            return poll()
+
+    def shown(self) -> list[tuple[str, Any]]:
+        return sorted((q["id"], q.get("state")) for q in self.poll()["questions"])
+
+    @property
+    def only_pending(self) -> list[tuple[str, Any]]:
+        return [(self.QIDS[0], "pending")]
+
+    def test_unsubscribing_from_a_team_the_person_left_keeps_it_hidden(self) -> None:
+        # @scenario answer-service: Unsubscribing from a team the person left keeps it hidden
+        from service import relay, setup
+        w = self.world()
+        w.members = set()
+        self.assertEqual(self.shown(), self.only_pending)
+        self.subscribe(w, "OPS")
+        # A save runs the checks, which drops ENG's own check; setup.status runs the same ones.
+        setup.status({"command": "setup.status", "session_id": "s1"})
+        self.assertEqual(self.shown(), self.only_pending)
+        relay.drop_pending({"command": "pending.drop", "session_id": "s1", "question": self.QIDS[0]})
+        self.assertEqual(self.shown(), [])
+
+    def test_leaving_an_unsubscribed_team_hides_it_until_the_person_is_back(self) -> None:
+        # @scenario answer-service: A person who leaves an unsubscribed team no longer sees its questions
+        for subscribed in ((), ("OPS",)):
+            with self.subTest(subscribed=subscribed):
+                w = self.world()
+                self.subscribe(w, *subscribed)
+                self.assertEqual([q for q, _ in self.shown()], self.QIDS)
+                w.members = set()
+                out = self.poll()
+                self.assertEqual([(q["id"], q.get("state")) for q in out["questions"]], self.only_pending)
+                said = [n["text"] for n in out["notices"] if "ENG" in n["text"]]
+                self.assertEqual(len(said), 1)
+                self.assertIn("you are not a member", said[0])
+                self.assertEqual([n for n in self.poll()["notices"] if "ENG" in n["text"]], [])
+                w.members = None
+                self.assertEqual([q for q, _ in self.shown()], self.QIDS)
+
+    def test_a_failed_read_hides_no_unsubscribed_team(self) -> None:
+        # @scenario answer-service: A failed read hides no unsubscribed team
+        from unittest import mock
+        w = self.world()
+        self.subscribe(w, "OPS")
+        with mock.patch.object(surfaces, "linear_member", return_value="Linear answered 502"):
+            self.assertEqual([q for q, _ in self.shown()], self.QIDS)
+            w.members = set()
+        self.assertEqual(self.shown(), self.only_pending)
+        with mock.patch.object(surfaces, "linear_member", return_value="Linear answered 502"):
+            self.assertEqual(self.shown(), self.only_pending)
+
+    def test_another_linear_user_ignores_the_earlier_read(self) -> None:
+        # @scenario answer-service: Changing the Linear user ignores reads of the one before
+        from unittest import mock
+        w = self.world()
+        self.subscribe(w, "OPS")
+        w.members = set()
+        self.assertEqual(self.shown(), self.only_pending)
+        self.subscribe(w, "OPS", user="lin-other")
+        with mock.patch.object(surfaces, "linear_member", return_value="Linear answered 502"):
+            self.assertEqual([q for q, _ in self.shown()], self.QIDS)
+        out = self.poll()
+        self.assertEqual([q["id"] for q in out["questions"]], self.QIDS[:1])
+        self.assertEqual(len([n for n in out["notices"] if "ENG" in n["text"]]), 1)
+
+    def test_a_returned_answer_in_a_team_another_user_left_is_not_held(self) -> None:
+        # @scenario answer-service: Changing the Linear user ignores reads of the one before
+        w = self.world()
+        self.subscribe(w, "OPS")
+        store = state.load()
+        store["left_teams"] = {"ENG": "lin-other"}
+        state.save(store)
+        from unittest import mock
+        with mock.patch.object(surfaces, "linear_member", return_value="Linear answered 502"):
+            self.assertEqual(self.shown(), [(q, "open") for q in self.QIDS])
+
+    def test_nothing_is_read_without_both_a_user_and_a_relay(self) -> None:
+        # No scenario: a read needs the person's Linear user and a relay to read it.
+        from service import setup
+        for missing in ("user", "relay"):
+            with self.subTest(missing=missing):
+                w = self.world()
+                cfg = json_copy(CONFIG)
+                cfg["answer_service"]["linear"]["subscriptions"] = [{"id": "OPS"}]
+                del cfg["answer_service"]["linear"][missing]
+                w.config(cfg)
+                w.members = set()
+                store = state.load()
+                self.assertEqual(setup.check_unsubscribed(store, config.load()), [])
+                self.assertNotIn("left_teams", store)
+
+    def test_with_no_user_a_team_the_person_left_stays_hidden(self) -> None:
+        # No scenario: nothing is read without a Linear user, so the last read stands.
+        w = self.world()
+        self.subscribe(w, "OPS")
+        w.members = set()
+        self.assertEqual(self.shown(), self.only_pending)
+        self.subscribe(w, "OPS", user=None)
+        self.assertEqual(self.shown(), self.only_pending)
+
+    def test_a_judge_entry_alone_has_its_team_read(self) -> None:
+        # @scenario answer-service: A person who leaves an unsubscribed team no longer sees its questions
+        # A message waiting for judgement is hidden like a question.
+        from service import setup
+        w = self.world()
+        self.subscribe(w, "OPS")
+        store = state.load()
+        store["pending"] = {}
+        for qid in self.QIDS:
+            state.questions(store)[qid]["status"] = cast(Any, "unjudged")
+        store["judge"] = [cast(Any, {"message": self.QIDS[1], "turn": 1})]
+        state.save(store)
+        w.members = set()
+        store = state.load()
+        self.assertEqual(setup.check_unsubscribed(store, config.load()), ["ENG"])
+        self.assertEqual(sources.listed(store, config.load()), [])
+
+    def test_only_unsubscribed_teams_with_questions_are_read(self) -> None:
+        # No scenario: a subscribed team's membership is read once a poll, and
+        # an unsubscribed team with only answered questions is not read.
+        from unittest import mock
+        w = self.world()
+        read: list[str] = []
+
+        def member(relay: str | None, team: str, user: str) -> bool:
+            read.append(team)
+            return True
+        with mock.patch.object(surfaces, "linear_member", member):
+            self.poll()
+            self.assertEqual(read, ["ENG"])
+            read.clear()
+            self.subscribe(w, "OPS")
+            self.poll()
+            self.assertEqual(sorted(read), ["ENG", "OPS"])
+            store = state.load()
+            store["pending"] = {}
+            for qid in self.QIDS:
+                state.questions(store)[qid]["status"] = "answered"
+            state.save(store)
+            read.clear()
+            self.poll()
+            self.assertEqual(read, ["OPS"])
 
 
 class LinearMembership4(unittest.TestCase):

@@ -413,6 +413,19 @@ def poll_linear(store: state.Store, cfg: config.Config, person: threads.Me, noti
         store.setdefault("last_poll", {})[channel] = state.iso(now)
 
 
+def poll_unsubscribed(store: state.Store, cfg: config.Config, notices: list[Notice]) -> None:
+    """Read which unsubscribed Linear teams the person is not in, tell them
+    of each newly found one, and make pending again each returned answer in
+    a hidden team."""
+    from service import relay as relays
+    for team in setup.check_unsubscribed(store, cfg):
+        notices.append({"kind": "channel-off", "text": f"Linear team {team}'s questions are hidden: "
+                                                       "you are not a member of it"})
+    for team in store.get("left_teams", {}):
+        if setup.hidden_team(store, cfg, team):
+            relays.hold_returned(store, team)
+
+
 # How many messages a Discord read asks for, and how many pages a poll reads
 # back in one place before it stops.
 READ_PAGE = 100
@@ -983,6 +996,7 @@ def poll(request: SessionRequest) -> PollResponse | state.ErrorResponse:
                                                  "itself: gh is not logged in as the configured login"})
     poll_github(store, cfg, person, notices, now)
     poll_linear(store, cfg, person, notices, now)
+    poll_unsubscribed(store, cfg, notices)
     poll_discord(store, cfg, person, notices, now)
     poll_branches(store, cfg, person, notices, now)
     fetch_lore(cfg)

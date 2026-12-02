@@ -1692,6 +1692,44 @@ there, and say why in setup.
 - **THEN** the service shows none of `ENG`'s questions except each with a
   pending answer, and posts nothing there, and setup says why
 
+### Requirement: A team the person left stays hidden when it is not subscribed
+
+When the answer service holds questions of a Linear team that is not
+subscribed, each poll SHALL also read whether the person's Linear user is a
+member of it. Once a read finds that they are not, the service SHALL show
+none of the team's questions except each with a pending answer, and tell
+the person why, until a read finds that they are. A read that fails SHALL
+change nothing, so it never hides a team the person is in.
+
+#### Scenario: Unsubscribing from a team the person left keeps it hidden
+
+- **WHEN** the person leaves the Linear team `ENG`, a poll reads that, and
+  they then unsubscribe from `ENG`
+- **THEN** the service still shows none of `ENG`'s questions except each
+  with a pending answer, which the person can still drop
+
+#### Scenario: A person who leaves an unsubscribed team no longer sees its questions
+
+- **WHEN** the person unsubscribes from `ENG`, whose questions the service
+  still shows, and then leaves `ENG`
+- **THEN** at the next poll the service hides `ENG`'s questions except each
+  with a pending answer, and tells the person why
+- **AND** it shows them again once a poll reads that the person is back in
+  `ENG`
+
+#### Scenario: A failed read hides no unsubscribed team
+
+- **WHEN** `ENG` is not subscribed, no read has found that the person left
+  it, and the read of their membership fails
+- **THEN** the service still shows `ENG`'s questions
+
+#### Scenario: Changing the Linear user ignores reads of the one before
+
+- **WHEN** a read found that the person is not a member of the unsubscribed
+  team `ENG`, and they then give setup another Linear user
+- **THEN** the service shows `ENG`'s questions until a read finds that the
+  new user is not a member
+
 ### Requirement: A Discord thread is read with its first message
 
 When the answer service reads a Discord thread, it SHALL read the

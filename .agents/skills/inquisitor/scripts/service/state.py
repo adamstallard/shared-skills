@@ -294,6 +294,9 @@ class Store(TypedDict, total=False):
     positions: dict[str, str]
     # Each hidden Linear team the person was told of, with the reason given.
     named_teams: dict[str, str]
+    # Each Linear team whose last good read found that the person is not a
+    # member, with the Linear user id whose membership was checked.
+    left_teams: dict[str, str]
     first_polled: dict[str, str]
     etags: dict[str, str]
     rate_limited_until: str | None
