@@ -469,7 +469,7 @@ def _skill_call(words: list[Word], scripts: set[str], script: str) -> list[Word]
     text, source = words[1]
     variable = VARIABLE.fullmatch(source)
     if not (_names_script(text, source, script) or (
-            variable and not text and (variable.group(1) or variable.group(2)) in scripts)):
+            variable and (variable.group(1) or variable.group(2)) in scripts)):
         return None
     i = 2
     while i < len(words) and (words[i][0] == "--identity"
