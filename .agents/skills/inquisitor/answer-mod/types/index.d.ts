@@ -115,6 +115,8 @@ export type Answer = {
   url?: string
   /** Why the answer waits as pending instead of posted (its channel is off or refused it). */
   pending?: string
+  /** On a kept answer: its question is back in the queue, so the person can decline the question as well as edit or drop the answer. */
+  returned?: boolean
 }
 
 /** One message in a question's discussion: the person's, the model's reply, or what failed. */

@@ -583,6 +583,143 @@ test('an answer kept pending and returned before any poll listed it pending show
   expect(await shown(ui, /returned to the queue/)).toBeDefined()
 })
 
+test('a returned answer shows as kept when the service opens', async ($, on) => {
+  // @scenario answer-service: A returned answer still shows after the service is reopened
+  const back = { text: 'My kept words.', why: 'returned to the queue; confirm it again to post it' }
+  const s = session(on, {
+    core: {
+      poll: () => polled([question('q1', { state: 'open', kept: back })]),
+      'pending.list': () => ({ version: 1, ok: true, answers: [{ question: 'q1', ...back }] }),
+      preview: () => previewOf('User says: My kept words.'),
+    },
+  })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.redraw()
+  expect(await shown(ui, /Kept pending/)).toBeDefined()
+  expect(await shown(ui, /returned to the queue/)).toBeDefined()
+  expect(await shown(ui, /My kept words\./)).toBeDefined()
+  await s.enter($, 'e')
+  await s.enter($, 'e')
+  expect(s.filled).toContain('My kept words.')
+  await s.enter($, 'My kept words.')
+  await s.enter($, 'My kept words.')
+  expect(s.of('post').length).toBe(1)
+})
+
+for (const [how, keys] of [['with nothing to answer', ['w', 'w', '1']], ['for the inquisitor', ['w', 'w', '2', '4', 'p', 'p']]] as const)
+  test(`a returned answer's question can be declined ${how} after the service is reopened`, async ($, on) => {
+    // @scenario answer-service: Declining a question drops its kept answer
+    const back = { text: 'Yes.', why: 'returned to the queue; confirm it again to post it' }
+    const s = session(on, {
+      core: {
+        poll: () => polled([question('q1', { asker: 'agent', state: 'open', kept: back })]),
+        'pending.list': () => ({ version: 1, ok: true, answers: [{ question: 'q1', ...back }] }),
+        preview: () => (how === 'with nothing to answer' ? { ...previewOf(''), post: null } : previewOf('Inquisitor: easily reversible.')),
+      },
+    })
+    await s.start($)
+    for (const key of keys) await s.enter($, key)
+    expect(s.of('post').length).toBe(1)
+    expect(s.of('preview').at(-1)).toMatchObject({ action: 'decline' })
+  })
+
+test('an answer the core still keeps pending offers no decline', async ($, on) => {
+  // @scenario answer-service: A refused answer is kept pending
+  const s = session(on, { core: { poll: () => polled([question('q1', { state: 'pending', kept: { text: 'Yes.', why: 'its channel is off' } })]) } })
+  await s.start($)
+  for (const key of ['w', 'w', '1']) await s.enter($, key)
+  expect(s.of('preview').length).toBe(0)
+})
+
+test('a returned answer whose question the core stops listing leaves the queue and the list', async ($, on) => {
+  // No scenario covers this. The core stops listing a question another person's answer settled.
+  const back = { text: 'My kept words.', why: 'returned to the queue; confirm it again to post it' }
+  const q2 = question('q2', { asked_at: '2026-10-20T09:10:00Z' })
+  let qs = [question('q1', { state: 'open', kept: back, asked_at: '2026-10-20T09:00:00Z' }), q2]
+  const s = session(on, {
+    core: { poll: () => polled(qs), 'pending.list': () => ({ version: 1, ok: true, answers: [{ question: 'q1', ...back }] }) },
+  })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  qs = [q2]
+  await s.clock.advance(61_000)
+  await ui.redraw()
+  expect(await shown(ui, /My kept words/)).toBeUndefined()
+  await s.enter($, 'n')
+  await ui.redraw()
+  expect(await shown(ui, /NOT YET RELAYED/)).toBeUndefined()
+})
+
+test('an answer that returns during a session can be declined, until it is pending again', async ($, on) => {
+  // @scenario answer-service: Declining a question drops its kept answer
+  const at = { asked_at: '2026-10-20T09:00:00Z' }
+  const off = question('q1', { ...at, state: 'pending', kept: { text: 'Yes.', why: 'its channel is off' } })
+  const back = question('q1', { ...at, state: 'open', kept: { text: 'Yes.', why: 'returned to the queue; confirm it again to post it' } })
+  let qs = [off]
+  const s = session(on, { core: { poll: () => polled(qs) } })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const offered = async () => {
+    await ui.redraw()
+    return !!(await shown(ui, /\(w\)on't answer/))
+  }
+  expect(await offered()).toBe(false)
+  qs = [back]
+  await s.clock.advance(61_000)
+  expect(await offered()).toBe(true)
+  qs = [off]
+  await s.clock.advance(61_000)
+  expect(await offered()).toBe(false)
+})
+
+test('a poll a post ended during does not remove the question the post kept', async ($, on) => {
+  // No scenario covers this. The poll read the thread before the post.
+  let land: () => void = () => {}
+  const held = new Promise<void>(r => {
+    land = r
+  })
+  let polls = 0
+  const s = session(on, {
+    core: {
+      poll: async () => {
+        if (++polls !== 2) return polled([question('q1')])
+        await held
+        return polled([])
+      },
+      preview: () => previewOf('User says: Yes.'),
+      post: () => ({ version: 1, ok: true, status: 'pending', warnings: [], why: 'its channel is off here', returns: 'check' }),
+    },
+  })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await s.enter($, 'Yes.')
+  const advanced = s.clock.advance(61_000)
+  for (let i = 0; i < 50 && polls < 2; i++) await s.clock.settle()
+  expect(await s.enter($, 'Yes.')).toContain('Kept pending')
+  land()
+  await advanced
+  await s.enter($, 'b')
+  await ui.redraw()
+  expect(await shown(ui, /its channel is off here/)).toBeDefined()
+})
+
+test('a question whose kept answer is gone shows as open when the core lists it again', async ($, on) => {
+  // No scenario covers this. Another person's answer settled the
+  // question, the person's held post dropped the kept answer, then the other
+  // answer was deleted.
+  let qs = [question('q1', { state: 'open', kept: { text: 'Yes.', why: 'returned to the queue; confirm it again to post it' } })]
+  const s = session(on, { core: { poll: () => polled(qs) } })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  qs = []
+  await s.clock.advance(61_000)
+  qs = [question('q1', { state: 'open' })]
+  await s.clock.advance(61_000)
+  await ui.redraw()
+  expect(await shown(ui, /Kept pending/)).toBeUndefined()
+})
+
 test('a declined question leaves the list of answers not yet relayed', async ($, on) => {
   // @scenario answer-service: Declining a question drops its kept answer
   const back = { text: 'Yes.', why: 'returned to the queue; confirm it again to post it' }

@@ -239,6 +239,7 @@ export function commands(c: Ctx): Command[] {
         : [
             { key: 'e', what: '(e)dit the answer' },
             { key: 'd', what: '(d)rop it', posts: true as const },
+            ...(c.answer.returned ? [{ key: 'w', what: "(w)on't answer" }] : []),
           ]
     : kind === 'wont'
       ? q.branch

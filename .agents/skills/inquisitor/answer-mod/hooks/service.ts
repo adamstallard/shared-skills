@@ -227,11 +227,12 @@ export async function pollNow($: EngineInterface, first: boolean): Promise<void>
 
 /**
  * The questions a poll shows replace those the band holds, oldest asked
- * first; one the poll does not show stays only if the person acted on it
- * here beyond setting it aside, or its post is still going out. The cursor
- * stays on its question. When the poll took that question away, the cursor
- * keeps its position, which the next question now holds. The first Enter on
- * that question posts nothing (send in actions.ts).
+ * first. One the poll does not show stays only if its post is still going
+ * out, or the person did something here about it other than set it aside.
+ * An answer still shown as pending keeps it only when a post's reply came
+ * during the poll. The cursor stays on its question. When the poll took that
+ * question away, the cursor keeps its position, and the first Enter on the
+ * next question, now there, posts nothing (send in actions.ts).
  */
 async function merge($: EngineInterface, views: readonly QuestionView[], first: boolean, sent: number): Promise<void> {
   const before = await read($, questionsAtom)
@@ -242,7 +243,9 @@ async function merge($: EngineInterface, views: readonly QuestionView[], first: 
   const next: Record<string, QuestionView> = {}
   for (const id of order) {
     const was = before[id]
-    if (was && (sending.has(id) || (answers[id] && answers[id].kind !== 'defer'))) next[id] = was
+    // The core lists every question whose answer it keeps, so one it stops listing was settled outside this session, as by another person's answer.
+    const settled = !!answers[id]?.pending && sends() === sent
+    if (was && (sending.has(id) || (answers[id] && answers[id].kind !== 'defer' && !settled))) next[id] = was
   }
   for (const v of views) next[v.id] = v
   const ids = Object.keys(next).sort((a, b) => Date.parse(next[a]!.asked_at) - Date.parse(next[b]!.asked_at) || a.localeCompare(b))
@@ -254,6 +257,7 @@ async function merge($: EngineInterface, views: readonly QuestionView[], first: 
   const keptOf = (v: QuestionView) => v.kept ?? pending.find(x => x.question === v.id) ?? { text: '', why: 'not posted yet' }
   await update($, answersAtom, a => {
     const out = { ...a }
+    for (const id of order) if (!next[id] && out[id]?.pending) delete out[id]
     for (const v of views) {
       const x = a[v.id]
       if (!x && v.state === 'set-aside') out[v.id] = { kind: 'defer', text: '' }
@@ -262,16 +266,16 @@ async function merge($: EngineInterface, views: readonly QuestionView[], first: 
       if (sends() !== sent || sending.has(v.id)) continue
       if (x?.pending) {
         if (v.state === 'set-aside') out[v.id] = { kind: 'defer', text: '' }
-        else if (v.kept) out[v.id] = { ...x, text: v.kept.text, pending: v.kept.why }
-      } else if (v.state === 'pending' && (!x || x.kind === 'defer')) {
+        else if (v.kept) out[v.id] = { ...x, text: v.kept.text, pending: v.kept.why, returned: v.state === 'open' }
+      } else if ((v.state === 'pending' || (v.state === 'open' && v.kept)) && (!x || x.kind === 'defer')) {
         const k = keptOf(v)
-        out[v.id] = { kind: 'answer', text: k.text, pending: k.why }
+        out[v.id] = { kind: 'answer', text: k.text, pending: k.why, returned: v.state === 'open' }
       }
     }
     return out
   })
   await update($, pendingAtom, p =>
-    sends() === sent ? p.map(x => ({ ...x, ...(views.find(v => v.id === x.question)?.kept ?? {}) })) : p,
+    sends() === sent ? p.filter(x => next[x.question] || !order.includes(x.question)).map(x => ({ ...x, ...(views.find(v => v.id === x.question)?.kept ?? {}) })) : p,
   )
   const revised = views.filter(v => v.revision)
   if (revised.length) {

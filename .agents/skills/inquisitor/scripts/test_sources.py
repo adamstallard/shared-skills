@@ -961,6 +961,16 @@ class HiddenTeams(unittest.TestCase):
             seen += [q.get("state") for q in self.poll()["questions"] if q["id"] == self.QID]
         self.assertEqual(seen, ["set-aside", "pending", "set-aside"])
 
+    def test_a_returned_answer_is_listed_after_a_reopening(self) -> None:
+        # @scenario answer-service: A returned answer still shows after the service is reopened
+        w = self.left_with_pending("pending")
+        w.members = None
+        w.open()
+        self.poll()
+        w.open()
+        self.assertEqual([(q.get("state"), q.get("kept")) for q in self.poll()["questions"] if q["id"] == self.QID],
+                         [("open", {"text": "Yes.", "why": "returned to the queue; confirm it again to post it"})])
+
     def test_each_kept_answer_is_listed_with_its_question(self) -> None:
         # @scenario answer-service: The person's pending answer in a team they left stays shown
         self.left_with_pending("pending")

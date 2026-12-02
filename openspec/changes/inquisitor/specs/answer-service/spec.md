@@ -2079,6 +2079,14 @@ passes, or at the poll where that check passes after failing.
 - **THEN** the question goes back into the queue with the answer kept,
   and is posted once the person approves it again
 
+#### Scenario: A returned answer still shows after the service is reopened
+
+- **WHEN** a pending answer has returned to the queue, and the person closes
+  the answer service and opens it again
+- **THEN** its question shows the kept answer's text, and that the answer
+  returned to the queue and must be confirmed again, as before closing, and
+  not as a plain open question
+
 #### Scenario: Where no check reads posting rights, the identity's own check returns the answer
 
 - **WHEN** a pending answer's thread is in an off channel where no check
