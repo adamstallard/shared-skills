@@ -841,16 +841,16 @@ async function send($: EngineInterface, one: Question, a: Act, verb: PlacedRow['
   // A preview confirmed before this question came on screen never posts.
   if (look) await update($, confirmAtom, () => null)
   const got = await previewOf($, a)
-  if (typeof got === 'string') return stop($, `${NOT_POSTED}${got}`)
-  if (got.reword) return stop($, `${NOT_POSTED}${got.reword}`)
+  if (typeof got === 'string') return stop($, `${NOT_POSTED}${got}`, one.id)
+  if (got.reword) return stop($, `${NOT_POSTED}${got.reword}`, one.id)
   const pv = got
   // The question as it reads on screen now, rephrased or as asked.
   const asked = JSON.stringify([(await snapshot($)).q?.text, (await read($, rephrasedAtom))[one.id] ?? null, !!(await read($, originalAtom))[one.id]])
   const confirmed = await read($, confirmAtom)
-  if (look && quiet(a, pv)) return stop($, JUST_ON_SCREEN)
+  if (look && quiet(a, pv)) return stop($, JUST_ON_SCREEN, one.id)
   if (!quiet(a, pv) && (look || !(confirmed?.key === key && confirmed.asked === asked && shownAs(confirmed.res) === shownAs(pv)))) {
     await update($, confirmAtom, () => ({ key, res: pv, asked }))
-    return stop($, `${NOT_POSTED}check the preview first: it answers ${one.asker.name} in ${one.where}. ⏎ again to post.`)
+    return stop($, `${NOT_POSTED}check the preview first: it answers ${one.asker.name} in ${one.where}. ⏎ again to post.`, one.id)
   }
   sending.add(one.id)
   try {
@@ -872,13 +872,13 @@ async function sendNow($: EngineInterface, one: Question, a: Act, verb: PlacedRo
   if (!res.ok || res.status === 'held' || res.status === 'failed') {
     sending.delete(one.id)
     if (rowId) await dropRow($, rowId)
-    if (!res.ok) return stop($, `${NOT_POSTED}${res.error}`)
+    if (!res.ok) return stop($, `${NOT_POSTED}${res.error}`, one.id)
     // Whether the next Enter may be refused: the core keeps an answer that was not posted, except to a question with a
     // category, and once a poll shows it as kept the person must press e to edit it before Enter works again.
     const keeps = a.action === 'answer' && !one.hasCategory && !(await snapshot($)).revising
     if (res.status === 'failed') {
       const why = res.why ?? 'the surface refused it.'
-      return stop($, `${NOT_POSTED}${keeps ? sentence(why) + IF_KEPT : why}`)
+      return stop($, `${NOT_POSTED}${keeps ? sentence(why) + IF_KEPT : why}`, one.id)
     }
     return held($, one, keeps, res.why)
   }
@@ -888,11 +888,26 @@ async function sendNow($: EngineInterface, one: Question, a: Act, verb: PlacedRo
   return done(res as PostResponse & { status: 'posted' | 'pending' }, pv)
 }
 
-/** A post stopped: the notice, in the warning's colour, and what was typed kept for a second Enter. */
-async function stop($: EngineInterface, note: string): Promise<string> {
+/** The question the last "Not posted" notice shown is about. */
+let stoppedOn = ''
+
+/** A post to question `id` stopped: keeps what was typed for a second Enter, and shows and returns the notice. When a poll took the question away meanwhile, only returns it. */
+async function stop($: EngineInterface, note: string, id: string): Promise<string> {
   keepTyped()
+  if (!(await queued($, id))) return note
+  stoppedOn = id
   await update($, flashAtom, () => note)
   return note
+}
+
+/** Clears the "Not posted" notice on show once its question has left the queue. */
+export async function dropStale($: EngineInterface): Promise<void> {
+  if (!(await queued($, stoppedOn))) await update($, flashAtom, f => (f?.startsWith(NOT_POSTED) ? null : f))
+}
+
+/** Whether question `id` is in the queue now. A handler's reads of an atom all give its first value, and a poll may have written the order since; an update gives the latest. */
+async function queued($: EngineInterface, id: string): Promise<boolean> {
+  return (await update($, orderAtom, o => o)).includes(id)
 }
 
 /**
@@ -909,7 +924,7 @@ async function held($: EngineInterface, one: Question, keeps: boolean, why?: str
   // The poll above wrote this after the handler had first read it, so a read would give the old value; an update gives the latest.
   const kept = (await update($, answersAtom, v => v))[one.id]?.pending
   const next = keeps && kept ? EDIT_KEPT : AGAIN
-  return stop($, `${NOT_POSTED}${names ? `${names} replied since you last read the thread.` : sentence(why ?? 'a reply arrived in the thread')}${READ_IT}${next}`)
+  return stop($, `${NOT_POSTED}${names ? `${names} replied since you last read the thread.` : sentence(why ?? 'a reply arrived in the thread')}${READ_IT}${next}`, one.id)
 }
 
 
@@ -1002,9 +1017,9 @@ async function startPendingEdit($: EngineInterface, one: Question, a?: Answer): 
 
 /** Drops a pending answer, unless its question has just come on screen, when it only shows the question. The core posts nothing and closes the question in this answer service for good, and the mod removes the question from its queue. */
 async function dropPending($: EngineInterface, c: Ctx, one: Question): Promise<string> {
-  if (await firstLook($, one.id)) return stop($, JUST_ON_SCREEN)
+  if (await firstLook($, one.id)) return stop($, JUST_ON_SCREEN, one.id)
   const res = await ask($, { command: 'pending.drop', session_id: await $.session.id(), question: one.id })
-  if (!res.ok) return stop($, `${NOT_POSTED}${res.error}`)
+  if (!res.ok) return stop($, `${NOT_POSTED}${res.error}`, one.id)
   await update($, editingAtom, e => without(e, one.id))
   await update($, pendingAtom, p => p.filter(x => x.question !== one.id))
   await update($, answersAtom, a => without(a, one.id))
@@ -1203,9 +1218,9 @@ async function answerForInquisitor($: EngineInterface, _c: Ctx, one: Question, d
 async function reopen($: EngineInterface, one: Question): Promise<string> {
   const was = (await read($, answersAtom))[one.id]
   if (was?.kind !== 'wont' || one.branch) return ''
-  if (await firstLook($, one.id)) return stop($, JUST_ON_SCREEN)
+  if (await firstLook($, one.id)) return stop($, JUST_ON_SCREEN, one.id)
   const res = await ask($, { command: 'reopen', session_id: await $.session.id(), question: one.id })
-  if (!res.ok) return stop($, `Not reopened: ${res.error}`)
+  if (!res.ok) return stop($, `Not reopened: ${res.error}`, one.id)
   await update($, answersAtom, a => without(a, one.id))
   const note = `Reopened ${one.asker.name}'s question: ${CLOSED.undo}`
   await update($, flashAtom, () => note)
@@ -1354,7 +1369,7 @@ export function parseRevision(text: string, hasOptions: boolean): { text: string
 
 /** Sets a question aside for later; the core keeps that, and later polls give it as the question's state. */
 async function setAside($: EngineInterface, one: Question): Promise<string> {
-  if (await firstLook($, one.id)) return stop($, JUST_ON_SCREEN)
+  if (await firstLook($, one.id)) return stop($, JUST_ON_SCREEN, one.id)
   void ask($, { command: 'set-aside', session_id: await $.session.id(), question: one.id })
   return settle($, one, { kind: 'defer', text: '' }, `Later: ${one.asker.name}'s question comes back after the unanswered ones`)
 }

@@ -4,7 +4,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, ToolInfo } from 'claude-code'
 
 import type { Answer } from '../types'
-import { arrive, closePickingOffScreen, placesFixed, sending, sends } from './actions'
+import { arrive, closePickingOffScreen, dropStale, placesFixed, sending, sends } from './actions'
 import type { JudgeRequest, Notice, QuestionView, VerdictFields } from './core-protocol'
 import { PROPOSE_TOOL, SURFACE_NAME, VERDICT_TOOL, ageOf, cut, sourceOf, whereOf } from './questions'
 import { ask, holdsLock, lost, stopTimers, timers } from './service-core'
@@ -295,6 +295,7 @@ async function merge($: EngineInterface, views: readonly QuestionView[], first: 
   await placesFixed($, views.filter(v => v.place_fixed).map(v => v.id))
   // Another question on screen: the next Enter only shows it.
   if (ids[at] !== atId) await update($, arrivedAtom, () => ids[at] ?? null)
+  await dropStale($)
   const arrived = views.filter(v => !before[v.id] && v.state !== 'set-aside')
   if (!first && arrived.length) await alert($, arrived)
 }
