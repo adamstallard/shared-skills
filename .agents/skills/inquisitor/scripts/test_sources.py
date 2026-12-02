@@ -950,6 +950,23 @@ class HiddenTeams(unittest.TestCase):
         relay.drop_pending({"command": "pending.drop", "session_id": "s1", "question": self.QID})
         self.assertEqual(self.poll()["questions"], [])
 
+    def test_a_returned_answer_set_aside_stays_set_aside_through_a_failed_read(self) -> None:
+        # @scenario answer-service: A question set aside stays at the queue's end
+        # A read that the person left makes the answer pending, which is no answer or decline.
+        w = self.left_with_pending("open")
+        state.set_aside({"command": "set-aside", "session_id": "s1", "question": self.QID})
+        seen: list[Any] = []
+        for members in (None, set[str](), None):
+            w.members = members
+            seen += [q.get("state") for q in self.poll()["questions"] if q["id"] == self.QID]
+        self.assertEqual(seen, ["set-aside", "pending", "set-aside"])
+
+    def test_each_kept_answer_is_listed_with_its_question(self) -> None:
+        # @scenario answer-service: The person's pending answer in a team they left stays shown
+        self.left_with_pending("pending")
+        self.assertEqual([q.get("kept") for q in self.poll()["questions"]],
+                         [{"text": "Yes.", "why": "its channel is off"}])
+
     def test_the_opening_notice_does_not_call_the_person_a_member(self) -> None:
         # No scenario: the opening's notice never says the person is a member.
         w = self.world()

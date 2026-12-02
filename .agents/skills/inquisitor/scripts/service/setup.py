@@ -553,7 +553,7 @@ def save(request: SetupSaveRequest) -> SetupStatusResponse | ErrorResponse:
     response = _status(config.load(), store)
     if unsaved:
         response["unsaved"] = unsaved
-        response["checks"].insert(0, {"surface": "linear", "name": "your Linear user, unchanged", "ok": False,
+        response["checks"].insert(0, {"surface": "linear", "name": "your Linear user", "ok": False,
                                       "fix": unsaved})
     state.save(store)
     return response

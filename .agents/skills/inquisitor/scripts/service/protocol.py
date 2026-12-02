@@ -100,6 +100,11 @@ class Revision(TypedDict):
     options: NotRequired[list[Option]]
 
 
+class KeptView(TypedDict):
+    text: str
+    why: str
+
+
 class QuestionView(TypedDict):
     """A question as the mod shows it. id is the core's own key for it,
     stable across polls. asker: "person" (including a relayed question),
@@ -123,7 +128,9 @@ class QuestionView(TypedDict):
     question, whether posted or kept pending. place_fixed: true when the
     core refuses any other place for the answer's record, which it does
     only for a question a questions-branch file holds and for an item
-    question."""
+    question. kept: the person's kept answer, and why it is not posted;
+    present for every pending question, and for one back in the queue with
+    its kept answer."""
 
     id: str
     surface: Surface
@@ -144,6 +151,7 @@ class QuestionView(TypedDict):
     relay: NotRequired[str]
     revision: NotRequired[Revision]
     place_fixed: NotRequired[bool]
+    kept: NotRequired[KeptView]
 
 
 class PendingView(TypedDict):

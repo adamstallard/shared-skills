@@ -81,6 +81,8 @@ export type QuestionView = {
   revision?: Revision
   /** True when the core refuses any other place for the answer's record: a questions-branch file holds the question, or it is an item question. */
   place_fixed?: boolean
+  /** The person's kept answer, and why it is not posted: for a pending question, and for one back in the queue with its kept answer. */
+  kept?: { text: string; why: string }
 }
 
 export type PendingView = { question: string; text: string; why: string }

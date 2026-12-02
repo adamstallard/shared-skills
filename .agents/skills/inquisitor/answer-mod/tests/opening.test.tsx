@@ -526,8 +526,10 @@ test('a set-aside question that comes back raises no alert', async ($, on) => {
 test('a pending answer the core returns to the queue shows as returned', async ($, on) => {
   // @scenario answer-service: A pending answer returns to the queue once its channel passes its check
   const q2 = question('q2', { asked_at: '2026-10-20T09:10:00Z' })
-  let qs = [question('q1', { state: 'pending', asked_at: '2026-10-20T09:00:00Z' }), q2]
-  let why = 'its channel is off'
+  const off = { text: 'Yes.', why: 'its channel is off' }
+  const back = { text: 'Yes.', why: 'returned to the queue; confirm it again to post it' }
+  let qs = [question('q1', { state: 'pending', kept: off, asked_at: '2026-10-20T09:00:00Z' }), q2]
+  let why = off.why
   const s = session(on, {
     core: {
       poll: () => polled(qs),
@@ -537,8 +539,8 @@ test('a pending answer the core returns to the queue shows as returned', async (
   await s.start($)
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await shown(ui, /its channel is off/)).toBeDefined()
-  qs = [question('q1', { state: 'open', asked_at: '2026-10-20T09:00:00Z' }), q2]
-  why = 'returned to the queue; confirm it again to post it'
+  qs = [question('q1', { state: 'open', kept: back, asked_at: '2026-10-20T09:00:00Z' }), q2]
+  why = back.why
   await s.clock.advance(61_000)
   await ui.redraw()
   expect(await shown(ui, /its channel is off/)).toBeUndefined()
@@ -550,7 +552,7 @@ test('a pending answer the core returns to the queue shows as returned', async (
   expect(await shown(ui, /NOT YET RELAYED/)).toBeDefined()
   expect(await shown(ui, /its channel is off/)).toBeUndefined()
   // The core makes the answer pending again, as when the person leaves the team.
-  qs = [question('q1', { state: 'pending', asked_at: '2026-10-20T09:00:00Z' }), q2]
+  qs = [question('q1', { state: 'pending', kept: { text: 'Yes.', why: 'its channel is off or not subscribed here; relay it by hand' }, asked_at: '2026-10-20T09:00:00Z' }), q2]
   await s.clock.advance(61_000)
   await ui.redraw()
   expect(await shown(ui, /returned to the queue/)).toBeUndefined()
@@ -559,9 +561,10 @@ test('a pending answer the core returns to the queue shows as returned', async (
 
 test('an answer kept pending and returned before any poll listed it pending shows as returned', async ($, on) => {
   // @scenario answer-service: A pending answer returns to the queue once its channel passes its check
+  let extra = {}
   const s = session(on, {
     core: {
-      poll: () => polled([question('q1', { asked_at: '2026-10-20T09:00:00Z' }), question('q2', { asked_at: '2026-10-20T09:10:00Z' })]),
+      poll: () => polled([question('q1', { asked_at: '2026-10-20T09:00:00Z', ...extra }), question('q2', { asked_at: '2026-10-20T09:10:00Z' })]),
       preview: () => previewOf('User says: Yes.'),
       post: () => ({ version: 1, ok: true, status: 'pending', warnings: [], why: 'its channel is off here', returns: 'check' }),
     },
@@ -573,6 +576,7 @@ test('an answer kept pending and returned before any poll listed it pending show
   await s.enter($, 'b')
   await ui.redraw()
   expect(await shown(ui, /its channel is off here/)).toBeDefined()
+  extra = { kept: { text: 'Yes.', why: 'returned to the queue; confirm it again to post it' } }
   await s.clock.advance(61_000)
   await ui.redraw()
   expect(await shown(ui, /its channel is off here/)).toBeUndefined()
@@ -610,6 +614,105 @@ test('a poll a post ended during does not call its kept answer returned', async 
   expect(await shown(ui, /its channel is off here/)).toBeDefined()
 })
 
+test('a poll ending after a post does not replace what the post kept with an older kept answer', async ($, on) => {
+  // No scenario: the poll lists the question as it was before the post.
+  let landPoll: () => void = () => {}
+  let landPost: () => void = () => {}
+  const pollHeld = new Promise<void>(r => {
+    landPoll = r
+  })
+  const postHeld = new Promise<void>(r => {
+    landPost = r
+  })
+  const q2 = question('q2', { asked_at: '2026-10-20T09:10:00Z' })
+  const q1 = (o = {}) => question('q1', { asked_at: '2026-10-20T09:00:00Z', ...o })
+  const back = { text: 'Old.', why: 'returned to the queue; confirm it again to post it' }
+  let qs = [q1({ state: 'pending', kept: { text: 'Old.', why: 'its channel is off' } }), q2]
+  let polls = 0
+  const s = session(on, {
+    core: {
+      poll: async () => {
+        if (++polls === 3) await pollHeld
+        return polled(qs)
+      },
+      preview: () => previewOf('User says: New.'),
+      post: async () => {
+        await postHeld
+        return { version: 1, ok: true, status: 'pending', warnings: [], why: 'its channel is off here', returns: 'check' }
+      },
+    },
+  })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  qs = [q1({ kept: back }), q2]
+  await s.clock.advance(61_000)
+  await s.enter($, 'e')
+  await s.enter($, 'e')
+  await s.enter($, 'New.')
+  const advanced = s.clock.advance(61_000)
+  for (let i = 0; i < 50 && polls < 3; i++) await s.clock.settle()
+  const posted = s.enter($, 'New.')
+  for (let i = 0; i < 50 && !s.of('post').length; i++) await s.clock.settle()
+  landPost()
+  await posted
+  landPoll()
+  await advanced
+  expect(await posted).toContain('Kept pending')
+  await s.enter($, 'b')
+  await ui.redraw()
+  expect(await shown(ui, /its channel is off here/)).toBeDefined()
+  expect(await shown(ui, /returned to the queue/)).toBeUndefined()
+})
+
+test('a poll ending inside a post does not show the answer as kept', async ($, on) => {
+  // No scenario: the poll lists the question as pending before the post's reply comes.
+  let landPost: () => void = () => {}
+  const postHeld = new Promise<void>(r => {
+    landPost = r
+  })
+  const why = 'a reply arrived in the thread'
+  let qs = [question('q1')]
+  const s = session(on, {
+    core: {
+      poll: () => polled(qs),
+      preview: () => previewOf('User says: Maybe.'),
+      post: async () => {
+        qs = [question('q1', { state: 'pending', kept: { text: 'Maybe.', why } })]
+        await postHeld
+        return POSTED
+      },
+    },
+  })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await s.enter($, 'Maybe.')
+  const posted = s.enter($, 'Maybe.')
+  for (let i = 0; i < 50 && !s.of('post').length; i++) await s.clock.settle()
+  await s.clock.advance(61_000)
+  await ui.redraw()
+  expect(await shown(ui, /Kept pending/)).toBeUndefined()
+  landPost()
+  await posted
+})
+
+test('a returned answer whose question the core sets aside again shows as set aside', async ($, on) => {
+  // @scenario answer-service: A question set aside stays at the queue's end
+  const back = { text: 'Yes.', why: 'returned to the queue; confirm it again to post it' }
+  const q2 = question('q2', { asked_at: '2026-10-20T09:10:00Z' })
+  const q1 = (o = {}) => question('q1', { asked_at: '2026-10-20T09:00:00Z', ...o })
+  let qs = [q1({ state: 'set-aside', kept: back }), q2]
+  const s = session(on, { core: { poll: () => polled(qs), preview: () => previewOf('User says: No.') } })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  qs = [q1({ state: 'pending', kept: { text: 'Yes.', why: 'its channel is off' } }), q2]
+  await s.clock.advance(61_000)
+  qs = [q1({ state: 'set-aside', kept: back }), q2]
+  await s.clock.advance(61_000)
+  await ui.redraw()
+  expect(await shown(ui, /Kept pending/)).toBeUndefined()
+  expect(await s.enter($, 'No.')).toContain('check the preview first')
+})
+
 test('a returned answer set aside shows as kept again once the core holds it', async ($, on) => {
   // @scenario answer-service: The person's pending answer in a team they left stays shown
   let qs = [question('q1', { asked_at: '2026-10-20T09:00:00Z' }), question('q2', { asked_at: '2026-10-20T09:10:00Z' })]
@@ -623,7 +726,7 @@ test('a returned answer set aside shows as kept again once the core holds it', a
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   await s.enter($, 'l')
   await s.enter($, 'l')
-  qs = [{ ...qs[0]!, state: 'pending' }, qs[1]!]
+  qs = [{ ...qs[0]!, state: 'pending', kept: { text: 'Kept words.', why: 'its channel is off or not subscribed here; relay it by hand' } }, qs[1]!]
   await s.clock.advance(61_000)
   await s.enter($, 'b')
   await ui.redraw()
@@ -633,6 +736,76 @@ test('a returned answer set aside shows as kept again once the core holds it', a
   await s.enter($, 'd')
   expect(s.of('pending.drop').length).toBe(1)
 })
+
+for (const [status, why] of [['held', 'a reply arrived in the thread'], ['failed', 'the thread could not be read']] as const) {
+  test(`a returned answer whose new post is ${status} shows the core's reason`, async ($, on) => {
+    // @scenario answer-service: A refused answer is kept pending
+    // The band does not say the channel is off.
+    const q2 = question('q2', { asked_at: '2026-10-20T09:10:00Z' })
+    const q1 = (o = {}) => question('q1', { asked_at: '2026-10-20T09:00:00Z', ...o })
+    let qs = [q1({ state: 'pending', kept: { text: 'Yes.', why: 'its channel is off' } }), q2]
+    const s = session(on, {
+      core: {
+        poll: () => polled(qs),
+        preview: () => previewOf('User says: Yes!'),
+        post: () => {
+          qs = [q1({ state: 'pending', kept: { text: 'Yes!', why } }), q2]
+          return { version: 1, ok: true, status, warnings: [], why }
+        },
+      },
+    })
+    await s.start($)
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    qs = [q1({ kept: { text: 'Yes.', why: 'returned to the queue; confirm it again to post it' } }), q2]
+    await s.clock.advance(61_000)
+    await s.enter($, 'e')
+    await s.enter($, 'e')
+    await s.enter($, 'Yes!')
+    await s.enter($, 'Yes!')
+    expect(s.of('post').length).toBe(1)
+    await s.clock.advance(61_000)
+    await s.enter($, 'k')
+    await ui.redraw()
+    expect(await shown(ui, /Kept pending/)).toBeDefined()
+    expect(await shown(ui, /its channel is off or not/)).toBeUndefined()
+    expect(await shown(ui, new RegExp(why))).toBeDefined()
+    await s.enter($, 'e')
+    await s.enter($, 'e')
+    expect(s.filled).toContain('Yes!')
+  })
+
+  test(`a ${status} answer to a question set aside shows as kept, with its text, after a poll`, async ($, on) => {
+    // @scenario answer-service: A refused answer is kept pending
+    const q2 = question('q2', { asked_at: '2026-10-20T09:10:00Z' })
+    const q1 = (o = {}) => question('q1', { asked_at: '2026-10-20T09:00:00Z', ...o })
+    let qs = [q1(), q2]
+    const s = session(on, {
+      core: {
+        poll: () => polled(qs),
+        preview: () => previewOf('User says: Maybe.'),
+        post: () => {
+          qs = [q1({ state: 'pending', kept: { text: 'Maybe.', why } }), q2]
+          return { version: 1, ok: true, status, warnings: [], why }
+        },
+      },
+    })
+    await s.start($)
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    await s.enter($, 'l')
+    await s.enter($, 'l')
+    qs = [q1({ state: 'set-aside' }), q2]
+    await s.enter($, 'b')
+    await s.enter($, 'Maybe.')
+    await s.enter($, 'Maybe.')
+    expect(s.of('post').length).toBe(1)
+    await s.clock.advance(61_000)
+    await ui.redraw()
+    expect(await shown(ui, /Kept pending/)).toBeDefined()
+    await s.enter($, 'e')
+    await s.enter($, 'e')
+    expect(s.filled).toContain('Maybe.')
+  })
+}
 
 for (const gap of [-60, 0, 20])
   test(`a posted answer is not shown as kept when a poll that held it ends with the post: gap ${gap}`, async ($, on) => {
@@ -825,6 +998,19 @@ for (const line of ['user maya@example.com', 's', '1', 'r', 'add linear OPS'])
     await s.enter($, 's')
     expect(s.of('setup.save')[0]!['config']).toEqual({ linear: { relay: 'r', user: 'maya@example.com', subscriptions: [{ id: 'ENG', repos: ['o/api'] }] } })
   })
+
+test('a guess whose reply says the lock is lost says the channel was not added', async ($, on) => {
+  // No scenario: setup closed before the guess ended.
+  const s = session(on, {
+    core: {
+      open: () => ({ version: 1, ok: true, status: 'setup', notices: [] }),
+      'setup.status': () => ({ version: 1, ok: true, complete: false, config: {}, checks: [] }),
+      'setup.guess-repos': () => ({ version: 1, ok: false, error: 'lost', lock_lost: true }),
+    },
+  })
+  await s.start($)
+  expect(await s.enter($, 'add linear ENG')).toBe('Setup closed before ENG was added.')
+})
 
 test('a refused repository guess shows its reason', async ($, on) => {
   // No scenario: the mod shows why setup could not guess a team's repositories.

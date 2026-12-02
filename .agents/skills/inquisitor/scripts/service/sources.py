@@ -977,7 +977,11 @@ def views(store: state.Store, cfg: config.Config) -> list[QuestionView]:
         if surface == "linear" and rec["id"] not in store.get("pending", {}) and setup.hidden_team(store, cfg, rec.get("channel_key", ":").split(":", 1)[1]):
             continue
         relay = store.get("relay_accounts", {}).get(surface) or cfg.answer_service.get(surface, {}).get("relay")
-        out.append(state.view(rec, relay))
+        v = state.view(rec, relay)
+        kept = store.get("pending", {}).get(rec["id"])
+        if kept is not None:
+            v["kept"] = {"text": kept["text"], "why": kept["why"]}
+        out.append(v)
     return out
 
 

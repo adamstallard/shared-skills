@@ -220,12 +220,15 @@ class Pending(TypedDict):
     was kept, before any relay post (answer-service spec: *An answer
     logged at once gets a new file only when posted edited*). named: the
     keys (branch, lore and path) of the question's files named by the
-    answer files pushed so far, for this text or an earlier one."""
+    answer files pushed so far, for this text or an earlier one. set_aside:
+    the question was set aside when hold_returned made this answer pending
+    again; the question is set aside again when it returns to the queue."""
 
     question: str
     text: str
     why: str
     returns: Literal["check", "poll", "never"]
+    set_aside: NotRequired[bool]
     pushed: NotRequired[bool]
     named: NotRequired[list[str]]
     revision: NotRequired[Revision]

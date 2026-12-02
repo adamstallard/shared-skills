@@ -329,6 +329,14 @@ class Saving(unittest.TestCase):
                 out, text = self.save_unmatched(before, {"users": {"nodes": []}})
                 self.assertTrue(out["ok"], out)
                 self.assertNotIn("user", json.loads(text)["answer_service"]["linear"])
+                self.assertEqual(out["checks"][0]["name"], "your Linear user")
+
+    def test_a_save_writes_a_new_login(self) -> None:
+        # No scenario: setup's login is saved beside the answer service's section.
+        world(self)
+        setup.save({"command": "setup.save", "session_id": "s1", "login": "maya",
+                    "config": CONFIG["answer_service"]})
+        self.assertEqual(config.load().login, "maya")
 
     def test_setup_asks_for_the_login(self) -> None:
         # @scenario answer-service: Setup asks for the GitHub login of a Discord-only person

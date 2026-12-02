@@ -169,6 +169,8 @@ def return_pending(store: state.Store, why: Literal["check", "poll"], polled: st
             p["returns"] = "never"
             p["why"] = "returned to the queue; confirm it again to post it"
             rec["status"] = "open"
+            if p.pop("set_aside", False):
+                rec["set_aside"] = True
 
 
 OFF = "its channel is off or not subscribed here; relay it by hand"
@@ -185,6 +187,10 @@ def hold_returned(store: state.Store, team: str) -> None:
         if rec is not None and rec.get("channel_key") == f"linear:{team}" and rec.get("status") == "open":
             p["returns"] = "check"
             p["why"] = OFF
+            # state drops a pending question's set-aside mark; return_pending
+            # puts it back, as the person has confirmed no answer or decline.
+            if rec.get("set_aside"):
+                p["set_aside"] = True
             rec["status"] = "pending"
 
 
