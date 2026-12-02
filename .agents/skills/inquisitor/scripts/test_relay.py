@@ -694,6 +694,39 @@ class Previews(unittest.TestCase):
               files=[{**FILE, "branch": "o/web", "repository": "o/lib", "asked_from": "o/api"}])
         self.assertEqual(preview(text="Yes")["record"]["unreadable_sources"], ["o/lib", "o/api"])
 
+    def test_a_record_in_its_thread_s_own_repository_gets_no_warning(self) -> None:
+        # @scenario answer-service: A record in its thread's own repository gets no warning
+        w = World(self)
+        ready_web(w, concerns="o/web", settled=True)
+        w.visibility["o/web"] = None
+        pv = preview(qid=WEB_QID, text="Yes")
+        self.assertEqual(pv["record"]["place"], "o/web")
+        self.assertNotIn("more_visible_than", pv["record"])
+        self.assertNotIn("unreadable_sources", pv["record"])
+        # The push agrees with the preview: the record is not sent as one
+        # the person confirmed for a more visible place.
+        self.assertEqual(post(pv)["status"], "posted")
+        (args, _), = logged(w, "answer")
+        self.assertNotIn("--confirm-visible", args)
+
+    # No scenario covers this case. It checks the answer-service
+    # requirement *A record in its source's own repository is not more
+    # visible* for a question with no thread: only the files' repositories
+    # other than the place are compared, and GitHub matches names without
+    # regard to case.
+    def test_only_files_naming_other_repositories_are_compared(self) -> None:
+        w = World(self)
+        w.visibility["o/web"] = None
+        ready(w, kind="file", no_thread=True, concerns="o/web", settled=True,
+              files=[{**FILE, "branch": "O/Web", "repository": "o/web", "asked_from": "o/web"}])
+        self.assertNotIn("more_visible_than", preview(text="Yes")["record"])
+        w.visibility["o/lib"] = None
+        ready(w, kind="file", no_thread=True, concerns="o/web", settled=True,
+              files=[{**FILE, "branch": "o/web", "repository": "o/web", "asked_from": "o/lib"}])
+        record = preview(text="Yes")["record"]
+        self.assertIn("more_visible_than", record)
+        self.assertEqual(record["unreadable_sources"], ["o/lib"])
+
     def test_the_preview_says_an_answer_reaches_a_more_visible_run(self) -> None:
         # @scenario answer-service: The preview says an answer also reaches a more visible item's run
         w = World(self)

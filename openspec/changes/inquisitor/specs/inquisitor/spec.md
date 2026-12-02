@@ -480,7 +480,16 @@ something comes from: the one the question concerns, one an `asked_in`
 URL points into or an `asked_from` names, and one holding a record or
 decision that a reply or post names. It SHALL count as public for a repository
 something goes to: one whose questions branch a file goes to, or where a
-post goes.
+post goes. A repository that is both SHALL count as no more visible than
+itself.
+
+#### Scenario: A record in the repository it came from needs no confirmation
+
+- **WHEN** the answer service logs an answer asked and answered in an
+  issue of `o/api`, with `asked_from` `o/api`, to `o/api`'s questions
+  branch, and the visibility of `o/api` cannot be read
+- **THEN** the `log` command pushes it with no `--confirm-visible`,
+  keeping its `asked_in` and `answer_link`
 
 #### Scenario: A well-formed asked_from whose visibility can't be read is private
 

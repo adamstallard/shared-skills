@@ -105,6 +105,11 @@ class Visibility:
         return value if value else "visibility unreadable"
 
 
+def _same_repository(a: str | None, b: str) -> bool:
+    """GitHub matches a repository's owner and name without regard to case."""
+    return a is not None and a.lower() == b.lower()
+
+
 def link_repository(url: str) -> str | None:
     """The repository a github.com issue or pull request URL points into;
     None for any other URL, such as a Linear or Discord one, which callers
@@ -114,23 +119,26 @@ def link_repository(url: str) -> str | None:
 
 
 def file_rank(branch_repository: str, file: QuestionsBranchFile | Unreadable,
-              vis: Visibility) -> int:
+              vis: Visibility, skip: str | None = None) -> int:
     """A questions-branch file's visibility rank: that of the most private
     of the branch's repository, the file's `repository` and `asked_from`, and the
     repository a GitHub `asked_in` points into; a Linear or Discord
-    `asked_in`, or an unreadable file, counts as private (inquisitor spec:
-    *A log or miss file is as private as its more private repository*)."""
+    `asked_in`, which names no repository, and an unreadable file count as
+    private (inquisitor spec: *A log or miss file is as private as its more
+    private repository*). Wherever the caller sends something built from
+    the file, it passes that repository as `skip`, which is left out; a file
+    naming only `skip` ranks public (inquisitor spec: *An unreadable
+    visibility counts against sharing*)."""
     if isinstance(file, Unreadable):
         return 0
-    ranks = [vis.source_rank(branch_repository)]
+    named: list[str | None] = [branch_repository]
     if isinstance(file, (LogFile, MissFile)):
-        for repository in (file.repository, file.asked_from):
-            if repository is not None:
-                ranks.append(vis.source_rank(repository))
+        named += [r for r in (file.repository, file.asked_from) if r is not None]
         if file.asked_in is not None:
-            linked = link_repository(file.asked_in)
-            ranks.append(vis.source_rank(linked) if linked else 0)
-    return min(ranks)
+            named.append(link_repository(file.asked_in))
+    ranks = [vis.source_rank(r) for r in named
+             if skip is None or not _same_repository(r, skip)]
+    return min(ranks, default=_RANK["public"])
 
 
 def _git_top(cwd: Path) -> Path | None:
@@ -477,7 +485,14 @@ class _Log:
             if url is not None and all(url != what for what, _ in plan.sources):
                 plan.sources.append((url, link_repository(url)))
         destination = self.vis.destination_rank(self.branch)
-        wider = [what for what, repo in plan.sources if self.vis.source_rank(repo) < destination]
+        # A source in the branch's own repository is left out: a repository
+        # is never more visible than itself. Without this, an unreadable one
+        # would count as private as the source and public as the branch
+        # (inquisitor spec: *An unreadable visibility counts against
+        # sharing*).
+        wider = [what for what, repo in plan.sources
+                 if not _same_repository(repo, self.branch)
+                 and self.vis.source_rank(repo) < destination]
         confirmed = False
         if wider:
             if not args.confirm_visible or kind == "question":
@@ -498,6 +513,8 @@ class _Log:
             linked = link_repository(url)
             if linked is None:
                 return url if self.vis.of(self.branch) == "private" else None
+            if _same_repository(linked, self.branch):
+                return url
             return url if destination <= self.vis.source_rank(linked) else None
 
         if kind == "miss":

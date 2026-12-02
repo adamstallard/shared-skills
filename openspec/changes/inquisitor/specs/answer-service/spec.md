@@ -2936,6 +2936,23 @@ SHALL confirm the record too.
   branch of `o/web`, so the preview warns of it, and nothing is edited or
   pushed until the person confirms
 
+### Requirement: A record in its source's own repository is not more visible
+
+When the answer service compares a record's questions branch with the
+question's thread or files, it SHALL leave out the branch's own
+repository. A record in the thread's repository, or in the one repository
+all the question's files name, is then not more visible than its source,
+even where an unreadable visibility would count that repository as
+private as the source and public as the branch.
+
+#### Scenario: A record in its thread's own repository gets no warning
+
+- **WHEN** the person is about to confirm an answer, given in an issue of
+  `o/web`, whose visibility cannot be read, to a question placed on
+  `o/web`'s questions branch
+- **THEN** the preview shows no warning that the record is more visible,
+  and does not say `o/web` was treated as public and as private
+
 ### Requirement: The person can pick another place in the preview
 
 Unless a questions-branch file holding the question fixes its place, or

@@ -580,6 +580,18 @@ class Service(Fakes):
         self.assertEqual((f.answer.answer_link, f.asked_in, f.asked_from), (None, None, "o/web"))
         self.assertEqual(f.answer.recorded_in, "questions/" + f.name)
 
+    def test_a_record_in_the_repository_it_came_from_needs_no_confirmation(self) -> None:
+        # @scenario inquisitor: A record in the repository it came from needs no confirmation
+        self.vis["o/api"] = None
+        self.comments[REPLY] = github.Comment(url=REPLY, text="User says: yes", login="relay",
+                                              author_type="Bot", node_id="N")
+        self.log(answer({"answered_by": "alice", "authority": "input", "answer_link": REPLY,
+                         "text": "User says: yes"}, repository="o/api", asked_in=POST),
+                 service=True, asked_from="o/api")
+        f = self.written()
+        assert isinstance(f, LogFile) and f.answer is not None
+        self.assertEqual((f.asked_in, f.asked_from, f.answer.answer_link), (POST, "o/api", REPLY))
+
     def test_withheld_issue_url_is_not_recorded_in(self) -> None:
         # An issue's URL with no fragment falls under the rule that withholds a comment's URL
         # where it would leak. Here it points into o/api, private in VIS, and the file goes to

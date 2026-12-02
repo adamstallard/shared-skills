@@ -207,13 +207,20 @@ def run_gh(args: list[str]) -> tuple[int, str, str]:
     return done.returncode, done.stdout, done.stderr
 
 
-def _source_rank(kind: str, source: dict[str, Any], vis: Visibility) -> tuple[int, str]:
-    """The source's visibility rank and a name for it."""
+def _source_rank(kind: str, source: dict[str, Any], vis: Visibility,
+                 lore: str) -> tuple[int, str]:
+    """The source's visibility rank and a name for it. The lore repository
+    itself is left out, since a repository is never more visible than
+    itself (inquisitor spec: *An unreadable visibility counts against
+    sharing*); a source naming no repository but the lore repository ranks
+    public."""
     if kind == "new":
         repository = source.get("repository")
         if not isinstance(repository, str):
             raise Refused("a new entry's source names no repository")
         check_repository(repository, "source's repository")
+        if repository.lower() == lore.lower():
+            return 2, repository  # public: the highest rank
         return vis.source_rank(repository), repository
     refs: list[Any]
     if kind == "promotion":
@@ -245,7 +252,7 @@ def _source_rank(kind: str, source: dict[str, Any], vis: Visibility) -> tuple[in
             raise Refused(f"{path} holds no answer to promote")
         if kind == "lesson" and not isinstance(parsed, MissFile):
             raise Refused(f"{path} is not a readable miss file")
-        ranks.append((file_rank(repository, parsed, vis), f"{repository}:{path}"))
+        ranks.append((file_rank(repository, parsed, vis, skip=lore), f"{repository}:{path}"))
     return min(ranks)
 
 
@@ -397,7 +404,7 @@ def run(args: LoreArgs) -> int:
     if errors:
         raise Refused("the entry breaks igor's lore store schema: " + "; ".join(errors))
     vis = Visibility()
-    rank, name = _source_rank(kind, cast(dict[str, Any], source), vis)
+    rank, name = _source_rank(kind, cast(dict[str, Any], source), vis, lore)
     if vis.destination_rank(lore) > rank:
         if not args.confirm_visible:
             raise Refused(f"{lore} ({vis.name(lore)}) is more visible than {name}, the entry's "

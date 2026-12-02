@@ -570,13 +570,11 @@ def _record_view(rec: state.QRec, plans: list[tuple[dict[str, Any], list[str]]] 
     # could show a visibility the warning did not rest on.
     visibility = github.visibility(repo)
     view: PreviewRecord = {"place": repo, "visibility": visibility}
-    source, unreadable, read = record.thread_visibility_read(rec)
-    if github.more_visible(visibility, source):
+    warn, unreadable = record.wider(repo, visibility, rec)
+    if warn:
         view["more_visible_than"] = (rec.get("url", "") if not rec.get("no_thread")
                                      else ", ".join(f["path"] for f in rec.get("files", [])))
-        # The unread repositories are listed only when the visibilities that
-        # were read would not have raised the warning by themselves.
-        if unreadable and not (read and github.more_visible(visibility, read)):
+        if unreadable:
             view["unreadable_sources"] = unreadable
     return view
 

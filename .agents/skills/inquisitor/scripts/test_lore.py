@@ -397,6 +397,31 @@ class Command(unittest.TestCase):
         self.vis["o/lore"] = None
         self.refused("more visible than o/api", source={"repository": "o/api"})
 
+    def test_a_source_in_the_lore_repository_itself_needs_no_confirmation(self) -> None:
+        # No scenario covers this case. It checks the inquisitor requirement
+        # *An unreadable visibility counts against sharing*: a repository
+        # that is both source and destination is not compared with itself,
+        # so an entry from a source in the lore repository needs no
+        # confirmation when that repository is unreadable, whatever case
+        # its name is written in.
+        self.vis["o/lore"] = None
+        self.propose(source={"repository": "O/Lore"})
+        name = "2026-10-21-should-retries-back-off-a1b2c3.md"
+        text = render(LogFile(name=name, asked="2026-10-21", question="Should retries back off?",
+                              repository=None, asked_from="o/lore"))
+        text = text.replace("---\n## Question", 'answered_by: "alice"\nauthority: "decision"\n'
+                            f'recorded_in: "questions/{name}"\n---\n## Question') + "## Answer\n> Yes\n"
+        digest = "d" * 64
+        miss = render(MissFile(hash=digest, asked="2026-10-20", filter="3", said="x",
+                               question="Q?", repository=None, asked_from="o/lore"))
+        self.branch["o/lore"] = [
+            branches.BranchFile(path="questions/" + name, content=text, added_by="c" * 40),
+            branches.BranchFile(path=f"misses/{digest}.md", content=miss, added_by="c" * 40)]
+        self.propose(kind="promotion", source={"file": {"repository": "o/lore",
+                                                        "path": "questions/" + name}})
+        self.propose(kind="lesson", source={"misses": [{"repository": "o/lore",
+                                                        "path": f"misses/{digest}.md"}]})
+
     def test_confirmed_entry_holds_no_link_into_source(self) -> None:
         # @scenario inquisitor: A confirmed entry is proposed with generalized text
         fm = {**FRONTMATTER, "provenance": [{"author": "alice", "at": "2026-10-21",

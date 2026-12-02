@@ -169,15 +169,17 @@ def thread_visibility(rec: state.QRec) -> github.Visibility | None:
     return thread_visibility_read(rec)[0]
 
 
-def thread_visibility_read(rec: state.QRec) -> tuple[github.Visibility | None, list[str],
-                                                    github.Visibility | None]:
+def thread_visibility_read(rec: state.QRec, skip: str = "") -> tuple[github.Visibility | None, list[str],
+                                                                     github.Visibility | None]:
     """Three values. First, the thread's visibility, which thread_visibility
     returns: None counts as private, and is also the value for a thread off
-    GitHub, one with no repository, or a question with no files. Second,
+    GitHub, one with no repository, or a question with no thread and no
+    files. Second,
     the repositories whose visibility could not be read; when any is listed,
     the first value is None. Third, the least visible of the visibilities
     that were read (inquisitor spec: *An unreadable visibility that changes
-    an outcome is reported*)."""
+    an outcome is reported*). For a question with no thread, any of its
+    files' repositories named `skip` is left out."""
     thread = rec.get("thread", {})
     if rec.get("no_thread"):
         order = {"private": 0, "internal": 1, "public": 2}
@@ -185,7 +187,7 @@ def thread_visibility_read(rec: state.QRec) -> tuple[github.Visibility | None, l
         unreadable: list[str] = []
         for f in rec.get("files", []):
             for repo in (f["branch"], f["repository"], f["asked_from"]):
-                if repo:
+                if repo and not _same_repo(repo, skip):
                     v = github.visibility(repo)
                     if v is None:
                         if repo not in unreadable:
@@ -201,10 +203,48 @@ def thread_visibility_read(rec: state.QRec) -> tuple[github.Visibility | None, l
     return v, ([repo] if v is None else []), v
 
 
+def _same_repo(a: str, b: str) -> bool:
+    """GitHub matches a repository's owner and name without regard to case."""
+    return bool(a) and a.lower() == b.lower()
+
+
+def _repos(rec: state.QRec) -> list[str]:
+    """The repositories a question's source names: its GitHub thread's, or
+    with no thread its files' branch, repository and asked_from."""
+    if rec.get("no_thread"):
+        return [r for f in rec.get("files", [])
+                for r in (f["branch"], f["repository"], f["asked_from"]) if r]
+    repo = rec.get("thread", {}).get("repository")
+    return [repo] if rec["surface"] == "github" and repo else []
+
+
+def wider(place: str, visibility: github.Visibility | None,
+          rec: state.QRec) -> tuple[bool, list[str]]:
+    """Whether a record on the questions branch of `place`, whose
+    visibility is `visibility`, is more visible than the question's thread
+    or files, which the preview shows as a warning; and the repositories
+    whose unreadable visibility, counted as private, is what made it so.
+    The place's own repository is left out of the comparison
+    (answer-service spec: *A record in its source's own repository is not
+    more visible*)."""
+    repos = _repos(rec)
+    if repos and all(_same_repo(r, place) for r in repos):
+        return False, []
+    source, unreadable, read = thread_visibility_read(rec, skip=place)
+    if not github.more_visible(visibility, source):
+        return False, []
+    # The unread repositories are listed only when the visibilities that
+    # were read would not have raised the warning by themselves.
+    if unreadable and not (read and github.more_visible(visibility, read)):
+        return True, unreadable
+    return True, []
+
+
 def more_visible(branch: str, rec: state.QRec) -> bool:
     """Whether a record on the questions branch of repository `branch`
-    would be more visible than the question's thread (thread_visibility)."""
-    return github.more_visible(github.visibility(branch), thread_visibility(rec))
+    would be more visible than the question's thread or files, as the
+    function wider judges it."""
+    return wider(branch, github.visibility(branch), rec)[0]
 
 
 def asked_from(rec: state.QRec, branch: str, confirmed: bool) -> str:
