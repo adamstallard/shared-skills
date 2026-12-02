@@ -439,6 +439,9 @@ class SetupCheck(TypedDict):
     name: str
     ok: bool | None
     fix: NotRequired[str]
+    # The warnings the relay skill's check returned, on a relay identity's
+    # check only (github-app's check, say); a warning fails no check.
+    warnings: NotRequired[list[str]]
 
 
 class Candidate(TypedDict):

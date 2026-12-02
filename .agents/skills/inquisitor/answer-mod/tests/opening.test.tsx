@@ -651,3 +651,31 @@ test('setup shows the keychain command for the Linear key, never takes the key i
   await s.enter($, 's')
   expect(JSON.stringify(s.of('setup.save'))).not.toContain('lin_api_secret')
 })
+
+test('setup shows a relay check\'s warning under its result, and the check still passes', async ($, on) => {
+  // @scenario answer-service: Setup shows the warnings a relay's check returns
+  const warning = 'maya-relay-acme uses the relay\'s App, so it counts as a relay identity'
+  const s = session(on, {
+    core: {
+      open: () => ({ version: 1, ok: true, status: 'setup', notices: [] }),
+      'setup.status': () => ({
+        version: 1,
+        ok: true,
+        complete: false,
+        config: { github: { relay: 'maya-relay', subscriptions: [] } },
+        checks: [{ surface: 'github', name: 'github relay maya-relay passes its check', ok: true, warnings: [warning] }],
+      }),
+    },
+  })
+  await s.start($)
+  // The GitHub, Linear and Discord sections always show, so the Checks section
+  // below them needs a taller band than BAND's 15 rows to be on screen.
+  const tall = { ...BAND.props, maxRows: 35, scroll: { offset: 0, bodyRows: 34 } }
+  const ui = await $.ui.mount({ ...BAND, props: tall, viewport: { ...BAND.viewport, rows: 60 }, surface: 'terminal' })
+  const lines = ((await ui.findAll({ type: 'Text' })) as { text?: string }[]).map(t => t.text ?? '')
+  const check = lines.findIndex(t => /github relay maya-relay passes its check/.test(t))
+  const warned = lines.findIndex(t => t.includes('⚠ maya-relay-acme uses the relay'))
+  expect(check).toBeGreaterThan(-1)
+  expect(warned).toBeGreaterThan(check)
+  expect(lines.slice(check, warned).join(' ')).not.toContain('not checked')
+})

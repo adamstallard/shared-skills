@@ -141,6 +141,35 @@ class Files(unittest.TestCase):
         self.assertFalse(any(f.exists() for f in files))
 
 
+class GitHubRelayPosts(unittest.TestCase):
+    def test_a_github_relay_post_goes_through_github_apps_api(self) -> None:
+        # @scenario answer-service: A GitHub relay post goes through github-app's api
+        calls: list[tuple[str, str, list[str], str | None]] = []
+        answers = iter([host.Done(0, '{"id": 9, "html_url": "u", "created_at": "t"}', ""),
+                        host.Done(0, '{"html_url": "u2"}', ""), host.Done(0, "", ""),
+                        host.Done(1, "", "github_app: GitHub answered 403 to POST: Resource not accessible")])
+
+        def skill(name: str, script: str, args: list[str], stdin: str | None = None) -> host.Done:
+            calls.append((name, script, args, stdin))
+            return next(answers)
+        thread: state.Thread = {"surface": "github", "repository": "o/api", "number": 5}
+        with mock.patch.object(host, "skill", skill):
+            posted = surfaces.post("answers", thread, "User says: $(rm -rf ~) `x`")
+            edited = surfaces.edit("answers", thread, "9", "User says: no")
+            deleted = surfaces.delete("answers", thread, "9")
+            refused = surfaces.post("answers", thread, "User says: yes")
+        self.assertEqual((posted.ok, posted.id, posted.url), (True, "9", "u"))
+        self.assertEqual((edited.ok, edited.url, deleted.ok), (True, "u2", True))
+        self.assertEqual(refused.refusal, "permission")
+        self.assertEqual([c[:2] for c in calls], [("github-app", "github_app.py")] * 4)
+        self.assertEqual([c[2] for c in calls[:3]], [
+            ["--identity", "answers", "api", "-X", "POST", "repos/o/api/issues/5/comments", "-F", "body=@-"],
+            ["--identity", "answers", "api", "-X", "PATCH", "repos/o/api/issues/comments/9", "-F", "body=@-"],
+            ["--identity", "answers", "api", "-X", "DELETE", "repos/o/api/issues/comments/9"]])
+        # The texts go on standard input, as written; a delete sends none.
+        self.assertEqual([c[3] for c in calls[:3]], ["User says: $(rm -rf ~) `x`", "User says: no", None])
+
+
 class GitHubReads(unittest.TestCase):
     def test_an_etag_and_a_rate_limit_are_read(self) -> None:
         # @scenario answer-service: An unchanged list is read with its ETag

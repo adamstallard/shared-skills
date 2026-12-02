@@ -23,6 +23,30 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import github_app as ga  # noqa: E402
 
+# No test reaches the host's keychain by accident: in this process keychain_tool
+# finds no tool unless a test patches in a fake, and any github_app.py process a test
+# starts (a git credential helper, say) finds a `security` and a `secret-tool`
+# on PATH that fail at once. A real keychain prompts or hangs on a dialog.
+REAL_KEYCHAIN_TOOL = ga.keychain_tool
+NO_KEYCHAIN = tempfile.mkdtemp(prefix="no-keychain-")
+for _tool in ("security", "secret-tool"):
+    with open(os.path.join(NO_KEYCHAIN, _tool), "w") as _f:
+        _f.write("#!/bin/sh\necho 'the test suite blocks the real keychain' >&2\nexit 99\n")
+    os.chmod(os.path.join(NO_KEYCHAIN, _tool), 0o755)
+_module_patches = [mock.patch.dict(os.environ, {"PATH": NO_KEYCHAIN + os.pathsep + os.environ.get("PATH", "")}),
+                   mock.patch.object(ga, "keychain_tool", lambda: None)]
+
+
+def setUpModule():
+    for p in _module_patches:
+        p.start()
+
+
+def tearDownModule():
+    for p in reversed(_module_patches):
+        p.stop()
+    shutil.rmtree(NO_KEYCHAIN, ignore_errors=True)
+
 HOUR = 3600
 NOW = 1_700_000_000.0
 
@@ -259,6 +283,17 @@ class Check(Env):
         result = self.run_check()
         self.assertFalse(result["canPushAndOpenPullRequests"])
         self.assertIn("contents: write", " ".join(result["warnings"]))
+
+    # @scenario github-app: A relay identity's check gives no push-permission warning
+    def test_a_relay_identitys_check_gives_no_push_permission_warning(self):
+        self.github.permissions = {"issues": "write", "pull_requests": "write"}
+        relay = ga.cmd_check(types.SimpleNamespace(identity="default", relay=ga.Relay(True, "named")),
+                             self.config, opener=self.github, signer=fake_signer)
+        self.assertNotIn("contents: write", " ".join(relay.get("warnings", [])))
+        self.assertFalse(relay["canPushAndOpenPullRequests"])
+        worker = self.run_check()
+        self.assertIn("lacks contents: write", " ".join(worker["warnings"]))
+        self.assertFalse(worker["canPushAndOpenPullRequests"])
 
     def test_check_says_whether_the_app_can_claim_issues(self):
         for issues, can in (("write", True), ("admin", True), ("read", False), (None, False)):
@@ -984,6 +1019,1196 @@ class Regressions(Env):
         token, cached = ga.current_token("default", self.config, now=NOW + 31 * 60, opener=opener,
                                          signer=fake_signer)
         self.assertEqual(cached["installationId"], "8")
+
+
+REAL_API, REAL_JWT, REAL_BUILD_OPENER = ga.api, ga.app_jwt, urllib.request.build_opener
+
+
+class RelayFixture(Env):
+    """A machine whose inquisitor.json names `maya-relay`, App 123, as the GitHub
+    relay, and whose `worker` stores App 456. GitHub is faked by self.opener:
+    GET /app answers with self.app_id, or fails when it is None, and
+    self.app_lookups counts the lookups of a client ID; every other request
+    goes to self.github."""
+
+    def setUp(self):
+        super().setUp()
+        self.app_id = 456
+        self.app_lookups = 0
+        real = self.github.__call__
+
+        def github(req, timeout=None):
+            if req.full_url == ga.API + "/app":
+                claims = req.headers["Authorization"].split(".")[1]
+                if not json.loads(base64.urlsafe_b64decode(claims + "=="))["iss"].isdigit():
+                    # A client ID's lookup; check's GET /app for the App's name signs with a numeric ID.
+                    self.app_lookups += 1
+                if self.app_id is None:
+                    raise urllib.error.URLError("no network")
+                body = {"id": self.app_id, "slug": "acme-agent", "name": "acme agent"}
+                return Response(json.dumps(body).encode())
+            return real(req, timeout)
+
+        self.opener = github
+        self.store_identity("maya-relay", "123")
+        self.store_identity("worker", "456")
+        self.inquisitor({"answer_service": {"github": {"relay": "maya-relay"}}})
+        # A test that calls setUp again, once per subtest, finds ga.api already
+        # patched; wrapping the module's originals keeps fakes from wrapping fakes.
+        real_api, real_jwt = REAL_API, REAL_JWT
+        for name, fake in (("api", lambda m, p, t, body=None, opener=None: real_api(m, p, t, body, opener=github)),
+                           ("app_jwt", lambda i, k, n, signer=None: real_jwt(i, k, n, fake_signer))):
+            patcher = mock.patch.object(ga, name, fake)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def store_identity(self, identity, app_id, **extra):
+        with open(ga.default_key_path(identity), "wb") as f:
+            f.write(b"KEY-" + identity.encode())
+        ga.write_config(identity, {"appId": app_id, "owner": "acme", **extra})
+
+    def inquisitor(self, data=None, text=None):
+        path = ga.inquisitor_config_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text if text is not None else json.dumps(data))
+
+    def status(self, identity):
+        return ga.relay_status(identity, ga.load_config(identity))
+
+    def main(self, *argv, stdin=""):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err), mock.patch.object(ga.sys, "stdin", io.StringIO(stdin)):
+            code = ga.main(list(argv))
+        return code, out.getvalue(), err.getvalue()
+
+    def check(self, identity):
+        code, out, _ = self.main("--identity", identity, "check")
+        return code, json.loads(out)
+
+    def client_id_worker(self, client_id="Iv23liAbCdEf"):
+        """`worker` from the environment, with a client ID in GITHUB_APP_ID."""
+        key = os.path.join(self.tmp.name, "worker-env.pem")
+        with open(key, "wb") as f:
+            f.write(b"ENVKEY")
+        os.environ.update({"GITHUB_APP_IDENTITY": "worker", "GITHUB_APP_ID": client_id,
+                           "GITHUB_APP_PRIVATE_KEY_FILE": key, "GITHUB_APP_OWNER": "acme"})
+
+
+class RelayIdentities(RelayFixture):
+    # @scenario github-app: A changed HOME does not hide the relay setting
+    # RelayFixture's inquisitor.json names maya-relay; XDG_CONFIG_HOME stays set.
+    def test_a_changed_home_does_not_hide_the_relay_setting(self):
+        self.assertEqual(ga.inquisitor_config_path(),
+                         os.path.join(os.environ["XDG_CONFIG_HOME"], "shared-skills", "inquisitor.json"))
+        empty = os.path.join(self.tmp.name, "empty-home")
+        os.makedirs(empty)
+        os.environ["HOME"] = empty
+        code, out, err = self.main("--identity", "maya-relay", "token")
+        self.assertNotEqual(code, 0)
+        self.assertNotIn("ghs_", out + err)
+        self.assertIn("relay", err)
+
+    def test_without_xdg_folders_each_is_under_home(self):
+        del os.environ["XDG_CONFIG_HOME"], os.environ["XDG_STATE_HOME"]
+        self.assertEqual(ga.xdg_dir("state"), os.path.join(self.tmp.name, ".local", "state", "github-app"))
+        self.assertEqual(ga.inquisitor_config_path(),
+                         os.path.join(self.tmp.name, ".config", "shared-skills", "inquisitor.json"))
+        self.assertEqual(ga.xdg_dir("config"), os.path.join(self.tmp.name, ".config", "github-app"))
+
+    def test_a_passed_environment_sets_the_config_folder(self):
+        self.assertEqual(ga.xdg_dir("config", {"XDG_CONFIG_HOME": "/x"}), os.path.join("/x", "github-app"))
+        self.assertEqual(ga.xdg_dir("config", {"XDG_CONFIG_HOME": ""}),
+                         os.path.join(self.tmp.name, ".config", "github-app"))
+
+    # @scenario github-app: The identity the configuration names is a relay identity
+    def test_the_named_identity_is_a_relay_identity(self):
+        self.assertEqual(self.status("maya-relay")[:2], (True, "named"))
+        self.assertFalse(self.status("worker").is_relay)
+
+    # @scenario github-app: The same App stored for another account is a relay identity too
+    # (the spec's scenario name: another identity, with another owner, holding the relay's App)
+    def test_the_same_app_under_another_identity_is_a_relay_identity(self):
+        self.store_identity("maya-relay-acme", "123", owner="other")
+        self.assertEqual(self.status("maya-relay-acme")[:2], (True, "same-app-id"))
+        key = os.path.join(self.tmp.name, "env.pem")
+        with open(key, "wb") as f:
+            f.write(b"ENVKEY")
+        os.environ.update({"GITHUB_APP_IDENTITY": "envbot", "GITHUB_APP_ID": "123",
+                           "GITHUB_APP_PRIVATE_KEY_FILE": key})
+        self.assertEqual(ga.relay_status("envbot", {})[:2], (True, "same-app-id"))
+
+    # @scenario github-app: Without a GitHub relay no identity is one
+    def test_without_a_relay_no_identity_is_one(self):
+        os.remove(ga.inquisitor_config_path())
+        self.assertEqual(self.status("maya-relay"), ga.NOT_RELAY)
+        for data in ({}, {"answer_service": {}}, {"answer_service": {"github": {}}},
+                     {"answer_service": {"linear": {"relay": "maya-relay"}}}):
+            with self.subTest(data=data):
+                self.inquisitor(data)
+                self.assertEqual(self.status("maya-relay"), ga.NOT_RELAY)
+                code, out, _ = self.main("--identity", "maya-relay", "token")
+                self.assertEqual(code, 0)
+                self.assertTrue(out.startswith("ghs_"))
+
+    # @scenario github-app: A relay whose App ID cannot be read makes every identity a relay identity
+    def test_an_unreadable_relay_app_id_makes_every_identity_a_relay_identity(self):
+        ga.write_config("maya-relay", {"owner": "acme"})
+        code, out, err = self.main("--identity", "worker", "token")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("cannot read the App ID of the GitHub relay 'maya-relay'", err)
+        self.assertIn("--identity maya-relay store-credentials", err)
+        _, result = self.check("worker")
+        self.assertEqual(result["relay"], {"isRelay": True, "reason": "relay-app-id-unreadable"})
+        self.assertIn("--identity maya-relay store-credentials", " ".join(result["warnings"]))
+        # The relay's credentials in the environment are no source of its App ID.
+        key = os.path.join(self.tmp.name, "env.pem")
+        with open(key, "wb") as f:
+            f.write(b"ENVKEY")
+        os.environ.update({"GITHUB_APP_IDENTITY": "maya-relay", "GITHUB_APP_ID": "123",
+                           "GITHUB_APP_PRIVATE_KEY_FILE": key})
+        code, out, err = self.main("--identity", "worker", "token")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("cannot read the App ID of the GitHub relay 'maya-relay'", err)
+
+
+class ClientIds(RelayFixture):
+    # @scenario github-app: A client ID of the relay's App makes the identity a relay identity
+    def test_a_client_id_of_the_relays_app_is_a_relay_identity(self):
+        self.client_id_worker()
+        self.app_id = 123
+        code, out, err = self.main("--identity", "worker", "token")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("'worker' is a relay identity", err)
+        self.assertEqual(self.status("worker")[:2], (True, "client-id"))
+
+    # @scenario github-app: A client ID of another App leaves the identity alone
+    def test_a_client_id_of_another_app_is_left_alone(self):
+        self.client_id_worker()
+        code, out, _ = self.main("--identity", "worker", "token")
+        self.assertEqual((code, out.strip()), (0, "ghs_1"))
+
+    # @scenario github-app: A client ID whose App cannot be learned makes the identity a relay identity
+    def test_a_client_id_whose_app_cannot_be_learned_is_a_relay_identity(self):
+        self.client_id_worker()
+        self.app_id = None
+        code, out, err = self.main("--identity", "worker", "token")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("could not learn which App 'worker'", err)
+        self.assertIn("no network", err)
+        _, result = self.check("worker")
+        self.assertEqual(result["relay"], {"isRelay": True, "reason": "lookup-failed"})
+        self.assertIn("could not learn which App 'worker'", " ".join(result["warnings"]))
+
+    # @scenario github-app: A client ID whose App cannot be learned makes the identity a relay identity
+    def test_a_key_github_refuses_fails_the_lookup(self):
+        self.client_id_worker()
+        real = self.opener
+
+        def refusing(req, timeout=None):
+            if req.full_url == ga.API + "/app":
+                raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {},
+                                             io.BytesIO(b'{"message": "A JSON web token could not be decoded"}'))
+            return real(req, timeout)
+
+        self.opener = refusing
+        with mock.patch.object(ga, "api", lambda m, p, t, body=None, opener=None:
+                               RelayFixture.real_api(m, p, t, body, opener=refusing)):
+            code, _, err = self.main("--identity", "worker", "token")
+        self.assertEqual(code, 1)
+        self.assertIn("401", err)
+
+    # @scenario github-app: A later command uses the stored App ID
+    def test_a_later_command_uses_the_stored_app_id(self):
+        self.client_id_worker()
+        before = ga.load_config("worker")["appId"]
+        self.main("--identity", "worker", "token")
+        self.main("--identity", "worker", "token")
+        self.assertEqual(self.app_lookups, 1)
+        self.assertEqual(ga.load_config("worker")["appId"], before)
+        self.assertEqual(ga.load_config("worker")[ga.CLIENT_IDS_KEY], {"Iv23liAbCdEf": "456"})
+        # Judged by the stored 456, with no new lookup: once the relay holds 456, worker is a relay identity.
+        ga.write_config("maya-relay", {"appId": "456", "owner": "acme"})
+        self.assertEqual(self.status("worker")[:2], (True, "client-id"))
+        self.assertEqual(self.app_lookups, 1)
+        os.environ["GITHUB_APP_ID"] = "Iv23liOther"
+        self.main("--identity", "worker", "token")
+        self.assertEqual(self.app_lookups, 2)
+
+    def test_a_client_id_identity_with_no_config_gets_one(self):
+        self.client_id_worker()
+        os.remove(ga.config_path("worker"))
+        self.main("--identity", "worker", "token")
+        self.assertEqual(ga.load_config("worker"), {ga.CLIENT_IDS_KEY: {"Iv23liAbCdEf": "456"}})
+
+    # @scenario github-app: A failed lookup stores nothing
+    def test_a_failed_lookup_stores_nothing(self):
+        self.client_id_worker()
+        self.app_id = None
+        self.main("--identity", "worker", "token")
+        self.assertNotIn(ga.CLIENT_IDS_KEY, ga.load_config("worker"))
+        self.app_id = 456
+        self.main("--identity", "worker", "token")
+        self.assertEqual(self.app_lookups, 2)
+        # A config file that can't be written stores nothing either.
+        os.environ["GITHUB_APP_ID"] = "Iv23liUnwritable"
+        with mock.patch.object(ga, "write_config", side_effect=OSError("read-only")):
+            self.assertEqual(self.main("--identity", "worker", "token")[0], 0)
+        self.main("--identity", "worker", "token")
+        self.assertEqual(self.app_lookups, 4)
+
+
+RelayFixture.real_api = staticmethod(ga.api)
+
+
+class Sharers(RelayFixture):
+    WARNING = ("maya-relay-acme uses the relay's App, so it counts as a relay identity and can't run gh, "
+               "github-app's run or git push; use a different App for agent work.")
+
+    def store(self, identity, app_id):
+        source = os.path.join(self.tmp.name, "downloaded.pem")
+        with open(source, "wb") as f:
+            f.write(b"NEWKEY")
+        args = types.SimpleNamespace(identity=identity, app_id=app_id, key_file=source, owner="acme")
+        return ga.cmd_store_credentials(args, ga.load_config(identity), signer=fake_signer)
+
+    # @scenario github-app: Storing the relay's App under another identity warns
+    def test_storing_the_relays_app_under_another_identity_warns(self):
+        self.assertIn(self.WARNING, self.store("maya-relay-acme", "123")["warnings"])
+        for identity in ("maya-relay", "maya-relay-acme"):
+            with self.subTest(identity=identity):
+                _, result = self.check(identity)
+                self.assertIn(self.WARNING, result["warnings"])
+                self.assertFalse(any(w.startswith("maya-relay uses") for w in result["warnings"]))
+
+    # @scenario github-app: An identity with its own App gets no such warning
+    def test_an_identity_with_its_own_app_gets_no_such_warning(self):
+        warnings = self.store("worker", "456").get("warnings", [])
+        _, worker = self.check("worker")
+        _, relay = self.check("maya-relay")
+        for found in (warnings, worker.get("warnings", []), relay.get("warnings", [])):
+            self.assertFalse(any("uses the relay's App" in w for w in found), found)
+
+
+class SharersByTheAppTheyUse(RelayFixture):
+    # @scenario github-app: A sharer is judged by the App ID its credentials hold
+    def test_a_sharer_is_judged_by_the_app_id_its_credentials_hold(self):
+        self.store_identity("acme", "123")
+        key = os.path.join(self.tmp.name, "env.pem")
+        with open(key, "wb") as f:
+            f.write(b"ENVKEY")
+        os.environ.update({"GITHUB_APP_IDENTITY": "acme", "GITHUB_APP_ID": "999",
+                           "GITHUB_APP_PRIVATE_KEY_FILE": key})
+        for identity in ("acme", "maya-relay"):
+            with self.subTest(identity=identity):
+                _, result = self.check(identity)
+                self.assertFalse(any(w.startswith("acme uses") for w in result.get("warnings", [])), result)
+        self.assertEqual(self.check("acme")[1]["relay"], {"isRelay": False, "reason": None})
+        # The environment's credentials now name envbot, which has no config file,
+        # and hold GITHUB_APP_ID=123, the relay's App ID: envbot is a sharer. acme is judged again by its
+        # stored 123, so it is one too.
+        os.environ.update({"GITHUB_APP_IDENTITY": "envbot", "GITHUB_APP_ID": "123"})
+        _, result = self.check("maya-relay")
+        self.assertTrue(any(w.startswith("envbot uses") for w in result.get("warnings", [])), result)
+        self.assertTrue(any(w.startswith("acme uses") for w in result.get("warnings", [])), result)
+
+
+class SharerRegressions(RelayFixture):
+    """Bugs that the bug-hunter skill's review found while the sharer rule
+    changed, in name-case matching and client IDs; each test failed before
+    its fix."""
+
+    def test_the_environments_identity_named_in_another_case_is_judged_by_the_environment(self):
+        self.store_identity("bot", "999")
+        os.environ.update({"GITHUB_APP_IDENTITY": "Bot", "GITHUB_APP_ID": "123",
+                           "GITHUB_APP_PRIVATE_KEY_FILE": ga.default_key_path("bot")})
+        self.assertEqual(self.status("Bot")[:2], (True, "same-app-id"))
+        self.assertEqual(self.status("bot")[:2], (True, "same-app-id"))
+        self.assertTrue(any(w.split()[0].lower() == "bot" for w in ga.sharer_warnings("maya-relay")))
+
+    def test_store_credentials_warns_of_the_environment_named_in_another_case(self):
+        os.environ.update({"GITHUB_APP_IDENTITY": "bot", "GITHUB_APP_ID": "555",
+                           "GITHUB_APP_PRIVATE_KEY_FILE": ga.default_key_path("worker")})
+        source = os.path.join(self.tmp.name, "downloaded.pem")
+        with open(source, "wb") as f:
+            f.write(b"NEWKEY")
+        args = types.SimpleNamespace(identity="Bot", app_id="999", key_file=source, owner="acme")
+        result = ga.cmd_store_credentials(args, {}, signer=fake_signer)
+        self.assertIn("overrides the stored key", " ".join(result.get("warnings", [])))
+
+    def test_an_empty_app_id_is_no_sharer_whatever_client_ids_are_stored(self):
+        ga.write_config("w", {"clientIdAppIds": {"": "123"}})
+        self.assertEqual(self.status("w")[:2], (False, None))
+        self.assertFalse(any(w.startswith("w uses") for w in ga.sharer_warnings("maya-relay")))
+
+    def test_a_client_id_whose_stored_app_is_the_relays_is_a_sharer(self):
+        self.store_identity("worker", "Iv23liAbCdEf", clientIdAppIds={"Iv23liAbCdEf": "123"})
+        self.assertEqual(self.status("worker")[:2], (True, "client-id"))
+        self.assertTrue(any(w.startswith("worker uses") for w in ga.sharer_warnings("maya-relay")))
+
+
+class MalformedRelaySetting(RelayFixture):
+    # @scenario github-app: An unreadable configuration refuses token commands for every identity
+    # (the spec's scenario name: inquisitor.json holds no JSON, and github-app refuses)
+    def test_an_unreadable_configuration_refuses_every_identity(self):
+        self.inquisitor(text="{not json")
+        with mock.patch.object(ga.os, "execvpe") as execvpe:
+            code, out, err = self.main("--identity", "worker", "gh", "pr", "view", "5")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("inquisitor.json", err)
+        execvpe.assert_not_called()
+        self.assertEqual(self.status("worker")[:2], (True, "untrusted-setting"))
+
+    # @scenario github-app: A malformed relay setting is named with its fix
+    def test_a_malformed_relay_setting_is_named_with_its_fix(self):
+        for data, key in (({"answer_service": 5}, "answer_service must be a JSON object, not a number"),
+                          ({"answer_service": {"github": "x"}},
+                           "answer_service.github must be a JSON object, not a string"),
+                          ([], "the top level of"),
+                          ({"answer_service": {"github": {"relay": 7}}}, "answer_service.github.relay in")):
+            with self.subTest(data=data):
+                self.inquisitor(data)
+                code, _, err = self.main("--identity", "worker", "token")
+                self.assertEqual(code, 1)
+                self.assertIn(key.split(" must")[0], err)
+                self.assertIn("make it an object, or remove it" if "relay in" not in key else "set it to that name",
+                              err)
+                _, result = self.check("worker")
+                self.assertEqual(result["relay"], {"isRelay": True, "reason": "untrusted-setting"})
+                self.assertIn(key.split(" must")[0], " ".join(result["warnings"]))
+
+    # @scenario github-app: A relay named a/b makes every identity a relay identity
+    def test_a_relay_named_a_slash_b_makes_every_identity_a_relay_identity(self):
+        self.inquisitor({"answer_service": {"github": {"relay": "a/b"}}})
+        code, out, err = self.main("--identity", "worker", "token")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("'a/b', an invalid relay name", err)
+        self.assertIn("of letters, digits, '_', '.' and '-' only", err)
+        code, result = self.check("worker")
+        self.assertEqual(code, 0)
+        self.assertEqual(result["relay"], {"isRelay": True, "reason": "invalid-name"})
+        self.assertIn("'a/b', an invalid relay name", " ".join(result["warnings"]))
+
+
+class CheckRelayField(RelayFixture):
+    # @scenario github-app: check names why an identity is a relay identity
+    def test_check_names_each_reason(self):
+        cases = []
+        cases.append(("named", "maya-relay", lambda: None))
+        cases.append(("untrusted-setting", "worker", lambda: self.inquisitor({"answer_service": 5})))
+        cases.append(("invalid-name", "worker",
+                      lambda: self.inquisitor({"answer_service": {"github": {"relay": "a/b"}}})))
+        cases.append(("relay-app-id-unreadable", "worker", lambda: ga.write_config("maya-relay", {})))
+        cases.append(("same-app-id", "worker", lambda: ga.write_config("worker", {"appId": "123", "owner": "acme"})))
+
+        def client(app_id):
+            self.client_id_worker()
+            self.app_id = app_id
+
+        cases.append(("client-id", "worker", lambda: client(123)))
+        cases.append(("lookup-failed", "worker", lambda: client(None)))
+        self.assertEqual([c[0] for c in cases], list(ga.REASONS))
+        for reason, identity, arrange in cases:
+            with self.subTest(reason=reason):
+                self.setUp()
+                arrange()
+                _, result = self.check(identity)
+                self.assertEqual(result["relay"], {"isRelay": True, "reason": reason})
+        # The named relay whose App ID cannot be read gets the reason "named", the first that applies.
+        self.setUp()
+        ga.write_config("maya-relay", {})
+        self.assertEqual(self.check("maya-relay")[1]["relay"], {"isRelay": True, "reason": "named"})
+        # Judged by a client ID's App ID stored by an earlier lookup, the reason is "client-id" too, with no request.
+        self.setUp()
+        self.client_id_worker()
+        self.app_id = 123
+        self.status("worker")
+        lookups = self.app_lookups
+        self.assertEqual(self.status("worker")[:2], (True, "client-id"))
+        self.assertEqual(self.app_lookups, lookups)
+
+    # @scenario github-app: check reports an identity that is no relay identity
+    def test_check_reports_an_identity_that_is_no_relay_identity(self):
+        code, result = self.check("worker")
+        self.assertEqual(code, 0)
+        self.assertEqual(result["relay"], {"isRelay": False, "reason": None})
+
+    # @scenario github-app: check reports relay without minting a token
+    # (the spec's scenario name: check tries to mint, GitHub refuses, and relay is still reported)
+    def test_check_reports_relay_when_minting_fails(self):
+        real = self.opener
+
+        def refusing(req, timeout=None):
+            if req.full_url.endswith("/access_tokens"):
+                raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, io.BytesIO(b'{"message": "no"}'))
+            return real(req, timeout)
+
+        with mock.patch.object(ga, "api", lambda m, p, t, body=None, opener=None:
+                               RelayFixture.real_api(m, p, t, body, opener=refusing)):
+            code, result = self.check("maya-relay")
+        self.assertEqual(code, 1)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["relay"], {"isRelay": True, "reason": "named"})
+
+
+class Refusals(RelayFixture):
+    # @scenario github-app: Each token-handing command refuses a relay identity
+    def test_each_token_handing_command_refuses_a_relay_identity(self):
+        project = os.path.join(self.tmp.name, "project")
+        os.makedirs(project)
+        calls = (("token",), ("gh", "auth", "token"), ("run", "--", "git", "push"), ("wire", "--project", project),
+                 ("env",), ("credential", "get"))
+        with mock.patch.object(ga.os, "execvpe") as execvpe, mock.patch.object(ga.subprocess, "run") as run:
+            for call in calls:
+                with self.subTest(call=call):
+                    code, out, err = self.main("--identity", "maya-relay", *call,
+                                               stdin="protocol=https\nhost=github.com\n\n")
+                    self.assertNotEqual(code, 0)
+                    self.assertNotIn("ghs_", out + err)
+                    # wire prints its JSON result on standard output; the others print errors on standard error.
+                    said = json.loads(out)["error"] if call[0] == "wire" else err
+                    self.assertEqual(out == "", call[0] != "wire")
+                    self.assertIn("'maya-relay' is a relay identity", said)
+                    self.assertIn("acts only through api", said)
+            execvpe.assert_not_called()
+            run.assert_not_called()
+        self.assertFalse(os.path.exists(ga.settings_path(project)))
+        self.assertEqual(self.github.minted, 0)
+
+    # @scenario github-app: A project wired before its identity became a relay cannot push
+    def test_a_project_wired_before_its_identity_became_a_relay_cannot_push(self):
+        project = os.path.join(self.tmp.name, "project")
+        os.makedirs(project)
+        self.inquisitor({})
+        with mock.patch.object(ga, "commit_identity", return_value=(NAME, EMAIL)):
+            self.assertEqual(self.main("--identity", "worker", "wire", "--project", project)[0], 0)
+        self.inquisitor({"answer_service": {"github": {"relay": "worker"}}})
+        code, out, err = self.main("--identity", "worker", "credential", "get",
+                                   stdin="protocol=https\nhost=github.com\n\n")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("'worker' is a relay identity", err)
+        code, out, _ = self.main("--identity", "worker", "unwire", "--project", project)
+        self.assertEqual(code, 0)
+        self.assertTrue(json.loads(out)["unwired"])
+        self.assertFalse(os.path.exists(ga.settings_path(project)))
+
+    # @scenario github-app: A relay identity's check still runs
+    def test_a_relay_identitys_check_still_runs(self):
+        code, out, _ = self.main("--identity", "maya-relay", "check")
+        self.assertEqual(code, 0)
+        result = json.loads(out)
+        self.assertEqual((result["app"], result["installationId"]), ("acme-agent", "7"))
+        self.assertNotIn("ghs_", out)
+
+
+class RelayRegressions(RelayFixture):
+    """Bugs found by bug-hunter in the relay rules; each test failed before its fix."""
+
+    def test_a_relay_name_ending_in_a_newline_is_an_invalid_name(self):
+        self.inquisitor({"answer_service": {"github": {"relay": "maya-relay\n"}}})
+        self.assertEqual(self.status("worker")[:2], (True, "invalid-name"))
+
+    def test_store_credentials_keeps_a_client_ids_stored_app_id(self):
+        self.client_id_worker()
+        source = os.path.join(self.tmp.name, "new.pem")
+        with open(source, "wb") as f:
+            f.write(b"NEWKEY")
+        store = lambda args, config: ga.cmd_store_credentials(args, config, signer=fake_signer)  # noqa: E731
+        with mock.patch.dict(ga.COMMANDS, {"store-credentials": store}):
+            self.assertEqual(self.main("--identity", "worker", "store-credentials", "--app-id", "789",
+                                       "--key-file", source)[0], 0)
+        self.assertEqual(ga.load_config("worker")[ga.CLIENT_IDS_KEY], {"Iv23liAbCdEf": "456"})
+
+
+    def test_the_relays_own_check_warns_that_its_app_id_cannot_be_read(self):
+        ga.write_config("maya-relay", {"owner": "acme"})
+        _, result = self.check("maya-relay")
+        self.assertEqual(result["relay"], {"isRelay": True, "reason": "named"})
+        self.assertIn("--identity maya-relay store-credentials", " ".join(result.get("warnings") or []))
+
+    # @scenario github-app: A relay named in another letter case is the relay
+    def test_a_relay_named_in_another_case_is_the_relay(self):
+        # The relay setting's name, the identity asked about and the sharers'
+        # names are all compared ignoring case. The fixture's maya-relay.json
+        # goes, and the relay's file is stored as Maya-Relay.json, the
+        # setting's own spelling: a lookup by that spelling then finds it on a
+        # case-sensitive file system too, and only the name comparisons are
+        # tested.
+        self.inquisitor({"answer_service": {"github": {"relay": "Maya-Relay"}}})
+        os.remove(ga.config_path("maya-relay"))
+        self.store_identity("Maya-Relay", "123")
+        self.store_identity("maya-relay-acme", "123")
+        self.assertEqual(ga.relay_status("maya-relay", {})[:2], (True, "named"))
+        warnings = ga.sharer_warnings("maya-relay")
+        self.assertEqual([w.split()[0] for w in warnings], ["maya-relay-acme"])
+        self.assertEqual(ga.sharer_warnings("MAYA-RELAY-ACME"), warnings)
+
+    # Checks only the GITHUB_APP_IDENTITY clause of the scenario tagged below;
+    # spec-trace finds this test by that tag. The fixture's worker stores App
+    # 456 and the relay is App 123. The environment's credentials, named
+    # WORKER, match worker ignoring case, so they replace its stored ones, and
+    # worker holds the relay's App.
+    # @scenario github-app: A relay named in another letter case is the relay
+    def test_the_environments_identity_named_in_another_case_is_the_relay_identity(self):
+        os.environ.update({"GITHUB_APP_IDENTITY": "WORKER", "GITHUB_APP_ID": "123",
+                           "GITHUB_APP_PRIVATE_KEY_FILE": ga.default_key_path("worker")})
+        code, out, err = self.main("--identity", "worker", "token")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("'worker' is a relay identity", err)
+
+    @unittest.skipUnless(os.path.exists(__file__.upper()) or os.path.exists(__file__.lower()),
+                         "needs a case-insensitive file system")
+    def test_a_relay_named_in_another_case_is_no_sharer_of_itself(self):
+        self.inquisitor({"answer_service": {"github": {"relay": "Maya-Relay"}}})
+        self.store_identity("maya-relay-acme", "123")
+        warnings = ga.sharer_warnings("maya-relay")
+        self.assertFalse(any(w.startswith("maya-relay uses") for w in warnings), warnings)
+        self.assertTrue(any(w.startswith("maya-relay-acme uses") for w in warnings), warnings)
+
+
+class RelayGaps(RelayFixture):
+    """Behaviour that mutation testing found no test checked."""
+
+    def test_the_default_identity_storing_the_relays_app_is_a_relay_identity(self):
+        self.store_identity("default", "123")
+        self.assertEqual(self.status("default")[:2], (True, "same-app-id"))
+
+    def test_another_identitys_environment_is_not_borrowed(self):
+        key = os.path.join(self.tmp.name, "env.pem")
+        with open(key, "wb") as f:
+            f.write(b"ENVKEY")
+        os.environ.update({"GITHUB_APP_IDENTITY": "envbot", "GITHUB_APP_ID": "123",
+                           "GITHUB_APP_PRIVATE_KEY_FILE": key})
+        self.assertEqual(self.status("worker"), ga.NOT_RELAY)
+
+    def test_app_ids_padded_with_whitespace_are_compared_trimmed(self):
+        key = os.path.join(self.tmp.name, "env.pem")
+        with open(key, "wb") as f:
+            f.write(b"ENVKEY")
+        os.environ.update({"GITHUB_APP_IDENTITY": "envbot", "GITHUB_APP_ID": " 123\r",
+                           "GITHUB_APP_PRIVATE_KEY_FILE": key})
+        self.assertEqual(ga.relay_status("envbot", {})[:2], (True, "same-app-id"))
+        self.assertEqual(self.app_lookups, 0)
+        ga.write_config("padded", {"appId": " 123 "})
+        self.assertEqual(self.status("padded")[:2], (True, "same-app-id"))
+        self.assertIn("padded uses the relay's App", " ".join(ga.sharer_warnings("maya-relay")))
+
+    def test_a_relay_with_no_app_id_names_no_sharer(self):
+        ga.write_config("maya-relay", {"owner": "acme"})
+        ga.write_config("other", {"owner": "acme"})
+        _, result = self.check("maya-relay")
+        self.assertFalse(any("uses the relay's App" in w for w in result.get("warnings", [])), result)
+
+    def test_a_failing_command_other_than_check_prints_only_ok_and_error(self):
+        code, out, _ = self.main("--identity", "worker", "store-credentials", "--app-id", "my-app",
+                                 "--key-file", "x")
+        self.assertEqual(code, 1)
+        self.assertEqual(set(json.loads(out)), {"ok", "error"})
+
+
+class FakeKeychain:
+    """Stands in for subprocess.run for `security` or `secret-tool`, holding entries
+    by (service, account). `fail` makes every call fail as the tool does with no
+    keychain service; `hang` makes the named subcommand time out at once."""
+
+    def __init__(self, tool):
+        self.tool = tool
+        self.entries = {}
+        self.calls = []
+        self.fail = False
+        self.fail_clear = None  # (exit code, standard error) for a clear that fails
+        # security -i stores nothing and still exits 0, as the real tool does when
+        # the command it reads fails.
+        self.interactive_fails = False
+        self.hang = None
+
+    def __call__(self, cmd, input=None, capture_output=False, text=False, timeout=None):
+        self.calls.append((list(cmd), input, timeout))
+        done = lambda code, out="", err="": types.SimpleNamespace(returncode=code, stdout=out, stderr=err)  # noqa: E731
+        if self.tool == "security":
+            if cmd[1] == "-i" and self.interactive_fails:
+                return done(0, err="security: SecKeychainItemCreateFromContent: The user name or passphrase you "
+                                   "entered is not correct.")
+            if cmd[1] == "-i":
+                words = input.split()
+                sub, service, account, value = words[0], words[3], words[5], bytes.fromhex(words[7]).decode()
+            else:
+                sub = cmd[1]
+                service, account = cmd[cmd.index("-s") + 1], cmd[cmd.index("-a") + 1]
+            if self.hang and sub == self.hang:
+                raise subprocess.TimeoutExpired(cmd, timeout)
+            if self.fail:
+                return done(51, err="security: SecKeychainSearchCopyNext: User interaction is not allowed.")
+            if sub == "find-generic-password":
+                if "-w" not in cmd:  # without -w, security prints the item's attributes, not its password
+                    return done(0, 'keychain: "x"\nversion: 256\nclass: "genp"\n')
+                found = self.entries.get((service, account))
+                return done(0, found + "\n") if found is not None else done(44, err="could not be found")
+            if sub == "add-generic-password":
+                self.entries[(service, account)] = value
+                return done(0)
+            if sub == "delete-generic-password":
+                return done(0) if self.entries.pop((service, account), None) is not None else done(44)
+        else:
+            sub, service, account = cmd[1], cmd[cmd.index("service") + 1], cmd[cmd.index("account") + 1]
+            if self.hang and sub == self.hang:
+                raise subprocess.TimeoutExpired(cmd, timeout)
+            if self.fail:
+                return done(1, err="Cannot autolaunch D-Bus without X11 $DISPLAY")
+            if sub == "lookup":
+                found = self.entries.get((service, account))
+                return done(0, found) if found is not None else done(1)
+            if sub == "store":
+                self.entries[(service, account)] = input
+                return done(0)
+            if sub == "clear" and self.fail_clear:
+                return done(self.fail_clear[0], err=self.fail_clear[1])
+            if sub == "clear":
+                # libsecret's clear exits 1, silently, when nothing matched.
+                return done(0) if self.entries.pop((service, account), None) is not None else done(1)
+        raise AssertionError(f"unexpected keychain call {cmd}")
+
+
+class ApiFixture(RelayFixture):
+    """`api` against a fake api.github.com: each request is recorded, and answered
+    from `self.answers`, a list of (status, body, headers) used in turn, else 200."""
+
+    def setUp(self):
+        super().setUp()
+        self.requests = []
+        self.answers = []
+        fake = self
+
+        class Opener:
+            def open(self, req, timeout=None):
+                body = req.data.decode() if req.data is not None else None
+                fake.requests.append((req.get_method(), req.full_url, req.headers.get("Authorization"), body))
+                status, text, headers = fake.answers.pop(0) if fake.answers else (200, '{"id": 9}', {})
+                if status >= 300:
+                    raise urllib.error.HTTPError(req.full_url, status, "answer", headers, io.BytesIO(text.encode()))
+                return Response(text.encode())
+
+        for target, name, value in ((ga.urllib.request, "build_opener", lambda *handlers: Opener()),
+                                    (ga.subprocess, "run", self.no_program),
+                                    (ga.os, "execvpe", self.no_program)):
+            patcher = mock.patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        os.chdir(self.tmp.name)
+        self.addCleanup(os.chdir, os.path.dirname(os.path.abspath(__file__)))
+
+    def no_program(self, *a, **k):
+        raise AssertionError(f"api started a program: {a}")
+
+    def api(self, *words, identity="maya-relay", stdin=""):
+        return self.main("--identity", identity, "api", *words, stdin=stdin)
+
+    def write(self, name, text):
+        with open(os.path.join(self.tmp.name, name), "w", encoding="utf-8") as f:
+            f.write(text)
+
+
+class ApiCommand(ApiFixture):
+    # @scenario github-app: A relay posts, edits and deletes a comment through api
+    def test_a_relay_posts_edits_and_deletes_a_comment(self):
+        self.answers = [(201, '{"id": 9, "body": "User says: yes"}', {}), (200, '{"id": 9}', {}), (204, "", {})]
+        posted = self.api("-X", "POST", "repos/o/r/issues/5/comments", "-F", "body=@-", stdin="User says: yes")
+        edited = self.api("-X", "PATCH", "repos/o/r/issues/comments/9", "-F", "body=@-", stdin="User says: no")
+        deleted = self.api("-X", "DELETE", "repos/o/r/issues/comments/9")
+        self.assertEqual([r[0] for r in (posted, edited, deleted)], [0, 0, 0])
+        self.assertEqual(posted[1], '{"id": 9, "body": "User says: yes"}\n')
+        self.assertEqual(edited[1], '{"id": 9}\n')
+        api = "https://api.github.com/repos/o/r/issues"
+        self.assertEqual([(m, u, b) for m, u, _, b in self.requests],
+                         [("POST", api + "/5/comments", '{"body": "User says: yes"}'),
+                          ("PATCH", api + "/comments/9", '{"body": "User says: no"}'),
+                          ("DELETE", api + "/comments/9", None)])
+        self.assertTrue(all(auth.startswith("Bearer ghs_") for _, _, auth, _ in self.requests))
+        self.assertFalse(os.path.exists(ga.cache_path("maya-relay")))  # a relay's token never lands in the state folder's cache
+
+    def test_any_identity_can_use_api(self):
+        code, out, _ = self.api("repos/o/r/pulls/5", identity="worker")
+        self.assertEqual((code, out), (0, '{"id": 9}\n'))
+        self.assertEqual(self.requests[0][:2], ("GET", "https://api.github.com/repos/o/r/pulls/5"))
+
+    # @scenario github-app: api follows no redirect
+    def test_api_follows_no_redirect(self):
+        self.answers = [(302, "", {"Location": "https://codeload.example/o/r/tar.gz/main?token=SECRET1"})]
+        code, out, err = self.api("repos/o/r/tarball/main")
+        self.assertNotEqual(code, 0)
+        self.assertIn("302", err)
+        self.assertIn("redirect", err)
+        # The redirect's location may hold a short-lived token, so no part of it is shown.
+        self.assertNotIn("codeload", out + err)
+        self.assertNotIn("SECRET1", out + err)
+        self.assertEqual(len(self.requests), 1)
+
+    def test_the_redirect_handler_sends_nothing_to_the_new_location(self):
+        import http.server
+        import threading
+        seen = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append(self.path)
+                self.send_response(302)
+                self.send_header("Location", "/elsewhere")
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        opener = REAL_BUILD_OPENER(ga.NoRedirect)
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            opener.open(f"http://127.0.0.1:{server.server_port}/start", timeout=5)
+        self.assertEqual((caught.exception.code, seen), (302, ["/start"]))
+
+    # @scenario github-app: api cannot mint a token
+    def test_api_cannot_mint_a_token(self):
+        self.answers = [(403, '{"message": "A JSON web token could not be decoded"}', {})]
+        code, out, err = self.api("-X", "POST", "app/installations/7/access_tokens")
+        self.assertNotEqual(code, 0)
+        self.assertEqual(out, "")
+        self.assertIn("403", err)
+        self.assertIn("A JSON web token could not be decoded", err)
+        self.assertTrue(self.requests[0][2].startswith("Bearer ghs_"))
+
+    # @scenario github-app: gh api's method, field and input options are accepted
+    def test_gh_apis_method_field_and_input_options_are_accepted(self):
+        self.write("c.md", "{owner} said")
+        self.write("c.json", '{"body": "from a file"}')
+        self.write(":repo.md", "named like a placeholder")
+        cases = [
+            (["repos/o/r/issues/5/comments", "-X=POST", "-F", "body=@:repo.md"],
+             ("POST", "/repos/o/r/issues/5/comments", '{"body": "named like a placeholder"}')),
+            (["repos/o/r/labels", "-F", "n=99999999999999999999", "-F", "list[]=1", "-f", "list[]=x"],
+             ("POST", "/repos/o/r/labels", '{"list": ["x", 1], "n": "99999999999999999999"}')),
+            (["graphql", "-f", "query=query Q { viewer { login } }", "-f", "operationName=Q"],
+             ("POST", "/graphql", '{"query": "query Q { viewer { login } }", "operationName": "Q"}')),
+            (["repos/o/r/issues/5/comments", "--input", "c.json", "-f", "a=b"],
+             ("POST", "/repos/o/r/issues/5/comments?a=b", '{"body": "from a file"}')),
+            (["repos/o/r/issues/5/comments", "-XPOST", "-f", "body={owner}"],
+             ("POST", "/repos/o/r/issues/5/comments", '{"body": "{owner}"}')),
+            (["--method=PATCH", "repos/o/r/issues/comments/9", "-F", "body=@c.md"],
+             ("PATCH", "/repos/o/r/issues/comments/9", '{"body": "{owner} said"}')),
+            (["repos/o/r/issues/5/comments", "--raw-field=body=x", "--field", "n=5", "-Fdraft=true", "-F", "m=null"],
+             ("POST", "/repos/o/r/issues/5/comments", '{"body": "x", "n": 5, "draft": true, "m": null}')),
+            (["repos/o/r/issues/5/comments", "--input", "c.json"],
+             ("POST", "/repos/o/r/issues/5/comments", '{"body": "from a file"}')),
+            (["repos/o/r/issues/5/comments", "--input", "-"],
+             ("POST", "/repos/o/r/issues/5/comments", "stdin text")),
+            (["repos/o/r/issues", "-X", "GET", "-f", "state=open", "-F", "per_page=5"],
+             ("GET", "/repos/o/r/issues?per_page=5&state=open", None)),
+            (["repos/o/r/labels", "-f", "a[b]=c", "-f", "list[]=x", "-f", "list[]=y"],
+             ("POST", "/repos/o/r/labels", '{"a": {"b": "c"}, "list": ["x", "y"]}')),
+            (["graphql", "-f", "query=query { viewer { login } }", "-F", "n=1"],
+             ("POST", "/graphql", '{"query": "query { viewer { login } }", "variables": {"n": 1}}')),
+            (["-X", "DELETE", "--", "repos/o/r/issues/comments/9"],
+             ("DELETE", "/repos/o/r/issues/comments/9", None)),
+        ]
+        for words, (method, path, body) in cases:
+            with self.subTest(words=words):
+                self.requests.clear()
+                code, _, err = self.api(*words, stdin="stdin text")
+                self.assertEqual(code, 0, err)
+                self.assertEqual(self.requests[0][0], method)
+                self.assertEqual(self.requests[0][1], "https://api.github.com" + path)
+                sent = self.requests[0][3]
+                if body is not None and body.startswith("{"):  # JSON's key order carries no meaning
+                    sent, body = json.loads(sent), json.loads(body)
+                self.assertEqual(sent, body)
+
+    def test_api_reads_each_field_and_endpoint_as_gh_api_does(self):
+        """Cases where gh's reading is easy to get wrong, each checked against gh 2.103.2."""
+        self.write("crlf.txt", "a\r\nb\rc")
+        cases = [
+            (["--method=", "repos/o/r/issues/5/comments", "-f", "body=hi"],
+             ("GET", "/repos/o/r/issues/5/comments", '{"body": "hi"}')),
+            (["repos/o/r/labels", "-F", "a[]=1", "-F", "a[]"], ("POST", "/repos/o/r/labels", '{"a": []}')),
+            (["repos/o/r/labels", "-F", "a[][b][]=1", "-F", "a[][b][]=2"],
+             ("POST", "/repos/o/r/labels", '{"a": [{"b": [1, 2]}]}')),
+            (["repos/o/r/labels", "-F", "a[][]=1"], ("POST", "/repos/o/r/labels", '{"a": [1]}')),
+            (["-X", "GET", "search/issues", "-f", "a[b]=1", "-f", "c[][d]=2"], ("GET", "/search/issues?b=1&d=2", None)),
+            (["-X", "GET", "graphql", "-f", "query=q"], ("GET", "/graphql?query=q", None)),
+            (["/graphql", "-f", "query=q", "-F", "n=1"], ("POST", "/graphql", '{"query": "q", "n": 1}')),
+            (["-X", "POST", "graphql"], ("POST", "/graphql", None)),
+            (["repos/o/r/issues/5/comments", "-F", "body=@crlf.txt"],
+             ("POST", "/repos/o/r/issues/5/comments", '{"body": "a\\r\\nb\\rc"}')),
+            (["repos/o/r/issues/5/comments", "--input", "crlf.txt"],
+             ("POST", "/repos/o/r/issues/5/comments", "a\r\nb\rc")),
+            (["repos/o/r/issues/5/comments", "--input", ""], ("GET", "/repos/o/r/issues/5/comments", None)),
+            (["search/issues?q=caf\u00e9"], ("GET", "/search/issues?q=caf%C3%A9", None)),
+        ]
+        for words, (method, path, body) in cases:
+            with self.subTest(words=words):
+                self.requests.clear()
+                code, _, err = self.api(*words)
+                self.assertEqual(code, 0, err)
+                sent = self.requests[0][3]
+                if body is not None and body.startswith("{"):
+                    sent, body = json.loads(sent), json.loads(body)
+                self.assertEqual((self.requests[0][0], self.requests[0][1], sent),
+                                 (method, "https://api.github.com" + path, body))
+
+    def test_bytes_that_are_no_utf8_are_sent_as_gh_sends_them(self):
+        stdin = types.SimpleNamespace(buffer=io.BytesIO(b"caf\xe9 a\xe2\x82b"))
+        args = types.SimpleNamespace(rest=["repos/o/r/issues/5/comments", "-F", "body=@-"])
+        # Go's JSON gives each byte that is no UTF-8 its own U+FFFD.
+        self.assertEqual(json.loads(ga.api_request(args, stdin)[2]), {"body": "caf\ufffd a\ufffd\ufffdb"})
+        stdin.buffer.seek(0)
+        args.rest = ["repos/o/r/issues/5/comments", "--input", "-"]
+        self.assertEqual(ga.api_request(args, stdin)[2], b"caf\xe9 a\xe2\x82b")
+        # Python hands such a byte in an argument over as a surrogate escape.
+        arg = b"caf\xe9".decode("utf-8", "surrogateescape")
+        with open(os.path.join(self.tmp.name, "w1252.txt"), "wb") as f:
+            f.write(b"caf\xe9\x92s")
+        for words, (url, body) in [
+                (["repos/o/r/issues/5/comments", "-f", "body=" + arg],
+                 ("https://api.github.com/repos/o/r/issues/5/comments", {"body": "caf\ufffd"})),
+                (["search/issues", "-X", "GET", "-f", "q=" + arg], ("https://api.github.com/search/issues?q=caf%E9", None)),
+                (["search/issues", "-X", "GET", "-F", "q=@w1252.txt"],
+                 ("https://api.github.com/search/issues?q=caf%E9%92s", None)),
+                (["repos/o/r/contents/" + arg], ("https://api.github.com/repos/o/r/contents/caf%E9", None))]:
+            with self.subTest(words=words):
+                args.rest = words
+                _, sent_url, sent = ga.api_request(args, stdin)
+                self.assertEqual((sent_url, json.loads(sent) if sent else None), (url, body))
+
+    def test_the_endpoints_path_goes_out_as_gos_net_url_sends_it(self):
+        args = types.SimpleNamespace(rest=[])
+        for endpoint, url in [("repos/o/r/contents/my file.txt", "repos/o/r/contents/my%20file.txt"),
+                              ("repos/o/r/contents/a%2Fb{x}", "repos/o/r/contents/a/b%7Bx%7D"),
+                              ("repos/o/r/contents/a%2Fb", "repos/o/r/contents/a%2Fb"),
+                              ("repos/o/r/issues#5?x=1", "repos/o/r/issues"),
+                              ("repos/a/b#x?y=1 z", "repos/a/b")]:
+            with self.subTest(endpoint=endpoint):
+                args.rest = [endpoint]
+                self.assertEqual(ga.api_request(args, None)[1], "https://api.github.com/" + url)
+
+    # @scenario github-app: An option or endpoint api does not accept is refused
+    def test_an_option_or_endpoint_api_does_not_accept_is_refused(self):
+        for words, named in [
+                (["-H", "Accept: text/plain", "repos/o/r/issues/5"], "-H"),
+                (["--paginate", "repos/o/r/issues"], "--paginate"),
+                (["http://localhost:8000/x"], "http://localhost:8000/x"),
+                (["//evil.example/x"], "//evil.example/x"),
+                (["repos/{owner}/{repo}/issues/5/comments", "-f", "body=x"], "{owner}"),
+                (["repos/:owner/:repo/issues/5/comments", "-f", "body=x"], ":owner"),
+                (["repos/o/r/issues/5/comments", "-F", "body={owner}"], "{owner}"),
+                (["repos/o/r/issues/5/comments", "repos/o/r/issues/6/comments"], "one endpoint"),
+                (["repos/o/r/issues/5/comments", "-f", "body"], "invalid key"),
+                (["repos/o/r/issues/5/comments", "-f", "a[b]"], "requires a value"),
+                (["repos/o/r/issues/5/comments", "-X=", "-f", "body=x"], "method '='"),
+                (["repos/o/r/issues/5/comments", "-F", "body=ping :owner\u00e9"], ":owner"),
+                (["search/issues?q=a b"], "space"),
+                (["repos/o/r/issues/%zz"], "starts no escape"),
+                (["-X", "DELETE", "repos/a/b?x=1#%zz"], "starts no escape")]:
+            with self.subTest(words=words):
+                code, out, err = self.api(*words)
+                self.assertNotEqual(code, 0)
+                self.assertIn(named, err)
+                self.assertEqual((out, self.requests), ("", []))
+
+    # @scenario github-app: An abbreviated option is refused
+    def test_an_abbreviated_option_is_refused(self):
+        code, out, err = self.refused("--iden=worker", "token")
+        self.assertNotEqual(code, 0)
+        self.assertIn("--iden", err)
+        self.assertNotIn("ghs_", out)
+        self.write("c.json", '{"body": "x"}')
+        code, out, err = self.api("repos/o/r/issues/5/comments", "-X", "POST", "--inp", "c.json")
+        self.assertNotEqual(code, 0)
+        self.assertIn("--inp", err)
+        self.assertEqual(self.requests, [])
+        for words, named in ((["store-credentials", "--app-id", "1", "--key-file", "k", "--own", "o"], "--own"),
+                             (["env", "--off", "3"], "--off")):
+            with self.subTest(words=words):
+                code, _, err = self.refused("--identity", "worker", *words)
+                self.assertNotEqual(code, 0)
+                self.assertIn("unrecognized arguments: " + named, err)
+
+    def refused(self, *argv):
+        """main's exit status, stdout and stderr, where argparse may exit on its own."""
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            try:
+                code = ga.main(list(argv))
+            except SystemExit as e:
+                code = e.code
+        return code, out.getvalue(), err.getvalue()
+
+
+class KeychainFixture(RelayFixture):
+    def keychain(self, tool):
+        # FakeGitHub dates a token's expiry from its own clock, the fixed NOW;
+        # current_token, given no `now`, checks it against time.time().
+        self.github.now = time.time()
+        fake = FakeKeychain(tool)
+        for target, value in ((ga, "keychain_tool"), (ga.subprocess, "run")):
+            patcher = mock.patch.object(target, value, (lambda: tool) if value == "keychain_tool" else fake)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return fake
+
+    def api_token(self, identity="maya-relay"):
+        """The token a relay command gets, read through the keychain cache. check would
+        not do: it always mints, so it never reads the cache."""
+        err = io.StringIO()
+        with redirect_stderr(err):
+            token, _ = ga.current_token(identity, ga.load_config(identity), opener=self.opener, signer=fake_signer,
+                                        relay=True)
+        return token, err.getvalue()
+
+    def no_state_token(self, identity="maya-relay"):
+        self.assertFalse(os.path.exists(ga.cache_path(identity)))
+
+
+class Keychain(KeychainFixture):
+    # @scenario github-app: A relay identity's token is cached in the keychain
+    def test_a_relay_identitys_token_is_cached_in_the_keychain(self):
+        for tool in ("security", "secret-tool"):
+            with self.subTest(tool=tool):
+                self.setUp()
+                fake = self.keychain(tool)
+                first, err = self.api_token()
+                second, _ = self.api_token()
+                self.assertEqual((first, second, self.github.minted, err), ("ghs_1", "ghs_1", 1, ""))
+                cached = json.loads(fake.entries[("github-app", "maya-relay:token")])
+                self.assertEqual(cached["token"], "ghs_1")
+                self.no_state_token()
+                # A token past half its life is replaced.
+                cached["renewAt"] = 0
+                fake.entries[("github-app", "maya-relay:token")] = json.dumps(cached)
+                self.assertEqual(self.api_token()[0], "ghs_2")
+
+    def test_a_store_that_security_i_reports_as_done_is_read_back(self):
+        # security -i exits 0 even when the command it reads fails.
+        fake = self.keychain("security")
+        fake.interactive_fails = True
+        token, err = self.api_token()
+        self.assertEqual(token, "ghs_1")
+        self.assertIn("did not read back", err)
+        self.assertEqual(fake.entries, {})
+
+    # @scenario github-app: A relay identity's token is on no command line
+    def test_a_relay_identitys_token_is_on_no_command_line(self):
+        for tool in ("security", "secret-tool"):
+            with self.subTest(tool=tool):
+                self.setUp()
+                fake = self.keychain(tool)
+                self.api_token()
+                self.api_token()
+                self.assertTrue(fake.calls)
+                for cmd, _, timeout in fake.calls:
+                    self.assertFalse(any("ghs_" in word or "ghs_".encode().hex() in word for word in cmd), cmd)
+                    self.assertEqual(timeout, 10)
+
+    # @scenario github-app: A token cached before the identity became a relay identity is deleted
+    # Any command run for the relay identity deletes it; this test runs unwire.
+    def test_a_state_token_from_before_is_deleted(self):
+        self.inquisitor({})
+        self.assertEqual(self.main("--identity", "worker", "token")[0], 0)
+        self.assertTrue(os.path.exists(ga.cache_path("worker")))
+        self.inquisitor({"answer_service": {"github": {"relay": "worker"}}})
+        self.main("--identity", "worker", "unwire", "--project", self.tmp.name)
+        self.no_state_token("worker")
+
+    # @scenario github-app: forget deletes any identity's cached token
+    def test_forget_deletes_any_identitys_cached_token(self):
+        for tool in ("security", "secret-tool"):
+            with self.subTest(tool=tool):
+                self.setUp()
+                fake = self.keychain(tool)
+                self.api_token()
+                code, out, _ = self.main("--identity", "maya-relay", "forget")
+                self.assertEqual(code, 0, out)
+                self.assertNotIn(("github-app", "maya-relay:token"), fake.entries)
+                self.assertNotIn("warnings", json.loads(out))
+                # forget also deletes a token cached while the identity was a relay
+                # identity, after inquisitor.json stops naming the identity.
+                fake.entries[("github-app", "maya-relay:token")] = '{"token": "ghs_old"}'
+                self.inquisitor({})
+                code, out, _ = self.main("--identity", "maya-relay", "forget")
+                self.assertEqual(code, 0, out)
+                self.assertNotIn(("github-app", "maya-relay:token"), fake.entries)
+
+    def test_forget_with_no_cached_token_warns_of_nothing(self):
+        for tool in ("security", "secret-tool"):
+            with self.subTest(tool=tool):
+                self.setUp()
+                self.keychain(tool)
+                code, out, _ = self.main("--identity", "maya-relay", "forget")
+                self.assertEqual(code, 0, out)
+                self.assertNotIn("warnings", json.loads(out))
+
+    # @scenario github-app: A host with no keychain tool mints a relay identity's token for each command
+    def test_a_host_with_no_keychain_tool_mints_for_each_command(self):
+        first, err = self.api_token()
+        second, _ = self.api_token()
+        self.assertEqual((first, second, err), ("ghs_1", "ghs_2", ""))
+        self.no_state_token()
+
+    # @scenario github-app: A failing secret-tool falls back to minting a token for each command
+    def test_a_failing_secret_tool_falls_back(self):
+        fake = self.keychain("secret-tool")
+        fake.fail = True
+        first, err1 = self.api_token()
+        second, err2 = self.api_token()
+        self.assertEqual((first, second), ("ghs_1", "ghs_2"))
+        for err in (err1, err2):
+            self.assertIn("warning: 'secret-tool' failed", err)
+        self.no_state_token()
+        # A failed read stores nothing.
+        self.assertFalse([c for c in fake.calls if c[0][1] == "store"])
+
+    # @scenario github-app: A keychain tool waiting on a locked keychain falls back after 10 seconds
+    def test_a_keychain_tool_waiting_on_a_locked_keychain_falls_back(self):
+        fake = self.keychain("security")
+        fake.hang = "find-generic-password"
+        token, err = self.api_token()
+        self.assertEqual(token, "ghs_1")
+        self.assertIn("'security' was still running after 10 seconds", err)
+        self.assertEqual(fake.calls[0][2], 10)
+        fake.hang = "add-generic-password"
+        token, err = self.api_token()
+        self.assertEqual(token, "ghs_2")
+        self.assertIn("'security' was still running after 10 seconds", err)
+        self.assertEqual(fake.entries, {})
+        self.no_state_token()
+
+    def test_the_time_limit_kills_a_real_hanging_tool(self):
+        hang = os.path.join(self.tmp.name, "security")
+        with open(hang, "w") as f:
+            f.write("#!/bin/sh\nsleep 30\n")
+        os.chmod(hang, 0o755)
+        with mock.patch.object(ga, "KEYCHAIN_LIMIT", 0.5):
+            start = time.time()
+            with self.assertRaisesRegex(ga.KeychainFailed, "still running after"):
+                ga.run_keychain([hang, "find-generic-password"])
+        self.assertLess(time.time() - start, 5)
+
+    # @scenario github-app: A missing cached token is no failure
+    def test_a_missing_cached_token_is_no_failure(self):
+        for tool in ("security", "secret-tool"):
+            with self.subTest(tool=tool):
+                self.setUp()
+                fake = self.keychain(tool)
+                token, err = self.api_token()
+                self.assertEqual((token, err), ("ghs_1", ""))
+                self.assertIn(("github-app", "maya-relay:token"), fake.entries)
+        # secret-tool exiting 1 with an error message is a failure.
+        self.setUp()
+        fake = self.keychain("secret-tool")
+        real = fake.__call__
+
+        def erring(cmd, **kw):
+            if cmd[1] == "lookup":
+                return types.SimpleNamespace(returncode=1, stdout="", stderr="secret-tool: Cannot create an item")
+            return real(cmd, **kw)
+
+        with mock.patch.object(ga.subprocess, "run", erring):
+            token, err = self.api_token()
+        self.assertEqual(token, "ghs_1")
+        self.assertIn("warning: 'secret-tool' failed", err)
+        self.assertEqual(fake.entries, {})
+
+    def test_check_for_a_relay_identity_caches_its_token_in_the_keychain(self):
+        fake = self.keychain("security")
+        code, out, _ = self.main("--identity", "maya-relay", "check")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("ghs_", out)
+        self.assertIn(("github-app", "maya-relay:token"), fake.entries)
+        self.no_state_token()
+
+
+class KeychainGaps(KeychainFixture):
+    """Behaviour that mutation testing found no test checked."""
+
+    def test_the_suite_never_reaches_the_hosts_keychain_tools(self):
+        self.assertIsNone(ga.keychain_tool())
+        for tool in ("security", "secret-tool"):
+            self.assertEqual(shutil.which(tool), os.path.join(NO_KEYCHAIN, tool))
+
+    def test_keychain_tool_prefers_security_then_secret_tool_then_none(self):
+        with mock.patch.object(ga.shutil, "which", lambda t: "/usr/bin/" + t):
+            self.assertEqual(REAL_KEYCHAIN_TOOL(), "security")
+        with mock.patch.object(ga.shutil, "which", lambda t: "/usr/bin/" + t if t == "secret-tool" else None):
+            self.assertEqual(REAL_KEYCHAIN_TOOL(), "secret-tool")
+        with mock.patch.object(ga.shutil, "which", lambda t: None):
+            self.assertIsNone(REAL_KEYCHAIN_TOOL())
+
+    def test_forget_warns_when_the_keychain_cannot_delete(self):
+        # Only exit 1 with nothing on standard error means nothing matched.
+        for failure in ((1, "secret-tool: Cannot remove the item: the collection is locked"), (2, "")):
+            with self.subTest(failure=failure):
+                self.setUp()
+                fake = self.keychain("secret-tool")
+                self.api_token()
+                fake.fail_clear = failure
+                code, out, _ = self.main("--identity", "maya-relay", "forget")
+                self.assertEqual(code, 0)
+                self.assertIn("could not delete the token cached in the keychain",
+                              " ".join(json.loads(out)["warnings"]))
+
+    def test_a_cached_installation_is_reused_only_with_the_same_credentials(self):
+        self.keychain("security")
+        self.api_token()
+        lookups = lambda: len([c for c in self.github.calls if c[1].startswith("/app/installations?")])  # noqa: E731
+        self.assertEqual(lookups(), 1)
+        ga.current_token("maya-relay", ga.load_config("maya-relay"), signer=fake_signer, relay=True, fresh=True)
+        self.assertEqual(lookups(), 1)
+        ga.write_config("maya-relay", {"appId": "123", "owner": "ACME-other"})
+        self.github.installations.append({"id": 8, "account": {"login": "acme-other"}})
+        _, cached = ga.current_token("maya-relay", ga.load_config("maya-relay"), signer=fake_signer, relay=True)
+        self.assertEqual((lookups(), cached["installationId"]), (2, "8"))
+
+    def test_a_mint_refused_for_a_remembered_installation_is_not_retried(self):
+        self.keychain("security")
+        self.api_token()
+        real = self.opener
+
+        def refusing(req, timeout=None):
+            if req.full_url.endswith("/access_tokens"):
+                self.posts += 1
+                raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, io.BytesIO(b'{"message": "no"}'))
+            return real(req, timeout)
+
+        self.posts = 0
+        with mock.patch.object(ga, "api", lambda m, p, t, body=None, opener=None:
+                               REAL_API(m, p, t, body, opener=refusing)):
+            with self.assertRaisesRegex(ga.Failure, "403"):
+                ga.current_token("maya-relay", ga.load_config("maya-relay"), signer=fake_signer, relay=True, fresh=True)
+        lookups = [c for c in self.github.calls if c[1].startswith("/app/installations?")]
+        self.assertEqual((self.posts, len(lookups)), (1, 1))
+
+    def test_a_half_written_state_token_is_deleted_too(self):
+        path = ga.cache_path("maya-relay")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path + ".tmp", "w") as f:
+            f.write('{"token": "ghs_old"}')
+        self.main("--identity", "maya-relay", "unwire", "--project", self.tmp.name)
+        self.assertFalse(os.path.exists(path + ".tmp"))
+
+    def test_a_keychain_entry_that_is_no_json_object_is_replaced(self):
+        for raw in ("[]", "5", "null", "{trunc"):
+            with self.subTest(raw=raw):
+                self.setUp()
+                fake = self.keychain("security")
+                fake.entries[("github-app", "maya-relay:token")] = raw
+                token, err = self.api_token()
+                self.assertEqual((token, err), ("ghs_1", ""))
+                self.assertEqual(json.loads(fake.entries[("github-app", "maya-relay:token")])["token"], "ghs_1")
+
+    def test_check_mints_fresh_for_a_relay_identity_with_a_usable_cached_token(self):
+        fake = self.keychain("security")
+        self.api_token()
+        code, _, _ = self.main("--identity", "maya-relay", "check")
+        self.assertEqual((code, self.github.minted), (0, 2))
+        self.assertEqual(json.loads(fake.entries[("github-app", "maya-relay:token")])["token"], "ghs_2")
 
 
 class Main(Env):

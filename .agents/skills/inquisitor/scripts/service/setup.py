@@ -22,6 +22,7 @@ import github
 from common import VERSION, Refused
 from formats import is_login, is_repository
 from service import host, state
+from service import surfaces as relay_calls
 from service.protocol import (Candidate, DoneResponse, ErrorResponse, GuessResponse, Notice,
                               SessionRequest, SetupCheck, SetupCreateLoreRequest,
                               SetupGuessRequest, SetupSaveRequest, SetupStatusResponse, Surface)
@@ -118,6 +119,7 @@ def _identity_check(surface: Surface, relay: str) -> tuple[state.Check, dict[str
             if lacking:
                 ok, fix = False, ("grant the App " + ", ".join(f"{k}: write" for k in lacking)
                                   + " and accept the new permissions on its installation")
+            result = dict(result, repositoryNames=installation_repositories(relay))
     elif surface == "linear":
         result, why = host.skill_json("linear-app", "linear_app.py", ["--identity", relay, "check"])
         ok = result is not None
@@ -136,7 +138,36 @@ def _identity_check(surface: Surface, relay: str) -> tuple[state.Check, dict[str
     check: state.Check = {"surface": surface, "name": f"{surface} relay {relay} passes its check", "ok": ok}
     if fix:
         check["fix"] = fix
+    # The setup screen shows them under the check's row, and a warning fails
+    # no check (answer-service spec: *Setup shows the warnings a relay's
+    # check returns*).
+    warnings = [str(w) for w in cast(list[Any], (result or {}).get("warnings") or [])]
+    if warnings:
+        check["warnings"] = warnings
     return check, result
+
+
+REPOSITORY_PAGES = 100  # 10,000 repositories; an installation with more is not plausible
+
+
+def installation_repositories(relay: str) -> list[str] | None:
+    """The full names of the repositories the GitHub relay App's
+    installation can reach, read as the relay through github-app's `api`,
+    or None when a page cannot be read. Paged with per_page and page in
+    the endpoint, since `api` refuses gh's --paginate."""
+    names: list[str] = []
+    for page in range(1, REPOSITORY_PAGES + 1):
+        result, _ = relay_calls.relay_api(relay, "GET", f"installation/repositories?per_page=100&page={page}")
+        if not isinstance(result, dict):
+            return None
+        listed: Any = cast(dict[str, Any], result).get("repositories")
+        if not isinstance(listed, list):
+            return None
+        batch = cast(list[Any], listed)
+        names += [str(cast(dict[str, Any], r).get("full_name")) for r in batch if isinstance(r, dict)]
+        if len(batch) < 100:
+            return names
+    return names
 
 
 def relay_account(surface: Surface, result: dict[str, Any] | None) -> str | None:

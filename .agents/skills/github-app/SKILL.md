@@ -66,6 +66,42 @@ G="<base directory>/scripts/github_app.py"; python3 "$G" run -- git push -u orig
 Never export `GH_TOKEN` yourself, and never run plain `gh`: it acts as the
 person who logged it in.
 
+## Relay identities and `api`
+
+The inquisitor is a sibling skill that vets the questions agents ask a
+person. Its answer service posts the person's answers to GitHub as the
+service's relay identity. `answer_service.github.relay` names that identity
+in `shared-skills/inquisitor.json`, under `${XDG_CONFIG_HOME:-$HOME/.config}`
+beside github-app's own config folder. Every identity holding the relay's
+App ID is a relay identity too, since it posts as the relay's bot. For a relay
+identity, `token`, `gh`, `run`, `wire`, `env` and git's credential helper
+refuse: each would hand its token to a program that can print it. It acts
+only through `api`; `check`, `unwire`, `store-credentials` and `forget` keep
+working. `check`'s `relay` field says whether an identity is one, and why.
+
+`api` makes one request to `https://api.github.com` with the identity's
+installation token, in the script's own process, and prints the response
+body:
+
+```bash
+G="<base directory>/scripts/github_app.py"; python3 "$G" --identity <name> api <endpoint> -X <method> --input <file.json>
+```
+
+It takes only `gh api`'s method, field and input options, in gh's forms:
+`-X`/`--method`, `-f`/`--raw-field`, `-F`/`--field` (with `@<file>`, or
+`@-` for standard input) and `--input <file>` (or `-`). It refuses any
+other option, an endpoint naming a host, and gh's placeholders such as
+`{owner}`, which it does not fill. It follows no redirect. Write every
+option whole: `--inp` for `--input` is refused.
+
+The inquisitor's post hooks vet every agent's posts, whatever the
+identity, and judge an `api` call by their rules for `gh api`, which read
+a post's text only from an `--input` file. So they let a write through
+only in the form of the `api` example above: the endpoint, `-X` with the
+method, `--input` naming a JSON file, and nothing else. They block any
+other write, one sending `-f` or `-F` fields included. A read passes with
+no method or with `-X GET`, and with no field option but `-f`.
+
 ## When something fails
 
 Run `G="<base directory>/scripts/github_app.py"; python3 "$G" check`.

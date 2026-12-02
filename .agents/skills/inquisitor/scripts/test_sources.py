@@ -14,6 +14,7 @@ from test_state import CONFIG, ME, World, msg
 # Functions World replaces, as the surfaces module defines them.
 REAL_GH_GET = surfaces.gh_get
 REAL_POST = surfaces.post
+REAL_RELAY_API = surfaces.relay_api
 GH_ONLY = {**CONFIG, "answer_service": {"github": CONFIG["answer_service"]["github"]}}
 
 
@@ -470,12 +471,13 @@ class Credentials(unittest.TestCase):
             skills.append([name, *args])
             return host.Done(0, '{"id": 5, "html_url": "u", "created_at": "t"}', "")
         World(self, GH_ONLY)
-        with mock.patch("github.run_gh", run_gh), mock.patch("service.host.skill", skill):
+        with mock.patch("github.run_gh", run_gh), mock.patch("service.host.skill", skill), \
+                mock.patch("service.surfaces.relay_api", REAL_RELAY_API):
             REAL_GH_GET("repos/o/api/issues?state=all")
             REAL_POST("answers", {"surface": "github", "repository": "o/api", "number": 7, "message": "11"},
                          "User says: yes")
         self.assertEqual(gh, [(["api", "-i", "repos/o/api/issues?state=all"], None)])
-        self.assertEqual(skills[0][:4], ["github-app", "--identity", "answers", "gh"])
+        self.assertEqual(skills[0][:4], ["github-app", "--identity", "answers", "api"])
 
     def test_discord_is_read_by_its_relay(self) -> None:
         # @scenario answer-service: Discord is read by its relay

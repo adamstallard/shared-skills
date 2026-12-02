@@ -7,6 +7,7 @@ lives here."""
 import datetime
 import json
 import os
+import re
 import stat
 import tempfile
 import unittest
@@ -87,6 +88,11 @@ class World:
         self.skill_results: dict[str, tuple[dict[str, Any] | None, str]] = {}
         self.branch_files: dict[str, list[branches.BranchFile] | None] = {}
         self.gh: dict[str, tuple[int, str, str]] = {}
+        # The repositories the GitHub relay App's installation reaches, or
+        # None when github-app's api cannot read them.
+        self.relay_repositories: list[str] | None = ["o/api"]
+        # Each relay api call made.
+        self.relay_api_calls: list[tuple[str, str, str, str | None]] = []
         self.items: dict[int, surfaces.Item] = {}
         self.gh_answers: dict[str, surfaces.GhAnswer] = {}
         self.gh_asked: list[tuple[str, str | None]] = []
@@ -100,6 +106,7 @@ class World:
             mock.patch.object(host, "skill_json", self.skill_json),
             mock.patch.object(host, "inquisitor", self.inquisitor),
             mock.patch.object(host, "keychain_get", self.keychain_get),
+            mock.patch.object(surfaces, "relay_api", self.relay_api),
             mock.patch.object(surfaces, "post", self.post),
             mock.patch.object(surfaces, "edit", self.edit),
             mock.patch.object(surfaces, "delete", self.delete),
@@ -152,6 +159,15 @@ class World:
             if key in " ".join(args):
                 return answer
         return 1, "", "not faked"
+
+    def relay_api(self, relay: str, method: str, path: str, text: str | None = None) -> tuple[Any, str]:
+        self.relay_api_calls.append((relay, method, path, text))
+        page = re.fullmatch(r"installation/repositories\?per_page=100&page=([0-9]+)", path)
+        if method != "GET" or page is None or self.relay_repositories is None:
+            return None, "not faked"
+        start = (int(page.group(1)) - 1) * 100
+        names = self.relay_repositories[start:start + 100]
+        return {"total_count": len(self.relay_repositories), "repositories": [{"full_name": n} for n in names]}, ""
 
     def skill_json(self, name: str, script: str, args: list[str],
                    stdin: str | None = None) -> tuple[dict[str, Any] | None, str]:

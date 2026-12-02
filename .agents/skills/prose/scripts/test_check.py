@@ -1921,6 +1921,46 @@ class ResultBlock(unittest.TestCase):
         self.assertEqual(run([sys.executable, str(scripts / "prose.py"), "hook-post", "--host",
                               "claude"], cwd=root, stdin=quiet).returncode, 0)
 
+    def test_without_the_shared_reader_an_api_call_may_post(self):
+        # github-app's api call holds no gh word, so _may_post, which judges
+        # a call while the shared reader is missing, counts the api word.
+        root = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        scripts = root / "skills" / "prose" / "scripts"
+        scripts.mkdir(parents=True)
+        for name in ("prose.py", "comment_scan.py"):
+            shutil.copy(HERE / name, scripts / name)
+
+        def hook(command):
+            payload = {"tool_name": "Bash", "cwd": str(root), "tool_input": {"command": command}}
+            return run([sys.executable, str(scripts / "prose.py"), "hook-post", "--host", "claude"],
+                       cwd=root, stdin=json.dumps(payload))
+
+        for command in ("python3 /abs/github_app.py --identity relay api repos/o/r/issues/5/comments "
+                        "-X POST --input c.json",
+                        "python3 -m github_app api repos/o/r/issues/5/comments -f body=x",
+                        'python3 "$G" api repos/o/r/issues/5/comments -f body=x',
+                        # An api with no lead before it does not count, and does
+                        # not hide a later call that has one.
+                        "cd api && python3 /a/github_app.py api repos/o/r/issues/5/comments -X POST --input c.json",
+                        "echo api; python3 /a/github_app.py --identity relay api repos/o/r/issues/5/comments "
+                        "-f body=hi",
+                        # A `$` after the api, with a python word before it, does
+                        # not hide the api from the github_app lead.
+                        "python3 /a/github_app.py api repos/o/r/issues/5/comments -f body=x; echo $HOME"):
+            with self.subTest(command=command):
+                result = hook(command)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("manage-skills/scripts/skills.py doctor", result.stderr)
+        for command in ("echo the api is down", "ls api/", "python3 x.py api", "python3 /abs/github_app.py check",
+                        "python3 /abs/github_app.py check --repo o/api", "cd api && echo $HOME",
+                        # A `$` or backtick counts as a lead only after a python word,
+                        # as in the reader's coarse match.
+                        "echo $HOME && ls api", "cat $F | grep api",
+                        'git commit -m "document the `api` command"'):
+            with self.subTest(command=command):
+                self.assertEqual(hook(command).returncode, 0)
+
     def test_without_the_shared_reader_every_call_that_may_post_is_blocked(self):
         # Nothing stands in for the reader, so a prose line whose goals name
         # gh is blocked too.

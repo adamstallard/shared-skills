@@ -208,6 +208,46 @@ own `GIT_CONFIG_*` entries keep working: `run` numbers the App's after them.
 **Programs:** `github_app.py --identity acme token` prints a token to use as a
 bearer token. It lasts an hour; ask again rather than storing it.
 
+**One GitHub request:** `github_app.py --identity acme api <endpoint>` makes
+the request in the script's own process and prints the response body, so the
+token reaches no other program. It takes `gh api`'s `-X`/`--method`,
+`-f`/`--raw-field`, `-F`/`--field` and `--input` options, in gh's forms, and
+refuses every other option, an endpoint naming a host, and gh's `{owner}`,
+`{repo}` and `{branch}` placeholders. It follows no redirect. Paginate with
+`per_page` and `page` in the endpoint. The inquisitor skill's post hooks,
+which vet an agent's GitHub posts, read an `api` post only as
+`api <endpoint> -X <method> --input <file>`, and block one written any other
+way.
+
+### Relay identities
+
+The inquisitor's answer service posts a person's answers as its GitHub relay
+identity, the one `answer_service.github.relay` names in
+`shared-skills/inquisitor.json` under `${XDG_CONFIG_HOME:-$HOME/.config}`,
+beside github-app's own config folder. Every identity holding the relay's
+App ID is a relay identity too, since every installation of one App posts as
+the same bot. A relay identity acts only through `api`: `token`, `gh`, `run`,
+`wire`, `env` and git's credential helper refuse it, since each would hand
+its token to a program that can print it. `check`'s `relay` field says
+whether an identity is one, and why.
+
+An identity other than the relay whose App ID is the relay's stored App ID
+is a sharer. Its App ID is `GITHUB_APP_ID` when the environment holds
+credentials and `GITHUB_APP_IDENTITY` names it, else its stored App ID.
+Run for the relay or for a sharer, `check` and `store-credentials` warn of
+each sharer, since each, like the relay, has lost `token`, `gh`, `run`,
+`wire`, `env` and git's credential helper. An App ID may be a client ID
+(`Iv23li…`). Refusing a command, github-app asks GitHub which App a client
+ID belongs to and stores the answer, but finding sharers only reads stored
+answers, so a client ID never asked about gets no sharer warning even when
+its identity is refused.
+Use a different App for agent work.
+
+While `inquisitor.json` is malformed, or names the relay by an invalid
+name, or the relay's own stored `appId` cannot be read, every identity
+counts as a relay identity, and each refusal says what to fix. While it is
+missing, no identity is one.
+
 ---
 
 ## On a server
@@ -277,7 +317,7 @@ For anyone scripting around the skill or debugging it.
 | ---- | ----- |
 | `~/.config/github-app/<identity>.json` | Its config: `appId`, `owner` and the [config fields](#config-fields) below. |
 | `~/.config/github-app/<identity>.pem` | Its copy of the App's private key, mode 600. |
-| `~/.local/state/github-app/<identity>.json` | Its cached token, shared by every process acting as it. |
+| `~/.local/state/github-app/<identity>.json` | Its cached token, shared by every process acting as it. A relay identity's token is cached instead in the system keychain, through macOS `security` or Linux `secret-tool`, under the service `github-app` and the account `<identity>:token`; on a host with neither tool, or when the tool fails, it is minted for each command and cached nowhere. |
 
 `$XDG_CONFIG_HOME` and `$XDG_STATE_HOME` replace `~/.config` and
 `~/.local/state` when set.
@@ -342,6 +382,7 @@ under `.claude/worktrees/` uses the main checkout's file.
 | `installationId` | Use this installation directly, skipping the lookup by `owner`. |
 | `keyFile`        | Read the key from this path instead of `<identity>.pem`, for example so several identities share one copy. `forget` leaves such a file alone. |
 | `repos`          | `["owner/name", …]`: `check` warns if the App can't reach any of them. |
+| `clientIdAppIds` | Written by the script while `inquisitor.json` names a GitHub relay, for an identity whose `GITHUB_APP_ID` environment variable holds an App's client ID instead of its numeric App ID: the App ID behind each such client ID, so `GET /app` is asked only once per client ID. |
 
 ---
 
