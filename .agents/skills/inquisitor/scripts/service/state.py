@@ -101,8 +101,7 @@ class FileRef(TypedDict):
     asked_in: str | None
 
 
-Status = Literal["judging", "open", "answered", "handled", "waiting", "ignored", "passed", "closed",
-                 "pending"]
+Status = Literal["judging", "open", "answered", "handled", "waiting", "ignored", "closed", "pending"]
 
 
 class _QKey(TypedDict):
@@ -113,12 +112,11 @@ class _QKey(TypedDict):
 class QRec(_QKey, total=False):
     """One question the answer service knows of. text is absent for a question with a
     category, and hash, the inquisitor's question hash, stands in for it.
-    status: "open" (in the queue), "answered" (by the person or for them),
+    status: "open" (in the queue), "answered",
     "handled" (an `Inquisitor: ` reply), "waiting" (for the asker),
-    "ignored" (judged clearly not a question), "passed" (an older handback,
-    passed over), "closed" (declined with nothing posted, closed by a
+    "ignored" (judged clearly not a question), "closed" (declined with nothing posted, closed by a
     handled file, or asked in a Discord thread since deleted), "pending"
-    (answered, not relayed). kind: "message", "item" (an item question),
+    (the person answered, and the answer is not yet posted). kind: "message", "item" (an item question),
     "file" (a questions-branch log file). agent: an agent's question.
     relayed: a relayed question. concerns: the place named by the
     question's Concerns line or by a questions-branch file holding it;
@@ -131,12 +129,15 @@ class QRec(_QKey, total=False):
     its place not yet shown, each of which holds back a post until the
     person has seen it; asker_id, the asker's user
     id; answered_at, when the asker last answered a `User asks: ` post.
-    handled_for: the keys (record.file_key) of the files that need no
-    handled file: theirs is owed or pushed already, or an answer file pushed
-    for a kept answer, since dropped or posted, answered them."""
+
+    handled_for, on any surface: the keys (record.file_key) of the files
+    that need no handled file, because their handled file is pushed or
+    waiting to be, or because an answer file already answered them. That
+    file was pushed for a kept answer, which has since been dropped or
+    posted."""
 
     kind: Literal["message", "item", "file"]
-    asker: Literal["person", "agent", "item", "questions-branch"]
+    asker: Literal["person", "agent", "questions-branch"]
     agent: bool
     relayed: bool
     asked_by: str
@@ -394,7 +395,7 @@ def _merge_list(base: list[Any], mine: list[Any], theirs: list[Any]) -> list[Any
 # Statuses that take a question out of the queue for good. On a status
 # both sides changed, one of these on mine's side beats any other on
 # theirs. SETTLED differs: it holds "pending", whose answer may return.
-_FINAL = ("answered", "handled", "closed", "waiting", "ignored", "passed")
+_FINAL = ("answered", "handled", "closed", "waiting", "ignored")
 
 
 def _merge_queue(base: list[Any], mine: list[Any], theirs: list[Any]) -> list[Any]:

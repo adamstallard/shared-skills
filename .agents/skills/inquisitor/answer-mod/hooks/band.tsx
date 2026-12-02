@@ -875,7 +875,6 @@ export async function band($: EngineInterface, e: BandEvent, ui: ReturnType<Engi
     const unread = r.unreadable_sources ?? []
     if (unread.length && r.more_visible_than) rows.push(...wrap(`⚠ Could not read the visibility of ${unread.length > 1 ? `${unread.slice(0, -1).join(', ')} and ${unread[unread.length - 1]}` : unread[0]}, so ${unread.length === 1 ? 'it was' : 'they were'} treated as private.`, width).map(l => plain(l, { color: LATER })))
     if (r.more_visible_than) rows.push(...wrap(`⚠ ${r.place ?? 'The record'} is more visible than the thread (${r.more_visible_than}): recording it there shows the answer to more readers.`, width).map(l => plain(l, { color: LATER })))
-    if (p.reaches_run) rows.push(...wrap(p.reaches_run, width).map(l => plain(l, { color: LATER })))
     for (const w of p.warnings) rows.push(...wrap(`⚠ ${w}`, width).map(l => plain(l, { color: LATER })))
     if (p.reword) rows.push(...wrap(p.reword, width).map(l => plain(l, { color: LATER })))
     return rows

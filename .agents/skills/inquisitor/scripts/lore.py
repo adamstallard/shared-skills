@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, TypedDict, cast
 
 import config
-from common import VERSION, NotBuilt, Refused, igor_run, print_json
+from common import VERSION, Refused, print_json
 from credentials import matches_credentials
 from formats import LogFile, MissFile, parse
 from log_command import (Visibility, check_repository, file_rank, load_json,
@@ -364,11 +364,7 @@ def _body(kind: str, fm: dict[str, Any]) -> str:
 
 
 def run(args: LoreArgs) -> int:
-    """Open the pull request. During an Igor's run it raises NotBuilt: the
-    entry goes into the run's report once igor PR #216 gives its form."""
-    if igor_run() is not None:
-        raise NotBuilt("P5", "lore in an Igor's run, which writes the entry into the run's "
-                       "report once igor PR #216 gives its form (tasks.md task 0.12)")
+    """Open a pull request that proposes the lore entry."""
     data = load_json(args.input)
     kind = data.get("kind")
     if kind not in ("new", "promotion", "lesson"):

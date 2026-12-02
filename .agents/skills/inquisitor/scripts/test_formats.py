@@ -87,21 +87,8 @@ class Golden(unittest.TestCase):
         self.check(f"misses/{HASH_ONLY.hash}.md", HASH_ONLY)
 
     def test_citation(self) -> None:
-        # An Igor is one of the igor project's AI teammates; only its run
-        # writes `run`.
-        # @scenario inquisitor: A citation from a session outside an Igor's run holds no run id
+        # @scenario inquisitor: A citation holds nothing about the question
         self.check("citations/" + CITATION.name, CITATION)
-
-    def test_citation_with_run(self) -> None:
-        # An Igor is one of the igor project's AI teammates.
-        # @scenario inquisitor: A citation an Igor pushes from a run holds the run's id
-        cited = CitationFile(name="2026-10-20-3f9a1c", entry="retry-backoff", date="2026-10-20",
-                             run="r-7f3a")
-        text = render(cited)
-        self.assertEqual(text, 'entry: "retry-backoff"\ndate: "2026-10-20"\nrun: "r-7f3a"\n')
-        self.assertEqual(parse("citations/2026-10-20-3f9a1c", text, True), cited)
-        self.assertIsInstance(parse("citations/2026-10-21-3f9a1c", text, True), Unreadable)
-        self.assertIsInstance(parse("citations/2026-10-20-3F9A1C", text, True), Unreadable)
 
 
 class Names(unittest.TestCase):
@@ -355,10 +342,11 @@ class Boundaries(unittest.TestCase):
         half = replace(REPHRASED, answer=replace(REPHRASED.answer, discussion=None))
         self.assertNotIn("## Rephrased question", render(half))
 
-    def test_empty_citation_values_are_unreadable(self) -> None:
-        # @scenario inquisitor: A citation from a session outside an Igor's run holds no run id
+    def test_a_citation_with_an_empty_value_or_another_key_is_unreadable(self) -> None:
+        # @scenario inquisitor: A citation holds nothing about the question
         for text in ('entry: ""\ndate: "2026-10-20"\n',
-                     'entry: "retry-backoff"\ndate: "2026-10-20"\nrun: ""\n'):
+                     'entry: "retry-backoff"\ndate: "2026-10-20"\nrun: ""\n',
+                     'entry: "retry-backoff"\ndate: "2026-10-20"\nrun: "r-7f3a"\n'):
             self.assertIsInstance(parse("citations/2026-10-20-3f9a1c", text, True), Unreadable, text)
 
 

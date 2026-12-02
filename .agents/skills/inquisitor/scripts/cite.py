@@ -14,8 +14,7 @@ Owned by build part P5 of the implementation plan (task 2.4b). Standard library 
 import re
 from dataclasses import dataclass
 
-from common import VERSION, Refused, igor_run, print_json
-from contracts import CiteResult
+from common import Refused, print_json
 from formats import CitationFile
 import log_command
 from log_command import check_repository, push
@@ -34,18 +33,10 @@ class CiteArgs:
 
 
 def run(args: CiteArgs) -> int:
-    """Push the citation. During an Igor's run (common.igor_run()), push
-    nothing: the worker reports the citation to its Igor, which publishes
-    it under igor PR #216's rules."""
+    """Push a new citation file for the lore entry."""
     lore = check_repository(args.lore, "--lore")
     if re.fullmatch(ID_PATTERN, args.entry) is None:
         raise Refused(f"--entry {args.entry!r} is no lore entry id")
-    if igor_run() is not None:
-        skipped: CiteResult = {"version": VERSION, "status": "skipped", "path": None,
-                               "why": "an Igor's run pushes no citation; the Igor publishes "
-                                      "those its worker reports"}
-        print_json(skipped)
-        return 0
     date = log_command.today()
     citation = CitationFile(name=f"{date}-{log_command.random_hex()}", entry=args.entry, date=date)
     path = f"citations/{citation.name}"

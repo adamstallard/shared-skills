@@ -1,16 +1,15 @@
 """The JSON every command reads or prints, as TypedDicts.
 
 These shapes are the interfaces between the build parts: a part changing
-one changes it here, and the golden copies under fixtures/json/, in the
-same commit. branch-search, miss-check and file-answer outputs are also a
-contract with igor (tasks 2.3b to 2.3d), checked field for field against
-their stored copies.
+one changes it here, and its copy under fixtures/json/, in the same commit.
+A test checks the outputs of branch-search, miss-check and file-answer
+field for field against those copies.
 
-Terms such as filter, miss, category, place, relay, the two calls and
-an Igor's run are the inquisitor and answer-service specs' terms
+Terms such as filter, miss, category, place, relay and the two
+calls are the inquisitor and answer-service specs' terms
 (openspec/changes/inquisitor/specs/, or openspec/specs/ once archived).
 
-Owned by P0. Standard library only.
+Standard library only.
 """
 
 from typing import Literal, NotRequired, TypedDict
@@ -200,8 +199,7 @@ class FileAnswerResult(TypedDict):
     answer: str | None
 
 
-HitSource = Literal["decision-document", "issue", "questions-branch", "lore-entry",
-                    "decision-record", "igor-lore-search"]
+HitSource = Literal["decision-document", "issue", "questions-branch", "lore-entry"]
 
 
 class SearchHit(TypedDict):
@@ -364,11 +362,10 @@ class MissesResult(TypedDict):
 
 
 class CiteResult(TypedDict):
-    """What `cite` prints: a LogResult's fields. During an Igor's run,
-    which common.igor_run() detects, `cite` pushes nothing and reports status "skipped"."""
+    """What `cite` prints: a LogResult's fields."""
 
     version: int
-    status: Literal["pushed", "pending", "taken", "failed", "skipped"]
+    status: Literal["pushed", "pending", "taken", "failed"]
     path: str | None
     why: NotRequired[str]
 

@@ -1,6 +1,6 @@
 """Tests for branch_search: labelling a questions branch's files, and the
 branch-search, miss-check and file-answer commands, whose JSON is compared
-field for field with the igor contract's stored copies in fixtures/json/.
+field for field with the stored copies in fixtures/json/.
 A test's `@scenario` lines name the OpenSpec scenarios it checks; the
 spec-trace skill's checker fails CI on a tag that names no scenario."""
 
@@ -401,8 +401,8 @@ class Named(Base):
 
 class Run(Base):
     def test_other_repository_is_input_in_a_run(self) -> None:
-        # @scenario inquisitor: A file about another repository is input during a run
-        # @scenario inquisitor: Given a run's item, the branch search applies the run's rules
+        # @scenario inquisitor: A file about a repository other than the item's is input
+        # @scenario inquisitor: Given an item, the branch search hides and labels files for it
         self.fake.vis = {"o/lore": "public", "o/web": "public", "o/doc": "public", "o/api": "private"}
         self.fake.writers = {"o/doc": {"alice"}, "o/api": {"alice"}, "o/lore": {"alice"}}
         doc = bf(answer_file(1, repository="o/doc", asked_from="o/doc"))
@@ -416,7 +416,7 @@ class Run(Base):
         self.assertEqual(hits[private.path].get("reason"), "unconfirmed")
 
     def test_a_run_sees_its_own_repositorys_branch(self) -> None:
-        # @scenario inquisitor: An Igor run on a repository sees its own questions branch
+        # @scenario inquisitor: A search for an item sees its own repository's questions branch
         self.fake.vis = {}
         own = bf(answer_file(1, repository="o/api", asked_from="O/api"))
         self.assertIn(own.path, self.labels([own], branch="o/api", item="o/api"))
@@ -432,7 +432,7 @@ class Run(Base):
         self.assertEqual(self.labels([own], branch="o/api", item="o/api")[own.path]["label"], "decision")
 
     def test_only_files_about_the_item_count_in_a_run(self) -> None:
-        # @scenario inquisitor: A file about another repository is input during a run
+        # @scenario inquisitor: A file about a repository other than the item's is input
         self.fake.vis = {"o/lore": "public", "o/web": "public", "o/doc": "public"}
         self.fake.writers = {"o/web": {"alice"}, "o/doc": {"alice"}, "o/lore": {"alice"}}
         own = bf(answer_file(1, repository="o/web", asked_from="o/web", text="Web answer."))
@@ -455,7 +455,7 @@ class Run(Base):
         self.assertEqual(hits[lender.path]["label"], "decision")
 
     def test_hidden_answer_file_leaks_through_no_named_file(self) -> None:
-        # @scenario inquisitor: Given a run's item, the branch search applies the run's rules
+        # @scenario inquisitor: Given an item, the branch search hides and labels files for it
         self.fake.vis = {"o/lore": "public", "o/web": "public", "o/priv": "private"}
         self.fake.writers = {"o/lore": {"alice"}}
         q = bf(question_file(1, repository=None, asked_from="o/web"))
@@ -466,7 +466,7 @@ class Run(Base):
         self.assertNotIn("SECRET", json.dumps(hits))
 
     def test_hidden_newer_answer_supersedes_a_visible_one(self) -> None:
-        # @scenario inquisitor: Given a run's item, the branch search applies the run's rules
+        # @scenario inquisitor: Given an item, the branch search hides and labels files for it
         # @scenario inquisitor: A hidden newer answer supersedes a visible older one
         self.fake.vis = {"o/lore": "public", "o/web": "public", "o/priv": "private"}
         self.fake.writers = {"o/lore": {"alice"}}

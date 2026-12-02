@@ -294,7 +294,7 @@ class LinearReads(unittest.TestCase):
                 with mock.patch.object(host, "linear", linear):
                     msgs = surfaces.read_thread({"surface": "linear", "issue": "ENG-1"}, None)
                 assert isinstance(msgs, list)
-                found = threads.read_thread("linear:ENG-1", msgs, me, set(), False,
+                found = threads.read_thread("linear:ENG-1", msgs, me, 
                                             "https://linear.app/o/issue/ENG-1")
                 self.assertEqual([f.reach for f in found], ["me"])
                 self.assertEqual(len(found[0].asked.tags), 1)
@@ -330,7 +330,7 @@ class LinearReads(unittest.TestCase):
         with mock.patch.object(host, "linear", linear):
             msgs = surfaces.read_thread({"surface": "linear", "issue": "ENG-1"}, None)
         assert isinstance(msgs, list)
-        found = threads.read_thread("linear:ENG-1", msgs, ME, set(), False, "https://linear.app/o/issue/ENG-1")
+        found = threads.read_thread("linear:ENG-1", msgs, ME, "https://linear.app/o/issue/ENG-1")
         self.assertEqual([f.reach for f in found], ["me"])
         self.assertEqual(msgs[0]["mentions"], ["lin-adam"])
 

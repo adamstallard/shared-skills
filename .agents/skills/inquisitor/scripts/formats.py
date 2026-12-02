@@ -46,9 +46,8 @@ class LogFile:
     """A question or answer file, `questions/<date>-<slug>-<hex>.md`.
 
     question holds the question's lines as logged, its tag, related-decision,
-    person-required and concerns lines included. repository is None on a
-    collective's file; asked_from is None only in a file written during an
-    Igor's run, before the Igor sets it.
+    person-required and concerns lines included. repository is None on the
+    file of a question about a team.
     """
 
     name: str
@@ -73,9 +72,8 @@ class HandledFile:
 @dataclass(frozen=True)
 class MissFile:
     """A readable miss file, `misses/<hash>.md`. filter is "1" to "4".
-    said_by is None in a miss reported by an Igor's worker or by
-    the Igor's own inquisitor run; asked_by
-    is None for a question with no thread, and in a worker's miss."""
+    said_by is None only in a file read without one; asked_by is None for a
+    question with no thread."""
 
     hash: str
     asked: str
@@ -99,13 +97,11 @@ class HashOnlyMiss:
 
 @dataclass(frozen=True)
 class CitationFile:
-    """`citations/<date>-<hex>` on a lore repository's questions branch.
-    run is set only when an Igor pushes it from a run."""
+    """`citations/<date>-<hex>` on a lore repository's questions branch."""
 
     name: str
     entry: str
     date: str
-    run: str | None = None
 
 
 @dataclass(frozen=True)
@@ -314,7 +310,7 @@ def render(file: QuestionsBranchFile) -> str:
 def _render(file: QuestionsBranchFile) -> str:
     if isinstance(file, CitationFile):
         return "".join(line + "\n" for line in _frontmatter(
-            [("entry", file.entry), ("date", file.date), ("run", file.run)]))
+            [("entry", file.entry), ("date", file.date)]))
     if isinstance(file, HashOnlyMiss):
         return "---\n---\n"
     if isinstance(file, HandledFile):
@@ -524,12 +520,12 @@ def _parse_citation(name: str, date: str, content: str) -> CitationFile:
     if content.startswith("\ufeff") or "\r" in content or not content.endswith("\n"):
         raise _Bad("it is not UTF-8 text with LF line ends")
     keys = _keys(content[:-1].split("\n"))
-    _only(keys, {"entry", "date", "run"}, {"entry", "date"})
+    _only(keys, {"entry", "date"}, {"entry", "date"})
     if keys["date"] != date:
         raise _Bad("its date is not the date in its name")
-    if not keys["entry"] or not keys.get("run", "x"):
-        raise _Bad("its entry or run is empty")
-    return CitationFile(name=name, entry=keys["entry"], date=keys["date"], run=keys.get("run"))
+    if not keys["entry"]:
+        raise _Bad("its entry is empty")
+    return CitationFile(name=name, entry=keys["entry"], date=keys["date"])
 
 
 def parse(path: str, content: str, lore_branch: bool) -> QuestionsBranchFile | Unreadable:

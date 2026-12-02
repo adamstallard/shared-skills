@@ -38,11 +38,6 @@ GONE = (404, 410)
 # back, and is tried again this often.
 STUCK_AFTER = 3
 RETRY_STUCK = datetime.timedelta(hours=1)
-# The accounts of Igors, the agents igor runs: only their marked comments are handbacks
-# (answer-service spec: *A handback is an Igor's comment holding igor's
-# marker*). No configuration or igor file lists these accounts yet, so the
-# set is empty and no comment is read as a handback.
-IGOR_ACCOUNTS: set[str] = set()
 
 
 # -- who the person is ------------------------------------------------------------------------
@@ -120,16 +115,15 @@ def settle_concerns(lines: tuple[str, ...], cfg: config.Config, login: str | Non
 
 def merge(store: state.Store, cfg: config.Config, person: threads.Me, found: threads.Found,
           item: surfaces.Item | None, channel: str, now: str) -> None:
-    """Add or update one question a thread asks. A question the thread
-    marks passed becomes passed. Otherwise a question that is closed,
-    pending, ignored or judging keeps that status, and the thread's relay
-    posts set any other."""
+    """Add or update one question a thread asks. A question that is closed,
+    pending, ignored or judging keeps that status. Any other question gets
+    the status read_thread gave found."""
     qs = state.questions(store)
     rec = qs.get(found.id)
     msg = found.asked.msg
     if rec is None:
         rec: state.QRec | None = {"id": found.id, "surface": msg["surface"], "kind": "message",
-               "asker": "item" if found.handback else "agent" if found.agent else "person",
+               "asker": "agent" if found.agent else "person",
                "agent": found.agent, "relayed": found.relayed, "asked_by": msg["name"],
                "asked_at": msg["at"], "url": msg["url"],
                "re_url": item.url if msg["kind"] == "description" and item is not None else msg["url"],
@@ -153,14 +147,10 @@ def merge(store: state.Store, cfg: config.Config, person: threads.Me, found: thr
         if found.replies_to is not None:
             rec["reply_to_relay"] = found.replies_to.msg["id"]
         qs[found.id] = rec
-        if found.state == "open" and not found.passed:
+        if found.state == "open":
             store.setdefault("judge", []).append({"message": found.id, "turn": 1})
         else:
             rec["status"] = "open"
-    if found.passed:
-        rec["status"] = "passed"
-        store["judge"] = [j for j in store.get("judge", []) if j["message"] != found.id]
-        return
     replies: list[Reply] = [{"author": r["name"], "text": "" if rec.get("has_category") else r["text"],
                              "at": r["at"], "url": r["url"]} for r in found.replies]
     # A new read of the thread finds only replies to relay posts, so a reply
@@ -181,8 +171,8 @@ def merge(store: state.Store, cfg: config.Config, person: threads.Me, found: thr
 def _item_question(store: state.Store, person: threads.Me, item: surfaces.Item, found: list[threads.Found],
                    channel: str, now: str) -> None:
     """A review request or assignment shown as a question in its own right,
-    unless the item shows the person a question from its description or
-    newest handback (answer-service spec: *An item that asks the person
+    unless the item shows the person a question from its description
+    (answer-service spec: *An item that asks the person
     something is shown once*)."""
     login = person.person(item.msgs[0]["surface"]) if item.msgs else None
     if login is None:
@@ -190,19 +180,19 @@ def _item_question(store: state.Store, person: threads.Me, item: surfaces.Item, 
     lower = login.lower()
     if not any(x.lower() == lower for x in item.requested + item.assignees):
         return
-    own = [f for f in found if f.asked.msg["kind"] == "description" or f.handback]
-    if any(f.state in ("open", "waiting") and not f.passed for f in own):
+    own = [f for f in found if f.asked.msg["kind"] == "description"]
+    if any(f.state in ("open", "waiting") for f in own):
         return
     at = item.request_at.get(lower, "")
-    # The request is a question of its own only when each own question (the
-    # description's, or the newest handback's) has an answering relay post
-    # naming it from before the request. A later post is not enough: it may
+    # The request is a question of its own only when each of the
+    # description's questions was answered, by a relay post naming it, before
+    # the request was made. A later post is not enough: it may
     # answer the request itself. A `User asks: ` post asks back and answers
     # nothing, so threads.ANSWERING leaves it out.
     earlier = [p for p in (threads.relay_post(m, person) for m in item.msgs if m["at"] < at)
                if p is not None and p.prefix in threads.ANSWERING]
     if not all(any(threads._names(p, f, item.url)  # pyright: ignore[reportPrivateUsage]
-                   for p in earlier) for f in own if not f.passed):
+                   for p in earlier) for f in own):
         return
     qid = f"{item.key}:request:{at or 'first'}"
     qs = state.questions(store)
@@ -362,9 +352,7 @@ def _rate_limited(store: state.Store, notices: list[Notice], reset: str) -> None
 def take_item(store: state.Store, cfg: config.Config, person: threads.Me, item: surfaces.Item,
               channel: str, now: str) -> None:
     """Merge every question an issue or pull request asks."""
-    login = person.person(item.msgs[0]["surface"]) if item.msgs else None
-    assignee_is_me = login is not None and any(a.lower() == login.lower() for a in item.assignees)
-    found = threads.read_thread(item.key, item.msgs, person, IGOR_ACCOUNTS, assignee_is_me, item.url)
+    found = threads.read_thread(item.key, item.msgs, person, item.url)
     for f in found:
         merge(store, cfg, person, f, item, channel, now)
     _item_question(store, person, item, found, channel, now)
@@ -435,7 +423,7 @@ SETTLES: dict[str, state.Status] = {"User says: ": "answered", "Recorded answer:
                                     "Inquisitor: ": "handled", "User asks: ": "waiting"}
 # The statuses a later message can no longer change. A question with any
 # other status is in play.
-OUT_OF_PLAY = ("answered", "handled", "closed", "passed", "ignored")
+OUT_OF_PLAY = ("answered", "handled", "closed", "ignored")
 
 
 def snowflake(mid: str) -> int:
@@ -686,7 +674,7 @@ def _take_discord(store: state.Store, cfg: config.Config, person: threads.Me, ci
         askers = {pid: qs[p["question"]].get("asker_id", "") for pid, p in posts.items()
                   if p["place"] == place and p["question"] in qs}
         elsewhere = [m for m in every if m.get("place", cid) != place and threads.relay_post(m, person) is not None]
-        for f in threads.read_thread(item.key, item.msgs, person, IGOR_ACCOUNTS, False, "", where is not None,
+        for f in threads.read_thread(item.key, item.msgs, person, "", where is not None,
                                      askers, elsewhere):
             if f.asked.msg["id"] not in ids or f.id in qs:
                 continue
@@ -775,7 +763,7 @@ def _thread_deleted(store: state.Store, channel: str, cid: str, thread: str, not
             t["channel"] = cid
             t.pop("starter_channel")
             r["also_read"] = [x for x in r.get("also_read", []) if x != cid]
-        elif r.get("status") not in ("answered", "handled", "closed", "passed", "ignored"):
+        elif r.get("status") not in ("answered", "handled", "closed", "ignored"):
             store.get("pending", {}).pop(r["id"], None)
             store["judge"] = [j for j in store.get("judge", []) if j["message"] != r["id"]]
             state.settle(store, r["id"], "closed")

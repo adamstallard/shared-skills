@@ -17,10 +17,8 @@ from typing import Any, NoReturn
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib" / "config-home"))
 from config_home import inquisitor_config_path  # noqa: E402
 
-# Every JSON object a command prints, or the answer service's core answers,
-# carries "version": VERSION. branch-search, miss-check and file-answer are a
-# contract with igor (tasks 2.3b to 2.3d), so changing their shape means a new
-# version and igor's agreement.
+# Every JSON object a command prints, or the answer service's core
+# replies with, carries "version": VERSION.
 VERSION = 1
 
 # Exit codes. 0: done. 1: refused, the message says why. 2: usage error
@@ -69,13 +67,6 @@ def service_state_dir() -> Path:
     """The answer service's state folder (answer-service spec: *The state
     folder is under the XDG state home*)."""
     return state_home() / "inquisitor" / "answer-service"
-
-
-def igor_run() -> str | None:
-    """`worker` or `igor` when IGOR_RUN has exactly that value, else None
-    (inquisitor spec: *The script tells an Igor's run by IGOR_RUN*)."""
-    value = os.environ.get("IGOR_RUN")
-    return value if value in ("worker", "igor") else None
 
 
 def print_json(obj: Any) -> None:

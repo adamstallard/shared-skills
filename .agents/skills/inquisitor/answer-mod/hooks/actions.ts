@@ -779,12 +779,13 @@ export async function previewOf($: EngineInterface, a: Act): Promise<PreviewResp
 type Done = (post: PostResponse & { status: 'posted' | 'pending' }, pv: PreviewResponse) => Promise<string>
 
 /**
- * Whether act `a`, previewed as `pv`, needs no confirming: an agree, or a
- * decline with no note, that posts nothing, records nowhere more visible,
- * reaches no run and carries no warning. Everything else is shown first.
+ * Whether act `a`, previewed as `pv`, needs no confirming. It must be an
+ * agree, or a decline with no note. It must also post nothing, carry no
+ * warning, and be recorded nowhere more visible than the question's source.
+ * Everything else is shown first.
  */
 const quiet = (a: Act, pv: PreviewResponse) =>
-  pv.post === null && !pv.warnings.length && !pv.record.more_visible_than && !pv.reaches_run && (a.action === 'agree' || (a.action === 'decline' && !a.note))
+  pv.post === null && !pv.warnings.length && !pv.record.more_visible_than && (a.action === 'agree' || (a.action === 'decline' && !a.note))
 
 /** The stop for an Enter that would act on a question that has just come on screen. */
 const JUST_ON_SCREEN = `${NOT_POSTED}this question has just come on screen: check it, then ⏎ again.`

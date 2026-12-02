@@ -13,11 +13,11 @@ answer-mod/hooks/core-protocol.ts mirrors these types; fixtures/service/
 holds one example of each request and response, which both sides' tests
 read. Change all three together.
 
-Terms such as filter, miss, category, place, relay, the two calls and
-an Igor's run are the inquisitor and answer-service specs' terms
+Terms such as filter, miss, category, place, relay and the two
+calls are the inquisitor and answer-service specs' terms
 (openspec/changes/inquisitor/specs/, or openspec/specs/ once archived).
 
-Owned by P0. Standard library only.
+Standard library only.
 """
 
 from typing import Literal, NotRequired, TypedDict
@@ -107,12 +107,11 @@ class KeptView(TypedDict):
 
 class QuestionView(TypedDict):
     """A question as the mod shows it. id is the core's own key for it,
-    stable across polls. asker: "person" (including a relayed question),
-    "agent", "item" (an Igor handback's item question) or
-    "questions-branch". text is null only for a question with a category
+    stable across polls. asker: "person" (also when a bot relayed
+    the person's question), "agent" or "questions-branch". text is null only for a question with a category
     (has_category: a secret, personal or vulnerability question), whose
     text the core keeps only as a hash and so cannot show.
-    item: its number in the Igor handback's open-questions section.
+    item: its number in its message's open-questions section.
     concerns: the repository or organization it concerns. related: an
     earlier decision it names. recorded: an earlier answer found by
     filter 1, which searches for one. replies: its thread's messages after it.
@@ -126,15 +125,15 @@ class QuestionView(TypedDict):
     questions-branch question, since nothing is posted for one. revision:
     the rephrasing carried by the answer the person confirmed for this
     question, whether posted or kept pending. place_fixed: true when the
-    core refuses any other place for the answer's record, which it does
-    only for a question a questions-branch file holds and for an item
-    question. kept: the person's kept answer, and why it is not posted;
+    person cannot change where the answer is recorded: only for a question
+    a questions-branch file holds, and for a review request or an
+    assignment shown as a question. kept: the person's kept answer, and why it is not posted;
     present for every pending question, and for one back in the queue with
     its kept answer."""
 
     id: str
     surface: Surface
-    asker: Literal["person", "agent", "item", "questions-branch"]
+    asker: Literal["person", "agent", "questions-branch"]
     asked_by: str
     asked_at: str
     url: str
@@ -545,9 +544,8 @@ class ContextResponse(TypedDict):
 
 
 class PreviewResponse(TypedDict):
-    """post is the exact text, or null when nothing is posted (a decline
-    with no thread or with a category). reaches_run: the line saying the
-    answer also reaches the run of an Igor working on a more visible item. reword: why the text
+    """post is the exact text, or null when nothing is posted (a decline,
+    when the question has no thread or has a category). reword: why the text
     must be reworded (an answer whose last line starts `Re: `)."""
 
     version: int
@@ -556,7 +554,6 @@ class PreviewResponse(TypedDict):
     post: str | None
     record: PreviewRecord
     warnings: list[str]
-    reaches_run: NotRequired[str]
     reword: NotRequired[str]
 
 

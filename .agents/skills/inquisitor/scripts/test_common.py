@@ -1,5 +1,4 @@
-"""Tests for common.py: the paths the specs fix, how the script tells an
-Igor's run by IGOR_RUN, and the errors and output every command shares."""
+"""Tests for common.py: the paths it builds, and the errors and output every command shares."""
 
 import contextlib
 import io
@@ -16,11 +15,10 @@ import config
 
 
 def env(**values: str) -> Any:
-    """A patch of os.environ that adds these values and removes every
-    variable whose name starts with IGOR_RUN, and XDG_CONFIG_HOME and
-    XDG_STATE_HOME, unless given."""
+    """A patch of os.environ that adds these values and removes
+    XDG_CONFIG_HOME and XDG_STATE_HOME, unless given."""
     clean = {k: v for k, v in os.environ.items()
-             if not k.startswith("IGOR_RUN") and k not in ("XDG_CONFIG_HOME", "XDG_STATE_HOME")}
+             if k not in ("XDG_CONFIG_HOME", "XDG_STATE_HOME")}
     clean.update(values)
     return mock.patch.dict(os.environ, clean, clear=True)
 
@@ -69,29 +67,6 @@ class StatePaths(unittest.TestCase):
                 self.assertEqual(common.verdicts_dir(), Path("/h/.local/state/inquisitor/verdicts"))
                 self.assertEqual(common.service_state_dir(),
                                  Path("/h/.local/state/inquisitor/answer-service"))
-
-
-class IgorRun(unittest.TestCase):
-    def test_a_run_is_told_by_igor_run(self) -> None:
-        # @scenario inquisitor: A run is told by IGOR_RUN
-        # common's part: IGOR_RUN=igor marks the Igor's own run, and
-        # IGOR_RUN=worker a worker's run.
-        for value in ("igor", "worker"):
-            with self.subTest(value=value), env(IGOR_RUN=value):
-                self.assertEqual(common.igor_run(), value)
-
-    def test_only_the_exact_name_and_value_mark_a_run(self) -> None:
-        # @scenario inquisitor: Only the exact name and value of IGOR_RUN mark a run
-        for extra in ({"IGOR_RUN_TOKEN": "t"}, {"IGOR_RUNNER": "worker"}, {"IGOR_RUN": "yes"},
-                      {"IGOR_RUN": "Worker"}, {"IGOR_RUN": " igor"}, {"IGOR_RUN": ""}):
-            with self.subTest(extra=extra), env(**extra):
-                self.assertIsNone(common.igor_run())
-
-    def test_a_headless_session_without_igor_run_is_no_run(self) -> None:
-        # @scenario inquisitor: A headless session without IGOR_RUN searches lore
-        # common's part: with no IGOR_RUN the session counts as outside any run.
-        with env():
-            self.assertIsNone(common.igor_run())
 
 
 class Shared(unittest.TestCase):

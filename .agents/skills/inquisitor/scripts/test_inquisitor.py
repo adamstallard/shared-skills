@@ -83,8 +83,7 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(a, lore.LoreArgs(input="f", confirm_visible=True))
         self.assertEqual(self.called(search, "run", ["search", "--input", "-"]), search.SearchArgs(input="-"))
 
-    # No scenario: as above; igor runs these three, and their JSON is a
-    # contract with igor.
+    # No scenario: how the commands' flags become their arguments.
     def test_branch_search_miss_check_and_file_answer(self) -> None:
         a = self.called(branch_search, "run_branch_search",
                         ["branch-search", "--repository", "o/api", "--item", "o/web", "--linear"])

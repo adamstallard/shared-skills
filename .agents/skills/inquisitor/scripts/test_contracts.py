@@ -1,6 +1,5 @@
-"""Tests for contracts.py: each worked example, and each stored copy of the
-JSON igor relies on, under fixtures/json/ is a value of the TypedDict it
-illustrates, with every required key, no key the type lacks, and every value
+"""Tests for contracts.py: each file under fixtures/json/ is a value of the TypedDict
+it illustrates, with every required key, no key the type lacks, and every value
 of its type."""
 
 import json

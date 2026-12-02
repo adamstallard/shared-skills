@@ -32,7 +32,6 @@ class Cite(unittest.TestCase):
             mock.patch.object(log_command, "random_hex", lambda: "3f9a1c"),
             mock.patch.dict(os.environ, {"XDG_STATE_HOME": tempfile.mkdtemp()}),
         ]
-        os.environ.pop("IGOR_RUN", None)
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
@@ -57,7 +56,7 @@ class Cite(unittest.TestCase):
 
     def test_citation_file_and_commit(self) -> None:
         # @scenario inquisitor: Only the citation file names the lore entry
-        # @scenario inquisitor: A citation from a session outside an Igor's run holds no run id
+        # @scenario inquisitor: A citation holds nothing about the question
         # @scenario inquisitor: A citation's commit names no person
         # @scenario inquisitor: A question about a private repository cites a public lore entry
         result = self.cite()
@@ -72,13 +71,6 @@ class Cite(unittest.TestCase):
                          CitationFile(name="2026-10-20-3f9a1c", entry="retry-backoff",
                                       date="2026-10-20"))
         self.assertEqual(self.visibility_calls, [])
-
-    def test_igor_run_pushes_nothing(self) -> None:
-        # @scenario inquisitor: An agent pushes no citation during an Igor's run
-        with mock.patch.dict(os.environ, {"IGOR_RUN": "worker"}):
-            result = self.cite()
-        self.assertEqual(result["status"], "skipped")
-        self.assertEqual(self.pushed, [])
 
     def test_service_push_failure_keeps_nothing(self) -> None:
         # @scenario inquisitor: A file the answer service cannot push leaves no pending copy

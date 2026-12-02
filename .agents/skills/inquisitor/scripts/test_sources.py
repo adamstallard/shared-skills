@@ -165,7 +165,6 @@ class Merging(unittest.TestCase):
 
     def test_a_review_request_is_an_item_question(self) -> None:
         # @scenario answer-service: An assigned issue or a review request is a question
-        # @scenario answer-service: A handed-back pull request is not also a review request
         w = World(self, GH_ONLY)
         w.lock()
         w.gh_answers["issues?state=all"] = surfaces.GhAnswer(200, None, [
@@ -1535,8 +1534,8 @@ class DiscordThreads(unittest.TestCase):
         q_thread = msg("77", "maya", "<@900> ship it?", "2026-10-20T09:00:00Z", surface="discord",
                        url="discord:77/77")
         reply = msg("92", "maya", "the blue one", "2026-10-20T09:40:00Z", surface="discord", url="discord:77/92")
-        f = th.Found("discord:77", th.asked(q_channel)[0], False, False, False, "me")
-        g = th.Found("discord:77", th.asked(q_thread)[0], False, False, False, "me", replies=[reply])
+        f = th.Found("discord:77", th.asked(q_channel)[0], False, False, "me")
+        g = th.Found("discord:77", th.asked(q_thread)[0], False, False, "me", replies=[reply])
         item = surfaces.Item("discord:111", "", [q_channel])
         lead, _, place = sources._joined((f, item, "111"), (g, item, "77"))  # pyright: ignore[reportPrivateUsage]
         self.assertEqual(([m["id"] for m in lead.replies], place, lead.asked.msg["url"]), (["92"], "111", q_channel["url"]))
@@ -3119,7 +3118,7 @@ class PairedInThread(MutationGaps6):
         r["place"] = "55"
         cases: list[tuple[bool, list[tuple[str, list[str]]]]] = [(True, [("open", ["3"])]), (False, [("waiting", [])])]
         for in_thread, want in cases:
-            found = sources.threads.read_thread("discord:55", [q, asks, r], ME, set(), False, "", in_thread)
+            found = sources.threads.read_thread("discord:55", [q, asks, r], ME, "", in_thread)
             self.assertEqual([(f.state, [x["id"] for x in f.replies]) for f in found], want, in_thread)
 
 

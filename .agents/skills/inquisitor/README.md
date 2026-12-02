@@ -74,13 +74,6 @@ it fixes it and tries again:
   verdict its place does not allow (an `ask` question listed as deferred,
   say), or text the hook cannot read.
 
-## Limits
-
-- The answer service shows no question from an Igor's handback comment,
-  where an agent that igor runs asks its questions: igor does not yet mark
-  those comments, or record its agents' accounts, in a form the service
-  can trust.
-
 ## The answer service
 
 Install the mod, then start a session with it:

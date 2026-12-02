@@ -77,7 +77,6 @@ class Fakes(unittest.TestCase):
             mock.patch.object(log_command, "random_hex", self.random_hex),
             mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(self.tmp / "state")}),
         ]
-        os.environ.pop("IGOR_RUN", None)
         for p in patches:
             p.start()
             self.addCleanup(p.stop)

@@ -111,7 +111,6 @@ class Command(unittest.TestCase):
             mock.patch.object(branches, "list_files", self.list_files),
             mock.patch.object(lore, "run_gh", self.run_gh),
         ]
-        os.environ.pop("IGOR_RUN", None)
         for p in patches:
             p.start()
             self.addCleanup(p.stop)

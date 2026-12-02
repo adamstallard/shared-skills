@@ -1,15 +1,12 @@
-"""The questions-branch commands an Igor, an AI teammate of the igor
-project, runs for its worker, the agent it starts to work one item (an
-issue or pull request): `branch-search`,
-`miss-check` and `file-answer`. Their JSON is a contract with igor (tasks
-2.3b to 2.3d): a test compares each command's output field for field with
+"""The questions-branch commands `branch-search`, `miss-check` and
+`file-answer`. A test compares each command's JSON field for field with
 its stored copy in fixtures/json/.
 
 The labelling of a questions branch's files lives here too, and filter 1,
 the search that looks for an earlier answer to a question (search.py),
 imports it, so both label a file the same way (inquisitor spec: *A
 questions-branch decision counts only unchanged and by write access*
-through *In an Igor's run, a file about another repository is input*).
+through *Given an item, a file about another repository is input*).
 
 Owned by build part P4 of the implementation plan. Standard library only.
 """
@@ -280,14 +277,13 @@ def label_branch(files: list[branches.BranchFile], branch_repo: str, lore_branch
     three kinds of file: citation files, handled files and hash-only miss
     files.
 
-    item, when given, is the repository an Igor's run works on (an Igor is
-    igor's AI teammate). Then a log file about another repository never
+    item, when given, is the repository of the issue or pull request the
+    search is for. Then a log file about another repository never
     counts as a decision, and a log, miss or unreadable file more private
     than the item (item_private makes the item private without asking
-    GitHub) is hidden: left out, and never lending its answer to a file
-    its `answers` names. A hidden file's newer answer to the same question
+    GitHub) is hidden: left out, and its answer is shown on no other file. A hidden file's newer answer to the same question
     still supersedes an older visible one, which is labelled superseded,
-    so the run never takes a replaced answer as current."""
+    so nobody takes a replaced answer as current."""
     parsed = [parse(f.path, f.content, lore_branch) for f in files]
     hidden: set[int] = set()
     if item is not None:
@@ -418,9 +414,11 @@ def rank(hits: list[Labelled], wanted: set[str]) -> list[tuple[Labelled, int]]:
 @dataclass(frozen=True)
 class BranchSearchArgs:
     """repository: the questions branch's repository. item: the repository
-    of the item an Igor's run works on; given, the search applies that run's
-    rules. linear: the item is a Linear issue, so it counts as private. The
-    question comes on standard input."""
+    of the issue or pull request the search is for. When item is given, the
+    search shows no file more private than that issue or pull request, and
+    labels a file about another repository input. linear: item is a
+    Linear issue's repository, and the issue counts as private.
+    The question comes on standard input."""
 
     repository: str
     item: str | None = None
