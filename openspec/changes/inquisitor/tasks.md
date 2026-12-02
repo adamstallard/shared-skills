@@ -949,9 +949,6 @@ each is left unused so that the other tasks keep their numbers.
         edited comment's revision history (`userContentEdits`), which no
         answer-service reader fetches, so a relay post's number keeps
         settling whichever item now has that number.
-      - answer-service: *The preview reports a branch visibility it could
-        not read*. The preview treats an unreadable branch as public and
-        warns of the more visible record, but does not say why.
       - answer-service: *A decline's preview shows where its miss will be
         recorded*. The preview warns of the more visible branch, but
         offers no hash-only miss file instead of the full one: posting the warned

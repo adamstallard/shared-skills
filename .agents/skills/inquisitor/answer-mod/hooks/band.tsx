@@ -877,6 +877,10 @@ export async function band($: EngineInterface, e: BandEvent, ui: ReturnType<Engi
         </Box>,
       )
     } else if (r.not_recorded) rows.push(plain(`Not recorded: ${r.not_recorded}`, { dim: true }))
+    // The core service ranks a place whose visibility it cannot read as
+    // public. A place with no visibility and a more-visible warning got the
+    // warning from that ranking, so the band tells the person so.
+    if (r.place && !r.visibility && r.more_visible_than) rows.push(...wrap(`⚠ Could not read the visibility of ${r.place}, so it was treated as public.`, width).map(l => plain(l, { color: LATER })))
     if (r.more_visible_than) rows.push(...wrap(`⚠ ${r.place ?? 'The record'} is more visible than the thread (${r.more_visible_than}): recording it there shows the answer to more readers.`, width).map(l => plain(l, { color: LATER })))
     if (p.reaches_run) rows.push(...wrap(p.reaches_run, width).map(l => plain(l, { color: LATER })))
     for (const w of p.warnings) rows.push(...wrap(`⚠ ${w}`, width).map(l => plain(l, { color: LATER })))

@@ -67,8 +67,29 @@ test('a preview warning a more visible record is shown first; the next Enter pos
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await shown(ui, /RECORDED IN o\/web · public/)).toBeDefined()
   expect(await shown(ui, /more visible than/)).toBeDefined()
+  // The core read o/web's visibility as public, so the band shows no line saying it could not read it.
+  expect(await shown(ui, /Could not read the visibility/)).toBeUndefined()
+  // The question is unanswered, so the band offers to record the answer somewhere else.
+  expect(await ui.find({ key: 'elsewhere' })).toBeDefined()
   expect(await s.enter($, 'Yes, back off.')).toBe('Relayed.')
   expect(s.of('post').length).toBe(1)
+})
+
+test('a preview whose branch visibility could not be read says it was treated as public, and still warns', async ($, on) => {
+  // @scenario answer-service: The preview reports a branch visibility it could not read
+  // The record goes on the questions branch of o/lore, whose visibility the core could not read.
+  const s = open(on, { preview: () => previewOf('User says: Yes, back off.', { record: { place: 'o/lore', visibility: null, more_visible_than: 'https://github.com/o/api/pull/12#issuecomment-1001' } }) })
+  await s.start($)
+  expect(await s.enter($, 'Yes, back off.')).toContain('check the preview first')
+  await s.clock.advance(500)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /RECORDED IN o\/lore/)).toBeDefined()
+  expect(await shown(ui, /Could not read the visibility of o\/lore/)).toBeDefined()
+  // At the harness's width the warning wraps after "treated as", leaving "public." on a line of its own.
+  expect(await shown(ui, /so it was treated as$/)).toBeDefined()
+  expect(await shown(ui, /^public\.$/)).toBeDefined()
+  expect(await shown(ui, /o\/lore is more visible than/)).toBeDefined()
+  expect(s.of('post')).toEqual([])
 })
 
 test('the preview says when an answer also reaches a more visible item’s run, and when nothing is recorded', async ($, on) => {
@@ -203,6 +224,11 @@ test('a relayed answer is edited in place: e puts the post in the box, Enter pre
   await s.enter($, 'e')
   expect(s.filled.at(-1)).toBe('Yes, back off.')
   expect(await s.enter($, 'Yes, back off, capped at a minute.')).toContain('check the preview first')
+  // An edit's preview offers no other place for the record: the core takes a picked place only for an answer or a decline.
+  await s.clock.advance(500)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /RECORDED IN o\/api · private/)).toBeDefined()
+  expect(await ui.find({ key: 'elsewhere' })).toBeUndefined()
   expect(await s.enter($, 'Yes, back off, capped at a minute.')).toBe('Edited.')
   expect(s.of('preview').at(-1)).toMatchObject({ action: 'edit', text: 'Yes, back off, capped at a minute.' })
   expect(s.of('post').length).toBe(2)
