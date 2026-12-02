@@ -679,3 +679,32 @@ test('setup shows a relay check\'s warning under its result, and the check still
   expect(warned).toBeGreaterThan(check)
   expect(lines.slice(check, warned).join(' ')).not.toContain('not checked')
 })
+
+test('taking the service back onto a question whose place is fixed shows no picking screen', async ($, on) => {
+  // No scenario covers this case. It checks the answer-service requirement *The person can pick another place in the preview*, which offers no pick while the place is fixed: a takeover shows q2 only after the poll that fixed q2's place has run, and q2 still shows no picking screen.
+  const AGENT_Q = 'Should retries back off?\n\n1. Yes, exponentially: calls spread out under load\n2. No, retry at once: simpler'
+  const q1 = question('q1', { text: AGENT_Q, asked_at: '2026-10-20T09:00:00Z' })
+  const q2 = question('q2', { text: 'Second one?\n\n1. A\n2. B', asked_at: '2026-10-20T09:30:00Z' })
+  let mode: 'ok' | 'lost' | 'locked' = 'ok'
+  const s = session(on, {
+    core: {
+      open: req => (req['takeover'] === true ? { ...OPENED, screen: 'q2' } : mode === 'locked' ? { version: 1, ok: true, status: 'locked', lock: { session_id: 'sess-0', session_name: 'Answers', started: 'x', refreshed: 'y' }, notices: [] } : OPENED),
+      poll: () => (mode === 'lost' ? { version: 1, ok: false, error: 'another session holds the lock', lock_lost: true } : polled([q1, q2], { judge: [{ message: 'm9', turn: 1, text: 'x', needs_place: true, needs_place_sure: false, places: ['o/api', 'o/web'], defaults: [], person_question: false }] })),
+    },
+  })
+  await s.start($)
+  await s.enter($, 's')
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /WHERE SHOULD THE ANSWER BE RECORDED\?/)).toBeDefined()
+  mode = 'lost'
+  await s.clock.advance(61_000)
+  expect(s.toasts.some(t => /took over/.test(t))).toBe(true)
+  mode = 'locked'
+  q2['place_fixed'] = true
+  await s.slash($, 'answer')
+  await s.clock.settle()
+  mode = 'ok'
+  await s.enter($, 't')
+  await ui.redraw()
+  expect(await shown(ui, /WHERE SHOULD THE ANSWER BE RECORDED\?/)).toBeUndefined()
+})

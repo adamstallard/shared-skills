@@ -167,9 +167,9 @@ export async function snapshot($: EngineInterface): Promise<Ctx> {
     replies: base.replies,
     ...(seen?.fresh !== undefined ? { fresh: seen.fresh } : {}),
     ...(viewing?.id === base.id ? { viewing: viewing.page } : {}),
-    // When a poll returns the question with its place now fixed, the mod treats the picking screen as closed for as long as the place stays fixed.
+    // placesFixed sets pickingAtom false only for the question shown when a poll runs. A takeover can show another question after its own poll, so a question with a fixed place never counts as picking, whatever pickingAtom holds.
     picking: (await read($, pickingAtom)) && !q.placeFixed,
-    // The mod leaves out a pick made before the core fixed the question's place: the core would refuse it.
+    // While the question's place is fixed, the context carries no picked place, so no preview sends one: the core would refuse it. The pick stays in placesAtom and is sent again if the place unfixes.
     ...(place && !q.placeFixed ? { place } : {}),
     pending,
   }
@@ -1042,12 +1042,29 @@ async function stopPicking($: EngineInterface): Promise<string> {
   return 'Back to the question'
 }
 
+const RECORDED_IN = 'The answer will be recorded in '
+
+/**
+ * Questions a poll returned with their place now fixed. If the question
+ * shown is one of them, the mod sets pickingAtom false, so the picking
+ * screen stays shut even if a later poll unfixes the place, and clears a
+ * flash naming that question's picked place, since no preview sends the
+ * pick while the place stays fixed.
+ */
+export async function placesFixed($: EngineInterface, ids: readonly string[]): Promise<void> {
+  const onScreen = (await read($, orderAtom))[await read($, cursorAtom)]
+  if (onScreen === undefined || !ids.includes(onScreen)) return
+  await update($, pickingAtom, () => false)
+  const place = (await read($, placesAtom))[onScreen]
+  if (place !== undefined) await update($, flashAtom, f => (f === RECORDED_IN + place ? null : f))
+}
+
 async function pickPlace($: EngineInterface, one: Question, place: string): Promise<string> {
   await update($, placesAtom, p => ({ ...p, [one.id]: place }))
   await update($, knownPlacesAtom, k => (k.includes(place) ? k : [...k, place]))
   await update($, pickingAtom, () => false)
   await update($, previewedAtom, () => null)
-  const note = `The answer will be recorded in ${place}`
+  const note = RECORDED_IN + place
   await update($, flashAtom, () => note)
   return note
 }

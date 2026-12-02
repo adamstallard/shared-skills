@@ -189,6 +189,47 @@ test('a poll that fixes the place closes the picking screen', async ($, on) => {
   expect(s.of('preview').at(-1)).not.toHaveProperty('place')
 })
 
+test('a picking screen a poll closed stays closed when the place unfixes', async ($, on) => {
+  // No scenario covers this case. It checks the answer-service requirement *The person can pick another place in the preview*, which fixes the place while a questions-branch file holds the question. The core drops such a file from the question when someone other than the person answers the file, so the place can unfix. The picking screen the poll shut must not reopen then: the person's next typed answer would be read as a place.
+  const q = question('q1', { text: AGENT_Q })
+  const s = open(on, {}, [q])
+  await s.start($)
+  await s.enter($, 's')
+  q['place_fixed'] = true
+  await s.clock.advance(61_000)
+  delete q['place_fixed']
+  await s.clock.advance(61_000)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /WHERE SHOULD THE ANSWER BE RECORDED\?/)).toBeUndefined()
+  expect(await s.enter($, 'Yes, back off.')).toContain('check the preview first')
+})
+
+test('a poll that fixes another question leaves the picking screen open', async ($, on) => {
+  // No scenario covers this case. It checks the answer-service requirement *The person can pick another place in the preview*, which lets the person pick while the place is not fixed: q1, shown first because it was asked first, keeps its picking screen when a poll fixes only q2's place.
+  const q1 = question('q1', { text: AGENT_Q })
+  const q2 = question('q2', { text: AGENT_Q, asked_at: '2099-01-01T00:00:00Z' })
+  const s = open(on, {}, [q1, q2])
+  await s.start($)
+  await s.enter($, 's')
+  q2['place_fixed'] = true
+  await s.clock.advance(61_000)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /WHERE SHOULD THE ANSWER BE RECORDED\?/)).toBeDefined()
+})
+
+test('a poll that fixes the place clears the flash naming the pick', async ($, on) => {
+  // No scenario covers this case. It checks the answer-service requirement *The person can pick another place in the preview*: once a poll fixes the place, the pick is not sent, so the band no longer names it.
+  const q = question('q1', { text: AGENT_Q })
+  const s = open(on, {}, [q])
+  await s.start($)
+  await s.enter($, 's')
+  await s.enter($, '2')
+  q['place_fixed'] = true
+  await s.clock.advance(61_000)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /will be recorded in o\/web/)).toBeUndefined()
+})
+
 test('an answer the core asks to reword is not posted', async ($, on) => {
   // @scenario answer-service: An answer ending in its own Re line is sent back for rewording
   const s = open(on, { preview: () => previewOf(null, { reword: "Its last line starts with Re: , which a reader takes for the post's own: reword it." }) })
