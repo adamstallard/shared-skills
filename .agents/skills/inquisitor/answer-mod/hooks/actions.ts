@@ -895,6 +895,7 @@ async function held($: EngineInterface, one: Question, why?: string): Promise<st
 export async function settle($: EngineInterface, one: Question, answer: Answer, note: string): Promise<string> {
   let after: Record<string, Answer> = {}
   await update($, answersAtom, a => (after = { ...a, [one.id]: answer }))
+  if (!answer.pending && answer.kind !== 'defer') await update($, pendingAtom, p => p.filter(x => x.question !== one.id))
   await update($, talkingAtom, () => null)
   await update($, decliningAtom, () => null)
   await update($, viewingAtom, () => null)

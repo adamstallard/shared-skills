@@ -3323,6 +3323,17 @@ giving one of two reasons:
 - **THEN** the question closes, nothing is posted, and no miss file is
   logged
 
+### Requirement: A decline drops the question's pending answer
+
+A decline under either reason SHALL drop the question's pending answer.
+
+#### Scenario: Declining a question drops its kept answer
+
+- **WHEN** the person declines, under either reason, a question that has
+  their pending answer, whether or not it has returned to the queue
+- **THEN** the answer leaves the list of answers not yet relayed, and is
+  never posted
+
 ### Requirement: Declining for the inquisitor posts the picked filter's reply
 
 Under the second reason, the person SHALL pick the filter that should have stopped the question: 1,

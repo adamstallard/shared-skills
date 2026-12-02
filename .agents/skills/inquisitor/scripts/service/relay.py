@@ -194,6 +194,24 @@ def hold_returned(store: state.Store, team: str) -> None:
             rec["status"] = "pending"
 
 
+def _unanswered(rec: state.QRec, kept: state.Pending | None) -> state.QRec:
+    """The question with only the questions-branch files that the kept
+    answer left unanswered. The answer files pushed while it was kept name
+    the files attached by then, not one attached later."""
+    named = set(kept.get("named", [])) if kept else set[str]()
+    return cast(state.QRec, {**rec, "files": [f for f in rec.get("files", []) if record.file_key(f) not in named]})
+
+
+def _forget_kept(store: state.Store, rec: state.QRec) -> None:
+    """Drop a question's kept answer. The questions-branch files named by
+    the answer files pushed for it are answered, so no later decline pushes
+    a handled file for them."""
+    kept = store.get("pending", {}).pop(rec["id"], None)
+    if kept is not None:
+        done = rec.get("handled_for", [])
+        rec["handled_for"] = [*done, *(k for k in kept.get("named", []) if k not in done)]
+
+
 def drop_pending(request: PendingDropRequest) -> DoneResponse | ErrorResponse:
     """Drop a pending answer, which the person may do while it waits
     (answer-service spec: *A pending answer that no check returns waits
@@ -208,12 +226,7 @@ def drop_pending(request: PendingDropRequest) -> DoneResponse | ErrorResponse:
         return _error("no pending answer for that question")
     rec = state.questions(store).get(request["question"])
     if rec is not None:
-        # Answer files pushed while the answer was kept name the question's
-        # files at the time; only a file attached after that push is still
-        # unanswered, and gets a handled file below.
-        named = set(kept.get("named", []))
-        left = cast(state.QRec, {**rec, "files": [f for f in rec.get("files", []) if record.file_key(f) not in named]})
-        for h in record.handled_plans(left):
+        for h in record.handled_plans(_unanswered(rec, kept)):
             record.owe(store, "handled", rec["id"], h)
         state.settle(store, rec["id"], "closed")
     store.setdefault("notices", []).extend(record.push_owed(store))
@@ -900,6 +913,7 @@ def post(request: PostRequest) -> PostResponse | ErrorResponse:
     if action in ("decline", "agree") and req.get("reason", 2 if action == "agree" else 1) == 1:
         state.settle(store, rec["id"], "closed")
         rec["declined_nothing"] = True
+        _forget_kept(store, rec)
         record.owe_handled(store, rec)
         warnings += [n["text"] for n in record.push_owed(store)]
         return done("posted")
@@ -965,7 +979,7 @@ def post(request: PostRequest) -> PostResponse | ErrorResponse:
         if (rec.get("agent") and not isinstance(plan, str)
                 and (action != "agree" or record.recorded_before_vetting(rec, rec.get("hit")))):
             owed.append(record.owe(store, "miss", rec["id"], plan[0], plan[1], True))
-        for h in record.handled_plans(rec):
+        for h in record.handled_plans(_unanswered(rec, kept)):
             owed.append(record.owe(store, "handled", rec["id"], h, None, True))
     state.save(store)
     if action == "edit":
@@ -1015,7 +1029,7 @@ def post(request: PostRequest) -> PostResponse | ErrorResponse:
     else:
         kept_text = _kept_text(rec, pv["post"])
         store.setdefault("relay_posts", {})[rec["id"]] = _relay_post(store, rec, sent, url, kept_text, where)
-        store.get("pending", {}).pop(rec["id"], None)
+        _forget_kept(store, rec)
         if action == "ask":
             state.settle(store, rec["id"], "waiting")
         elif pv["post"].startswith("Inquisitor: "):
@@ -1067,6 +1081,7 @@ def _post_nothing(store: state.Store, rec: state.QRec, picked: state.QRec, req: 
         else:
             record.owe(store, "miss", rec["id"], plan[0], plan[1])
         _cite(store, rec, req)
+    _forget_kept(store, rec)
     record.owe_handled(store, rec)
     state.settle(store, rec["id"], "closed")
     if not rec.get("no_thread") and rec.get("kind") == "message":

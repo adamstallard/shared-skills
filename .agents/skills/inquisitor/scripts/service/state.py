@@ -131,8 +131,9 @@ class QRec(_QKey, total=False):
     its place not yet shown, each of which holds back a post until the
     person has seen it; asker_id, the asker's user
     id; answered_at, when the asker last answered a `User asks: ` post.
-    handled_for: the keys (record.file_key) of the files whose handled
-    file is owed or pushed, so no later answer or decline owes it again."""
+    handled_for: the keys (record.file_key) of the files that need no
+    handled file: theirs is owed or pushed already, or an answer file pushed
+    for a kept answer, since dropped or posted, answered them."""
 
     kind: Literal["message", "item", "file"]
     asker: Literal["person", "agent", "item", "questions-branch"]

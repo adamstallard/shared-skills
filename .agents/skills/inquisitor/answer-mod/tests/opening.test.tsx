@@ -583,6 +583,43 @@ test('an answer kept pending and returned before any poll listed it pending show
   expect(await shown(ui, /returned to the queue/)).toBeDefined()
 })
 
+test('a declined question leaves the list of answers not yet relayed', async ($, on) => {
+  // @scenario answer-service: Declining a question drops its kept answer
+  const back = { text: 'Yes.', why: 'returned to the queue; confirm it again to post it' }
+  const s = session(on, {
+    core: {
+      poll: () => polled([question('q1', { asked_at: '2026-10-20T09:00:00Z' }), question('q2', { asked_at: '2026-10-20T09:10:00Z' })]),
+      'pending.list': () => ({ version: 1, ok: true, answers: [{ question: 'q1', ...back }] }),
+      preview: () => ({ ...previewOf(''), post: null }),
+    },
+  })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  for (const key of ['w', 'w', '1']) await s.enter($, key)
+  await s.enter($, 'n')
+  await ui.redraw()
+  expect(s.of('post').length).toBe(1)
+  expect(await shown(ui, /NOT YET RELAYED/)).toBeUndefined()
+})
+
+test('a question set aside keeps its answer in the list of answers not yet relayed', async ($, on) => {
+  // No scenario says that setting a question aside keeps its answer.
+  const back = { text: 'Yes.', why: 'returned to the queue; confirm it again to post it' }
+  const s = session(on, {
+    core: {
+      poll: () => polled([question('q1', { asked_at: '2026-10-20T09:00:00Z' }), question('q2', { asked_at: '2026-10-20T09:10:00Z' })]),
+      'pending.list': () => ({ version: 1, ok: true, answers: [{ question: 'q1', ...back }] }),
+    },
+  })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await s.enter($, 'l')
+  await s.enter($, 'l')
+  await s.enter($, 'n')
+  await ui.redraw()
+  expect(await shown(ui, /NOT YET RELAYED/)).toBeDefined()
+})
+
 test('a poll a post ended during does not call its kept answer returned', async ($, on) => {
   // No scenario: the poll lists the question as it was before the post.
   let land: () => void = () => {}

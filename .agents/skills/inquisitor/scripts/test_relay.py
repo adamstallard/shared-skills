@@ -803,6 +803,63 @@ class Declines(unittest.TestCase):
         self.assertEqual(w.rec("sibling").get("status"), "open")
         self.assertEqual(logged(w, "miss"), [])
 
+    def test_a_decline_drops_the_kept_answer(self) -> None:
+        # @scenario answer-service: Declining a question drops its kept answer
+        declines: list[dict[str, Any]] = [{"reason": 1}, {"reason": 2, "filter": 3, "unasked": True},
+                                          {"reason": 2, "filter": 4}]
+        for fields in declines:
+            with self.subTest(**fields):
+                w = World(self)
+                ready(w, concerns="o/api", settled=True)
+                w.sent = surfaces.Sent(False, why="body is too long", refusal="text")
+                post(preview(text="A very long answer"))
+                w.sent = surfaces.Sent(True, "5002", "https://github.com/o/api/issues/7#issuecomment-5002",
+                                       "2026-10-20T10:00:01Z")
+                self.assertIn(QID, state.load().get("pending", {}))
+                self.assertEqual(post(preview("decline", **fields))["status"], "posted")
+                self.assertEqual(state.load().get("pending"), {})
+
+    def test_a_decline_closes_only_the_files_the_kept_answer_left_unanswered(self) -> None:
+        # @scenario answer-service: Declining a question drops its kept answer
+        # When a post is refused for permission, the service pushes the answer
+        # file at once; for other refusals it does not.
+        declines: list[dict[str, Any]] = [{"reason": 1}, {"reason": 2, "filter": 3, "unasked": True},
+                                          {"reason": 2, "filter": 4}]
+        for fields in declines:
+            with self.subTest(**fields):
+                w = World(self)
+                ready(w, concerns="o/api", settled=True, files=[FILE])
+                sent = w.sent
+                w.sent = surfaces.Sent(False, why="Missing Permissions (50013)", refusal="permission")
+                post(preview(text="Yes"))
+                w.sent = sent
+                store = state.load()
+                store["checks"] = {k: {**c, "ok": True} for k, c in store.get("checks", {}).items()}
+                later = {**FILE, "path": "questions/2026-10-02-retries-later.md"}
+                state.questions(store)[QID].setdefault("files", []).append(cast(Any, later))
+                state.save(store)
+                self.assertEqual(post(preview("decline", **fields))["status"], "posted")
+                self.assertEqual([p["closes"] for _, p in logged(w, "handled")], ["2026-10-02-retries-later.md"])
+
+    def test_a_decline_after_an_ask_closes_no_file_the_kept_answer_answered(self) -> None:
+        # @scenario answer-service: Declining a question drops its kept answer
+        w = World(self)
+        ready(w, concerns="o/api", settled=True, files=[FILE])
+        sent = w.sent
+        w.sent = surfaces.Sent(False, why="Missing Permissions (50013)", refusal="permission")
+        post(preview(text="Yes"))
+        w.sent = sent
+        store = state.load()
+        store["checks"] = {k: {**c, "ok": True} for k, c in store.get("checks", {}).items()}
+        state.save(store)
+        self.assertEqual(post(preview("ask", text="Which calls?"))["status"], "posted")
+        store = state.load()
+        # As the asker's reply would leave it.
+        state.questions(store)[QID]["status"] = "open"
+        state.save(store)
+        post(preview("decline", reason=1))
+        self.assertEqual(logged(w, "handled"), [])
+
     def test_the_inquisitors_reply_after_confirmation(self) -> None:
         # @scenario answer-service: The inquisitor's reply is posted once the person confirms it
         # @scenario answer-service: The person's filter 3 reply ends with the chosen line
