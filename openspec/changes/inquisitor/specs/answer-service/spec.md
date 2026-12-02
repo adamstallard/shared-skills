@@ -3534,6 +3534,16 @@ more private repository* defines it, stands in for its repository's.
   asked in a Discord thread
 - **THEN** the answer service posts the recorded answer by itself
 
+#### Scenario: A record in the thread's own repository is posted by itself
+
+- **WHEN** a question in an issue of `o/api`, whose visibility cannot be
+  read, is answered by a decision document in `O/API`, the same
+  repository since GitHub ignores case in names, or by a log file on
+  `o/api`'s questions branch about `o/api` and asked from `o/api`
+- **THEN** the answer service posts the recorded answer by itself, since
+  a repository is no more visible than itself (the inquisitor's *An
+  unreadable visibility counts against sharing*)
+
 ### Requirement: A recorded answer not posted by itself is shown beside its question
 
 The answer service SHALL show a recorded answer beside its question, and

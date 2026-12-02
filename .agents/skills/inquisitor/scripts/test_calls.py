@@ -606,6 +606,12 @@ class Edges(Base):
             self.assertEqual(self.line(q), "Recorded: o/web questions branch (public), more visible "
                              "than o/api (private), where this was asked")
 
+    def test_a_record_line_names_no_repository_wider_than_itself(self) -> None:
+        # @scenario inquisitor: A record line names no repository as wider than itself
+        q = picker("Retry?", ["Yes", "No"], concerns={"repository": "o/api", "asked_from": "O/api"})
+        with mock.patch("github.visibility", return_value=None):
+            self.assertEqual(self.line(q), "Recorded: o/api questions branch (public)")
+
 
 class OneTextOneRecord(Base):
     def test_same_text_about_two_repositories_refused(self) -> None:

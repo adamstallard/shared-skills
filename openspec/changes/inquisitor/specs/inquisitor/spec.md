@@ -480,8 +480,8 @@ something comes from: the one the question concerns, one an `asked_in`
 URL points into or an `asked_from` names, and one holding a record or
 decision that a reply or post names. It SHALL count as public for a repository
 something goes to: one whose questions branch a file goes to, or where a
-post goes. A repository that is both SHALL count as no more visible than
-itself.
+post goes. A repository that something both comes from and goes to SHALL
+count as no more visible than itself.
 
 #### Scenario: A record in the repository it came from needs no confirmation
 
@@ -503,6 +503,22 @@ itself.
 - **WHEN** a questions-branch file's `asked_in` links a comment in
   `o/api`, and the visibility of `o/api` cannot be read
 - **THEN** the file counts as private
+
+#### Scenario: An Igor run on a repository sees its own questions branch
+
+- **WHEN** an Igor run works on `o/api`, whose visibility cannot be read,
+  and filter 1 searches a log file on `o/api`'s questions branch about
+  `o/api` and asked from `O/api`, the same repository in other letter case
+- **THEN** the file is not hidden from the run, though a run hides a file
+  more private than the repository it works on
+
+#### Scenario: A record line names no repository as wider than itself
+
+- **WHEN** a question about `o/api`, asked in a session working in
+  `O/api`, is recorded on `o/api`'s questions branch, and the visibility
+  of `o/api` cannot be read
+- **THEN** its record line, which says where the answer is recorded,
+  names no repository the record is more visible than
 
 #### Scenario: An unreadable visibility of where a post goes counts as public
 

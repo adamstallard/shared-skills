@@ -208,6 +208,16 @@ def _same_repo(a: str, b: str) -> bool:
     return bool(a) and a.lower() == b.lower()
 
 
+def only_repository(rec: state.QRec, repo: str) -> bool:
+    """Whether every repository the question's source names (see _repos) is
+    repo, ignoring case; False when it names none. A caller then compares no
+    visibility between repo and the question's source, readable or not,
+    since a repository is never more visible than itself (inquisitor spec:
+    *An unreadable visibility counts against sharing*)."""
+    named = _repos(rec)
+    return bool(named) and all(_same_repo(r, repo) for r in named)
+
+
 def _repos(rec: state.QRec) -> list[str]:
     """The repositories a question's source names: its GitHub thread's, or
     with no thread its files' branch, repository and asked_from."""

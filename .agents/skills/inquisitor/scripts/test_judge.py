@@ -338,6 +338,21 @@ class RecordedAnswers(unittest.TestCase):
         self.assertEqual(w.posts, [])
         self.assertIn("recorded", w.rec())
 
+    def test_a_record_in_the_threads_own_repository_is_posted(self) -> None:
+        # @scenario answer-service: A record in the thread's own repository is posted by itself
+        api = {"surface": "github", "channel": "o/api", "repository": "o/api", "number": 7, "message": "11"}
+        log: SearchHit = {"source": "questions-branch", "label": "decision", "repository": "o/api",
+                          "where": "questions/2026-10-01-a-abcdef.md", "path": "questions/2026-10-01-a-abcdef.md",
+                          "quote": "Yes.", "terms": 2, "asked_from": "o/api"}
+        for hit in (cast(SearchHit, {**DOC, "repository": "O/API"}), log):
+            with self.subTest(source=hit["source"]):
+                w = World(self)
+                w.visibility["o/api"] = None
+                judging(w, thread=api)
+                w.hits = [hit]
+                both(filter_="1", hit=1)
+                self.assertEqual(len(w.posts), 1)
+
     def test_a_log_file_asked_from_an_unreadable_repository_is_shown_not_posted(self) -> None:
         # @scenario inquisitor: The answer service reports a visibility it could not read
         web = {"surface": "github", "channel": "o/web", "repository": "o/web", "number": 7, "message": "11"}

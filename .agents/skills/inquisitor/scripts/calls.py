@@ -551,7 +551,7 @@ def record_line(question: _TokenQuestion, cfg: config.Config) -> str:
         return NOT_RECORDED_PREFIX + "asked outside any repository"
     to = github.visibility(branch) or "public"
     line = f"{RECORDED_PREFIX}{branch} questions branch ({to})"
-    if asked_from and asked_from != branch:
+    if asked_from and asked_from.lower() != branch.lower():
         source = github.visibility(asked_from) or "private"
         if github.more_visible(to, source):
             line += f", more visible than {asked_from} ({source}), where this was asked"

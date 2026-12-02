@@ -161,12 +161,17 @@ class Checks:
 
 
 def file_visibility(f: LogFile | MissFile | Unreadable, branch_repo: str,
-                    checks: Checks) -> github.Visibility:
+                    checks: Checks, skip: str | None = None) -> github.Visibility:
     """The most private of: branch_repo, which holds the file; the file's
     `repository` and `asked_from`; and where its GitHub `asked_in` points. A
-    Linear or Discord `asked_in`, an unreadable file and any visibility
-    that cannot be read count as private (inquisitor spec: *A log or miss
-    file is as private as its more private repository*)."""
+    Linear or Discord `asked_in`, an unreadable file, and an unreadable
+    visibility of any of those repositories count as private (inquisitor
+    spec: *A log or miss file is as private as its more private
+    repository*). The caller passes as `skip` the repository it would show
+    the file in. Any repository named `skip`, ignoring case, is left out
+    before its visibility is read, since a repository is never more visible
+    than itself. When all of them are `skip`, the file counts as public,
+    unless its `asked_in` is on Linear or Discord."""
     if isinstance(f, Unreadable):
         return "private"
     repos = [branch_repo, f.repository, f.asked_from]
@@ -175,9 +180,9 @@ def file_visibility(f: LogFile | MissFile | Unreadable, branch_repo: str,
         if not m:
             return "private"
         repos.append(m.group(1))
-    found: list[github.Visibility] = []
+    found: list[github.Visibility] = ["public"]
     for repo in repos:
-        if repo is None:
+        if repo is None or (skip is not None and repo.lower() == skip.lower()):
             continue
         vis = checks.visibility(repo)
         if vis is None:
@@ -289,7 +294,7 @@ def label_branch(files: list[branches.BranchFile], branch_repo: str, lore_branch
         item_vis = "private" if item_private else checks.visibility(item)
         hidden = {i for i, f in enumerate(parsed)
                   if isinstance(f, (LogFile, MissFile, Unreadable))
-                  and github.more_visible(item_vis, file_visibility(f, branch_repo, checks))}
+                  and github.more_visible(item_vis, file_visibility(f, branch_repo, checks, skip=item))}
 
     def concerned(f: LogFile) -> str | None:
         return f.repository or (branch_repo if lore_branch else None)
@@ -303,7 +308,7 @@ def label_branch(files: list[branches.BranchFile], branch_repo: str, lore_branch
             return False
         if files[i].changed:
             return False
-        if item is not None and f.repository is not None and f.repository != item:
+        if item is not None and f.repository is not None and f.repository.lower() != item.lower():
             return False
         return checks.access(concerned(f), f.answer.answered_by)
 
@@ -388,7 +393,7 @@ def label_branch(files: list[branches.BranchFile], branch_repo: str, lore_branch
             hit["reason"] = "permission unreadable" if read[i] is None else "unconfirmed"
         elif i in superseded or i in replaced:
             hit["reason"] = "superseded"
-        elif item is not None and f.repository is not None and f.repository != item:
+        elif item is not None and f.repository is not None and f.repository.lower() != item.lower():
             hit["reason"] = "unconfirmed"
         else:
             hit["label"] = "decision"

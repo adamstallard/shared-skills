@@ -237,7 +237,7 @@ def _decide(store: state.Store, cfg: config.Config, rec: state.QRec) -> list[Pos
         # (inquisitor spec: *An unreadable visibility that changes an
         # outcome is reported*).
         asked_from = hit.get("asked_from")
-        if isinstance(asked_from, str) and not private:
+        if isinstance(asked_from, str) and not private and not record.only_repository(rec, asked_from):
             seen = github.visibility(asked_from)
             # True when the thread is more visible than the asking repository.
             private = github.more_visible(record.thread_visibility(rec), seen)

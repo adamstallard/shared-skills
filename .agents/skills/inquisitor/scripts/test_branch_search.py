@@ -415,6 +415,22 @@ class Run(Base):
         hits = self.labels([doc, private], branch="o/lore", lore=True, item="o/web", item_private=True)
         self.assertEqual(hits[private.path].get("reason"), "unconfirmed")
 
+    def test_a_run_sees_its_own_repositorys_branch(self) -> None:
+        # @scenario inquisitor: An Igor run on a repository sees its own questions branch
+        self.fake.vis = {}
+        own = bf(answer_file(1, repository="o/api", asked_from="O/api"))
+        self.assertIn(own.path, self.labels([own], branch="o/api", item="o/api"))
+
+    def test_a_file_about_the_item_in_other_case_counts_in_a_run(self) -> None:
+        # No scenario: a file whose repository is the item in other letter case
+        # is about the item, not about another repository. A decision needs a
+        # writer of the file's repository; the fake, unlike GitHub, keys write
+        # access by the exact name, so O/api gets o/api's writers.
+        self.fake.vis = {}
+        self.fake.writers["O/api"] = self.fake.writers["o/api"]
+        own = bf(answer_file(1, repository="O/api", asked_from="o/api"))
+        self.assertEqual(self.labels([own], branch="o/api", item="o/api")[own.path]["label"], "decision")
+
     def test_only_files_about_the_item_count_in_a_run(self) -> None:
         # @scenario inquisitor: A file about another repository is input during a run
         self.fake.vis = {"o/lore": "public", "o/web": "public", "o/doc": "public"}

@@ -734,6 +734,8 @@ def _more_private(url: str, rec: state.QRec) -> bool:
     record_vis = github.visibility(m.group(1)) if m else None
     if rec["surface"] != "github":
         return record_vis != "public"
+    if m and record.only_repository(rec, m.group(1)):
+        return False
     return github.more_visible(record.thread_visibility(rec), record_vis)
 
 
