@@ -102,6 +102,25 @@ which the skill's instructions reserve for the answer service's posts.
 - **THEN** they say a relay identity may post for other work, but only
   the answer service's posts use the reserved prefixes
 
+### Requirement: The Discord relay is recognized by its user id
+
+The answer service SHALL recognize the Discord relay's account by the
+`userId` that discord-bot's `check` reports, never by its name. When
+`check` reports none, setup's check of the Discord relay SHALL fail.
+
+#### Scenario: A Discord account with the relay's name is not the relay
+
+- **WHEN** a Discord account other than the relay, whose name is the
+  relay's, replies to the person's question with `User says: yes`
+- **THEN** the reply is no relay post, and the question stays unanswered
+
+#### Scenario: A relay whose check gives no user id keeps Discord off
+
+- **WHEN** discord-bot's `check` reports no `userId` for the Discord
+  relay
+- **THEN** setup says to update discord-bot, and every subscribed Discord
+  channel is off, so it is neither read nor posted in
+
 ### Requirement: An automatic post's text is fixed by the answer service
 
 An **automatic post** is a relay post starting `Recorded answer: ` or

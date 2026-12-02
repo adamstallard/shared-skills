@@ -81,9 +81,9 @@ class Msg(TypedDict):
 @dataclass(frozen=True)
 class Me:
     """The person running the service: who they are on each surface, and
-    their relay identities' accounts (a GitHub App's `<slug>[bot]` login, a
-    Linear app user's id, a Discord bot's name) in relays by surface, with
-    the Discord bot's user id in relays under the key "discord-id"."""
+    relays, which maps each surface to their relay identity's account there
+    (a GitHub App's `<slug>[bot]` login, a Linear app user's id, a Discord
+    bot's user id)."""
 
     login: str | None
     linear: str | None = None
@@ -104,17 +104,16 @@ class Me:
         return a is not None and b is not None and a.lower() == b.lower()
 
     def names_relay(self, name: str, surface: Surface) -> bool:
-        """Whether a mention of name names the person's relay on surface
-        (answer-service spec: *A bot's message to a relay reaches the
-        relay's person*): the relay's account on surface, or on GitHub
-        `<slug>` for the App `<slug>[bot]`, or on Discord the relay bot's
-        user id."""
+        """Whether a mention of name is one of the person's relay on surface:
+        name is the relay's account there, or on GitHub is `<slug>` for the
+        App `<slug>[bot]` (answer-service spec: *A bot's message to a relay
+        reaches the relay's person*)."""
         relay = self.relay(surface)
         if self.same(name, relay):
             return True
         if surface == "github" and relay is not None and relay.lower().endswith("[bot]"):
             return self.same(name, relay[:-len("[bot]")])
-        return surface == "discord" and self.same(name, self.relays.get("discord-id"))
+        return False
 
     def named(self, name: str, surface: Surface, place: str | None = None, login: str | None = None) -> bool:
         """Whether a mention of name reaches the person. It does when name
@@ -170,11 +169,9 @@ class RelayPost:
 
 
 def is_relay(msg: Msg, me: Me) -> bool:
-    """Whether one of the person's relay identities posted msg. On Discord,
-    a read gives both the bot's name and its id, and either may match."""
-    relay = me.relay(msg["surface"])
-    return me.same(msg["author"], relay) or (msg["surface"] == "discord" and (
-        me.same(msg["name"], relay) or me.same(msg["author"], me.relays.get("discord-id"))))
+    """Whether one of the person's relay identities posted msg. A Discord
+    bot is matched by its user id, since other accounts can take its name."""
+    return me.same(msg["author"], me.relay(msg["surface"]))
 
 
 def relay_post(msg: Msg, me: Me) -> RelayPost | None:

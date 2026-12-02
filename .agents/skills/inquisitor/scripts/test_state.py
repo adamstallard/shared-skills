@@ -250,7 +250,8 @@ class World:
         for surface in ("github", "linear", "discord"):
             checks[f"{surface}:"] = {"surface": surface, "name": "relay", "ok": True}
         checks["linear-member:ENG"] = {"surface": "linear", "channel": "ENG", "name": "your membership", "ok": True}
-        store["relay_accounts"] = {"github": "answers[bot]", "linear": "lin-relay", "discord": "dbot"}
+        store["relay_accounts"] = {"github": "answers[bot]", "linear": "lin-relay", "discord": "dbot",
+                                   "discord-id": "800"}
         state.save(store)
 
     def question(self, qid: str = "github:o/api#7:11", **fields: Any) -> state.QRec:

@@ -160,10 +160,8 @@ class Reach(unittest.TestCase):
         # @scenario answer-service: A tag line naming the relay reaches the relay's person
         # On GitHub `@<slug>` names the App `<slug>[bot]`; on Discord `<@id>`
         # names the relay bot by the user id that setup recorded.
-        me = threads.Me(login="adam", relays={"github": "relay-app[bot]", "discord": "relay-bot",
-                                              "discord-id": "555"})
-        maya = threads.Me(login="maya", relays={"github": "maya-app[bot]", "discord": "maya-bot",
-                                                "discord-id": "556"})
+        me = threads.Me(login="adam", relays={"github": "relay-app[bot]", "discord": "555"})
+        maya = threads.Me(login="maya", relays={"github": "maya-app[bot]", "discord": "556"})
         cases: list[tuple[Surface, str, str]] = [("github", "@relay-app", "relay-app"), ("discord", "<@555>", "555")]
         for surface, tag, mention in cases:
             with self.subTest(surface=surface):

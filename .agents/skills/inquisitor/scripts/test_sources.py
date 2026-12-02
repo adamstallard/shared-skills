@@ -1488,7 +1488,7 @@ class DiscordThreads(unittest.TestCase):
         self.w = w
         w.lock()
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         state.save(store)
         threaded = {"on": False}
         d = surfaces._discord_msg  # pyright: ignore[reportPrivateUsage]
@@ -1639,7 +1639,7 @@ class StarterThreads(unittest.TestCase):
         w = World(self)
         w.lock()
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         state.save(store)
         d = surfaces._discord_msg  # pyright: ignore[reportPrivateUsage]
         q_ch = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")
@@ -1702,7 +1702,7 @@ class Found6(unittest.TestCase):
         q_ch = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")
         q_th = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "55", thread="55")
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         state.save(store)
 
         def read(relay_: str, cid: str, where: str | None = None) -> list[Any] | str:
@@ -1773,7 +1773,7 @@ class Found6(unittest.TestCase):
         w = World(self)
         self.starter(w, status="waiting", asker_id="501")
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         store["discord_posts"] = {"20": {"question": "discord:12", "prefix": "User asks: ",
                                          "at": "2026-10-20T09:05:00.000000+00:00", "place": "55",
                                          "url": "discord:55/20", "text": "User asks: which branch?"}}
@@ -2051,7 +2051,7 @@ class Found8(unittest.TestCase):
                    thread={"surface": "discord", "channel": "55", "starter_channel": "111", "message": "12"},
                    channel_key="discord:111", also_read=["111"])
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         state.save(store)
         q_ch = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")
         q_th = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "55", thread="55")
@@ -2079,7 +2079,7 @@ class Found8(unittest.TestCase):
                    thread={"surface": "discord", "channel": "55", "starter_channel": "111", "message": "12"},
                    channel_key="discord:111", also_read=["111"])
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         state.save(store)
         q_ch = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")
         d = surfaces._discord_msg  # pyright: ignore[reportPrivateUsage]
@@ -2108,7 +2108,7 @@ class RecordModel(unittest.TestCase):
                    thread={"surface": "discord", "channel": "55", "starter_channel": "111", "message": "12"},
                    channel_key="discord:111", also_read=["111"], **extra)
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         state.save(store)
 
     def polls(self, channel: list[Any], thread: list[Any], page: list[Any] | None = None) -> list[str]:
@@ -2237,7 +2237,7 @@ class Found9(unittest.TestCase):
                    thread={"surface": "discord", "channel": "111", "message": "12"},
                    channel_key="discord:111", **extra)
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         store["discord_seen"] = {"111": "12"}
         state.save(store)
 
@@ -2372,7 +2372,7 @@ class RelayGaps(unittest.TestCase):
                    thread={"surface": "discord", "channel": "111", "message": "12"},
                    channel_key="discord:111", **extra)
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         store["discord_seen"] = {"111": "12"}
         state.save(store)
 
@@ -2441,7 +2441,7 @@ class SourceGaps(unittest.TestCase):
                    thread={"surface": "discord", "channel": "111", "message": "12"},
                    channel_key="discord:111", **extra)
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         store["discord_seen"] = {"111": "12"}
         state.save(store)
 
@@ -2494,6 +2494,18 @@ class SourceGaps(unittest.TestCase):
         self.channel_question(w, status="open")
         self.poll_channel([self.d("300", "dbot", "800", "User says: yes", reply_to="12", bot=True)])
         self.assertEqual(w.rec("discord:12").get("status"), "answered")
+
+    def test_another_account_with_the_relays_name_is_not_the_relay(self) -> None:
+        # @scenario answer-service: A Discord account with the relay's name is not the relay
+        for bot in (True, False):
+            with self.subTest(bot=bot):
+                w = World(self)
+                self.channel_question(w, status="open")
+                store = state.load()
+                store.setdefault("relay_accounts", {})["discord"] = "dbot"
+                state.save(store)
+                self.poll_channel([self.d("300", "dbot", "555", "User says: yes", reply_to="12", bot=bot)])
+                self.assertEqual(w.rec("discord:12").get("status"), "open")
 
     def test_the_askers_answer_reopens_a_waiting_question(self) -> None:
         w = World(self)
@@ -2611,7 +2623,7 @@ class Found11(unittest.TestCase):
         w = World(self)
         self.channel_question(w, status="answered")
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         store["discord_posts"] = {"290": self.other("290", "Inquisitor: ", "2026-10-20T09:58:00.000000+00:00"),
                                   "295": self.other("295", "User says: ", "2026-10-20T09:59:00.000000+00:00")}
         rec = state.questions(store)["discord:12"]
@@ -2696,7 +2708,7 @@ class Found12(SourceGaps):
         w = World(self)
         w.lock()
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         store["discord_seen"] = {"111": "11"}
         state.save(store)
         self.poll_channel([self.d("12", "maya", "501", "<@900> ship it?"),
@@ -2732,7 +2744,7 @@ class Found12(SourceGaps):
                    thread={"surface": "discord", "channel": "55", "starter_channel": "111", "message": "12"},
                    channel_key="discord:111", also_read=["111"])
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         store["discord_seen"] = {"111": "12", "55": "12"}
         state.save(store)
         a = _dm("13", "bob", "use v2?", "2026-10-20T10:13:00.000000+00:00", "55")
@@ -2899,7 +2911,7 @@ class OneAsksRule(MutationGaps6):
         w = World(self)
         w.lock()
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         store["discord_seen"] = {"111": "11"}
         state.save(store)
 
@@ -3065,7 +3077,7 @@ class PairedInThread(MutationGaps6):
         w = World(self)
         w.lock()
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         store["discord_seen"] = {"111": "11"}
         state.save(store)
         dm = self.place_msg
@@ -3083,7 +3095,7 @@ class PairedInThread(MutationGaps6):
         w = World(self)
         w.lock()
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         store["discord_seen"] = {"111": "11"}
         state.save(store)
         dm = self.place_msg
@@ -3096,7 +3108,7 @@ class PairedInThread(MutationGaps6):
         w = World(self)
         w.lock()
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         store["discord_seen"] = {"111": "11"}
         state.save(store)
 

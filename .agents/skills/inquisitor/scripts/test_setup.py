@@ -16,7 +16,7 @@ from test_state import CONFIG, World
 
 GH_CHECK = {"ok": True, "app": "answers", "permissions": {"issues": "write", "pull_requests": "write"},
             "repositoryNames": ["o/api"]}
-DISCORD_CHECK = {"ok": True, "bot": "dbot", "messageContent": True, "memberSearch": False,
+DISCORD_CHECK = {"ok": True, "bot": "dbot", "userId": "800", "messageContent": True, "memberSearch": False,
                  "defaultChannel": {"id": "111", "name": "#eng"}}
 OPEN_PERMISSIONS = {"viewChannel": True, "readMessageHistory": True, "sendMessages": True,
                     "sendMessagesInThreads": True}
@@ -794,7 +794,32 @@ class Found(unittest.TestCase):
         setup.run_checks(config.load(), store)
         self.assertEqual(store.get("relay_accounts", {}).get("discord"), "dbot")
         self.assertEqual(store.get("relay_accounts", {}).get("discord-id"), "555")
-        self.assertEqual(sources.me(config.load(), store).relays.get("discord-id"), "555")
+        self.assertEqual(sources.me(config.load(), store).relays.get("discord"), "555")
+
+    def test_a_discord_check_without_the_bots_user_id_keeps_discord_off(self) -> None:
+        # @scenario answer-service: A relay whose check gives no user id keeps Discord off
+        w = world(self)
+        w.skill_results["discord-bot --identity dbot check"] = (
+            {k: v for k, v in DISCORD_CHECK.items() if k != "userId"}, "")
+        store = state.load()
+        shown = setup.run_checks(config.load(), store)
+        [check] = [c for c in shown if c["name"] == "discord relay dbot passes its check"]
+        self.assertEqual((check["ok"], check.get("fix")),
+                         (False, "update the discord-bot skill: its check gave no user id for the bot"))
+        self.assertFalse(setup.is_on(store, "discord", "111"))
+
+    def test_discord_is_off_while_no_user_id_is_saved(self) -> None:
+        w = world(self)
+        w.lock()
+        w.skill_results["discord-bot --identity dbot check"] = (DISCORD_CHECK, "")
+        store = state.load()
+        self.assertTrue(setup.is_on(store, "discord", "111"))
+        del store.get("relay_accounts", {})["discord-id"]
+        self.assertFalse(setup.is_on(store, "discord", "111"))
+        self.assertFalse(setup.posts_to(store, config.load(), "discord", "111"))
+        self.assertTrue(setup.is_on(store, "github", "o/api"))
+        setup.recheck(store)
+        self.assertTrue(setup.is_on(store, "discord", "111"))
 
     def test_the_relays_user_id_comes_from_check_once(self) -> None:
         # @scenario answer-service: The relay's user id comes from check
