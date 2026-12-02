@@ -166,20 +166,39 @@ def thread_visibility(rec: state.QRec) -> github.Visibility | None:
     cannot check. A question with no thread takes the least visible of the
     repositories its files name (branch, repository, asked_from), or None
     when any of them cannot be told."""
+    return thread_visibility_read(rec)[0]
+
+
+def thread_visibility_read(rec: state.QRec) -> tuple[github.Visibility | None, list[str],
+                                                    github.Visibility | None]:
+    """Three values. First, the thread's visibility, which thread_visibility
+    returns: None counts as private, and is also the value for a thread off
+    GitHub, one with no repository, or a question with no files. Second,
+    the repositories whose visibility could not be read; when any is listed,
+    the first value is None. Third, the least visible of the visibilities
+    that were read (inquisitor spec: *An unreadable visibility that changes
+    an outcome is reported*)."""
     thread = rec.get("thread", {})
     if rec.get("no_thread"):
+        order = {"private": 0, "internal": 1, "public": 2}
         ranks: list[github.Visibility] = []
+        unreadable: list[str] = []
         for f in rec.get("files", []):
             for repo in (f["branch"], f["repository"], f["asked_from"]):
                 if repo:
                     v = github.visibility(repo)
                     if v is None:
-                        return None
-                    ranks.append(v)
-        order = {"private": 0, "internal": 1, "public": 2}
-        return min(ranks, key=lambda v: order[v]) if ranks else None
+                        if repo not in unreadable:
+                            unreadable.append(repo)
+                    else:
+                        ranks.append(v)
+        least = min(ranks, key=lambda v: order[v]) if ranks else None
+        return (None if unreadable else least), unreadable, least
     repo = thread.get("repository")
-    return github.visibility(repo) if rec["surface"] == "github" and repo else None
+    if rec["surface"] != "github" or not repo:
+        return None, [], None
+    v = github.visibility(repo)
+    return v, ([repo] if v is None else []), v
 
 
 def more_visible(branch: str, rec: state.QRec) -> bool:

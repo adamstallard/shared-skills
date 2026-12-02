@@ -109,6 +109,8 @@ export type PreviewRecord = {
   place: string | null
   visibility: Visibility | null
   more_visible_than?: string
+  /** The thread's or source files' repositories whose visibility the core could not read, and so counted as private. Present only with more_visible_than, and only when the visibilities the core did read would not have raised that warning by themselves. */
+  unreadable_sources?: string[]
   not_recorded?: string
 }
 

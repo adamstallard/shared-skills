@@ -92,6 +92,32 @@ test('a preview whose branch visibility could not be read says it was treated as
   expect(s.of('post')).toEqual([])
 })
 
+test('a preview whose thread visibility could not be read says it was treated as private', async ($, on) => {
+  // No scenario covers this case. It checks the inquisitor spec's requirement *An unreadable visibility that changes an outcome is reported* for the thread's or source files' visibility, not for the visibility of the repository that holds the record.
+  const s = open(on, { preview: () => previewOf('User says: Yes, back off.', { record: { place: 'o/web', visibility: 'public', more_visible_than: 'https://github.com/o/api/pull/12#issuecomment-1001', unreadable_sources: ['o/api'] } }) })
+  await s.start($)
+  expect(await s.enter($, 'Yes, back off.')).toContain('check the preview first')
+  await s.clock.advance(500)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /Could not read the visibility of o\/api/)).toBeDefined()
+  // At the harness's width the warning wraps after "treated as", leaving "private." on a line of its own.
+  expect(await shown(ui, /so it was treated as$/)).toBeDefined()
+  expect(await shown(ui, /^private\.$/)).toBeDefined()
+  // The warning does not say how the repository relates to the question: a listed repository may be where the question was asked from, or the one it concerns, so naming either could be wrong.
+  expect(await shown(ui, /where the question/)).toBeUndefined()
+  expect(await shown(ui, /o\/web is more visible than/)).toBeDefined()
+})
+
+test('three unread repositories are listed with commas', async ($, on) => {
+  // No scenario covers this case. It checks the inquisitor spec's requirement *An unreadable visibility that changes an outcome is reported* for the thread's or source files' visibility, not for the visibility of the repository that holds the record.
+  const s = open(on, { preview: () => previewOf('User says: Yes.', { record: { place: 'o/web', visibility: 'public', more_visible_than: 'questions/a.md', unreadable_sources: ['o/lib', 'o/api', 'o/x'] } }) })
+  await s.start($)
+  expect(await s.enter($, 'Yes.')).toContain('check the preview first')
+  await s.clock.advance(500)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /o\/lib, o\/api and o\/x/)).toBeDefined()
+})
+
 test('the preview says when an answer also reaches a more visible item’s run, and when nothing is recorded', async ($, on) => {
   // @scenario answer-service: The preview says an answer also reaches a more visible item's run
   // @scenario answer-service: The preview says when nothing will be recorded

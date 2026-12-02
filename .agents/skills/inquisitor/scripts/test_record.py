@@ -250,6 +250,11 @@ class Places(unittest.TestCase):
         # asked_from), and none when any cannot be told.
         self.assertEqual(record.thread_visibility(rec()), "private")
         self.assertIsNone(record.thread_visibility(rec(**LINEAR)))
+        # For a Linear thread, thread_visibility returns None, counted as
+        # private, without reading any visibility: a Linear thread has no
+        # repository, and the real github.visibility raises on None.
+        with mock.patch.object(record.github, "visibility", side_effect=AssertionError("read")):
+            self.assertIsNone(record.thread_visibility(rec(**LINEAR)))
         files = [ref("questions/a.md", "o/lore", asked_from="o/int"), ref("questions/b.md", "o/lore")]
         self.assertEqual(record.thread_visibility(rec(no_thread=True, files=files)), "internal")
         files.append(ref("questions/c.md", "o/unknown"))

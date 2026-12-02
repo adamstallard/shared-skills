@@ -647,6 +647,53 @@ class Previews(unittest.TestCase):
         self.assertIn("more_visible_than", view)
         self.assertEqual(reads.count("o/web"), 1)
 
+    # No scenario covers this case. It checks the inquisitor spec's
+    # requirement *An unreadable visibility that changes an outcome is
+    # reported* for the thread's or source files' visibility, not for the
+    # visibility of the repository that holds the record.
+    def test_the_preview_names_a_thread_whose_visibility_it_could_not_read(self) -> None:
+        w = World(self)
+        ready(w, place="o/web")
+        w.visibility["o/api"] = None
+        record = preview(text="Yes")["record"]
+        self.assertEqual(record["unreadable_sources"], ["o/api"])
+        self.assertIn("more_visible_than", record)
+        # A Discord thread counts as private by rule, not for lack of a read.
+        ready(w, surface="discord", thread={"surface": "discord", "channel": "111", "message": "11"},
+              channel_key="discord:111", place="o/web")
+        record = preview(text="Yes")["record"]
+        self.assertIn("more_visible_than", record)
+        self.assertNotIn("unreadable_sources", record)
+
+    # No scenario covers this case. It checks the inquisitor spec's
+    # requirement *An unreadable visibility that changes an outcome is
+    # reported* for the thread's or source files' visibility, not for the
+    # visibility of the repository that holds the record.
+    # An unread repository is listed only when the visibilities that were
+    # read would not raise the more-visible warning by themselves.
+    def test_an_unread_source_is_named_only_where_it_raised_the_warning(self) -> None:
+        w = World(self)
+        w.visibility["o/lib"] = None
+        # World reads o/api as private, which raises the warning by itself.
+        ready(w, kind="file", no_thread=True, concerns="o/web", settled=True,
+              files=[{**FILE, "branch": "o/web", "repository": "o/lib", "asked_from": "o/api"}])
+        record = preview(text="Yes")["record"]
+        self.assertIn("more_visible_than", record)
+        self.assertNotIn("unreadable_sources", record)
+
+    # No scenario covers this case. It checks the inquisitor spec's
+    # requirement *An unreadable visibility that changes an outcome is
+    # reported* for the thread's or source files' visibility, not for the
+    # visibility of the repository that holds the record.
+    # Every unread repository is listed.
+    def test_every_unread_source_is_named(self) -> None:
+        w = World(self)
+        w.visibility["o/lib"] = None
+        w.visibility["o/api"] = None
+        ready(w, kind="file", no_thread=True, concerns="o/web", settled=True,
+              files=[{**FILE, "branch": "o/web", "repository": "o/lib", "asked_from": "o/api"}])
+        self.assertEqual(preview(text="Yes")["record"]["unreadable_sources"], ["o/lib", "o/api"])
+
     def test_the_preview_says_an_answer_reaches_a_more_visible_run(self) -> None:
         # @scenario answer-service: The preview says an answer also reaches a more visible item's run
         w = World(self)

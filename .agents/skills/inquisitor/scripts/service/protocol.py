@@ -182,12 +182,20 @@ class VerdictFields(TypedDict, total=False):
 
 
 class PreviewRecord(TypedDict):
-    """Where an answer will be recorded: the place, its visibility, and the
-    thread's or source's place when the record is more visible."""
+    """Where an answer will be recorded. place and visibility: the
+    repository whose questions branch holds the record, and its visibility.
+    more_visible_than: present when the record is more visible than the
+    question's thread or source files, naming the thread's URL or the
+    files' paths. unreadable_sources: the thread's or source files'
+    repositories whose visibility could not be read, and so counted as
+    private; present only with more_visible_than, and only when the
+    visibilities that were read would not have raised that warning by
+    themselves."""
 
     place: str | None
     visibility: Literal["private", "internal", "public"] | None
     more_visible_than: NotRequired[str]
+    unreadable_sources: NotRequired[list[str]]
     not_recorded: NotRequired[str]
 
 

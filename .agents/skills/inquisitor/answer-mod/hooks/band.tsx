@@ -881,6 +881,9 @@ export async function band($: EngineInterface, e: BandEvent, ui: ReturnType<Engi
     // public. A place with no visibility and a more-visible warning got the
     // warning from that ranking, so the band tells the person so.
     if (r.place && !r.visibility && r.more_visible_than) rows.push(...wrap(`⚠ Could not read the visibility of ${r.place}, so it was treated as public.`, width).map(l => plain(l, { color: LATER })))
+    // unreadable_sources lists the thread's or source files' repositories that the core counted as private because it could not read their visibility. The core sends it only when the visibilities it did read would not have raised the more-visible warning by themselves. Like the place's line above, this line is shown only beside that warning, so it never stands alone.
+    const unread = r.unreadable_sources ?? []
+    if (unread.length && r.more_visible_than) rows.push(...wrap(`⚠ Could not read the visibility of ${unread.length > 1 ? `${unread.slice(0, -1).join(', ')} and ${unread[unread.length - 1]}` : unread[0]}, so ${unread.length === 1 ? 'it was' : 'they were'} treated as private.`, width).map(l => plain(l, { color: LATER })))
     if (r.more_visible_than) rows.push(...wrap(`⚠ ${r.place ?? 'The record'} is more visible than the thread (${r.more_visible_than}): recording it there shows the answer to more readers.`, width).map(l => plain(l, { color: LATER })))
     if (p.reaches_run) rows.push(...wrap(p.reaches_run, width).map(l => plain(l, { color: LATER })))
     for (const w of p.warnings) rows.push(...wrap(`⚠ ${w}`, width).map(l => plain(l, { color: LATER })))
