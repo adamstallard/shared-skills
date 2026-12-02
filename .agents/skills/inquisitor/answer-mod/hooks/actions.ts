@@ -597,22 +597,32 @@ export async function boxChanged($: EngineInterface, text: string): Promise<void
   await update($, flashAtom, f => (f?.startsWith(NOT_POSTED) ? null : f))
 }
 
+/** How a notice says to post again: with Enter, or, for an answer the question shows as kept, by first pressing e to put it in the prompt box. */
+const AGAIN = '⏎ again.'
+const EDIT_KEPT = 'press e to change or post it.'
+const IF_KEPT = ` If it shows as kept, ${EDIT_KEPT}`
+const READ_IT = ' Read it, then '
+const sentence = (why: string) => (/[.?!]$/.test(why) ? why : `${why}.`)
+
 /** Shorter forms of a stopped post's notice, longest first, for the key row to take the longest that fits. */
 export function noticeForms(note: string): string[] {
+  if (note.endsWith(IF_KEPT)) return [note, note.slice(0, -IF_KEPT.length)]
   const replied = /^Not posted: (.+?) replied since/.exec(note)
   if (replied) {
     const who = replied[1]!
     const first = who.includes(' and ') ? undefined : who.split(' ')[0]
+    const kept = note.endsWith(EDIT_KEPT)
     return [
       note,
-      `${NOT_POSTED}${who} replied. Read it, then ⏎ again.`,
-      `${NOT_POSTED}${who} replied. ⏎ again to post.`,
+      `${NOT_POSTED}${who} replied. Read it, then ${kept ? EDIT_KEPT : AGAIN}`,
+      `${NOT_POSTED}${who} replied. ${kept ? 'Press e to post it.' : '⏎ again to post.'}`,
       `${NOT_POSTED}${who} replied`,
       ...(first && first !== who ? [`${NOT_POSTED}${first} replied`] : []),
       `${NOT_POSTED}a new reply`,
     ]
   }
-  return [note]
+  const read = note.lastIndexOf(READ_IT)
+  return read < 0 ? [note] : [note, `${NOT_POSTED}read the thread, then ${note.slice(read + READ_IT.length)}`]
 }
 
 // ── moving through the queue ────────────────────────────────────────────
@@ -862,8 +872,14 @@ async function sendNow($: EngineInterface, one: Question, a: Act, verb: PlacedRo
     sending.delete(one.id)
     if (rowId) await dropRow($, rowId)
     if (!res.ok) return stop($, `${NOT_POSTED}${res.error}`)
-    if (res.status === 'failed') return stop($, `${NOT_POSTED}${res.why ?? 'the surface refused it.'}`)
-    return held($, one, res.why)
+    // Whether the next Enter may be refused: the core keeps an answer that was not posted, except to a question with a
+    // category, and once a poll shows it as kept the person must press e to edit it before Enter works again.
+    const keeps = a.action === 'answer' && !one.hasCategory && !(await snapshot($)).revising
+    if (res.status === 'failed') {
+      const why = res.why ?? 'the surface refused it.'
+      return stop($, `${NOT_POSTED}${keeps ? sentence(why) + IF_KEPT : why}`)
+    }
+    return held($, one, keeps, res.why)
   }
   if (rowId) await landRow($, rowId, res.status === 'pending', res.url)
   else if (res.status === 'posted') await placeRow($, one, verb, a.text ?? '', false)
@@ -882,14 +898,17 @@ async function stop($: EngineInterface, note: string): Promise<string> {
  * The core held the post: someone replied since the person last saw the
  * thread. A poll brings the replies, which are shown marked new.
  */
-async function held($: EngineInterface, one: Question, why?: string): Promise<string> {
+async function held($: EngineInterface, one: Question, keeps: boolean, why?: string): Promise<string> {
   const before = (await read($, seenAtom))[one.id]?.shown ?? one.replies.length
   await pollNow($, false)
   const now = (await queueOf($)).find(x => x.id === one.id)
   const fresh = others((now?.replies ?? []).slice(before))
   if (now) await update($, seenAtom, s => ({ ...s, [one.id]: { shown: now.replies.length, fresh: before } }))
   const names = [...new Set(fresh.map(r => r.who))].join(' and ')
-  return stop($, names ? `${NOT_POSTED}${names} replied since you last read the thread. Read it, then ⏎ again.` : `${NOT_POSTED}${why ?? 'a reply arrived in the thread.'} Read it, then ⏎ again.`)
+  // The poll above wrote this after the handler had first read it, so a read would give the old value; an update gives the latest.
+  const kept = (await update($, answersAtom, v => v))[one.id]?.pending
+  const next = keeps && kept ? EDIT_KEPT : AGAIN
+  return stop($, `${NOT_POSTED}${names ? `${names} replied since you last read the thread.` : sentence(why ?? 'a reply arrived in the thread')}${READ_IT}${next}`)
 }
 
 
@@ -973,6 +992,8 @@ async function stopEdit($: EngineInterface, one: Question, pending = false): Pro
 /** Puts a pending answer in the prompt box to change. Enter then previews it as a newly typed answer is previewed, and a second Enter sends the post, which can be refused again. */
 async function startPendingEdit($: EngineInterface, one: Question, a?: Answer): Promise<string> {
   if (!a?.pending) return ''
+  // Clears a notice that says to press e: they have pressed it, and the box may hold the same text, which would leave the notice up.
+  await update($, flashAtom, () => null)
   await update($, editingAtom, () => ({ [one.id]: true as const }))
   await putInBox($, a.text)
   return 'Your pending answer is in the prompt box: change it, then ⏎ to preview it'
