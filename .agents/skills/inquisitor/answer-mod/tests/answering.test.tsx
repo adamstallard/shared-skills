@@ -4,6 +4,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { dropped, leaveBox, putBackOf } from '../hooks/actions'
 import { questionOf } from '../hooks/questions'
+import { noticeForms } from '../hooks/actions'
 import { BAND, POSTED, enterAsTyped, previewOf, question, polled, session, shown, typeInBox } from './harness'
 
 const AGENT_Q = 'Should retries back off?\n\n1. Yes, exponentially: calls spread out under load\n2. No, retry at once: simpler'
@@ -253,6 +254,143 @@ test('a post the core holds for a reply the person has not seen shows the reply,
   expect(await shown(ui, /1 REPLY SINCE IT WAS ASKED · 1 NEW/)).toBeDefined()
   expect(await shown(ui, /only on 429s/)).toBeDefined()
 })
+
+for (const replies of [[], [{ author: 'api-bot[bot]', text: 'Only on 429s.', at: '2026-10-20T10:04:00Z', url: 'https://github.com/o/api/pull/12#issuecomment-1002' }]])
+  test(`a held answer the core kept says to press e, which puts it in the box to post, after ${replies.length ? 'a reply' : 'no reply shown'}`, async ($, on) => {
+    let held = false
+    const s = session(on, {
+      core: {
+        poll: () => polled([question('q1', held ? { replies, state: 'pending', kept: { text: 'Yes, back off.', why: 'a reply arrived.' } } : {})]),
+        preview: () => previewOf('User says: Yes, back off.'),
+        post: () => (held ? POSTED : ((held = true), { version: 1, ok: true, status: 'held', warnings: [], why: 'a reply arrived.' })),
+      },
+    })
+    await s.start($)
+    await s.enter($, 'Yes, back off.')
+    const note = await s.enter($, 'Yes, back off.')
+    expect(note).toContain('Read it, then press e to change or post it.')
+    expect(note).not.toContain('⏎')
+    expect(noticeForms(note ?? '').slice(1)).toEqual(
+      replies.length
+        ? ['Not posted: api-bot[bot] replied. Read it, then press e to change or post it.', 'Not posted: api-bot[bot] replied. Press e to post it.', 'Not posted: api-bot[bot] replied', 'Not posted: a new reply']
+        : ['Not posted: read the thread, then press e to change or post it.'],
+    )
+    await s.enter($, 'e')
+    expect(s.filled).toContain('Yes, back off.')
+    await s.enter($, 'Yes, back off.')
+    await s.enter($, 'Yes, back off.')
+    expect(s.of('post').length).toBe(2)
+  })
+
+test('the shorter notices of a new reply name one person by first name, and two by both names', () => {
+  const forms = (who: string) => noticeForms(`Not posted: ${who} replied since you last read the thread. Read it, then ⏎ again.`).slice(1)
+  expect(forms('Maya Lee')).toEqual(['Not posted: Maya Lee replied. Read it, then ⏎ again.', 'Not posted: Maya Lee replied. ⏎ again to post.', 'Not posted: Maya Lee replied', 'Not posted: Maya replied', 'Not posted: a new reply'])
+  expect(forms('Maya and Sam')).toEqual(['Not posted: Maya and Sam replied. Read it, then ⏎ again.', 'Not posted: Maya and Sam replied. ⏎ again to post.', 'Not posted: Maya and Sam replied', 'Not posted: a new reply'])
+})
+
+test('a post the core answers with an error says the error', async ($, on) => {
+  const s = open(on, { post: () => ({ version: 1, ok: false, error: 'the lock was lost' }) })
+  await s.start($)
+  await s.enter($, 'Yes.')
+  expect(await s.enter($, 'Yes.')).toBe('Not posted: the lock was lost')
+})
+
+test('a held decline of a question with a kept answer says to press Enter again', async ($, on) => {
+  let posts = 0
+  const s = session(on, {
+    core: {
+      poll: () => polled([question('q1', { state: 'open', kept: { text: 'Yes.', why: 'returned to the queue' } })]),
+      preview: () => previewOf('Inquisitor: no.'),
+      post: () => (++posts === 1 ? { version: 1, ok: true, status: 'held', warnings: [], why: 'a reply arrived' } : POSTED),
+    },
+  })
+  await s.start($)
+  for (const line of ['w', 'w', '2', '4', 'p', 'p']) await s.enter($, line)
+  expect(posts).toBe(1)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /a reply arrived\. Read it, then ⏎ again\.$/)).toBeDefined()
+  await s.enter($, 'p')
+  expect(posts).toBe(2)
+})
+
+test('clicking edit on a kept answer clears the notice that says to press e', async ($, on) => {
+  let held = false
+  const s = session(on, {
+    core: {
+      poll: () => polled([question('q1', held ? { state: 'pending', kept: { text: 'Yes.', why: 'a reply arrived.' } } : {})]),
+      preview: () => previewOf('User says: Yes.'),
+      post: () => ((held = true), { version: 1, ok: true, status: 'held', warnings: [], why: 'a reply arrived.' }),
+    },
+  })
+  await s.start($)
+  await s.enter($, 'Yes.')
+  expect(await s.enter($, 'Yes.')).toContain('press e to change')
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const before = s.filled.length
+  await ui.press({ key: 'cmd:e' })
+  await ui.redraw()
+  expect(s.filled.length).toBeGreaterThan(before)
+  expect(await shown(ui, /press e to change/)).toBeUndefined()
+})
+
+for (const status of ['held', 'failed'] as const)
+  test(`a ${status} answer to a question with a category, which keeps nothing, names no e`, async ($, on) => {
+    const s = session(on, {
+      core: {
+        poll: () => polled([question('q1', { has_category: true })]),
+        preview: () => previewOf('User says: Yes.'),
+        post: () => ({ version: 1, ok: true, status, warnings: [], why: 'no' }),
+      },
+    })
+    await s.start($)
+    await s.enter($, 'Yes.')
+    const note = await s.enter($, 'Yes.')
+    expect(note).toContain('Not posted: no')
+    expect(note).not.toContain('press e')
+  })
+
+test('an answer held while it is being edited says to press Enter again, which posts it', async ($, on) => {
+  // @scenario answer-service: An edited pending answer is posted as edited
+  let posts = 0
+  const s = session(on, {
+    core: {
+      poll: () => polled([question('q1', { state: 'pending', kept: { text: 'Yes.', why: 'a reply arrived.' } })]),
+      preview: () => previewOf('User says: Yes!'),
+      post: () => (++posts === 1 ? { version: 1, ok: true, status: 'held', warnings: [], why: 'a reply arrived.' } : POSTED),
+    },
+  })
+  await s.start($)
+  await s.enter($, 'e')
+  await s.enter($, 'e')
+  await s.enter($, 'Yes!')
+  expect(await s.enter($, 'Yes!')).toContain('Read it, then ⏎ again.')
+  await s.enter($, 'Yes!')
+  expect(posts).toBe(2)
+})
+
+for (const why of ['GitHub answered 502', 'GitHub answered 502.', 'Really?'])
+  test(`a failed answer says to press e once it shows as kept, after the reason "${why}"`, async ($, on) => {
+    let failed = false
+    const s = session(on, {
+      core: {
+        poll: () => polled([question('q1', failed ? { state: 'pending', kept: { text: 'Yes.', why } } : {})]),
+        preview: () => previewOf('User says: Yes.'),
+        post: () => ((failed = true), { version: 1, ok: true, status: 'failed', warnings: [], why }),
+      },
+    })
+    await s.start($)
+    await s.enter($, 'Yes.')
+    const note = await s.enter($, 'Yes.')
+    const said = why.endsWith('2') ? `${why}.` : why
+    expect(note).toBe(`Not posted: ${said} If it shows as kept, press e to change or post it.`)
+    expect(noticeForms(note ?? '')).toEqual([note, `Not posted: ${said}`])
+    await s.clock.advance(61_000)
+    await s.enter($, 'e')
+    expect(s.filled).toContain('Yes.')
+    // While it is being edited, Enter previews and then tries the post again.
+    await s.enter($, 'Yes.')
+    expect(await s.enter($, 'Yes.')).toBe(`Not posted: ${why}`)
+  })
 
 test('a failed question to the asker says why, and leaves the question unanswered', async ($, on) => {
   // @scenario answer-service: A failed question to the asker or automatic post leaves its question unanswered
