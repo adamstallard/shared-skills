@@ -3641,9 +3641,9 @@ The answer service SHALL post a recorded answer by itself only when the
 record is no more private than the question's thread: on GitHub, when the
 record's repository is at least as visible as the thread's; on Linear and
 Discord, whose readers it cannot check, only when the record's repository
-is public. When the record is a log file, the file's own
-visibility, as the inquisitor's *A log or miss file is as private as its
-more private repository* defines it, stands in for its repository's.
+is public. A log file counts as its branch's repository or the one its
+`asked_from` names, whichever is more private; no other key counts, as its
+`asked_in` is written only where it leaks nothing.
 
 #### Scenario: A more private record is shown, not posted
 

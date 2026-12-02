@@ -592,13 +592,13 @@ about the person's own way of working SHALL never be posted.
 
 ### Requirement: A log or miss file is as private as its more private repository
 
-Wherever this spec or the `answer-service` spec compares a log or miss
-file's visibility, it SHALL be that of the most private of the repository
-holding the file, the repositories its `repository` and `asked_from` keys
-name, and the one a GitHub `asked_in` URL points into. A file whose `asked_in` is a Linear or Discord URL SHALL
-count as private, and so SHALL a file whose
-`repository`, `asked_from` or `asked_in` fails the check of *A log file's
-repository keys and links are checked before use*.
+Except in the `answer-service` spec's *A recorded answer is posted by
+itself only when no more private than its thread*, a log or miss file's
+visibility SHALL be that of the most private repository among the one
+holding it, those its `repository` and `asked_from` name, and the one a
+GitHub `asked_in` links into. With a Linear or Discord `asked_in`, or a key
+failing *A log file's repository keys and links are checked before use*, it
+SHALL be private.
 
 #### Scenario: A file asked from a private repository is private
 
