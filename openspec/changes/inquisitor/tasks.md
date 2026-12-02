@@ -925,7 +925,7 @@ each is left unused so that the other tasks keep their numbers.
 
 ## 4. Tests
 
-- [ ] 4.1 One test file per module, `scripts/test_<module>.py`, standard
+- [x] 4.1 One test file per module, `scripts/test_<module>.py`, standard
       library only, each test tagged `@scenario <capability>: <Scenario
       name>` for the scenario it checks
 - [ ] 4.2 Every scenario but the expected gaps has a tagged test:
@@ -935,9 +935,16 @@ each is left unused so that the other tasks keep their numbers.
       scenario only igor's unbuilt work can make pass, one whose rule
       waits on an open measuring task, or one not built for the reason
       given beside it. It gets no test, not even a skipped one, and is
-      listed by name under this task:
-      - inquisitor: *In an Igor's run, igor's lore hits share the ranking
-        and the cap*, which needs igor's `igor lore-search`
+      listed under this task, by name or in a group:
+      - inquisitor: each scenario of an Igor's run, its worker or
+        Igor-worker mode, which needs igor PR #216 built, such as *In an
+        Igor's run, igor's lore hits share the ranking and the cap*, which
+        needs igor's `igor lore-search`
+      - inquisitor: *A proposed decision record is input* and *A lore
+        repository's accepted decision record is an answer*, which need
+        the decision-record path igor PR #202 sets
+      - answer-service: each scenario of an Igor's handback comment or an
+        Igor's log file, which needs tasks 0.6 and 0.38
       - answer-service: *A renumbered item is shown again*. It needs each
         edited comment's revision history (`userContentEdits`), which no
         answer-service reader fetches, so a relay post's number keeps
@@ -957,8 +964,8 @@ each is left unused so that the other tasks keep their numbers.
       The archive (task 8.0) waits for this, because archiving moves the
       scenarios under `openspec/specs/`, where spec-trace's CI fails on an
       untagged scenario
-- [ ] 4.4 New Python passes `pyright --strict`, and the answer mod
-      TypeScript's strictest settings; `.github/workflows/checks.yml` runs
+- [x] 4.4 New Python passes `pyright --strict`, and the answer mod's
+      TypeScript passes `tsc` at its strictest settings; `.github/workflows/checks.yml` runs
       pyright, every test, the mod's tests with `claude plugin test`, and
       spec-check's checks on pushes and pull requests. `tsc` runs only
       locally, since the mod's type declarations exist only once a session
@@ -997,21 +1004,22 @@ each is left unused so that the other tasks keep their numbers.
       category its worker run met and marking those of the questions it
       stopped on), describing no weakness in public text before its
       advisory is published, reviewing misses, and lessons by scope
-- [ ] 5.2 `README.md`: what the skill is for, `inquisitor.json` and
+- [x] 5.2 `README.md`: what the skill is for, `inquisitor.json` and
       `.inquisitor/reviewers`, what to say to the agent, and what to do
       when the inquisitor's hooks block a picker or post. For each of
       these tasks still open when the README is written, the README
       states the limit it leaves, and whoever closes the task removes
       that line: until tasks 0.6 and 0.38 are both done, no comment
-      counts as an Igor's handback; task 0.16, Linear stays off; task 0.17, Discord stays off.
-- [ ] 5.3 A row in the README's skills table, and `inquisitor` in its list of
+      counts as an Igor's handback; until tasks 0.16 and 0.17 are done,
+      Linear and Discord are built but not fully measured.
+- [x] 5.3 A row in the top-level README's skills table, and `inquisitor` in its list of
       skills that turn on a hook
-- [ ] 5.4 `manage-skills` installs it and wires its hooks: check with
+- [x] 5.4 `manage-skills` installs it and wires its hooks: check with
       `skills.py install inquisitor` and `skills.py doctor`
 - [x] 5.5 github-app's `SKILL.md`: every example that runs `python3 $G`
       sets `G` in the same command, or writes the script's full path, so
       the post hooks don't block it
-- [ ] 5.6 `README.md` says the following. Setup suggests a rule, which
+- [x] 5.6 The skill's `README.md` says the answer service's setup suggests a rule, which
       only an admin can set, blocking force pushes to the repository's
       `questions` branch and the branch's deletion. Without it, anyone with
       write access can rewrite or delete the branch; with it, a writer can
@@ -1245,7 +1253,7 @@ each is left unused so that the other tasks keep their numbers.
 - [x] 6.7 prose's SKILL.md says that a relay post gets
       no prose pass, because it is the person's words, and an automatic
       post none, because its text is fixed
-- [ ] 6.8 Tests, each tagged `@scenario answer-service: <Scenario name>`,
+- [x] 6.8 Tests, each tagged `@scenario answer-service: <Scenario name>`,
       and the README's section on the answer service:
       installing the answer mod with `install-mod`, then running `answer`,
       and running `uninstall-mod` before uninstalling the skill, so no link
@@ -1260,9 +1268,9 @@ each is left unused so that the other tasks keep their numbers.
       exact post shown before it goes out, and the list of questions answered and handled for
       the person. Done: build v0.1-30, tagged
       `answer-session-ui-approved-v0.1-30` on shared-skills
-- [ ] 6.10 The answer service's handling of incoming questions, SKILL.md's
-      guidance on its automatic replies, and, for each scenario this task
-      builds, a test tagged `@scenario <capability>: <Scenario name>`.
+- [x] 6.10 The answer service's handling of incoming questions, SKILL.md's
+      guidance on its automatic replies, and, for each scenario whose
+      behaviour this task builds, a test tagged `@scenario <capability>: <Scenario name>`.
       - Built in this task:
         - filter 1 on every incoming question not placed `other`, except an item question, run through the script's
           `search` command, and the `Recorded answer: ` post;
