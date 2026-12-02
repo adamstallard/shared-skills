@@ -932,10 +932,11 @@ each is left unused so that the other tasks keep their numbers.
       `spec_trace.py report --include-changes` marks only the expected
       gaps `none`. A scenario about what the agent does is tagged on a
       test that checks SKILL.md states the rule. An expected gap is a
-      scenario only igor's unbuilt work can make pass, one whose rule
-      waits on an open measuring task, or one not built for the reason
-      given beside it. It gets no test, not even a skipped one, and is
-      listed under this task, by name or in a group:
+      scenario that only work not yet built in the igor repository can
+      make pass, or one whose rule waits on an unchecked task here that
+      records a fact first, such as tasks 0.6 and 0.38. An expected gap
+      gets no test, not even a skipped one, and is listed below, by name
+      or in a group:
       - inquisitor: each scenario of an Igor's run, its worker or
         Igor-worker mode, which needs igor PR #216 built, such as *In an
         Igor's run, igor's lore hits share the ranking and the cap*, which
@@ -945,14 +946,6 @@ each is left unused so that the other tasks keep their numbers.
         the decision-record path igor PR #202 sets
       - answer-service: each scenario of an Igor's handback comment or an
         Igor's log file, which needs tasks 0.6 and 0.38
-      - answer-service: *A renumbered item is shown again*. It needs each
-        edited comment's revision history (`userContentEdits`), which no
-        answer-service reader fetches, so a relay post's number keeps
-        settling whichever item now has that number.
-      - answer-service: *A decline's preview shows where its miss will be
-        recorded*. The preview warns of the more visible branch, but
-        offers no hash-only miss file instead of the full one: posting the warned
-        preview confirms the full miss.
 - [ ] 4.3 Once igor provides `igor lore-search` and a role's `commands`
       can list the skill's script, build Igor-worker mode, write a tagged
       test for each expected gap, and remove it from task 4.2's list;

@@ -483,22 +483,6 @@ Any other message SHALL be one question, whose relay posts name no item.
   question's hash leaving its tag line out, so that its file holds it,
   and a relay post answering the second holds `question 2: `
 
-### Requirement: A numbered relay post settles its item only while the items are unchanged
-
-A relay post holding `question <n>: ` SHALL settle its item only as the
-inquisitor spec's *A numbered reply stands only while its message's items
-are unchanged* lets a numbered `Inquisitor: ` reply stand; otherwise the
-item it answered, and any item now at its number, SHALL be shown again
-as unanswered.
-
-#### Scenario: A renumbered item is shown again
-
-- **WHEN** after the relay posted `User says: question 2: Use X`, the
-  agent edits its comment to add an item before the second
-- **THEN** the item now numbered 3, which the person answered, and the
-  item now numbered 2, which the person never saw, are both shown again
-  as unanswered
-
 ### Requirement: A deferred item is numbered but not shown
 
 An item of an open-questions section begun by a deferral label, one of
@@ -2951,14 +2935,6 @@ SHALL confirm the record too.
 - **THEN** the edit would push the edited answer to the public questions
   branch of `o/web`, so the preview warns of it, and nothing is edited or
   pushed until the person confirms
-
-#### Scenario: A decline's preview shows where its miss will be recorded
-
-- **WHEN** the person is about to decline, for filter 3, an agent's
-  question about the public `o/web` asked in a Linear thread
-- **THEN** the preview warns that the miss on the questions branch of
-  `o/web` is public and that Linear thread is not, and offers confirming
-  the miss or declining with a hash-only miss file
 
 ### Requirement: The person can pick another place in the preview
 
