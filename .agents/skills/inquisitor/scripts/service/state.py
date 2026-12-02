@@ -567,6 +567,15 @@ def visible_state(rec: QRec) -> Literal["open", "set-aside", "pending"] | None:
     return "open" if rec.get("status") == "open" else None
 
 
+def place_fixed(rec: QRec) -> bool:
+    """Whether the core refuses any other place for the answer's record
+    (answer-service spec: *The person can pick another place in the
+    preview*). It does for a question a questions-branch file holds, whose
+    answer goes on the branch holding that file, and for an item question,
+    whose answer's comment on the item is its only record."""
+    return bool(rec.get("files")) or rec.get("kind") == "item"
+
+
 def view(rec: QRec, relay: str | None) -> QuestionView:
     """A question as the mod shows it."""
     v: QuestionView = {
@@ -595,6 +604,8 @@ def view(rec: QRec, relay: str | None) -> QuestionView:
         v["relay"] = relay
     if "revision" in rec:
         v["revision"] = rec["revision"]
+    if place_fixed(rec):
+        v["place_fixed"] = True
     return v
 
 

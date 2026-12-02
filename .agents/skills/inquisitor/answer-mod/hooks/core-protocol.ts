@@ -79,6 +79,8 @@ export type QuestionView = {
   suggested?: Suggestion
   relay?: string
   revision?: Revision
+  /** True when the core refuses any other place for the answer's record: a questions-branch file holds the question, or it is an item question. */
+  place_fixed?: boolean
 }
 
 export type PendingView = { question: string; text: string; why: string }

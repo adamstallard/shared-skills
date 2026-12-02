@@ -105,13 +105,14 @@ class QuestionView(TypedDict):
     stable across polls. asker: "person" (including a relayed question),
     "agent", "item" (an Igor handback's item question) or
     "questions-branch". text is null only for a question with a category
-    (has_category), whose text the core never stores and so cannot show.
+    (has_category: a secret, personal or vulnerability question), whose
+    text the core keeps only as a hash and so cannot show.
     item: its number in the Igor handback's open-questions section.
     concerns: the repository or organization it concerns. related: an
-    earlier decision it names. recorded: the earlier answer that filter 1,
-    the search for one, found. replies: its thread's messages after it.
-    new: found by the poll that returned it. state: "open", or absent, for
-    an open question. "set-aside": the person set it aside for later, and
+    earlier decision it names. recorded: an earlier answer found by
+    filter 1, which searches for one. replies: its thread's messages after it.
+    new: found by the poll that returned it. state: absent or "open" for
+    an open question; "set-aside": the person set it aside for later, and
     the mod lists it after the open ones. "pending": the person confirmed
     an answer that is not yet posted in its thread. suggested: the model's
     Suggestion of a filter 2 to 4 verdict, never on a person's question.
@@ -119,7 +120,10 @@ class QuestionView(TypedDict):
     question's surface, such as `answers[bot]`; absent for a
     questions-branch question, since nothing is posted for one. revision:
     the rephrasing carried by the answer the person confirmed for this
-    question, whether posted or kept pending."""
+    question, whether posted or kept pending. place_fixed: true when the
+    core refuses any other place for the answer's record, which it does
+    only for a question a questions-branch file holds and for an item
+    question."""
 
     id: str
     surface: Surface
@@ -139,6 +143,7 @@ class QuestionView(TypedDict):
     suggested: NotRequired[Suggestion]
     relay: NotRequired[str]
     revision: NotRequired[Revision]
+    place_fixed: NotRequired[bool]
 
 
 class PendingView(TypedDict):

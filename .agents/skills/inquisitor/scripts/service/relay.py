@@ -545,7 +545,7 @@ def _picked(rec: state.QRec, request: PreviewRequest, cfg: config.Config) -> sta
         return work
     if request["action"] not in ("answer", "decline", "agree"):
         return "a place is picked only for an answer or a decline"
-    if rec.get("files") or rec.get("kind") == "item":
+    if state.place_fixed(rec):
         return "this question's place is fixed"
     if request["action"] == "decline" and rec.get("settled"):
         return "a concerns line settles this question's place"

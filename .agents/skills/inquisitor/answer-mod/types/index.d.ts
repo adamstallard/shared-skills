@@ -26,6 +26,7 @@ export type QuestionView = {
   suggested?: { filter: 2 | 3 | 4; why: string }
   relay?: string
   revision?: { text: string; summary: string; options?: { label: string; effect: string }[] }
+  place_fixed?: boolean
 }
 export type PendingView = { question: string; text: string; why: string }
 export type JudgeRequest = {
@@ -39,7 +40,7 @@ export type JudgeRequest = {
   hits?: Record<string, unknown>[]
   person_question: boolean
 }
-export type PreviewRecord = { place: string | null; visibility: Visibility | null; more_visible_than?: string; not_recorded?: string }
+export type PreviewRecord = { place: string | null; visibility: Visibility | null; more_visible_than?: string; unreadable_sources?: string[]; not_recorded?: string }
 export type PreviewResponse = {
   version: number
   ok: true

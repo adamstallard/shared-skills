@@ -713,6 +713,20 @@ class Previews(unittest.TestCase):
         self.assertTrue(any("recorded answer" in x for x in pv["warnings"]))
 
 
+    # No scenario covers this case. It checks the answer-service requirement
+    # *The person can pick another place in the preview*: the poll's view
+    # marks each question whose place the core refuses to change in a
+    # preview, so the mod offers no other place.
+    def test_a_fixed_place_is_marked_in_the_view(self) -> None:
+        w = World(self)
+        ready(w, kind="item")
+        self.assertTrue(state.view(w.rec(QID), None).get("place_fixed"))
+        self.assertFalse(preview(text="Yes", place="o/web")["ok"])
+        ready(w, files=[FILE])
+        self.assertTrue(state.view(w.rec(QID), None).get("place_fixed"))
+        ready(w)
+        self.assertNotIn("place_fixed", state.view(w.rec(QID), None))
+
     def test_a_concerns_line_keeps_a_declines_miss_on_its_branch(self) -> None:
         # @scenario answer-service: A concerns line keeps a decline's miss on its branch
         w = World(self)

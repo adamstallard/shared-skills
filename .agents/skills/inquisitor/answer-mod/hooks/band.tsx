@@ -869,7 +869,7 @@ export async function band($: EngineInterface, e: BandEvent, ui: ReturnType<Engi
               <Text dimColor>{r.visibility ? ` · ${r.visibility}` : ''}</Text>
             </Text>
           </Box>
-          {open && !q.branch ? (
+          {open && !q.branch && !q.placeFixed ? (
             <Button key="elsewhere" plain dimColor onPress={() => run(pressKey($, 's'))}>
               record (s)omewhere else
             </Button>

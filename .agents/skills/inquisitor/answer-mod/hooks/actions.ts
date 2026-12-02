@@ -167,8 +167,10 @@ export async function snapshot($: EngineInterface): Promise<Ctx> {
     replies: base.replies,
     ...(seen?.fresh !== undefined ? { fresh: seen.fresh } : {}),
     ...(viewing?.id === base.id ? { viewing: viewing.page } : {}),
-    picking: await read($, pickingAtom),
-    ...(place ? { place } : {}),
+    // When a poll returns the question with its place now fixed, the mod treats the picking screen as closed for as long as the place stays fixed.
+    picking: (await read($, pickingAtom)) && !q.placeFixed,
+    // The mod leaves out a pick made before the core fixed the question's place: the core would refuse it.
+    ...(place && !q.placeFixed ? { place } : {}),
     pending,
   }
 }
@@ -224,8 +226,8 @@ export function commands(c: Ctx): Command[] {
   }
   const kind = c.answer?.kind
   const viewAll: Command[] = others(c.replies).length || q.record ? [{ key: 'v', what: '(v)iew all', aside: true }] : []
-  // Another place where the answer will be recorded: offered on an open question that is not a questions-branch file.
-  const elsewhere: Command[] = c.open && !q.branch ? [{ key: 's', what: 'record (s)omewhere else', aside: true }] : []
+  // The command to record the answer somewhere else: offered on an open question that is not a questions-branch file and whose place the core has not fixed.
+  const elsewhere: Command[] = c.open && !q.branch && !q.placeFixed ? [{ key: 's', what: 'record (s)omewhere else', aside: true }] : []
   const own: Command[] = c.editing
     ? [
         { key: 'h', what: '(h)elp me edit' },

@@ -40,6 +40,8 @@ export type Question = {
   branch?: { repo: string }
   /** The repository an agent's concerns line names. */
   concerns?: string
+  /** The core refuses any other place for the answer's record, so the person cannot pick one. */
+  placeFixed?: true
   replies: Reply[]
   /** The bot account that posts the person's answers here; absent for a questions-branch file. */
   relay?: string
@@ -235,6 +237,7 @@ export function questionOf(v: QuestionView, now: number): Question {
       : {}),
     ...(branch ? { branch } : {}),
     ...(v.concerns ? { concerns: v.concerns } : {}),
+    ...(v.place_fixed ? { placeFixed: true as const } : {}),
     replies: v.replies.map(reply),
     ...(v.relay ? { relay: v.relay } : {}),
     ...(v.suggested ? { suggested: v.suggested } : {}),

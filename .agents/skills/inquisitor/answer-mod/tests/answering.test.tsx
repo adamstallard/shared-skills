@@ -118,6 +118,18 @@ test('three unread repositories are listed with commas', async ($, on) => {
   expect(await shown(ui, /o\/lib, o\/api and o\/x/)).toBeDefined()
 })
 
+test('a question whose place is fixed offers no other place', async ($, on) => {
+  // No scenario covers this case. It checks the answer-service requirement *The person can pick another place in the preview*: the core refuses another place for an item question or one a questions-branch file holds, so the band offers none.
+  const s = open(on, {}, [question('q1', { text: AGENT_Q, asker: 'item', place_fixed: true })])
+  await s.start($)
+  expect(await s.enter($, 'Yes, back off.')).toContain('check the preview first')
+  await s.clock.advance(500)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /RECORDED IN o\/api/)).toBeDefined()
+  expect(await ui.find({ key: 'elsewhere' })).toBeUndefined()
+  expect(await s.enter($, 's')).toContain('not a command')
+})
+
 test('the preview says when an answer also reaches a more visible item’s run, and when nothing is recorded', async ($, on) => {
   // @scenario answer-service: The preview says an answer also reaches a more visible item's run
   // @scenario answer-service: The preview says when nothing will be recorded
@@ -148,6 +160,33 @@ test('the person picks another place for the record, and the next preview record
   expect(await s.enter($, '2')).toContain('recorded in o/web')
   await s.enter($, 'Yes, back off.')
   expect(s.of('preview').at(-1)).toMatchObject({ action: 'answer', place: 'o/web' })
+})
+
+test('a place picked before a questions-branch file fixed the place is not sent', async ($, on) => {
+  // No scenario covers this case. It checks the answer-service requirement *The person can pick another place in the preview*: once a poll's question view marks the place fixed, the mod sends no earlier pick, which the core would refuse.
+  const q = question('q1', { text: AGENT_Q })
+  const s = open(on, {}, [q])
+  await s.start($)
+  await s.enter($, 's')
+  expect(await s.enter($, '2')).toContain('recorded in o/web')
+  q['place_fixed'] = true
+  await s.clock.advance(61_000)
+  await s.enter($, 'Yes, back off.')
+  expect(s.of('preview').at(-1)).not.toHaveProperty('place')
+})
+
+test('a poll that fixes the place closes the picking screen', async ($, on) => {
+  // No scenario covers this case. It checks the answer-service requirement *The person can pick another place in the preview*: when a poll marks the place fixed while the picking screen is open, the screen goes away and the next preview carries no place.
+  const q = question('q1', { text: AGENT_Q })
+  const s = open(on, {}, [q])
+  await s.start($)
+  await s.enter($, 's')
+  q['place_fixed'] = true
+  await s.clock.advance(61_000)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /WHERE SHOULD THE ANSWER BE RECORDED\?/)).toBeUndefined()
+  expect(await s.enter($, 'Yes, back off.')).toContain('check the preview first')
+  expect(s.of('preview').at(-1)).not.toHaveProperty('place')
 })
 
 test('an answer the core asks to reword is not posted', async ($, on) => {
