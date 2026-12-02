@@ -17,7 +17,7 @@ Evidence in the decision record of each capability it bears on; task
 about igor's host. In the same commit, write the requirements the result
 supports, and drop the task's Open Question unless the result leaves a
 choice to the repository's owner. No task, in this section or another,
-has the number 0.13, 0.14, 0.22, 0.24, 0.26, 0.27, 0.32, 0.36, 0.42 or 5.9:
+has the number 0.13, 0.14, 0.22, 0.24, 0.26, 0.27, 0.32, 0.36, 0.42, 0.44 or 5.9:
 each is left unused so that the other tasks keep their numbers.
 
 - [x] 0.1 A `PreToolUse` hook with matcher `AskUserQuestion` fires before the
@@ -174,17 +174,19 @@ each is left unused so that the other tasks keep their numbers.
       `x-ratelimit-used` unchanged, as `GET rate_limit` confirmed after,
       and the next request without it answered `200` and raised
       `x-ratelimit-used` by 1
-- [ ] 0.16 How the answer service finds, on Linear with the person's key,
-      mentions of the person and of the relay, and the line each is on,
-      which tells whether it is a tag line, and replies to a relay
-      comment, in a subscribed team; that it can post a comment as the
+- [ ] 0.16 How the answer service finds, with the Linear relay's token,
+      mentions of the person and of the relay in a subscribed Linear team,
+      and replies to a relay comment there. For each mention, it also finds
+      the line it is on, which tells whether it is a tag line. The task
+      also finds that it can post a comment as the
       linear-app identity with a host command and learn the comment's URL;
       that the identity can edit its own comment; and that Linear marks a
       comment's author as an app user in a form no person's account can
       take on. The task also finds whether the
-      person's key can read when an issue was assigned, which *An item
+      relay's token can read an issue assignment's time, which *An item
       that asks the person something is shown once* compares with when
-      the item's questions were answered. Measured 2026-11-19 as an app
+      the item's questions were answered, and whether the token reads the
+      workspace users' emails and the person's membership of a team. Measured 2026-11-19 as an app
       identity on a test issue: a host command's GraphQL `commentCreate` returns the
       comment's `id` and `url`, while the Linear MCP's tools return only
       the `id`; the identity edits its own comment; a reply holds its
@@ -207,11 +209,17 @@ each is left unused so that the other tasks keep their numbers.
       `parent` named its comment, whose `children` listed it; a filter of
       `body` containing `"@<name>"` found the mentioning comments; and
       right after an assignment `issue.history` returned no entries, so it
-      gave no assignment time then. Not
-      measured: anything read with the person's key, mentions of the
-      person and an assignment's time included, and that no person's
-      account can have `user.app` `true`, which only the schema's
-      description says
+      gave no assignment time then. Measured 2026-12-02 in a test team
+      with the linear-app identity's token, the token the relay reads
+      with: a comment whose second line was `@<the person's display name>
+      please ignore`, read back by id, held in `bodyData` one
+      `suggestion_userMentions` node whose `attrs.id` was the person's
+      Linear user id and whose `attrs.label` was their display name; the
+      team's poll of comments created since a time found it; and the token
+      read the workspace users' emails. Not measured: an assignment's
+      time, a read of whether the person is a member of a team, and that
+      no person's account can have `user.app` `true`, which only the
+      schema's description says
 - [x] 0.17 That a `discord-bot` identity, as merged in shared-skills PR #1,
       can read a subscribed channel's history and threads, see a mention
       of the answer service's person by user id, and a reply to a
@@ -363,8 +371,16 @@ each is left unused so that the other tasks keep their numbers.
       permission to post. Once the bot was also denied View Channel,
       reading, a short message and a 2,001-character message each got
       HTTP 403, code 50001 and "Missing Access": Discord checks access
-      before length. Not measured: GitHub's refusal of a text, and
-      Linear's and GitHub's refusals for lack of permission
+      before length. GitHub's refusal for lack of permission, measured
+      2026-12-02 with a github-app identity on a public repository outside
+      its App's installation, after reading the installation's whole
+      repository list: a comment on an issue there got HTTP 403 "Resource
+      not accessible by integration", while opening an issue there
+      succeeded, `201`, authored by the App's bot with no
+      `performed_via_github_app`. So the App could open an issue there but
+      could not comment.
+      Not measured: GitHub's refusal of a text, and Linear's refusal for
+      lack of permission
 - [x] 0.28 Post the lines `Inquisitor: a person must decide this
       (required by spec-trace).` and `Concerns: o/web` in a Linear comment
       and a Discord message, read each back as the answer service would,
@@ -454,15 +470,14 @@ each is left unused so that the other tasks keep their numbers.
       joined the list, each change seen by the hook; in a session
       started without the flags, the mod saw Bash and the other built-in
       tools
-- [ ] 0.35 Whether the person's Linear key reads the GitHub links that
+- [x] 0.35 Whether the Linear relay's token reads the GitHub links that
       Linear's GitHub integration puts on a team's issues (answer-service
       spec: *Setup guesses the repositories a Linear or Discord channel
-      concerns*). Measured 2026-11-30 with the linear-app identity's key
-      only: it read the integration's attachments, `sourceType` `github`,
+      concerns*). Measured 2026-11-30 with the linear-app identity's
+      token, the token the relay reads with: it read the integration's attachments, `sourceType` `github`,
       on 8 of one public team's 80 newest issues, and attachments of
       `sourceType` `github`, `githubCommit` and `api` among another public
-      team's 56 newest. Not measured: the
-      person's key
+      team's 56 newest
 - [x] 0.37 That a mod can submit a prompt of its own into its session's
       conversation while the person is not typing, have the model answer
       it with a tool call, unattended, and detect when the model's reply in
@@ -534,11 +549,6 @@ each is left unused so that the other tasks keep their numbers.
       while its message's items are unchanged*). Done 2026-11-27 with
       read-only calls on igor issue #211 and shared-skills pull request
       #64: every revision, the original included, was there
-- [ ] 0.44 Whether a Linear app user that can see a private team, and is
-      not its member, can comment on that team's issues (answer-service
-      spec: *A posting check reads what each surface grants*). Not
-      measurable on 2026-11-30: the linear-app user saw only two public
-      teams, neither of which it belonged to; this needs a private team
 - [ ] 0.45 Whether the answer mod can tell which turn a `record_verdict`
       call runs in, and whether a prompt the person submits while a
       judging turn runs starts a turn of its own (answer-service spec:
@@ -1195,21 +1205,30 @@ each is left unused so that the other tasks keep their numbers.
         and placement of the notice for a post held back because a reply
         arrived
 - [x] 6.2 The `answer_service` section of `inquisitor.json`, and setup:
-      the person's GitHub login, without which it does not complete; the
-      candidates; each relay check, the Linear posting check reading the
-      scopes and teams from linear-app's `check` (answer-service spec:
-      *A posting check reads what each surface grants*), and the Linear
-      relay's user id kept from that `check` (*The service reads the
-      Linear relay's user id from linear-app's check*); saving the file with its other
-      settings kept; the surface of a relay identity that fails its
-      check, or a failed channel, left off and checked again each time the answer service opens; the Linear key stored in
-      the keychain by a command the person runs, never through the prompt
-      (*The person's Linear key never passes through the prompt*); each Linear or Discord channel's `repos`, guessed from its
-      history (answer-service spec: *Setup guesses the repositories a
-      Linear or Discord channel concerns*); the check that each subscribed or
-      lore repository's `questions` branch takes the person's direct push,
-      and the suggested rule blocking its force pushes and deletion;
-      and the optional step that creates a lore repository, its clone and its
+      - the person's GitHub login, without which it does not complete;
+      - the candidates;
+      - each relay check, the Linear posting check reading the scopes and
+        teams from linear-app's `check` (answer-service spec: *A posting
+        check reads what each surface grants*), and the Linear relay's
+        user id kept from that `check` (*The service reads the Linear
+        relay's user id from linear-app's check*);
+      - saving the file with its other settings kept;
+      - the surface of a relay identity that fails its check, or a failed
+        channel, left off and checked again each time the answer service
+        opens;
+      - the person's Linear user id found from the email they give,
+        through the relay (*Setup finds the person's Linear user by email
+        through the relay*);
+      - each Linear team shown only while the person is its member (*A
+        Linear team is read and posted in only while the person is its
+        member*);
+      - each Linear or Discord channel's `repos`, guessed from its history
+        (answer-service spec: *Setup guesses the repositories a Linear or
+        Discord channel concerns*);
+      - the check that each subscribed or lore repository's `questions`
+        branch takes the person's direct push, and the suggested rule
+        blocking its force pushes and deletion;
+      - and the optional step that creates a lore repository, its clone and its
       configuration entry
 - [x] 6.3 Polling: the four question sources (answer-service spec: *A
       question asked of the person comes from one of four sources*),

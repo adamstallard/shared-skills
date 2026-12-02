@@ -1,15 +1,10 @@
 """Tests for service/host.py: commands run with no shell, any text they
-need passed on standard input; a skill command's JSON result; the keychain;
-and Linear requests this process makes with the person's Linear API key in
-a header."""
+need passed on standard input; a skill command's JSON result; and Linear
+reads made as the Linear relay through linear-app's query."""
 
-import email.message
-import io
-import json
 import sys
 import tempfile
 import unittest
-import urllib.error
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -69,94 +64,37 @@ class SkillJson(unittest.TestCase):
         self.assertEqual(self.result(host.Done(0, "[1]", "")), (None, "github-app exited 0"))
 
 
-class Keychain(unittest.TestCase):
-    def get(self, platform: str, done: host.Done) -> tuple[str | None, list[str]]:
-        with mock.patch.object(sys, "platform", platform), \
-                mock.patch.object(host, "run", return_value=done) as fake:
-            key = host.keychain_get("adam")
-        return key, fake.call_args.args[0]
-
-    def test_the_key_comes_from_the_keychain_and_no_argument_holds_it(self) -> None:
-        # @scenario answer-service: The person's Linear key appears in no command's arguments
-        # The keychain's part: the command that reads the key names only the
-        # service and account; the key comes back on its standard output.
-        key, argv = self.get("darwin", host.Done(0, "lin_api_secret\n", ""))
-        self.assertEqual(key, "lin_api_secret")
-        self.assertEqual(argv, ["security", "find-generic-password", "-s", "inquisitor-linear", "-a", "adam", "-w"])
-        key, argv = self.get("linux", host.Done(0, "lin_api_secret", ""))
-        self.assertEqual(key, "lin_api_secret")
-        self.assertEqual(argv, ["secret-tool", "lookup", "service", "inquisitor-linear", "account", "adam"])
-
-    # No scenario: no key, or a failed lookup, is None.
-    def test_no_key_is_none(self) -> None:
-        for done in (host.Done(44, "", "not found"), host.Done(0, "  \n", ""), host.Done(1, "partial", "")):
-            with self.subTest(done=done):
-                self.assertIsNone(self.get("darwin", done)[0])
-
-    # No scenario: the command the person runs to store the key prompts for
-    # it rather than taking it as an argument.
-    def test_the_store_command_takes_no_key(self) -> None:
-        with mock.patch.object(sys, "platform", "darwin"):
-            self.assertEqual(host.keychain_command("adam"),
-                             "security add-generic-password -s inquisitor-linear -a adam -w")
-        with mock.patch.object(sys, "platform", "linux"):
-            self.assertEqual(host.keychain_command("adam"),
-                             "secret-tool store --label inquisitor-linear service inquisitor-linear account adam")
-
-
-class Response(io.BytesIO):
-    def __enter__(self) -> "Response":
-        return self
-
-    def __exit__(self, *exc: object) -> None:
-        self.close()
-
-
 class Linear(unittest.TestCase):
-    def call(self, reply: Any) -> tuple[tuple[dict[str, Any] | None, str], list[Any]]:
-        sent: list[Any] = []
+    def call(self, done: host.Done, relay: str | None = "answers-bot") -> tuple[tuple[dict[str, Any] | None, str], list[list[str]]]:
+        with mock.patch.object(host, "run", return_value=done) as fake:
+            result = host.linear("query($t: String!) { team(id: $t) { id } }", {"t": "ENG"}, relay)
+        return result, [c.args[0] for c in fake.call_args_list]
 
-        def urlopen(req: Any, timeout: float) -> Response:
-            sent.append(req)
-            if isinstance(reply, BaseException):
-                raise reply
-            return Response(reply if isinstance(reply, bytes) else json.dumps(reply).encode())
-
-        with mock.patch("urllib.request.urlopen", urlopen), \
-                mock.patch("subprocess.run", side_effect=AssertionError("no command runs")):
-            result = host.linear("query($t: String!) { team(id: $t) { id } }", {"t": "ENG"}, "lin_api_secret")
-        return result, sent
-
-    def test_the_key_goes_in_this_process_s_header(self) -> None:
-        # @scenario answer-service: The person's Linear key appears in no command's arguments
-        # The request's part: this process sends the request, the key only in
-        # its Authorization header, and no command runs.
-        result, sent = self.call({"data": {"team": {"id": "t1"}}})
+    def test_linear_is_read_by_its_relay_through_query(self) -> None:
+        # @scenario answer-service: Linear is read by its relay through query
+        result, argvs = self.call(host.Done(0, '{"ok": true, "identity": "answers-bot", "data": {"team": {"id": "t1"}}}', ""))
         self.assertEqual(result, ({"team": {"id": "t1"}}, ""))
-        (req,) = sent
-        self.assertEqual((req.full_url, req.get_method()), (host.LINEAR_API, "POST"))
-        self.assertEqual(req.get_header("Authorization"), "lin_api_secret")
-        body = json.loads(req.data)
-        self.assertEqual(body, {"query": "query($t: String!) { team(id: $t) { id } }", "variables": {"t": "ENG"}})
-        self.assertNotIn("lin_api_secret", req.data.decode())
+        (argv,) = argvs
+        self.assertEqual(argv[2].rsplit("/", 3)[-3:], ["linear-app", "scripts", "linear_app.py"])
+        self.assertEqual(argv[3:], ["--identity", "answers-bot", "query", "--query",
+                                    "query($t: String!) { team(id: $t) { id } }", "--variables", '{"t": "ENG"}'])
 
-    # No scenario: each way a request fails says why and gives no data.
+    # No scenario: a refusal, a failed command, a reply with no data or no
+    # relay gives no data and says why.
     def test_failures_say_why(self) -> None:
-        refused = urllib.error.HTTPError(host.LINEAR_API, 401, "no", email.message.Message(), io.BytesIO())
-        self.addCleanup(refused.close)
-        cases: list[tuple[Any, str]] = [
-            (refused, "Linear answered 401"),
-            (urllib.error.URLError("offline"), "Linear could not be reached"),
-            (b"not json", "Linear could not be reached"),
-            ([1], "Linear's answer was not JSON"),
-            ({"errors": [{"message": "bad"}], "data": {"x": 1}}, "Linear refused the request: "),
-            ({"data": None}, "Linear sent no data"),
+        cases: list[tuple[host.Done, str]] = [
+            (host.Done(1, '{"ok": false, "error": "Linear rejected the query: bad", "status": 200}', ""),
+             "Linear rejected the query: bad"),
+            (host.Done(2, "", "boom"), "boom"),
+            (host.Done(0, '{"ok": true, "data": null}', ""), "Linear sent no data"),
         ]
-        for reply, why in cases:
+        for done, why in cases:
             with self.subTest(why=why):
-                (data, message), _ = self.call(reply)
+                (data, message), _ = self.call(done)
                 self.assertIsNone(data)
-                self.assertTrue(message.startswith(why), message)
+                self.assertEqual(message, why)
+        (data, message), argvs = self.call(host.Done(0, "", ""), relay=None)
+        self.assertEqual((data, message, argvs), (None, "no Linear relay is configured", []))
 
 
 if __name__ == "__main__":

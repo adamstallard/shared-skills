@@ -494,32 +494,145 @@ class Credentials(unittest.TestCase):
         self.assertEqual([a[:4] for a in asked], [["discord-bot", "--identity", "dbot", "read"],
                                                   ["discord-bot", "--identity", "dbot", "post"]])
 
-    def test_the_persons_linear_key_appears_in_no_commands_arguments(self) -> None:
-        # @scenario answer-service: The person's Linear key appears in no command's arguments
+    def test_linear_is_polled_as_the_relay(self) -> None:
+        # @scenario answer-service: Linear is read by its relay through query
         from unittest import mock
-        from service import host
-        key = "lin_api_personskey0123456789"
         w = World(self)
         w.lock()
-        keys: list[str] = []
-        argvs: list[list[str]] = []
+        relays: list[str | None] = []
 
-        def linear(query: str, variables: dict[str, Any], k: str) -> tuple[dict[str, Any] | None, str]:
-            keys.append(k)
+        def linear(query: str, variables: dict[str, Any], relay: str | None) -> tuple[dict[str, Any] | None, str]:
+            relays.append(relay)
             return {"issues": {"nodes": []}}, ""
-
-        def run(argv: list[str], stdin: str | None = None, timeout: float = 120) -> host.Done:
-            argvs.append(argv)
-            return host.Done(1, "", "not faked")
-
-        def run_gh(args: list[str], env: dict[str, str] | None = None) -> tuple[int, str, str]:
-            argvs.append(["gh", *args])
-            return w.run_gh(args, env)
-        with mock.patch("service.host.keychain_get", return_value=key), mock.patch("service.host.linear", linear), \
-                mock.patch("service.host.run", run), mock.patch("github.run_gh", run_gh):
+        with mock.patch("service.host.linear", linear):
             poll()
-        self.assertEqual(keys, [key])
-        self.assertEqual([a for a in argvs if any(key in x for x in a)], [])
+        self.assertEqual(relays, ["lbot"])
+
+
+class LinearMembership(unittest.TestCase):
+    def linear_question(self, w: World) -> None:
+        w.question("linear:ENG-1:11", surface="linear", channel_key="linear:ENG",
+                   url="https://linear.app/o/issue/ENG-1#comment-11",
+                   thread={"surface": "linear", "issue": "ENG-1", "issue_id": "i1", "message": "11"})
+
+    def test_a_team_the_person_left_is_no_longer_shown(self) -> None:
+        # @scenario answer-service: A team the person left is no longer shown
+        from service import setup
+        w = World(self)
+        w.lock()
+        self.linear_question(w)
+        self.assertIn("linear:ENG-1:11", [q["id"] for q in poll()["questions"]])
+        w.members = set()
+        out = poll()
+        self.assertNotIn("linear:ENG-1:11", [q["id"] for q in out["questions"]])
+        self.assertTrue(any("ENG" in n["text"] and "not a member" in n["text"] for n in out["notices"]))
+        store = state.load()
+        self.assertFalse(setup.posts_to(store, config.load(), "linear", "ENG"))
+
+    def test_a_membership_that_cannot_be_read_keeps_the_team_hidden(self) -> None:
+        # @scenario answer-service: A membership that cannot be read keeps the team hidden
+        from unittest import mock
+        from service import setup
+        for case in ("unreadable", "no user"):
+            with self.subTest(case=case):
+                cfg = json_copy(CONFIG)
+                if case == "no user":
+                    del cfg["answer_service"]["linear"]["user"]
+                w = World(self, cfg)
+                w.lock()
+                self.linear_question(w)
+                with mock.patch.object(surfaces, "linear_member", return_value="Linear answered 500"):
+                    out = poll()
+                self.assertNotIn("linear:ENG-1:11", [q["id"] for q in out["questions"]])
+                why = "could not be read" if case == "unreadable" else "no Linear user"
+                self.assertTrue(any(why in n["text"] for n in out["notices"]), out["notices"])
+                self.assertFalse(setup.posts_to(state.load(), config.load(), "linear", "ENG"))
+
+
+class LinearMembership2(unittest.TestCase):
+    def test_a_team_comes_back_once_its_membership_reads_again(self) -> None:
+        # @scenario answer-service: A membership that cannot be read keeps the team hidden
+        from unittest import mock
+        w = World(self)
+        w.lock()
+        LinearMembership.linear_question(LinearMembership(), w)
+        with mock.patch.object(surfaces, "linear_member", return_value="Linear answered 502"):
+            self.assertNotIn("linear:ENG-1:11", [q["id"] for q in poll()["questions"]])
+        self.assertIn("linear:ENG-1:11", [q["id"] for q in poll()["questions"]])
+
+
+class LinearMembership3(unittest.TestCase):
+    def test_a_team_the_person_is_not_in_is_named_once_not_every_poll(self) -> None:
+        # @scenario answer-service: A team the person left is no longer shown
+        w = World(self)
+        w.lock()
+        w.members = set()
+        said = [[n for n in poll()["notices"] if "ENG" in n["text"]] for _ in range(3)]
+        self.assertEqual([len(n) for n in said], [1, 0, 0])
+
+    def test_an_unsubscribed_teams_pending_answer_stays_shown(self) -> None:
+        # No scenario: membership hides only a subscribed team's records.
+        import copy
+        from service import setup
+        w = World(self)
+        w.lock()
+        w.question("linear:ENG-1:11", surface="linear", channel_key="linear:ENG", status="pending",
+                   thread={"surface": "linear", "issue": "ENG-1", "issue_id": "i1", "message": "11"})
+        store = state.load()
+        store.setdefault("pending", {})["linear:ENG-1:11"] = cast(Any, {
+            "text": "Yes.", "why": "relay it by hand", "returns": "check", "at": "2026-10-20T09:30:00Z"})
+        state.save(store)
+        cfg = copy.deepcopy(CONFIG)
+        cfg["answer_service"]["linear"]["subscriptions"] = [{"id": "OPS"}]
+        w.config(cfg)
+        store = state.load()
+        setup.run_checks(config.load(), store)
+        state.save(store)
+        self.assertIn("linear:ENG-1:11", [v["id"] for v in sources.views(state.load(), config.load())])
+
+
+class LinearMembership4(unittest.TestCase):
+    def test_a_new_reason_names_the_team_again(self) -> None:
+        # @scenario answer-service: A membership that cannot be read keeps the team hidden
+        from unittest import mock
+        w = World(self)
+        w.lock()
+        w.members = set()
+        self.assertEqual(len([n for n in poll()["notices"] if "ENG" in n["text"]]), 1)
+        with mock.patch.object(surfaces, "linear_member", return_value="Linear answered 502"):
+            said = [n["text"] for n in poll()["notices"] if "ENG" in n["text"]]
+        self.assertEqual(len(said), 1)
+        self.assertIn("could not be read", said[0])
+
+    def test_a_team_with_no_relay_says_why_it_is_hidden(self) -> None:
+        # @scenario answer-service: A membership that cannot be read keeps the team hidden
+        from service import setup
+        cfg = json_copy(CONFIG)
+        del cfg["answer_service"]["linear"]["relay"]
+        World(self, cfg).lock()
+        found = cast(dict[str, Any], setup.status({"command": "setup.status", "session_id": "s1"}))["checks"]
+        eng = [c for c in found if c["surface"] == "linear" and c.get("channel") == "ENG"]
+        self.assertTrue(eng and all(c["ok"] is False for c in eng), found)
+        self.assertTrue(any("relay" in c.get("fix", "") for c in eng), eng)
+
+
+class JudgeMembership(unittest.TestCase):
+    def test_a_team_the_person_left_offers_nothing_to_judge(self) -> None:
+        # @scenario answer-service: A team the person left is no longer shown
+        w = World(self)
+        w.lock()
+        LinearMembership.linear_question(LinearMembership(), w)
+        store = state.load()
+        store["judge"] = [{"message": "linear:ENG-1:11", "turn": 1}]
+        state.save(store)
+        self.assertEqual(len(sources.listed(state.load(), config.load())), 1)
+        w.members = set()
+        self.assertEqual(poll()["judge"], [])
+
+
+def json_copy(value: Any) -> Any:
+    import json
+    return json.loads(json.dumps(value))
 
 
 class Login(unittest.TestCase):
@@ -916,7 +1029,7 @@ class Found5(unittest.TestCase):
                    channel_key="discord:111", also_read=["55"])
         q = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111")
 
-        def read(thread: state.Thread, relay_: str | None, key: str | None) -> list[Any] | str:
+        def read(thread: state.Thread, relay_: str | None) -> list[Any] | str:
             return "Unknown Channel" if thread.get("channel") == "55" else [q]
         with mock.patch.object(surfaces, "read_thread", read):
             self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "posted")
@@ -933,7 +1046,7 @@ class Found5(unittest.TestCase):
                    channel_key="discord:111", also_read=["55"])
         q = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111")
 
-        def read(thread: state.Thread, relay_: str | None, key: str | None) -> list[Any] | str:
+        def read(thread: state.Thread, relay_: str | None) -> list[Any] | str:
             return "404: message 404 not found upstream" if thread.get("channel") == "55" else [q]
         with mock.patch.object(surfaces, "read_thread", read):
             self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "failed")
@@ -954,7 +1067,7 @@ class Found5(unittest.TestCase):
         def threads_of(relay_: str, cid: str) -> list[str]:
             return ["55"] if cid == "111" else []
 
-        def rt(thread: state.Thread, relay_: str | None, key: str | None) -> list[Any] | str:
+        def rt(thread: state.Thread, relay_: str | None) -> list[Any] | str:
             return [q_th, r1] if thread.get("channel") == "55" else [q_ch]
         with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_threads", threads_of), \
                 mock.patch.object(surfaces, "read_thread", rt):
@@ -1194,7 +1307,7 @@ class Found6(unittest.TestCase):
         self.starter(w)
         q = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")
 
-        def read(thread: state.Thread, relay_: str | None, key: str | None) -> list[Any] | str:
+        def read(thread: state.Thread, relay_: str | None) -> list[Any] | str:
             return "rate limited by Discord; try again shortly" if thread.get("channel") == "55" else [q]
         with mock.patch.object(surfaces, "read_thread", read):
             self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "failed")

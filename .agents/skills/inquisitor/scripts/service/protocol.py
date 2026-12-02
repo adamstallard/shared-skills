@@ -224,10 +224,9 @@ class SessionRequest(TypedDict):
 class SetupSaveRequest(TypedDict):
     """Save setup's answers. config is inquisitor.json's answer_service
     section; login, the person's GitHub login, goes to inquisitor.json's
-    top-level `login`. The
-    person's Linear key never passes through this protocol: the person
-    stores it in the keychain with the command setup.status gives, and the
-    core reads it from there."""
+    top-level `login`. When the linear object's `user` is an email, the save
+    replaces it with the id of the Linear workspace user who has that
+    email, and is refused when no user has it."""
 
     command: Literal["setup.save"]
     session_id: str
@@ -472,11 +471,7 @@ class Candidate(TypedDict):
 
 
 class SetupStatusResponse(TypedDict):
-    """candidates: the channels setup offers. linear_key_command: present
-    only when Linear is configured as a surface and the keychain holds no
-    key for it; the
-    command the person runs in their own terminal to store their Linear
-    API key."""
+    """candidates: the channels setup offers."""
 
     version: int
     ok: Literal[True]
@@ -484,7 +479,6 @@ class SetupStatusResponse(TypedDict):
     config: dict[str, object]
     checks: list[SetupCheck]
     candidates: NotRequired[list[Candidate]]
-    linear_key_command: NotRequired[str]
 
 
 class GuessResponse(TypedDict):

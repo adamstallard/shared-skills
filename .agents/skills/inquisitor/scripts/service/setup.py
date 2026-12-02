@@ -1,13 +1,15 @@
-"""Setup: the person's login, relay checks, subscriptions, the Linear key in
-the keychain, each channel's guessed repos, the questions-branch push check
+"""Setup: the person's login, relay checks, subscriptions, the person's
+Linear user and team memberships, each channel's guessed repos, the questions-branch push check
 and suggested rule, and the optional lore repository.
 
 A channel is on while its relay identity's check and its posting check both
 last passed (answer-service spec: *Setup checks each relay identity before
-its channels are used*). A posting check that could not run shows as not
+its channels are used*); a Linear team needs its member check to have last
+passed as well. A posting check that could not run shows as not
 checked, and its channel stays on until a post there is refused for
 permission. Each check's last result is kept in the state folder's Store
-under `checks`, keyed by surface and channel.
+under `checks`, keyed by surface and channel, or by `linear-member:` and the
+team for a member check.
 
 Standard library only.
 """
@@ -87,15 +89,67 @@ def posts_to(store: state.Store, cfg: config.Config, surface: Surface, channel: 
     return via is not None and is_on(store, surface, via) and is_on(store, surface, channel)
 
 
-def is_on(store: state.Store, surface: Surface, channel: str) -> bool:
-    """Whether a channel is on: its identity check passed and its posting
-    check passed or could not run."""
+def relay_on(store: state.Store, surface: Surface, channel: str) -> bool:
+    """Whether a channel's relay checks allow it: its identity check passed
+    and its posting check passed or could not run."""
     checks = store.get("checks", {})
     identity = checks.get(channel_key(surface, ""))
     posting = checks.get(channel_key(surface, channel))
     if identity is None or identity["ok"] is not True:
         return False
     return posting is None or posting["ok"] is not False
+
+
+def is_on(store: state.Store, surface: Surface, channel: str) -> bool:
+    """Whether a channel is on: its relay checks allow it, and for a Linear
+    team the person's member check last passed."""
+    if surface == "linear" and channel and not is_member(store, channel):
+        return False
+    return relay_on(store, surface, channel)
+
+
+def member_key(team: str) -> str:
+    return "linear-member:" + team
+
+
+def is_member(store: state.Store, team: str) -> bool:
+    """Whether the last read found the person a member of the Linear team.
+    A read that failed, or none yet, counts as not a member (answer-service
+    spec: *A Linear team is read and posted in only while the person is its
+    member*)."""
+    check = store.get("checks", {}).get(member_key(team))
+    return check is not None and check["ok"] is True
+
+
+def hidden_team(store: state.Store, cfg: config.Config, team: str) -> bool:
+    """Whether a Linear team's questions are hidden: it is subscribed and the
+    person's member check has not passed, having failed or not run yet. An
+    unsubscribed team's records stay shown, as any unsubscribed channel's
+    do; posts_to still refuses to post there."""
+    return ("linear", team) in channels(cfg) and not is_member(store, team)
+
+
+def check_member(store: state.Store, cfg: config.Config, team: str) -> bool:
+    """Read through the Linear relay whether the person, the `linear`
+    object's `user`, is a member of the team; keep the result as a check.
+    With no `user` or no relay it reads nothing and the check fails."""
+    linear = cfg.answer_service.get("linear", {})
+    user = linear.get("user")
+    check: state.Check = {"surface": "linear", "channel": team, "name": "you are a member", "ok": False}
+    if not isinstance(user, str) or not user:
+        check["fix"] = "setup has no Linear user for you: give setup your Linear email"
+    elif not linear.get("relay"):
+        check["fix"] = "no Linear relay is configured to read whether you are a member"
+    else:
+        member = relay_calls.linear_member(linear.get("relay"), team, user)
+        if isinstance(member, str):
+            check["fix"] = f"whether you are a member could not be read: {member}"
+        else:
+            check["ok"] = member
+            if not member:
+                check["fix"] = f"you are not a member of Linear team {team}"
+    store.setdefault("checks", {})[member_key(team)] = check
+    return check["ok"] is True
 
 
 def turn_off(store: state.Store, surface: Surface, channel: str, why: str) -> None:
@@ -310,6 +364,14 @@ def run_checks(cfg: config.Config, store: state.Store) -> list[SetupCheck]:
     for surface, s in surfaces(cfg).items():
         relay = s.get("relay")
         if not relay:
+            if surface == "linear":
+                # A team with no relay to read its membership is hidden, so
+                # setup says why.
+                for sub in s.get("subscriptions", []):
+                    cid = channel_id(sub)
+                    if cid is not None:
+                        check_member(store, cfg, cid)
+                        shown.append(cast(SetupCheck, dict(checks[member_key(cid)])))
             continue
         identity, result = _identity_check(surface, relay)
         checks[channel_key(surface, "")] = identity
@@ -331,12 +393,9 @@ def run_checks(cfg: config.Config, store: state.Store) -> list[SetupCheck]:
             posting = _posting_check(surface, relay, cid, result if identity["ok"] else None)
             checks[channel_key(surface, cid)] = posting
             shown.append(cast(SetupCheck, dict(posting)))
-    if "linear" in cfg.answer_service and cfg.login:
-        key = host.keychain_get(cfg.login)
-        data = host.linear("query { viewer { id } }", {}, key)[0] if key else None
-        viewer = cast(dict[str, Any], (data or {}).get("viewer") or {}).get("id")
-        if isinstance(viewer, str):
-            store.setdefault("relay_accounts", {})["linear-person"] = viewer
+            if surface == "linear":
+                check_member(store, cfg, cid)
+                shown.append(cast(SetupCheck, dict(checks[member_key(cid)])))
     repos = [cid for surface, cid in channels(cfg) if surface == "github" and is_repository(cid)]
     repos += [lore.repository for lore in cfg.lore if lore.repository]
     for repo in dict.fromkeys(repos):
@@ -377,12 +436,17 @@ def candidates(cfg: config.Config) -> list[Candidate]:
                     "subscribed": ("github", o) in subscribed})
     for r in sorted(repos):
         out.append({"surface": "github", "id": r, "name": r, "subscribed": ("github", r) in subscribed})
-    key = host.keychain_get(cfg.login) if cfg.login and "linear" in cfg.answer_service else None
-    if key is not None:
-        data, _ = host.linear("query { teams(first: 100) { nodes { key name } } }", {}, key)
+    linear = cfg.answer_service.get("linear", {})
+    user = linear.get("user")
+    if isinstance(user, str) and user and linear.get("relay"):
+        # Only the teams the person is a member of, as the relay reads them.
+        data, _ = host.linear("query($user: ID!) { teams(first: 100) { nodes { key name "
+                              "members(filter: {id: {eq: $user}}) { nodes { id } } } } }",
+                              {"user": user}, linear.get("relay"))
         for team in cast(list[Any], cast(dict[str, Any], (data or {}).get("teams") or {}).get("nodes") or []):
             t = cast(dict[str, Any], team)
-            if isinstance(t.get("key"), str):
+            members = cast(list[Any], cast(dict[str, Any], t.get("members") or {}).get("nodes") or [])
+            if isinstance(t.get("key"), str) and members:
                 out.append({"surface": "linear", "id": t["key"], "name": str(t.get("name", t["key"])),
                             "subscribed": ("linear", t["key"]) in subscribed})
     relay = cfg.answer_service.get("discord", {}).get("relay")
@@ -409,8 +473,6 @@ def _status(cfg: config.Config, store: state.Store) -> SetupStatusResponse:
         checks.insert(0, {"surface": "login", "name": "your GitHub login", "ok": False,
                           "fix": "setup needs your GitHub login: every answer file, and every miss "
                                  "file but a hash-only one, names you by it"})
-    if "linear" in cfg.answer_service and cfg.login and host.keychain_get(cfg.login) is None:
-        response["linear_key_command"] = host.keychain_command(cfg.login)
     return response
 
 
@@ -429,14 +491,39 @@ def save(request: SetupSaveRequest) -> SetupStatusResponse | ErrorResponse:
     if not state.check_lock(request["session_id"]):
         return state.lost()
     login = request.get("login")
+    answer_service = cast(dict[str, Any], request["config"])
+    linear = answer_service.get("linear")
+    if isinstance(linear, dict) and "@" in str(cast(dict[str, Any], linear).get("user", "")):
+        found = linear_user(cast(dict[str, Any], linear))
+        if found is None or found.startswith("!"):
+            return {"version": VERSION, "ok": False, "error": (found or "!")[1:] or "the Linear user could not be found"}
+        answer_service = {**answer_service, "linear": {**cast(dict[str, Any], linear), "user": found}}
     try:
-        config.save_answer_service(cast(config.AnswerServiceConfig, request["config"]), login)
+        config.save_answer_service(cast(config.AnswerServiceConfig, answer_service), login)
     except Refused as e:
         return {"version": VERSION, "ok": False, "error": str(e)}
     store = state.load()
     response = _status(config.load(), store)
     state.save(store)
     return response
+
+
+def linear_user(linear: dict[str, Any]) -> str | None:
+    """The id of the Linear workspace user holding the email the person gave
+    as `user`, as the Linear relay reads the workspace's users, or a string
+    of "!" followed by why none was found (answer-service spec: *Setup finds the person's
+    Linear user by email through the relay*)."""
+    email = str(linear.get("user", "")).strip()
+    relay = linear.get("relay")
+    data, why = host.linear("query($email: String!) { users(filter: {email: {eqIgnoreCase: $email}}) { nodes { id } } }",
+                            {"email": email}, relay if isinstance(relay, str) else None)
+    if data is None:
+        return f"!the Linear users could not be read: {why}"
+    nodes = cast(list[Any], cast(dict[str, Any], data.get("users") or {}).get("nodes") or [])
+    found = cast(dict[str, Any], nodes[0]).get("id") if nodes else None
+    if not isinstance(found, str):
+        return f"!no user of the Linear workspace has the email {email}, as the Linear relay reads them"
+    return found
 
 
 _GITHUB_URL = re.compile(r"https://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9._-]+)")
@@ -480,12 +567,17 @@ def guess_repos(request: SetupGuessRequest) -> GuessResponse | ErrorResponse:
             return {"version": VERSION, "ok": False, "error": f"cannot read the channel: {why}"}
         texts = [str(cast(dict[str, Any], m).get("content", "")) for m in cast(list[Any], result.get("messages") or [])]
     else:
-        key = host.keychain_get(cfg.login) if cfg.login else None
-        if key is None:
-            return {"version": VERSION, "ok": False, "error": "the Linear key is not in the keychain"}
+        store = state.load()
+        if not check_member(store, cfg, request["channel"]):
+            state.save(store)
+            check = store.get("checks", {}).get(member_key(request["channel"]))
+            fix = check.get("fix", "") if check else ""
+            return {"version": VERSION, "ok": False, "error": f"Linear team {request['channel']} is not read: {fix}"}
+        state.save(store)
         data, why = host.linear(
             "query($team: String!) { issues(first: 100, filter: {team: {key: {eq: $team}}}) "
-            "{ nodes { attachments { nodes { url } } } } }", {"team": request["channel"]}, key)
+            "{ nodes { attachments { nodes { url } } } } }", {"team": request["channel"]},
+            cfg.answer_service.get("linear", {}).get("relay"))
         if data is None:
             return {"version": VERSION, "ok": False, "error": why}
         for issue in cast(list[Any], cast(dict[str, Any], data.get("issues") or {}).get("nodes") or []):

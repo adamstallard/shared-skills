@@ -515,3 +515,27 @@ class Handled(unittest.TestCase):
         both(filter_="1", hit=1, place="none", place_sure="no")
         self.assertEqual(w.posts, [])
         self.assertEqual(w.searched[0]["concerns"], {})
+
+
+class HiddenMidTurn(unittest.TestCase):
+    def test_a_team_hidden_during_a_turn_keeps_its_default_place(self) -> None:
+        # No scenario: a team hidden during a judging turn still places the
+        # question in its channel's `repos` when the turn ends.
+        import copy
+        from test_state import CONFIG
+        qid = "linear:ENG-1:c1"
+        cfg = copy.deepcopy(CONFIG)
+        cfg["answer_service"]["linear"]["subscriptions"] = [{"id": "ENG", "repos": ["o/web"]}]
+        w = World(self, cfg)
+        judging(w, qid=qid, surface="linear", text="Does the release script tag first?", channel_key="linear:ENG",
+                url="https://linear.app/o/issue/ENG-1#comment-c1",
+                thread={"surface": "linear", "channel": "ENG", "issue": "ENG-1"})
+        store = state.load()
+        store.setdefault("checks", {})["linear-member:ENG"] = {
+            "surface": "linear", "channel": "ENG", "name": "you are a member", "ok": False,
+            "fix": "whether you are a member could not be read: timeout"}
+        state.save(store)
+        self.assertTrue(verdict(qid, 1, question="yes", category="none", place="none", place_sure="no")["accepted"])
+        end(qid, 1)
+        rec = w.rec(qid)
+        self.assertEqual((rec.get("place"), rec.get("place_default")), ("o/web", True))

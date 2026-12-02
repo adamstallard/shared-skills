@@ -467,6 +467,22 @@ test('setup saves the person’s channels and guesses a Linear team’s reposito
   expect(s.of('poll').length).toBe(1)
 })
 
+test('a refused repository guess shows its reason', async ($, on) => {
+  // No scenario: the mod shows why setup could not guess a team's repositories.
+  const s = session(on, {
+    core: {
+      open: () => ({ version: 1, ok: true, status: 'setup', notices: [] }),
+      'setup.status': () => ({ version: 1, ok: true, complete: false, config: {}, checks: [] }),
+      'setup.guess-repos': () => ({ version: 1, ok: false, error: 'Linear team ENG is not read: setup has no Linear user for you' }),
+    },
+  })
+  await s.start($)
+  await s.enter($, 'relay linear eng-relay')
+  const said = await s.enter($, 'add linear ENG')
+  expect(said).toContain('setup has no Linear user for you')
+  expect(said).not.toContain('names no subscribed repository')
+})
+
 test('setup runs again on request, showing the saved subscriptions', async ($, on) => {
   // @scenario answer-service: Setup runs again on request
   const s = session(on)
@@ -612,8 +628,7 @@ test('a hot reload keeps setup asked for over the open service on screen, its lo
   expect(await shown(ui, /SETUP · THE ANSWER SERVICE/)).toBeDefined()
 })
 
-test('setup shows the keychain command for the Linear key, never takes the key in the prompt box, and offers channels', async ($, on) => {
-  // @scenario answer-service: The person's Linear key never passes through the prompt
+test('setup offers channels, and takes a Linear email or a Discord user id as the person\'s user', async ($, on) => {
   // @scenario answer-service: Setup offers the person's channels
   const s = session(on, {
     core: {
@@ -628,7 +643,6 @@ test('setup shows the keychain command for the Linear key, never takes the key i
           { surface: 'github', id: 'o/api', name: 'o/api', subscribed: false },
           { surface: 'linear', id: 'ENG', name: 'Engineering', subscribed: false },
         ],
-        linear_key_command: 'security add-generic-password -s inquisitor-linear -a alice -w',
       }),
       'setup.save': req => ({ version: 1, ok: true, complete: false, config: req['config'], checks: [] }),
     },
@@ -646,10 +660,12 @@ test('setup shows the keychain command for the Linear key, never takes the key i
   }
   within(/add github o\/api/, github, linear)
   within(/add linear ENG/, linear, discord)
-  within(/security add-generic-password -s inquisitor-linear -a alice -w/, linear, discord)
-  expect(await s.enter($, 'linear-key lin_api_secret')).toContain('never takes the Linear key')
+  await s.enter($, 'user maya@example.com')
+  await s.enter($, 'user 222')
   await s.enter($, 's')
-  expect(JSON.stringify(s.of('setup.save'))).not.toContain('lin_api_secret')
+  const saved = s.of('setup.save').at(-1)!['config'] as Record<string, Record<string, unknown>>
+  expect([saved['linear']!['user'], saved['discord']!['user']]).toEqual(['maya@example.com', '222'])
+  expect(await s.enter($, 'user maya')).toContain('Linear email')
 })
 
 test('setup shows a relay check\'s warning under its result, and the check still passes', async ($, on) => {

@@ -252,13 +252,11 @@ export type SetupCheck = {
 }
 /** A channel that setup offers: `id` is the value inquisitor.json's answer_service section lists under `subscriptions` once subscribed; `name` is shown beside it; `subscribed` says whether it is listed already. */
 export type Candidate = { surface: Surface; id: string; name: string; subscribed: boolean }
-/** linear_key_command: present only when Linear is configured as a surface and the keychain holds no key for it; the command the person runs in their own terminal to store their Linear key there. */
 export type SetupStatusResponse = Ok & {
   complete: boolean
   config: Record<string, unknown>
   checks: SetupCheck[]
   candidates?: Candidate[]
-  linear_key_command?: string
 }
 export type GuessResponse = Ok & { repos: string[] }
 export type VerdictResponse = Ok & { accepted: boolean; why?: string }

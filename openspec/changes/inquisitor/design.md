@@ -31,17 +31,9 @@ if the fact does not hold.
 
 - **Can the answer service work on Linear, and on Discord?** (tasks 0.16,
   0.17) If any part of a surface's task fails, that surface stays off and
-  the README says so. Task 0.16 also measures whether the person's key can
-  read when a Linear issue was assigned. If it can, that time dates the
+  the README says so. Task 0.16 also measures whether the relay's token can
+  read the time a Linear issue was assigned. If it can, that time dates the
   assignment; if not, the time a poll first finds it does.
-- **Can the Linear relay comment in a private team it can see?** (task
-  0.44) If not, setup's posting check passes for that team, but each relay
-  post there is refused. Once task 0.25 shows how Linear reports a lack of
-  permission, such a refusal turns the team off until the person next
-  launches the answer service. Before then, the service cannot tell a
-  permission refusal from one of the post's content, so it counts it as
-  refused for its text: the answer stays pending, each post refused, until
-  the person edits or drops it.
 - **Does a prompt the person submits while a judging turn runs join that
   turn?** (task 0.45) A verdict must answer the judging prompt, which the
   mod starts for the model to judge one message. So if the person's prompt
@@ -55,9 +47,6 @@ if the fact does not hold.
   the answer service cannot tell is for lack of permission counts as
   refused for its text, so the
   answer waits for the person.
-- **Can the person's Linear key read Linear's GitHub-integration links?**
-  (task 0.35) If not, setup's guess for a Linear team names nothing, and
-  setup asks the person.
 - **Which GitHub App or Linear app user is an Igor's?** (task 0.38) If
   nothing the person can read tells an Igor's identity from any other App
   or app user, the answer service treats no comment as a handback, and the

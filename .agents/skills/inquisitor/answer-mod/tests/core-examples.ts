@@ -229,8 +229,7 @@ export const EXAMPLES = {
           "name": "Engineering",
           "subscribed": false
         }
-      ],
-      "linear_key_command": "security add-generic-password -s inquisitor-linear -a alice -w"
+      ]
     }
   },
   "setup.save": {

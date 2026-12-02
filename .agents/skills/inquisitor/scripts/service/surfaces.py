@@ -2,10 +2,10 @@
 and deletes of each surface's relay identity: the bot account its skill
 posts as for the person.
 
-GitHub is read with the person's `gh` login and Linear with the person's
-key from the keychain, held in memory; Discord is read and posted on by the
-Discord relay (answer-service spec: *The answer service reads with the
-person's credentials, except on Discord*). Relay posts go out through the
+GitHub is read with the person's `gh` login; Linear is read by the
+Linear relay through linear-app's `query`, and Discord by the Discord
+relay, each of which also posts (answer-service spec: *The answer service
+reads GitHub as the person, and Linear and Discord as their relays*). Relay posts go out through the
 relay skills' scripts, which the service runs itself through service.host,
 their text in a private file (*A relay post is posted by a host command,
 unvetted*). On Linear the script is linear-app, run with `post`, `edit` or
@@ -263,10 +263,29 @@ def _linear_comment(com: dict[str, Any]) -> Msg:
             "kind": "comment", "labels": linear_labels(com.get("bodyData"))}
 
 
-def linear_items(team: str, since: str, key: str) -> list[Item] | str:
-    """A Linear team's issues updated since a time, read whole, or why
-    they could not be read."""
-    data, why = host.linear(_LINEAR_ISSUES, {"team": team, "since": since}, key)
+_LINEAR_MEMBER = ("query($team: String!, $user: ID!) { teams(filter: {key: {eq: $team}}) "
+                  "{ nodes { members(filter: {id: {eq: $user}}) { nodes { id } } } } }")
+
+
+def linear_member(relay: str | None, team: str, user: str) -> bool | str:
+    """Whether the Linear user is a member of the team, as the relay reads
+    it, or why that could not be read (answer-service spec: *A Linear team
+    is read and posted in only while the person is its member*)."""
+    data, why = host.linear(_LINEAR_MEMBER, {"team": team, "user": user}, relay)
+    if data is None:
+        return why
+    nodes = cast(list[Any], cast(dict[str, Any], data.get("teams") or {}).get("nodes") or [])
+    if not nodes:
+        return f"the Linear relay sees no team {team}"
+    members = cast(list[Any], cast(dict[str, Any], cast(dict[str, Any], nodes[0]).get("members") or {}).get("nodes") or [])
+    return any(cast(dict[str, Any], m).get("id") == user for m in members)
+
+
+def linear_items(team: str, since: str, relay: str | None) -> list[Item] | str:
+    """A Linear team's issues updated since a time, each with its
+    description and comments, read as the relay, or why they could not be
+    read."""
+    data, why = host.linear(_LINEAR_ISSUES, {"team": team, "since": since}, relay)
     if data is None:
         return why
     items: list[Item] = []
@@ -532,7 +551,7 @@ def delete(relay: str, thread: state.Thread, post_id: str) -> Sent:
     return result if isinstance(result, Sent) else Sent(True, post_id)
 
 
-def read_thread(thread: state.Thread, relay: str | None, linear_key: str | None) -> list[Msg] | str:
+def read_thread(thread: state.Thread, relay: str | None) -> list[Msg] | str:
     """A thread's messages read again, before a post or a question's
     showing, or why they could not be read."""
     surface: Surface | None = thread.get("surface")
@@ -543,11 +562,9 @@ def read_thread(thread: state.Thread, relay: str | None, linear_key: str | None)
         if relay is None:
             return "no Discord relay is configured"
         return discord_read(relay, thread.get("channel", ""))
-    if linear_key is None:
-        return "the Linear key is not in the keychain"
     data, why = host.linear(
         "query($id: String!) { issue(id: $id) { comments(first: 100) { nodes { " + _LINEAR_COMMENT + " } } } }",
-        {"id": thread.get("issue", "")}, linear_key)
+        {"id": thread.get("issue", "")}, relay)
     if data is None:
         return why
     return [_linear_comment(cast(dict[str, Any], c)) for c in cast(list[Any], cast(dict[str, Any], cast(

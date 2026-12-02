@@ -60,7 +60,6 @@ export type SetupStatusResponse = {
   config: Record<string, unknown>
   checks: SetupCheck[]
   candidates?: SetupCandidate[]
-  linear_key_command?: string
 }
 
 /** The inquisitor's filters: 1 already answered, 2 can wait, 3 only one option has merit, 4 cheap to reverse. */

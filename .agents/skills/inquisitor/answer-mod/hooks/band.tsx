@@ -583,18 +583,8 @@ export async function band($: EngineInterface, e: BandEvent, ui: ReturnType<Engi
       const entry = surfaceOf(s.config, surface)
       const mine = channels.map((ch, i) => ({ ch, i })).filter(x => x.ch.surface === surface)
       const relay = typeof entry['relay'] === 'string' ? entry['relay'] : '—'
-      const user = surface === 'discord' && typeof entry['user'] === 'string' ? ` · user ${entry['user']}` : ''
+      const user = surface !== 'github' && typeof entry['user'] === 'string' ? ` · user ${entry['user']}` : ''
       rowsOut.push(blank(), label(`${SURFACE_NAME[surface]} · relay ${relay}${user}`))
-      if (surface === 'linear' && s.linear_key_command) {
-        rowsOut.push(
-          <Box height={1} width={W} overflowX="scroll">
-            <Text>
-              <Text color={LATER}>  Your Linear key goes in the keychain: run in your own terminal, never here, then (r)echeck: </Text>
-              <Text bold>{s.linear_key_command}</Text>
-            </Text>
-          </Box>,
-        )
-      }
       const offered = (s.candidates ?? []).filter(k => k.surface === surface && !k.subscribed)
       if (!mine.length && !offered.length) rowsOut.push(plain('  no channels', { dim: true }))
       for (const { ch, i } of mine) {

@@ -71,7 +71,7 @@ def me(cfg: config.Config, store: state.Store) -> threads.Me:
         roles = result.get("roles") if result else None
         return {"&" + str(r) for r in cast(list[Any], roles)} if isinstance(roles, list) else None
 
-    return threads.Me(login=github.session_login(cfg.login), linear=accounts.get("linear-person"),
+    return threads.Me(login=github.session_login(cfg.login), linear=cfg.answer_service.get("linear", {}).get("user"),
                       discord=discord, relays={k: v for k, v in accounts.items() if k in ("github", "linear", "discord", "discord-id")},
                       groups=groups)
 
@@ -372,18 +372,27 @@ def take_item(store: state.Store, cfg: config.Config, person: threads.Me, item: 
 
 def poll_linear(store: state.Store, cfg: config.Config, person: threads.Me, notices: list[Notice],
                 now: datetime.datetime) -> None:
-    teams = [cid for s, cid in setup.channels(cfg) if s == "linear" and setup.is_on(store, "linear", cid)]
+    # Teams are picked by their relay checks alone, not by is_on, so a team
+    # whose member check failed is still visited: the check below runs at
+    # every poll, and the team comes back once that check passes again.
+    teams = [cid for s, cid in setup.channels(cfg) if s == "linear" and setup.relay_on(store, "linear", cid)]
     if not teams or cfg.login is None:
         return
-    key = host.keychain_get(cfg.login)
-    if key is None:
-        notices.append({"kind": "check-failed", "text": "Linear is not read: the keychain holds no Linear key"})
-        return
+    relay = cfg.answer_service.get("linear", {}).get("relay")
     positions = store.setdefault("positions", {})
     for team in teams:
+        before = store.get("checks", {}).get(setup.member_key(team))
+        if not setup.check_member(store, cfg, team):
+            check = store.get("checks", {}).get(setup.member_key(team))
+            why = check.get("fix", "") if check else ""
+            # The team is named in a notice once, when its check turns failing
+            # or its reason changes, not at every poll while it stays so.
+            if before is None or before["ok"] is True or before.get("fix") != why:
+                notices.append({"kind": "channel-off", "text": f"Linear team {team} is not read: {why}"})
+            continue
         channel = f"linear:{team}"
         since = positions.get(channel) or state.iso(now - datetime.timedelta(days=FIRST_POLL_DAYS))
-        items = surfaces.linear_items(team, since, key)
+        items = surfaces.linear_items(team, since, relay)
         if isinstance(items, str):
             notices.append({"kind": "check-failed", "text": f"Linear team {team} could not be read: {items}"})
             continue
@@ -921,6 +930,13 @@ def judge_request(store: state.Store, cfg: config.Config, entry: state.JudgeEntr
 def listed(store: state.Store, cfg: config.Config) -> list[JudgeRequest]:
     out: list[JudgeRequest] = []
     for entry in store.get("judge", []):
+        rec = state.questions(store).get(entry["message"])
+        # A hidden team's messages are not offered for judgement. The check
+        # is here, not in judge_request, which a verdict and a turn end also
+        # call, so a turn already under way still ends as for a shown team.
+        if rec is not None and rec["surface"] == "linear" and \
+                setup.hidden_team(store, cfg, rec.get("channel_key", ":").split(":", 1)[1]):
+            continue
         r = judge_request(store, cfg, entry)
         if r is not None:
             out.append(r)
@@ -932,6 +948,8 @@ def views(store: state.Store, cfg: config.Config) -> list[QuestionView]:
     out: list[QuestionView] = []
     for rec in state.queue(store) + [q for q in state.questions(store).values() if q.get("status") == "pending"]:
         surface: Surface = rec["surface"]
+        if surface == "linear" and setup.hidden_team(store, cfg, rec.get("channel_key", ":").split(":", 1)[1]):
+            continue
         relay = store.get("relay_accounts", {}).get(surface) or cfg.answer_service.get(surface, {}).get("relay")
         out.append(state.view(rec, relay))
     return out

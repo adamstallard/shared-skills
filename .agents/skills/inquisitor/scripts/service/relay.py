@@ -209,11 +209,6 @@ def _relay(rec: state.QRec, cfg: config.Config) -> str | None:
     return cfg.answer_service.get(rec["surface"], {}).get("relay")
 
 
-def _linear_key(cfg: config.Config) -> str | None:
-    from service import host
-    return host.keychain_get(cfg.login) if cfg.login else None
-
-
 def _live(store: state.Store, rec: state.QRec, cfg: config.Config) -> list[threads.Msg] | str:
     """The messages newer than the last poll in each place a Discord
     question is read (its thread, then also_read), oldest first, without
@@ -251,7 +246,7 @@ def _live(store: state.Store, rec: state.QRec, cfg: config.Config) -> list[threa
             # stuck: a post the thread refuses goes to the channel, so the
             # thread does not hold the post back.
             continue
-        read = surfaces.read_thread(cast(state.Thread, {**t, "channel": place}), relay, None)
+        read = surfaces.read_thread(cast(state.Thread, {**t, "channel": place}), relay)
         if not isinstance(read, str) and len(read) >= sources.READ_PAGE:
             more = sources.read_new(relay, cid, None if place == cid else place, seen.get(place), None)
             read = more if isinstance(more, str) else more.msgs
@@ -318,7 +313,7 @@ def check_thread(store: state.Store, rec: state.QRec, cfg: config.Config) -> tup
     or ("reply", why) when a reply the person has not seen is there."""
     if rec["surface"] == "discord":
         return _check_discord(store, rec, cfg)
-    msgs = surfaces.read_thread(rec.get("thread", {}), _relay(rec, cfg), _linear_key(cfg))
+    msgs = surfaces.read_thread(rec.get("thread", {}), _relay(rec, cfg))
     if isinstance(msgs, str):
         return "failed", f"the thread could not be read: {msgs}"
     person = _me(store)
@@ -417,7 +412,7 @@ def _after_automatic(store: state.Store, rec: state.QRec, cfg: config.Config, se
     relay = _relay(rec, cfg)
     if rec["surface"] == "discord":
         return _after_automatic_discord(store, rec, cfg, sent, where)
-    msgs = surfaces.read_thread(where, relay, _linear_key(cfg))
+    msgs = surfaces.read_thread(where, relay)
     if isinstance(msgs, str) or relay is None or sent.id is None:
         return False
     person = _me(store)
@@ -776,7 +771,7 @@ def find_post(store: state.Store, rec: state.QRec, cfg: config.Config) -> state.
                                        "text": latest["text"], "channel": latest["place"]}
         store.setdefault("relay_posts", {})[rec["id"]] = found_post
         return found_post
-    msgs = surfaces.read_thread(rec.get("thread", {}), _relay(rec, cfg), _linear_key(cfg))
+    msgs = surfaces.read_thread(rec.get("thread", {}), _relay(rec, cfg))
     if isinstance(msgs, str):
         return None
     key = rec["id"].rsplit(":", 1)[0]
@@ -914,6 +909,11 @@ def post(request: PostRequest) -> PostResponse | ErrorResponse:
             return done("pending", "its channel is off here")
     if pv["post"] is None:
         return _post_nothing(store, rec, picked, req, pv["record"], login, warnings, done)
+    if not on and action != "answer":
+        # An answer to an off channel was kept pending above; every other
+        # post there, such as a decline, an agreement, an edit or a question
+        # to the asker, is refused.
+        return done("failed", "its channel is off here, so nothing is posted")
     if relay is None:
         return done("failed", "no relay identity is configured for this surface")
     status, why = check_thread(store, rec, cfg)

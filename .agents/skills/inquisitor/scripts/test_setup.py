@@ -265,15 +265,32 @@ class Saving(unittest.TestCase):
                 config.save_answer_service(cast(Any, section))
         self.assertNotIn("lin_api_x", common.config_path().read_text())
 
-    def test_the_linear_key_command(self) -> None:
-        # @scenario answer-service: The person's Linear key never passes through the prompt
-        world(self)
-        with mock.patch.object(host.sys, "platform", "darwin"):
-            out = cast(dict[str, Any], setup.status({"command": "setup.status", "session_id": "s1"}))
-        self.assertEqual(out["linear_key_command"], "security add-generic-password -s inquisitor-linear -a adam -w")
-        with mock.patch.object(host.sys, "platform", "linux"):
-            self.assertEqual(host.keychain_command("adam"),
-                             "secret-tool store --label inquisitor-linear service inquisitor-linear account adam")
+    def test_the_persons_linear_email_becomes_their_user_id(self) -> None:
+        # @scenario answer-service: The person's Linear email becomes their user id
+        w = world(self)
+        asked: list[tuple[dict[str, Any], str | None]] = []
+
+        def linear(query: str, variables: dict[str, Any], relay: str | None) -> tuple[dict[str, Any] | None, str]:
+            asked.append((variables, relay))
+            found = [{"id": "u-7"}] if variables.get("email") == "maya@example.com" else []
+            return {"users": {"nodes": found}, "teams": {"nodes": []}}, ""
+        section = json.loads(json.dumps(CONFIG["answer_service"]))
+        section["linear"]["user"] = "maya@example.com"
+        with mock.patch.object(host, "linear", linear):
+            out = cast(dict[str, Any], setup.save({"command": "setup.save", "session_id": "s1",
+                                                   "config": section, "login": "adam"}))
+            self.assertTrue(out["ok"], out)
+            saved = json.loads(common.config_path().read_text())["answer_service"]["linear"]
+            self.assertEqual(saved["user"], "u-7")
+            self.assertNotIn("maya@example.com", common.config_path().read_text())
+            self.assertEqual([a for a in asked if "email" in a[0]], [({"email": "maya@example.com"}, "lbot")])
+            section["linear"]["user"] = "nobody@example.com"
+            out = cast(dict[str, Any], setup.save({"command": "setup.save", "session_id": "s1",
+                                                   "config": section, "login": "adam"}))
+        self.assertFalse(out["ok"])
+        self.assertIn("nobody@example.com", out["error"])
+        self.assertEqual(json.loads(common.config_path().read_text())["answer_service"]["linear"]["user"], "u-7")
+        del w
 
     def test_setup_asks_for_the_login(self) -> None:
         # @scenario answer-service: Setup asks for the GitHub login of a Discord-only person
@@ -336,6 +353,83 @@ class Lore(unittest.TestCase):
             self.assertEqual(len(made), 2)
             lore = config.load().lore
         self.assertEqual((lore[0].path, lore[0].owners), (path, ("o",)))
+
+
+class Found4(unittest.TestCase):
+    def test_guessing_repos_reads_no_team_the_person_is_not_a_member_of(self) -> None:
+        # @scenario answer-service: A team the person left is no longer shown
+        # Setup's part: a team the person is not in is not read for a guess.
+        w = world(self)
+        w.members = set()
+        read: list[str] = []
+
+        def linear(query: str, variables: dict[str, Any], relay: str | None) -> tuple[dict[str, Any] | None, str]:
+            read.append(query)
+            return {"issues": {"nodes": [{"attachments": {"nodes": [{"url": "https://github.com/o/api/pull/3"}]}}]}}, ""
+        with mock.patch.object(host, "linear", linear):
+            out = cast(dict[str, Any], setup.guess_repos({"command": "setup.guess-repos", "session_id": "s1",
+                                                          "surface": "linear", "channel": "ENG"}))
+        self.assertFalse(out["ok"])
+        self.assertEqual([q for q in read if "issues(" in q], [])
+
+    def test_an_email_in_other_case_finds_the_user(self) -> None:
+        # @scenario answer-service: The person's Linear email becomes their user id
+        world(self)
+
+        def linear(query: str, variables: dict[str, Any], relay: str | None) -> tuple[dict[str, Any] | None, str]:
+            # Linear's `eq` compares case-sensitively, `eqIgnoreCase` does not.
+            email = str(variables.get("email", ""))
+            if "eqIgnoreCase: $email" in query:
+                hit = email.lower() == "maya@example.com"
+            else:
+                hit = email == "maya@example.com"
+            return {"users": {"nodes": [{"id": "u-7"}] if hit else []}, "teams": {"nodes": []}}, ""
+        section = json.loads(json.dumps(CONFIG["answer_service"]))
+        section["linear"]["user"] = "Maya@Example.com"
+        with mock.patch.object(host, "linear", linear):
+            out = cast(dict[str, Any], setup.save({"command": "setup.save", "session_id": "s1",
+                                                   "config": section, "login": "adam"}))
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(json.loads(common.config_path().read_text())["answer_service"]["linear"]["user"], "u-7")
+
+
+class MemberSurvivors(unittest.TestCase):
+    def test_a_linear_user_that_is_not_an_id_is_refused(self) -> None:
+        # No scenario: a saved answer_service.linear.user holds only a Linear
+        # user id; an email is turned into one before the save.
+        world(self)
+        section = json.loads(json.dumps(CONFIG["answer_service"]))
+        section["linear"]["user"] = "not an id!"
+        out = cast(dict[str, Any], setup.save({"command": "setup.save", "session_id": "s1",
+                                               "config": section, "login": "adam"}))
+        self.assertFalse(out["ok"])
+        self.assertIn("answer_service.linear.user must be a Linear user id", out["error"])
+
+    def test_an_empty_linear_user_is_no_user(self) -> None:
+        # @scenario answer-service: A membership that cannot be read keeps the team hidden
+        cfg = json.loads(json.dumps(CONFIG))
+        cfg["answer_service"]["linear"]["user"] = ""
+        world(self, cfg)
+        store = state.load()
+        with mock.patch.object(surfaces, "linear_member", side_effect=AssertionError("no read")):
+            self.assertFalse(setup.check_member(store, config.load(), "ENG"))
+        self.assertIn("no Linear user", store.get("checks", {})[setup.member_key("ENG")].get("fix", ""))
+
+    def test_the_relay_s_membership_read(self) -> None:
+        # @scenario answer-service: A membership that cannot be read keeps the team hidden
+        cases: list[tuple[tuple[dict[str, Any] | None, str], bool | str]] = [
+            (({"teams": {"nodes": [{"members": {"nodes": [{"id": "u-7"}]}}]}}, ""), True),
+            (({"teams": {"nodes": [{"members": {"nodes": []}}]}}, ""), False),
+            ((None, "Linear answered 500"), "Linear answered 500"),
+            (({"teams": {"nodes": []}}, ""), "the Linear relay sees no team ENG"),
+        ]
+        for reply, want in cases:
+            with self.subTest(want=want), mock.patch.object(host, "linear", return_value=reply):
+                self.assertEqual(REAL_LINEAR_MEMBER("lbot", "ENG", "u-7"), want)
+
+
+# The real function: every World replaces surfaces.linear_member with a fake.
+REAL_LINEAR_MEMBER = surfaces.linear_member
 
 
 class Survivors(unittest.TestCase):

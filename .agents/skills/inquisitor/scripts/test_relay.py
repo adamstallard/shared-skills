@@ -1430,7 +1430,7 @@ class Found(unittest.TestCase):
             from pathlib import Path
             sent.append(Path(args[args.index("--body-file") + 1]).read_text())
             return host.Done(0, json.dumps({"ok": True, "id": "c1", "url": link}), "")
-        def linear(query: str, variables: dict[str, Any], key: str) -> tuple[dict[str, Any] | None, str]:
+        def linear(query: str, variables: dict[str, Any], relay: str | None) -> tuple[dict[str, Any] | None, str]:
             fetched.append(query)
             return None, "not faked"
         with mock.patch.object(surfaces, "post", REAL_POST), mock.patch("service.host.skill", skill), \
@@ -1574,3 +1574,40 @@ class Found3(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Found4(unittest.TestCase):
+    LQ = "linear:ENG-1:11"
+
+    def non_member(self) -> World:
+        w = World(self)
+        ready(w)
+        w.question(self.LQ, surface="linear", url="https://linear.app/o/issue/ENG-1#comment-11",
+                   re_url="https://linear.app/o/issue/ENG-1#comment-11",
+                   thread={"surface": "linear", "issue": "ENG-1", "issue_id": "i1", "message": "11"},
+                   channel_key="linear:ENG")
+        w.thread = [msg("11", "maya", "Should retries back off?", surface="linear", mentions=["lin-adam"])]
+        store = state.load()
+        store.setdefault("checks", {})["linear-member:ENG"]["ok"] = False
+        state.save(store)
+        return w
+
+    def test_a_decline_posts_nothing_in_a_team_the_person_left(self) -> None:
+        # @scenario answer-service: A team the person left is no longer shown
+        w = self.non_member()
+        out = post(preview("decline", qid=self.LQ, reason=2, filter=3))
+        self.assertNotEqual(out["status"], "posted")
+        self.assertEqual(w.posts, [])
+
+    def test_an_edit_posts_nothing_in_a_team_the_person_left(self) -> None:
+        # @scenario answer-service: A team the person left is no longer shown
+        w = self.non_member()
+        store = state.load()
+        store.setdefault("relay_posts", {})[self.LQ] = cast(Any, {"id": "p9", "text": "old", "channel": None,
+                                                                  "url": "https://linear.app/o/issue/ENG-1#comment-p9"})
+        state.questions(store)[self.LQ]["status"] = "answered"
+        state.save(store)
+        pv = preview("edit", qid=self.LQ, text="Edited")
+        if pv.get("ok"):
+            self.assertNotEqual(post(pv)["status"], "posted")
+        self.assertEqual(w.edits, [])

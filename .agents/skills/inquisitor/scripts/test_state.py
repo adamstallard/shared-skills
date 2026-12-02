@@ -33,7 +33,7 @@ CONFIG: dict[str, Any] = {
         "discord": {"relay": "dbot", "subscriptions": [{"id": "111", "repos": ["o/web"]},
                                                        {"id": "222", "repos": ["o/web", "o/api"]}],
                     "user": "900"},
-        "linear": {"relay": "lbot", "subscriptions": [{"id": "ENG"}]},
+        "linear": {"relay": "lbot", "user": "lin-adam", "subscriptions": [{"id": "ENG"}]},
     },
 }
 
@@ -71,6 +71,7 @@ class World:
         self.login: str | None = "adam"
         self.visibility: dict[str, github.Visibility | None] = {"o/api": "private", "o/web": "public"}
         self.write: dict[str, bool | None] = {"o/api": True, "o/web": True}
+        self.members: set[str] | None = None
         self.posts: list[tuple[str, state.Thread, str]] = []
         self.edits: list[tuple[str, str]] = []
         self.deletes: list[str] = []
@@ -105,7 +106,8 @@ class World:
             mock.patch.object(github, "run_gh", self.run_gh),
             mock.patch.object(host, "skill_json", self.skill_json),
             mock.patch.object(host, "inquisitor", self.inquisitor),
-            mock.patch.object(host, "keychain_get", self.keychain_get),
+            mock.patch.object(host, "linear", self.linear),
+            mock.patch.object(surfaces, "linear_member", self.linear_member),
             mock.patch.object(surfaces, "relay_api", self.relay_api),
             mock.patch.object(surfaces, "post", self.post),
             mock.patch.object(surfaces, "edit", self.edit),
@@ -137,8 +139,13 @@ class World:
     def visible(self, repository: str) -> github.Visibility | None:
         return self.visibility.get(repository)
 
-    def keychain_get(self, account: str) -> str | None:
-        return None
+    def linear(self, query: str, variables: dict[str, Any], relay: str | None) -> tuple[dict[str, Any] | None, str]:
+        return None, "this world has no Linear"
+
+    def linear_member(self, relay: str | None, team: str, user: str) -> bool | str:
+        """Whether the person is a member of a Linear team: self.members
+        names the teams, every team when it is None."""
+        return self.members is None or team in self.members
 
     def github_item(self, repository: str, number: int) -> surfaces.Item:
         return self.items[number]
@@ -203,7 +210,7 @@ class World:
         self.deletes.append(post_id)
         return surfaces.Sent(True, post_id)
 
-    def read_thread(self, thread: state.Thread, relay: str | None, key: str | None) -> list[threads.Msg] | str:
+    def read_thread(self, thread: state.Thread, relay: str | None) -> list[threads.Msg] | str:
         if self.fetch_fails is not None:
             return self.fetch_fails
         return self.threads_by_channel.get(str(thread.get("channel")), self.thread)
@@ -242,6 +249,7 @@ class World:
         checks = store.setdefault("checks", {})
         for surface in ("github", "linear", "discord"):
             checks[f"{surface}:"] = {"surface": surface, "name": "relay", "ok": True}
+        checks["linear-member:ENG"] = {"surface": "linear", "channel": "ENG", "name": "you are a member", "ok": True}
         store["relay_accounts"] = {"github": "answers[bot]", "linear": "lin-relay", "discord": "dbot"}
         state.save(store)
 

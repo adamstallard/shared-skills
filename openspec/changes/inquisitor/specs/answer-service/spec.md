@@ -519,9 +519,9 @@ The answer service SHALL read, of `inquisitor.json`, only the top-level
 `login` and `lore` and the `answer_service` section. That section holds
 an object per **surface** used, `github`, `linear` or `discord`, naming
 its relay identity, its **channels** (the person's subscriptions there, a
-Discord channel with its threads) and, on Discord only, the person's user
-id. The file SHALL hold no token or key, the Linear key staying in the
-keychain, and a save SHALL keep keys it does not write.
+Discord channel with its threads) and, on Linear and Discord, the
+person's user id there. The file SHALL hold no token or key, and a save
+SHALL keep keys it does not write.
 
 #### Scenario: The answer service reads only its keys of the configuration
 
@@ -544,35 +544,29 @@ keychain, and a save SHALL keep keys it does not write.
   (a channel's id covering its threads), and, once setup has set it,
   `repos` (*Setup guesses the repositories a Linear or Discord channel
   concerns*)
-- **AND** only the `discord` object also holds `user`, the person's
-  Discord user id
+- **AND** only the `linear` and `discord` objects also hold `user`, the
+  person's Linear or Discord user id
 
 #### Scenario: No token is written into the configuration
 
 - **WHEN** setup saves a Linear subscription
 - **THEN** `inquisitor.json` holds the team key and the relay's identity
-  name, and no token: linear-app holds the relay's token; the person's Linear
-  API key, which the answer service reads Linear with, is only in the
-  system keychain
+  name, and no token: linear-app holds the relay's token
 
-### Requirement: The person's Linear key reaches the service only from the keychain
+### Requirement: Setup finds the person's Linear user by email through the relay
 
-The answer service, setup included, SHALL take the person's Linear API
-key only from the system keychain, where a command the person runs in
-their own terminal stores it, never from the prompt box or the picker.
+When the person gives setup their Linear email, setup SHALL save as the
+`linear` object's `user` the id of the workspace user holding that email,
+as the Linear relay reads the workspace's users, and SHALL refuse an
+email no user holds, saving nothing.
 
-#### Scenario: The person's Linear key never passes through the prompt
+#### Scenario: The person's Linear email becomes their user id
 
-- **WHEN** setup needs the person's Linear API key
-- **THEN** it shows a command the person runs in their own terminal,
-  which stores the key in the system keychain, such as `security
-  add-generic-password -s inquisitor-linear -a <github-login> -w` on macOS
-  or `secret-tool store --label inquisitor-linear service
-  inquisitor-linear account <github-login>` on Linux, `<github-login>`
-  being the configured `login`, and
-  reads the key from the keychain once the person says it is done
-- **AND** the key is never asked for in the prompt box or picker, and
-  appears in no prompt, model context or transcript
+- **WHEN** the person gives setup `maya@example.com`, and the Linear relay
+  reads the workspace user `u-7` holding that email
+- **THEN** setup saves `u-7` as the `linear` object's `user`, and no email
+- **AND** given an email no workspace user holds, setup says so and saves
+  nothing
 
 ### Requirement: The person runs the service, and a relay identity posts for them
 
@@ -700,8 +694,8 @@ read and save every channel the person chose, whatever its checks found.
 #### Scenario: Setup offers the person's channels
 
 - **WHEN** `gh` lists the repository `o/api` and the owner `o` for the
-  person, their Linear key can read the team `ENG`, and the Discord relay
-  has been added to a channel
+  person, the Linear relay reads the person as a member of the team `ENG`,
+  and the Discord relay has been added to a channel
 - **THEN** setup offers `o/api`, `o`, `ENG` and that Discord channel to
   subscribe to
 
@@ -1615,16 +1609,14 @@ person once.
 - **THEN** the answer service shows all three as questions asked of the
   person
 
-### Requirement: The answer service reads with the person's credentials, except on Discord
+### Requirement: The answer service reads GitHub as the person, and Linear and Discord as their relays
 
-The answer service SHALL read GitHub with the person's `gh` login and
-Linear with the person's Linear API key, keeping that key only in memory
-and never in a command's arguments, and SHALL use the GitHub and
-Linear relay identities only for the checks of *Setup checks each relay
-identity before its channels are used*, and to post, edit and delete
-their own relay posts. On Discord, the Discord relay identity
-SHALL both read
-and post, in the channels it has been added to.
+The answer service SHALL read GitHub with the person's `gh` login, and
+use the GitHub relay identity only for the checks of *Setup checks each
+relay identity before its channels are used*, and to post, edit and
+delete its own relay posts. It SHALL read Linear as the Linear relay
+identity, only through linear-app's `query`, and Discord as the Discord
+relay identity, each of which also posts.
 
 #### Scenario: Reading uses the person's gh login and posting the relay
 
@@ -1633,18 +1625,41 @@ and post, in the channels it has been added to.
 - **THEN** it reads through the person's `gh` login, and posts as the
   GitHub relay identity
 
-#### Scenario: The person's Linear key appears in no command's arguments
+#### Scenario: Linear is read by its relay through query
 
 - **WHEN** the answer service reads a subscribed Linear team
-- **THEN** the answer service's own code makes the HTTP request with the
-  person's Linear API key, and no command it runs holds the key in its
-  arguments
+- **THEN** it runs linear-app's `query` as the Linear relay identity, and
+  holds no Linear token of its own
 
 #### Scenario: Discord is read by its relay
 
 - **WHEN** a subscribed Discord channel is read
 - **THEN** it is read as the Discord relay identity, which also posts
   there
+
+### Requirement: A Linear team is read and posted in only while the person is its member
+
+Before each poll of a subscribed Linear team, and in setup, the answer
+service SHALL read through the Linear relay whether the person's Linear user, the
+`linear` object's `user`, is a member of the team. While the person is not
+a member, while that read fails or finds no such team, or while `user` is
+unset, the service SHALL show none of
+the team's questions, post nothing there, and say why in setup.
+
+#### Scenario: A team the person left is no longer shown
+
+- **WHEN** the person leaves the Linear team `ENG`, whose questions the
+  service showed, and the Linear relay stays in it and could still read it
+- **THEN** at the next poll of `ENG` the service shows none of its
+  questions and posts nothing there, and setup shows that the person is
+  not a member of `ENG`
+
+#### Scenario: A membership that cannot be read keeps the team hidden
+
+- **WHEN** the read of whether the person is a member of `ENG` fails, or
+  the `linear` object has no `user`
+- **THEN** the service shows none of `ENG`'s questions and posts nothing
+  there, and setup says why
 
 ### Requirement: A Discord thread is read with its first message
 

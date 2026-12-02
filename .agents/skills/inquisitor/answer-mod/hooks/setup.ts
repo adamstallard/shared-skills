@@ -58,7 +58,7 @@ export type SetupIntent =
   | { kind: 'add'; surface: Surface; id: string }
   | { kind: 'remove'; index: number }
   | { kind: 'repos'; id: string; repos: string[] }
-  | { kind: 'user'; id: string }
+  | { kind: 'user'; surface: 'linear' | 'discord'; id: string }
   | { kind: 'lore'; repository: string; path: string; serves: string[] }
   | { kind: 'save' }
   | { kind: 'recheck' }
@@ -70,7 +70,7 @@ export type SetupIntent =
 const REPO = /^[A-Za-z0-9][\w.-]*(\/[\w.-]+)?$/
 
 export const SETUP_HELP =
-  'Type a line, then ⏎: login <your GitHub login> · relay github|linear|discord <identity> · add github <owner or owner/repo> · add linear <team key> · add discord <channel id> · user <your Discord user id> · repos <team or channel> <owner/repo …|none> · lore <owner/repo> <clone path> <owner …> · a number removes that channel.'
+  'Type a line, then ⏎: login <your GitHub login> · relay github|linear|discord <identity> · add github <owner or owner/repo> · add linear <team key> · add discord <channel id> · user <your Discord user id or Linear email> · repos <team or channel> <owner/repo …|none> · lore <owner/repo> <clone path> <owner …> · a number removes that channel.'
 
 export function setupIntent(draft: string, channels: readonly Channel[], back: boolean): SetupIntent {
   const text = draft.trim()
@@ -109,9 +109,9 @@ export function setupIntent(draft: string, channels: readonly Channel[], back: b
       return repos.every(r => /^[\w.-]+\/[\w.-]+$/.test(r)) ? { kind: 'repos', id, repos } : { kind: 'refused', why: 'Each repository is owner/repo.' }
     }
     case 'user':
-      return rest.length === 1 && /^\d+$/.test(rest[0]!) ? { kind: 'user', id: rest[0]! } : { kind: 'refused', why: 'user takes your Discord user id, a number.' }
-    case 'linear-key':
-      return { kind: 'refused', why: 'Setup never takes the Linear key here: run the command setup shows in your own terminal, which stores it in the keychain, then (r)echeck.' }
+      if (rest.length === 1 && /^\d+$/.test(rest[0]!)) return { kind: 'user', surface: 'discord', id: rest[0]! }
+      if (rest.length === 1 && /^[^@\s]+@[^@\s]+$/.test(rest[0]!)) return { kind: 'user', surface: 'linear', id: rest[0]! }
+      return { kind: 'refused', why: 'user takes your Discord user id, a number, or your Linear email, which setup turns into your Linear user id when it saves.' }
     case 'lore': {
       const [repository, path, ...serves] = rest
       if (!repository || !/^[\w.-]+\/[\w.-]+$/.test(repository) || !path || !serves.length) return { kind: 'refused', why: 'lore takes the repository to create, owner/repo, its clone path, and the owners or repositories it serves.' }
@@ -145,7 +145,7 @@ export function applySetup(config: Record<string, unknown>, it: SetupIntent, cha
       }))
     }
     case 'user':
-      return withSurface(config, 'discord', e => ({ ...e, user: it.id }))
+      return withSurface(config, it.surface, e => ({ ...e, user: it.id }))
   }
   return config
 }
@@ -211,7 +211,9 @@ export async function enterSetup($: EngineInterface, draft: string, reopen: () =
       let note = `Added ${it.id} on ${it.surface}. (s)ave keeps it.`
       if (it.surface !== 'github') {
         const guess = await ask($, { command: 'setup.guess-repos', session_id: await $.session.id(), surface: it.surface, channel: it.id })
-        if (guess.ok && guess.repos.length) {
+        if (!guess.ok) {
+          note = `Added ${it.id}, but its repositories could not be guessed: ${guess.error}. Type repos ${it.id} owner/repo …, or repos ${it.id} none.`
+        } else if (guess.repos.length) {
           config = applySetup(config, { kind: 'repos', id: it.id, repos: guess.repos }, channelsOf(config))
           note = `Added ${it.id}: its history names ${guess.repos.join(', ')}, so its questions are placed there. (s)ave keeps it.`
         } else {

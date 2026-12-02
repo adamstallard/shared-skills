@@ -108,15 +108,17 @@ outlives the skill's folder.
   takes your GitHub login, a relay identity per surface (a github-app,
   linear-app or discord-bot identity, which posts your answers starting
   `User says: `), and the repositories, Linear teams and Discord channels
-  to watch. The service reads Linear with your own Linear API key, which
-  goes into the system keychain through a command setup shows you, never
-  through the prompt.
-- **Linear and Discord are built but not fully measured.** Three
-  things have not been tried against the live services: reading Linear
-  with your own Linear key, how each service words a refusal for lack of
-  permission, and what a Discord webhook's message looks like to the
-  answer service. If one behaves unexpectedly, a Linear team or Discord
-  channel may stay off, or a question there may be missed.
+  to watch. The service reads Linear and Discord as their relay
+  identities, and Linear only through linear-app's read-only `query`. On
+  Linear, type `user` and your Linear email in setup, as in
+  `user you@example.com`. The service then shows a team's questions, and
+  posts there, only while you are a member of that team.
+- **Linear is built but not fully measured.** Two things have not been
+  tried against Linear itself: reading whether you are a member of a team,
+  and how Linear words a refusal for lack of permission. If the first
+  fails, that team stays off. If the second is worded unexpectedly, the
+  team stays on, and an answer Linear refuses waits in your pending list
+  for you to relay by hand or drop.
 - **When a relay check fails**, setup shows why and how to fix it, and the
   repositories, teams or channels it covers stay off, neither read nor
   posted in. Fix it with the relay's own skill; every opening reruns the

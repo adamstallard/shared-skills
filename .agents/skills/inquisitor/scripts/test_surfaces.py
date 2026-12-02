@@ -262,7 +262,7 @@ class LinearReads(unittest.TestCase):
                                           "creator": {"id": "u-h", "name": "Hana", "app": False},
                                           "assignee": None, "comments": {"nodes": nodes}}]}}, ""
         with mock.patch.object(host, "linear", thread):
-            msgs = surfaces.read_thread({"surface": "linear", "issue": "ENG-1"}, None, "key")
+            msgs = surfaces.read_thread({"surface": "linear", "issue": "ENG-1"}, None)
         assert isinstance(msgs, list)
         with mock.patch.object(host, "linear", issues):
             items = surfaces.linear_items("ENG", "2026-11-29T00:00:00Z", "key")
@@ -292,7 +292,7 @@ class LinearReads(unittest.TestCase):
                            com: dict[str, Any] = com) -> tuple[Any, str]:
                     return {"issue": {"comments": {"nodes": [com]}}}, ""
                 with mock.patch.object(host, "linear", linear):
-                    msgs = surfaces.read_thread({"surface": "linear", "issue": "ENG-1"}, None, "key")
+                    msgs = surfaces.read_thread({"surface": "linear", "issue": "ENG-1"}, None)
                 assert isinstance(msgs, list)
                 found = threads.read_thread("linear:ENG-1", msgs, me, set(), False,
                                             "https://linear.app/o/issue/ENG-1")
@@ -328,7 +328,7 @@ class LinearReads(unittest.TestCase):
         def linear(query: str, variables: dict[str, Any], key: str) -> tuple[Any, str]:
             return {"issue": {"comments": {"nodes": [node]}}}, ""
         with mock.patch.object(host, "linear", linear):
-            msgs = surfaces.read_thread({"surface": "linear", "issue": "ENG-1"}, None, "key")
+            msgs = surfaces.read_thread({"surface": "linear", "issue": "ENG-1"}, None)
         assert isinstance(msgs, list)
         found = threads.read_thread("linear:ENG-1", msgs, ME, set(), False, "https://linear.app/o/issue/ENG-1")
         self.assertEqual([f.reach for f in found], ["me"])
