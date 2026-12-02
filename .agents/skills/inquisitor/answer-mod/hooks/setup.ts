@@ -164,12 +164,22 @@ async function put($: EngineInterface, setup: SetupStatusResponse, extra: { logi
 /** The channel whose repositories are being guessed, or undefined when no guess is running. */
 let guessing: string | undefined
 
+/** Asks the core for the configuration and its check results again; on success, shows them. */
+async function recheck($: EngineInterface): Promise<string> {
+  const res = await ask($, { command: 'setup.status', session_id: await $.session.id() })
+  const note = res.ok ? 'Checked again.' : `Setup could not read the configuration: ${res.error}`
+  if (res.ok) await put($, res)
+  // If the person has opened the queue meanwhile, this note would replace the queue's own line. put does nothing then.
+  if ((await update($, serviceAtom, v => v)).status === 'setup') await update($, flashAtom, () => note)
+  return note
+}
+
 /** Does a setup line; returns what it did. `reopen` opens the service once setup is complete. */
 export async function enterSetup($: EngineInterface, draft: string, reopen: () => Promise<void>, quit: () => Promise<string>): Promise<string> {
   const now = await current($)
-  if (!now) return 'Setup could not read the configuration: r and Enter read it again.'
-  const channels = channelsOf(now.setup.config)
-  const it = setupIntent(draft, channels, now.back)
+  const channels = now ? channelsOf(now.setup.config) : []
+  const it = setupIntent(draft, channels, now?.back ?? false)
+  if (!now && it.kind !== 'recheck') return 'Setup could not read the configuration: r and Enter read it again.'
   const say = async (note: string) => {
     await update($, flashAtom, () => note)
     return note
@@ -178,6 +188,7 @@ export async function enterSetup($: EngineInterface, draft: string, reopen: () =
   // screen, which would lose a change made meanwhile. For simplicity every line
   // but quit is refused, even one that changes nothing.
   if (guessing && it.kind !== 'quit') return say(`Reading the history of ${guessing} to guess its repositories. Type that again when it is done.`)
+  if (it.kind === 'recheck' || !now) return recheck($)
   switch (it.kind) {
     case 'none':
       return say(SETUP_HELP)
@@ -191,12 +202,6 @@ export async function enterSetup($: EngineInterface, draft: string, reopen: () =
     case 'login':
       await put($, now.setup, { login: it.login })
       return say(`Your GitHub login: ${it.login}. (s)ave keeps it.`)
-    case 'recheck': {
-      const res = await ask($, { command: 'setup.status', session_id: await $.session.id() })
-      if (!res.ok) return say(`Setup could not read the configuration: ${res.error}`)
-      await put($, res)
-      return say('Checked again.')
-    }
     case 'lore': {
       const res = await ask($, { command: 'setup.create-lore', session_id: await $.session.id(), repository: it.repository, path: it.path, serves: it.serves })
       return say(res.ok ? `Created ${it.repository}, cloned it to ${it.path}, and added it to your lore repositories.` : `Not created: ${res.error}`)

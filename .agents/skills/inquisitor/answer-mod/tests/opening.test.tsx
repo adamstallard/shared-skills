@@ -223,6 +223,91 @@ test('taking over from the lock shows the open service\'s line, not the lock scr
   expect(await shown(ui, /Answer service open/)).toBeDefined()
 })
 
+test('after setup fails to read the configuration, r reads it again', async ($, on) => {
+  let error: string | undefined = 'bad JSON'
+  const s = session(on, {
+    core: {
+      open: () => ({ version: 1, ok: true, status: 'setup', notices: [] }),
+      'setup.status': () => (error ? { version: 1, ok: false, error } : { version: 1, ok: true, complete: false, config: {}, checks: [] }),
+    },
+  })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /bad JSON/)).toBeDefined()
+  expect(await s.enter($, 'add github o/api')).toContain('r and Enter read it again')
+  error = 'still bad'
+  expect(await s.enter($, 'r')).toContain('still bad')
+  await ui.redraw()
+  expect(await shown(ui, /still bad/)).toBeDefined()
+  error = undefined
+  expect(await s.enter($, ' R ')).toBe('Checked again.')
+  await ui.redraw()
+  expect(await shown(ui, /SETUP · THE ANSWER SERVICE · NOT COMPLETE YET/)).toBeDefined()
+  expect(await s.enter($, 'login alice')).toContain('alice')
+})
+
+test('r after a failed setup read is refused while a guess runs, whose result would replace what r read', async ($, on) => {
+  let bad = false
+  let file: Record<string, unknown> = {}
+  let finish!: () => void
+  const held = new Promise<void>(r => (finish = r))
+  const s = session(on, {
+    core: {
+      open: () => ({ version: 1, ok: true, status: 'setup', notices: [] }),
+      'setup.status': () => (bad ? { version: 1, ok: false, error: 'bad JSON' } : { version: 1, ok: true, complete: false, config: file, checks: [] }),
+      'setup.guess-repos': async () => {
+        await held
+        return { version: 1, ok: true, repos: ['o/api'] }
+      },
+      'setup.save': req => ({ version: 1, ok: true, complete: false, config: req['config'], checks: [] }),
+    },
+  })
+  await s.start($)
+  const add = s.enter($, 'add linear ENG')
+  for (let i = 0; i < 50 && s.of('setup.guess-repos').length === 0; i++) await s.clock.settle()
+  bad = true
+  await s.slash($, 'answer', 'setup')
+  bad = false
+  file = { github: { relay: 'handfix' } }
+  expect(await s.enter($, 'add github o/api')).toContain('r and Enter read it again')
+  expect(await s.enter($, 'r')).toContain('Type that again when it is done')
+  finish()
+  await add
+  expect(await s.enter($, 'r')).toBe('Checked again.')
+  await s.enter($, 'login alice')
+  await s.enter($, 's')
+  expect(JSON.stringify(s.of('setup.save')[0]?.['config'])).toContain('handfix')
+})
+
+for (const ok of [true, false])
+  test(`a setup read that ${ok ? 'succeeds' : 'fails'} after the queue opened leaves the queue's line`, async ($, on) => {
+    let reads = 0
+    let setup = true
+    let finish!: () => void
+    const held = new Promise<void>(r => (finish = r))
+    const s = session(on, {
+      core: {
+        open: () => (setup ? { version: 1, ok: true, status: 'setup', notices: [] } : OPENED),
+        'setup.status': async () => {
+          const read = ++reads
+          if (read === 2) await held
+          return read === 1 || (read === 2 && !ok) ? { version: 1, ok: false, error: 'bad JSON' } : { version: 1, ok: true, complete: true, config: {}, checks: [] }
+        },
+      },
+    })
+    await s.start($)
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    const r = s.enter($, 'r')
+    for (let i = 0; i < 50 && reads < 2; i++) await s.clock.settle()
+    setup = false
+    await s.slash($, 'answer')
+    finish()
+    await r
+    await ui.redraw()
+    expect(await shown(ui, /Answer service open/)).toBeDefined()
+    expect(await shown(ui, /Checked again|could not read/)).toBeUndefined()
+  })
+
 test('saving setup opens the service with its own line, not setup\'s last note', async ($, on) => {
   // @scenario answer-service: Setup opens in place of the queue on an incomplete configuration
   let complete = false
