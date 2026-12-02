@@ -534,7 +534,7 @@ def _app_api(words: list[Word], scripts: set[str]) -> list[Word] | None:
     text, source = words[1]
     variable = VARIABLE.fullmatch(source)
     if not (_names_script(text, source, APP_SCRIPT)
-            or (variable and not text and (variable.group(1) or variable.group(2)) in scripts)):
+            or (variable and (variable.group(1) or variable.group(2)) in scripts)):
         return None
     i = 2
     while i < len(words) and (words[i][0] == "--identity" or words[i][0].startswith("--identity=")):
