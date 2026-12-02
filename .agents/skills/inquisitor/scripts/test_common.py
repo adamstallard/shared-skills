@@ -70,13 +70,6 @@ class StatePaths(unittest.TestCase):
 
 
 class Shared(unittest.TestCase):
-    # No scenario: the error a stub raises names what is not built and the
-    # build part (P1 to P9) that owns it.
-    def test_not_built_names_its_part(self) -> None:
-        e = common.NotBuilt("P4", "branch-search")
-        self.assertEqual((e.part, e.what), ("P4", "branch-search"))
-        self.assertEqual(str(e), "branch-search is not built (owned by P4)")
-
     # No scenario: refuse raises Refused carrying the message as is.
     def test_refuse_raises_refused_with_its_message(self) -> None:
         with self.assertRaises(common.Refused) as caught:
@@ -93,7 +86,7 @@ class Shared(unittest.TestCase):
 
     # No scenario: the JSON version and the exit codes the CLI documents.
     def test_exit_codes(self) -> None:
-        self.assertEqual((common.VERSION, common.EXIT_REFUSED, common.EXIT_NOT_BUILT), (1, 1, 3))
+        self.assertEqual((common.VERSION, common.EXIT_REFUSED), (1, 1))
 
 
 if __name__ == "__main__":

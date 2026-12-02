@@ -1,5 +1,5 @@
-"""What every module of the inquisitor script shares: the JSON version, the
-error a command that is not built raises, and the paths the specs fix.
+"""What modules of the inquisitor script share: the JSON version, the error
+a refusal raises, and the file paths the specs set.
 
 Standard library only.
 """
@@ -22,20 +22,8 @@ from config_home import inquisitor_config_path  # noqa: E402
 VERSION = 1
 
 # Exit codes. 0: done. 1: refused, the message says why. 2: usage error
-# (argparse). 3: the command, or the part of it asked for, is not built.
+# (argparse).
 EXIT_REFUSED = 1
-EXIT_NOT_BUILT = 3
-
-
-class NotBuilt(Exception):
-    """Raised by a stub. part names the build part that owns it, as the
-    implementation plan numbers them: P1 to P9, with P8 split into P8a to
-    P8d."""
-
-    def __init__(self, part: str, what: str) -> None:
-        super().__init__(f"{what} is not built (owned by {part})")
-        self.part = part
-        self.what = what
 
 
 class Refused(Exception):

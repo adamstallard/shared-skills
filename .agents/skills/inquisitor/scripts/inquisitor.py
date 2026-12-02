@@ -26,7 +26,7 @@ import log_command  # noqa: E402
 import lore  # noqa: E402
 import search  # noqa: E402
 import tagging  # noqa: E402
-from common import EXIT_NOT_BUILT, EXIT_REFUSED, NotBuilt, Refused  # noqa: E402
+from common import EXIT_REFUSED, Refused  # noqa: E402
 
 
 def parser() -> argparse.ArgumentParser:
@@ -146,9 +146,6 @@ def main(argv: list[str] | None = None) -> int:
     a = parser().parse_args(argv)
     try:
         return dispatch(a)
-    except NotBuilt as e:
-        sys.stderr.write(f"inquisitor: {e}\n")
-        return EXIT_NOT_BUILT
     except Refused as e:
         sys.stderr.write(f"inquisitor: {e}\n")
         return EXIT_REFUSED

@@ -9,7 +9,7 @@ import sys
 from collections.abc import Callable
 from typing import Any, cast
 
-from common import VERSION, NotBuilt, Refused
+from common import VERSION, Refused
 from service import judge, relay, setup, sources, state
 
 Handler = Callable[[Any], Any]
@@ -56,8 +56,6 @@ def answer(text: str) -> dict[str, object]:
         return error(f"unknown command: {command!r}")
     try:
         return cast(dict[str, object], handler(request))
-    except NotBuilt as e:
-        return error(str(e))
     except Refused as e:
         return error(str(e))
 

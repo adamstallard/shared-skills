@@ -1,6 +1,6 @@
 """Tests for inquisitor.py, the command line: each command reaches its
-module's function with its flags, a refusal and an unbuilt command exit
-as documented, and the script runs as `python3 -I` from any folder."""
+module's function with its flags, a refusal exits 1, and the script
+runs as `python3 -I` from any folder."""
 
 import contextlib
 import io
@@ -115,13 +115,6 @@ class Dispatch(unittest.TestCase):
 
 
 class Exits(unittest.TestCase):
-    # No scenario: an unbuilt command exits 3 and names the build part that
-    # owns it.
-    def test_not_built_exits_3(self) -> None:
-        with mock.patch.object(lore, "run", side_effect=common.NotBuilt("P5", "lore")):
-            self.assertEqual(run(["lore", "--input", "f"]),
-                             (common.EXIT_NOT_BUILT, "inquisitor: lore is not built (owned by P5)\n"))
-
     # No scenario: a refusal exits 1 with its message on standard error.
     def test_refused_exits_1(self) -> None:
         with mock.patch.object(cite, "run", side_effect=common.Refused("no such entry")):
