@@ -225,6 +225,8 @@ export async function pollNow($: EngineInterface, first: boolean): Promise<void>
   timers.poll = $.clock.after(POLL_MS, () => void pollNow($, false))
 }
 
+/** The reason shown when an answer the core had put back in the queue becomes pending again, in the core's words. */
+const OFF = 'its channel is off or not subscribed here; relay it by hand'
 /** Why a pending answer waits once the core has returned it to the queue, in the core's words. */
 const RETURNED = 'returned to the queue; confirm it again to post it'
 
@@ -255,7 +257,9 @@ async function merge($: EngineInterface, views: readonly QuestionView[], first: 
   // but not yet posted, or the rephrasing its confirmed answer carried.
   const pending = await read($, pendingAtom)
   const kept = views.flatMap((v): [string, Answer][] => {
-    if (answers[v.id]) return []
+    // The person set this question aside, and the core now lists its kept answer as pending again.
+    const held = v.state === 'pending' && answers[v.id]?.kind === 'defer'
+    if (sending.has(v.id) || (answers[v.id] && !held)) return []
     if (v.state === 'set-aside') return [[v.id, { kind: 'defer', text: '' }]]
     if (v.state !== 'pending') return []
     const p = pending.find(x => x.question === v.id)
@@ -264,18 +268,21 @@ async function merge($: EngineInterface, views: readonly QuestionView[], first: 
   if (kept.length) await update($, answersAtom, a => ({ ...a, ...Object.fromEntries(kept) }))
   // A pending answer the core returned to the queue keeps its text and says
   // so. If the core replied to a post while this poll ran, the poll may list
-  // the question as it was before that post, so nothing is marked: each
-  // update below compares sends() with the count the poll started at.
-  const returned = views.filter(v => v.state === 'open').map(v => v.id)
-  if (returned.length) {
-    await update($, answersAtom, a => {
-      if (sends() !== sent) return a
-      const out = { ...a }
-      for (const id of returned) if (out[id]?.pending) out[id] = { ...out[id]!, pending: RETURNED }
-      return out
-    })
-    await update($, pendingAtom, p => p.map(x => (sends() === sent && returned.includes(x.question) ? { ...x, why: RETURNED } : x)))
+  // the question as it was before that post, so nothing is marked: the
+  // two updates below compare sends() with the count the poll started at.
+  // An answer marked RETURNED whose question is pending again gets OFF: the
+  // person left the question's Linear team after the answer was returned.
+  const why = (id: string, was: string) => {
+    const state = views.find(v => v.id === id)?.state
+    return state === 'open' ? RETURNED : state === 'pending' && was === RETURNED ? OFF : was
   }
+  await update($, answersAtom, a => {
+    if (sends() !== sent) return a
+    const out = { ...a }
+    for (const [id, x] of Object.entries(a)) if (x.pending) out[id] = { ...x, pending: why(id, x.pending) }
+    return out
+  })
+  await update($, pendingAtom, p => (sends() === sent ? p.map(x => ({ ...x, why: why(x.question, x.why) })) : p))
   const revised = views.filter(v => v.revision)
   if (revised.length) {
     await update($, rephrasedAtom, r => ({

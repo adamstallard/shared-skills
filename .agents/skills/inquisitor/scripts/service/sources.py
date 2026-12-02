@@ -378,6 +378,7 @@ def poll_linear(store: state.Store, cfg: config.Config, person: threads.Me, noti
     teams = [cid for s, cid in setup.channels(cfg) if s == "linear"]
     if not teams or cfg.login is None:
         return
+    from service import relay as relays
     relay = cfg.answer_service.get("linear", {}).get("relay")
     positions = store.setdefault("positions", {})
     named = store.setdefault("named_teams", {})
@@ -386,6 +387,7 @@ def poll_linear(store: state.Store, cfg: config.Config, person: threads.Me, noti
         if not setup.check_member(store, cfg, team):
             check = store.get("checks", {}).get(setup.member_key(team))
             why = check.get("fix", "") if check else ""
+            relays.hold_returned(store, team)
             # The team is named in a notice when the reason changes, not at
             # every poll. What was named is kept apart from the check, which
             # setup's status also writes without telling the person.
@@ -396,7 +398,6 @@ def poll_linear(store: state.Store, cfg: config.Config, person: threads.Me, noti
         # Membership is back if the last check failed, or if the team was
         # named and setup's status has run the check since.
         if named.pop(team, None) is not None or before is None or before["ok"] is not True:
-            from service import relay as relays
             relays.return_pending(store, "check")
         if not setup.relay_on(store, "linear", team):
             continue
@@ -958,7 +959,9 @@ def views(store: state.Store, cfg: config.Config) -> list[QuestionView]:
     out: list[QuestionView] = []
     for rec in state.queue(store) + [q for q in state.questions(store).values() if q.get("status") == "pending"]:
         surface: Surface = rec["surface"]
-        if surface == "linear" and setup.hidden_team(store, cfg, rec.get("channel_key", ":").split(":", 1)[1]):
+        # A hidden team's questions are left out, except those with a pending
+        # answer, which the person can drop or relay by hand.
+        if surface == "linear" and rec["id"] not in store.get("pending", {}) and setup.hidden_team(store, cfg, rec.get("channel_key", ":").split(":", 1)[1]):
             continue
         relay = store.get("relay_accounts", {}).get(surface) or cfg.answer_service.get(surface, {}).get("relay")
         out.append(state.view(rec, relay))

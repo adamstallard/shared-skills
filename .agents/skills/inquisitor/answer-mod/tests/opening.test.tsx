@@ -542,6 +542,12 @@ test('a pending answer the core returns to the queue shows as returned', async (
   await ui.redraw()
   expect(await shown(ui, /NOT YET RELAYED/)).toBeDefined()
   expect(await shown(ui, /its channel is off/)).toBeUndefined()
+  // The core makes the answer pending again, as when the person leaves the team.
+  qs = [question('q1', { state: 'pending', asked_at: '2026-10-20T09:00:00Z' }), q2]
+  await s.clock.advance(61_000)
+  await ui.redraw()
+  expect(await shown(ui, /returned to the queue/)).toBeUndefined()
+  expect(await shown(ui, /relay it by hand/)).toBeDefined()
 })
 
 test('an answer kept pending and returned before any poll listed it pending shows as returned', async ($, on) => {
@@ -596,6 +602,77 @@ test('a poll a post ended during does not call its kept answer returned', async 
   await ui.redraw()
   expect(await shown(ui, /its channel is off here/)).toBeDefined()
 })
+
+test('a returned answer set aside shows as kept again once the core holds it', async ($, on) => {
+  // @scenario answer-service: The person's pending answer in a team they left stays shown
+  let qs = [question('q1', { asked_at: '2026-10-20T09:00:00Z' }), question('q2', { asked_at: '2026-10-20T09:10:00Z' })]
+  const s = session(on, {
+    core: {
+      poll: () => polled(qs),
+      'pending.list': () => ({ version: 1, ok: true, answers: [{ question: 'q1', text: 'Kept words.', why: 'returned to the queue; confirm it again to post it' }] }),
+    },
+  })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await s.enter($, 'l')
+  await s.enter($, 'l')
+  qs = [{ ...qs[0]!, state: 'pending' }, qs[1]!]
+  await s.clock.advance(61_000)
+  await s.enter($, 'b')
+  await ui.redraw()
+  expect(await shown(ui, /Kept pending/)).toBeDefined()
+  expect(await shown(ui, /its channel is off/)).toBeDefined()
+  await s.enter($, 'd')
+  await s.enter($, 'd')
+  expect(s.of('pending.drop').length).toBe(1)
+})
+
+for (const gap of [-60, 0, 20])
+  test(`a posted answer is not shown as kept when a poll that held it ends with the post: gap ${gap}`, async ($, on) => {
+    // No scenario: the order in which a poll's reply and a post's reply arrive.
+    // The poll lists q1's kept answer as pending, as it was before the post.
+    let landPoll: () => void = () => {}
+    let landPost: () => void = () => {}
+    const heldPoll = new Promise<void>(r => {
+      landPoll = r
+    })
+    const heldPost = new Promise<void>(r => {
+      landPost = r
+    })
+    const q2 = question('q2', { asked_at: '2026-10-20T09:10:00Z' })
+    let polls = 0
+    const s = session(on, {
+      core: {
+        poll: async () => {
+          if (++polls === 1) return polled([question('q1', { asked_at: '2026-10-20T09:00:00Z' }), q2])
+          if (polls === 2) await heldPoll
+          return polled([question('q1', { state: 'pending', asked_at: '2026-10-20T09:00:00Z' }), q2])
+        },
+        preview: () => previewOf('User says: Yes.'),
+        post: async () => {
+          await heldPost
+          return POSTED
+        },
+      },
+    })
+    await s.start($)
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    await s.enter($, 'Yes.')
+    const advanced = s.clock.advance(61_000)
+    for (let i = 0; i < 50 && polls < 2; i++) await s.clock.settle()
+    const last = s.enter($, 'Yes.')
+    for (let i = 0; i < 50 && s.of('post').length === 0; i++) await s.clock.settle()
+    expect(s.of('post').length).toBe(1)
+    const [first, second] = gap < 0 ? [landPost, landPoll] : [landPoll, landPost]
+    first()
+    for (let i = 0; i < Math.abs(gap); i++) await Promise.resolve()
+    second()
+    await last
+    await advanced
+    await s.enter($, 'b')
+    await ui.redraw()
+    expect(await shown(ui, /Kept pending/)).toBeUndefined()
+  })
 
 for (const gap of [-40, 0, 24])
   test(`a poll and a post ending together do not call the kept answer returned: gap ${gap}`, async ($, on) => {

@@ -1644,7 +1644,8 @@ service SHALL read through the Linear relay whether the person's Linear user, th
 `linear` object's `user`, is a member of the team. While the person is not
 a member, while that read fails or finds no such team, or while `user` is
 unset, the service SHALL show none of
-the team's questions, post nothing there, and say why in setup.
+the team's questions except each with a pending answer, post nothing
+there, and say why in setup.
 
 #### Scenario: A team the person left is no longer shown
 
@@ -1654,12 +1655,22 @@ the team's questions, post nothing there, and say why in setup.
   questions and posts nothing there, and setup shows that the person is
   not a member of `ENG`
 
+#### Scenario: The person's pending answer in a team they left stays shown
+
+- **WHEN** the person leaves the Linear team `ENG`, where one of its
+  questions has their pending answer and another has none
+- **THEN** the service still shows the first question, with the answer's
+  text and why it waits, so the person can drop the answer or pass it on
+  themselves
+- **AND** it does not show the second, and its relay does not post the
+  pending answer
+
 #### Scenario: A membership that cannot be read keeps the team hidden
 
 - **WHEN** the read of whether the person is a member of `ENG` fails, or
   the `linear` object has no `user`
-- **THEN** the service shows none of `ENG`'s questions and posts nothing
-  there, and setup says why
+- **THEN** the service shows none of `ENG`'s questions except each with a
+  pending answer, and posts nothing there, and setup says why
 
 ### Requirement: A Discord thread is read with its first message
 

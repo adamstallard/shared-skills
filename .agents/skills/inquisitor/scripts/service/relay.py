@@ -171,6 +171,23 @@ def return_pending(store: state.Store, why: Literal["check", "poll"], polled: st
             rec["status"] = "open"
 
 
+OFF = "its channel is off or not subscribed here; relay it by hand"
+
+
+def hold_returned(store: state.Store, team: str) -> None:
+    """Make each kept answer that had returned to the queue pending again,
+    in a Linear team the person has left. The relay posts nothing there. The
+    person can drop the answer, and it returns to the queue if they rejoin
+    (answer-service spec: *A Linear team is read and posted in only while
+    the person is its member*)."""
+    for qid, p in store.get("pending", {}).items():
+        rec = state.questions(store).get(qid)
+        if rec is not None and rec.get("channel_key") == f"linear:{team}" and rec.get("status") == "open":
+            p["returns"] = "check"
+            p["why"] = OFF
+            rec["status"] = "pending"
+
+
 def drop_pending(request: PendingDropRequest) -> DoneResponse | ErrorResponse:
     """Drop a pending answer, which the person may do while it waits
     (answer-service spec: *A pending answer that no check returns waits
@@ -905,7 +922,7 @@ def post(request: PostRequest) -> PostResponse | ErrorResponse:
             return done("posted")
         if not on:
             new = None if same else _owe_kept(store, rec, plans)
-            keep_pending(store, rec, text, "its channel is off or not subscribed here; relay it by hand",
+            keep_pending(store, rec, text, OFF,
                          "check", _joined(prior, new), revision, same or new is not None)
             warnings += [n["text"] for n in record.push_owed(store)]
             return done("pending", "its channel is off here")

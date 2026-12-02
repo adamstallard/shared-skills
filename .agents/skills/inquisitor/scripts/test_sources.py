@@ -733,6 +733,51 @@ class HiddenTeams(unittest.TestCase):
             poll()
         read.assert_not_called()
 
+    def left_with_pending(self, status: state.Status) -> World:
+        w = self.world()
+        w.question("linear:ENG-1:12", surface="linear", channel_key="linear:ENG",
+                   url="https://linear.app/o/issue/ENG-1#comment-12", re_url="https://linear.app/o/issue/ENG-1#comment-12",
+                   thread={"surface": "linear", "issue": "ENG-1", "issue_id": "i1", "message": "12"})
+        w.open()
+        store = state.load()
+        state.questions(store)[self.QID]["status"] = status
+        store.setdefault("pending", {})[self.QID] = {"question": self.QID, "text": "Yes.",
+                                                     "why": "its channel is off", "returns": "check"}
+        state.save(store)
+        w.members = set()
+        return w
+
+    def test_a_pending_answer_in_a_team_the_person_left_stays_shown(self) -> None:
+        # @scenario answer-service: The person's pending answer in a team they left stays shown
+        self.left_with_pending("pending")
+        self.assertEqual([q["id"] for q in self.poll()["questions"]], [self.QID])
+        answers = cast(dict[str, Any], state.pending({"command": "pending.list", "session_id": "s1"}))["answers"]
+        self.assertEqual([(a["text"], a["why"]) for a in answers], [("Yes.", "its channel is off")])
+
+    def test_a_returned_answer_in_a_team_the_person_left_stays_shown(self) -> None:
+        # @scenario answer-service: The person's pending answer in a team they left stays shown
+        # An answer that had returned to the queue becomes pending again once the
+        # person leaves the team, so they can drop it. It returns to the queue
+        # when they are back in the team.
+        w = self.left_with_pending("open")
+        store = state.load()
+        store.setdefault("pending", {})[self.QID]["returns"] = "never"
+        state.save(store)
+        self.assertEqual([(q["id"], q.get("state")) for q in self.poll()["questions"]], [(self.QID, "pending")])
+        answers = cast(dict[str, Any], state.pending({"command": "pending.list", "session_id": "s1"}))["answers"]
+        self.assertIn("relay it by hand", answers[0]["why"])
+        w.members = None
+        self.poll()
+        self.assertEqual(w.rec(self.QID).get("status"), "open")
+
+    def test_a_dropped_answer_in_a_team_the_person_left_leaves_the_screen(self) -> None:
+        # @scenario answer-service: The person's pending answer in a team they left stays shown
+        from service import relay
+        self.left_with_pending("pending")
+        self.poll()
+        relay.drop_pending({"command": "pending.drop", "session_id": "s1", "question": self.QID})
+        self.assertEqual(self.poll()["questions"], [])
+
     def test_the_opening_notice_does_not_call_the_person_a_member(self) -> None:
         # No scenario: the opening's notice never says the person is a member.
         w = self.world()
