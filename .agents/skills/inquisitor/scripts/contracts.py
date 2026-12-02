@@ -2,11 +2,11 @@
 
 These shapes are the interfaces between the build parts: a part changing
 one changes it here, and its copy under fixtures/json/, in the same commit.
-A test checks the outputs of branch-search, miss-check and file-answer
-field for field against those copies.
+A test checks the outputs of branch-search, miss-check and file-answer,
+which igor reads, field for field against their copies.
 
-Terms such as filter, miss, category, place, relay and the two
-calls are the inquisitor and answer-service specs' terms
+An Igor's run is the work of an agent igor runs. Terms such as filter,
+miss, category, place, relay and the two calls are the inquisitor and answer-service specs' terms
 (openspec/changes/inquisitor/specs/, or openspec/specs/ once archived).
 
 Standard library only.
@@ -199,7 +199,8 @@ class FileAnswerResult(TypedDict):
     answer: str | None
 
 
-HitSource = Literal["decision-document", "issue", "questions-branch", "lore-entry"]
+HitSource = Literal["decision-document", "issue", "questions-branch", "lore-entry",
+                    "decision-record", "igor-lore-search"]
 
 
 class SearchHit(TypedDict):
@@ -362,10 +363,11 @@ class MissesResult(TypedDict):
 
 
 class CiteResult(TypedDict):
-    """What `cite` prints: a LogResult's fields."""
+    """What `cite` prints: a LogResult's fields. During an Igor's run,
+    which common.igor_run() detects, `cite` pushes nothing and reports status "skipped"."""
 
     version: int
-    status: Literal["pushed", "pending", "taken", "failed"]
+    status: Literal["pushed", "pending", "taken", "failed", "skipped"]
     path: str | None
     why: NotRequired[str]
 

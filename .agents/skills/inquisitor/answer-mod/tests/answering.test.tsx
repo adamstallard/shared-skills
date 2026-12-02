@@ -120,7 +120,7 @@ test('three unread repositories are listed with commas', async ($, on) => {
 
 test('a question whose place is fixed offers no other place', async ($, on) => {
   // No scenario covers this case. It checks the answer-service requirement *The person can pick another place in the preview*: the core refuses another place for an item question or one a questions-branch file holds, so the band offers none.
-  const s = open(on, {}, [question('q1', { text: AGENT_Q, asker: 'agent', place_fixed: true })])
+  const s = open(on, {}, [question('q1', { text: AGENT_Q, asker: 'item', place_fixed: true })])
   await s.start($)
   expect(await s.enter($, 'Yes, back off.')).toContain('check the preview first')
   await s.clock.advance(500)
@@ -130,12 +130,14 @@ test('a question whose place is fixed offers no other place', async ($, on) => {
   expect(await s.enter($, 's')).toContain('not a command')
 })
 
-test('the preview says when nothing is recorded', async ($, on) => {
+test('the preview says when an answer also reaches a more visible item’s run, and when nothing is recorded', async ($, on) => {
+  // @scenario answer-service: The preview says an answer also reaches a more visible item's run
   // @scenario answer-service: The preview says when nothing will be recorded
   const s = open(on, {
     preview: () =>
       previewOf(null, {
         record: { place: null, visibility: null, not_recorded: 'the question has a category, and the asker will not receive the answer' },
+        reaches_run: "The answer is also passed to the Igor's run on o/web #4, which must not quote it there.",
       }),
   })
   await s.start($)
@@ -144,6 +146,7 @@ test('the preview says when nothing is recorded', async ($, on) => {
   await s.clock.advance(500)
   await ui.redraw()
   expect(await shown(ui, /Not recorded: the question has a category/)).toBeDefined()
+  expect(await shown(ui, /also passed to the Igor's run on o\/web #4/)).toBeDefined()
 })
 
 test('the person picks another place for the record, and the next preview records it there', async ($, on) => {
@@ -1089,10 +1092,10 @@ test('a preview that changed since the Enter that showed it is shown again, not 
   expect(await s.enter($, 'Yes, back off.')).toBe('Relayed.')
 })
 
-test('an answer that posts in no thread is shown before it goes, as is one with a more visible record', async ($, on) => {
+test('an answer that posts in no thread but reaches a run, or a more visible record, is still shown before it goes', async ($, on) => {
   // @scenario answer-service: The preview warns before a record more visible than its thread
   const views = [
-    previewOf(null, { record: { place: null, visibility: null, not_recorded: 'category' } }),
+    previewOf(null, { record: { place: null, visibility: null, not_recorded: 'category' }, reaches_run: "The answer is also passed to the Igor's run on o/web #4." }),
     previewOf(null, { record: { place: 'o/web', visibility: 'public', more_visible_than: 'the file it came from' }, warnings: ['the record is public'] }),
   ]
   let at = 0
@@ -1109,16 +1112,17 @@ test('an answer that posts in no thread is shown before it goes, as is one with 
   expect(s.of('post')).toHaveLength(1)
 })
 
-test('an agree that posts nothing goes on one Enter, unless its preview has a warning or a more visible record', async ($, on) => {
+test('an agree that posts nothing goes on one Enter, unless its preview has a warning, a run it reaches or a more visible record', async ($, on) => {
   // @scenario answer-service: A filter 1 reply with a more private record is posted only after a warning
   const recorded = { recorded_in: 'https://github.com/o/priv/blob/main/d.md', quote: 'Back off exponentially.' }
   const views = [
     previewOf(null),
     previewOf(null, { warnings: ['Posting it shows the private record exists.'] }),
+    previewOf(null, { reaches_run: "The answer is also passed to the Igor's run on o/web #4." }),
     previewOf(null, { record: { place: 'o/web', visibility: 'public', more_visible_than: 'the file it came from' } }),
   ]
   let at = 0
-  const s = open(on, { preview: () => views[at]! }, ['q1', 'q2', 'q3'].map((id, i) => question(id, { text: AGENT_Q, asked_at: `2026-10-20T09:0${i}:00Z`, recorded })))
+  const s = open(on, { preview: () => views[at]! }, ['q1', 'q2', 'q3', 'q4'].map((id, i) => question(id, { text: AGENT_Q, asked_at: `2026-10-20T09:0${i}:00Z`, recorded })))
   await s.start($)
   expect(await s.enter($, 'a')).toContain('just come on screen')
   expect(await s.enter($, 'a')).toBe('Posted.')

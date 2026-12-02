@@ -1,4 +1,5 @@
-"""`log`, which writes and pushes every log and miss file, and `misses`, which lists misses for a review (inquisitor
+"""`log`, which writes and pushes every log and miss file except those of
+an Igor's run, and `misses`, which lists misses for a review (inquisitor
 spec: *A log file and a miss file have one format* and the `log` command's
 requirements).
 
@@ -18,7 +19,7 @@ from typing import Any, Callable, Literal, cast
 import branches
 import config
 import github
-from common import Refused, VERSION, print_json
+from common import NotBuilt, Refused, VERSION, igor_run, print_json
 from contracts import LogResult, MissesResult, MissOut
 from credentials import matches_credentials
 from formats import (Answer, HandledFile, HashOnlyMiss, LogFile, MissFile, QuestionsBranchFile,
@@ -680,6 +681,9 @@ def push(repository: str, path: str, file: QuestionsBranchFile,
 def run(args: LogArgs) -> int:
     """Plan one file and push it, printing a contracts.LogResult. A miss
     file whose name is taken prints "taken" and pushes nothing."""
+    if igor_run() is not None:
+        raise NotBuilt("P5", "log in an Igor's run, which waits on what igor issue #247 lists "
+                       "(inquisitor-igor-worker task 1.2)")
     log = _Log(args, load_json(args.input))
     plan = log.plan()
     assert plan.file is not None

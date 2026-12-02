@@ -740,6 +740,20 @@ class Previews(unittest.TestCase):
               files=[{**FILE, "branch": "o/web", "repository": "o/api", "asked_from": "O/Api"}])
         self.assertEqual(preview(text="Yes")["record"]["unreadable_sources"], ["o/api"])
 
+    def test_the_preview_says_an_answer_reaches_a_more_visible_run(self) -> None:
+        # @scenario answer-service: The preview says an answer also reaches a more visible item's run
+        w = World(self)
+        ready(w, kind="file", no_thread=True, concerns="o/api", settled=True,
+              files=[{**FILE, "asked_in": None, "asked_from": "o/web"}])
+        self.assertIn("o/web", preview(text="Yes")["reaches_run"])
+        # A question asked in a thread reaches no run this way, and nor does a file with no asked_from.
+        for file in ({**FILE, "asked_in": "https://github.com/o/web/issues/1#issuecomment-1", "asked_from": "o/web"},
+                     {**FILE, "asked_in": None, "asked_from": None}):
+            with self.subTest(file=file):
+                w = World(self)
+                ready(w, kind="file", no_thread=True, concerns="o/api", settled=True, files=[file])
+                self.assertNotIn("reaches_run", preview(text="Yes"))
+
     def test_a_pick_moves_the_record(self) -> None:
         # @scenario answer-service: The person moves a question to another place
         w = World(self)

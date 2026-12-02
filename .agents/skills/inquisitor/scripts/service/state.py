@@ -101,7 +101,8 @@ class FileRef(TypedDict):
     asked_in: str | None
 
 
-Status = Literal["judging", "open", "answered", "handled", "waiting", "ignored", "closed", "pending"]
+Status = Literal["judging", "open", "answered", "handled", "waiting", "ignored", "passed", "closed",
+                 "pending"]
 
 
 class _QKey(TypedDict):
@@ -114,9 +115,11 @@ class QRec(_QKey, total=False):
     category, and hash, the inquisitor's question hash, stands in for it.
     status: "open" (in the queue), "answered",
     "handled" (an `Inquisitor: ` reply), "waiting" (for the asker),
-    "ignored" (judged clearly not a question), "closed" (declined with nothing posted, closed by a
+    "ignored" (judged clearly not a question), "passed" (an older handback,
+    passed over), "closed" (declined with nothing posted, closed by a
     handled file, or asked in a Discord thread since deleted), "pending"
-    (the person answered, and the answer is not yet posted). kind: "message", "item" (an item question),
+    (the person answered, and the answer is not yet posted). kind: "message", "item" (a review
+    request or an assignment),
     "file" (a questions-branch log file). agent: an agent's question.
     relayed: a relayed question. concerns: the place named by the
     question's Concerns line or by a questions-branch file holding it;
@@ -132,12 +135,11 @@ class QRec(_QKey, total=False):
 
     handled_for, on any surface: the keys (record.file_key) of the files
     that need no handled file, because their handled file is pushed or
-    waiting to be, or because an answer file already answered them. That
-    file was pushed for a kept answer, which has since been dropped or
-    posted."""
+    waiting to be, or because an answer file pushed for a kept answer
+    answered them, whether that answer was later dropped or posted."""
 
     kind: Literal["message", "item", "file"]
-    asker: Literal["person", "agent", "questions-branch"]
+    asker: Literal["person", "agent", "item", "questions-branch"]
     agent: bool
     relayed: bool
     asked_by: str
@@ -395,7 +397,7 @@ def _merge_list(base: list[Any], mine: list[Any], theirs: list[Any]) -> list[Any
 # Statuses that take a question out of the queue for good. On a status
 # both sides changed, one of these on mine's side beats any other on
 # theirs. SETTLED differs: it holds "pending", whose answer may return.
-_FINAL = ("answered", "handled", "closed", "waiting", "ignored")
+_FINAL = ("answered", "handled", "closed", "waiting", "ignored", "passed")
 
 
 def _merge_queue(base: list[Any], mine: list[Any], theirs: list[Any]) -> list[Any]:

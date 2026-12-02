@@ -6,8 +6,8 @@
  * output. scripts/fixtures/service/ holds an example of each, which both
  * sides' tests read. Change this file, protocol.py and those fixtures together.
  *
- * Terms such as filter, miss, category, place, relay and the two
- * calls are the inquisitor and answer-service specs' terms
+ * An Igor's run is the work of an agent igor runs. Terms such as filter,
+ * miss, category, place, relay and the two calls are the inquisitor and answer-service specs' terms
  * (openspec/changes/inquisitor/specs/, or openspec/specs/ once archived).
  */
 
@@ -61,7 +61,7 @@ export type Revision = { text: string; summary: string; options?: Option[] }
 export type QuestionView = {
   id: string
   surface: Surface
-  asker: 'person' | 'agent' | 'questions-branch'
+  asker: 'person' | 'agent' | 'item' | 'questions-branch'
   asked_by: string
   asked_at: string
   url: string
@@ -277,6 +277,7 @@ export type PreviewResponse = Ok & {
   post: string | null
   record: PreviewRecord
   warnings: string[]
+  reaches_run?: string
   reword?: string
 }
 export type PostResponse = Ok & {

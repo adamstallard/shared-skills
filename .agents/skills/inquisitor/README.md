@@ -74,6 +74,13 @@ it fixes it and tries again:
   verdict its place does not allow (an `ask` question listed as deferred,
   say), or text the hook cannot read.
 
+## Limits
+
+- The answer service shows no question from the comment in which an Igor
+  (an agent that the igor software runs) hands back an issue or pull
+  request. It cannot tell an Igor's account, or such a comment, from
+  anyone else's.
+
 ## The answer service
 
 Install the mod, then start a session with it:
