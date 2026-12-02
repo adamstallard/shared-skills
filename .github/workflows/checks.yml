@@ -63,4 +63,6 @@ jobs:
       # spec-check's mechanical checks over every open change and spec, run
       # from this repository's own copy of the checker.
       - name: spec-check's checks
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python3 .agents/skills/spec-check/scripts/spec_check.py check --base origin/main
