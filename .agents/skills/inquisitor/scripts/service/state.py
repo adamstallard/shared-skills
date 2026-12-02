@@ -267,9 +267,11 @@ class JudgeEntry(TypedDict):
 
 
 class Check(TypedDict):
-    """A setup check's last result."""
+    """A setup check's last result. relay: on a posting check, the relay identity
+    it checked."""
 
     surface: str
+    relay: NotRequired[str]
     channel: NotRequired[str]
     name: str
     ok: bool | None
@@ -433,7 +435,8 @@ def _merge(base: Any, mine: dict[str, Any], theirs: Any) -> None:
     pending answer are deleted once used; a status in _FINAL on mine's
     side beats one outside _FINAL on theirs; otherwise theirs wins, since
     mine computed its value from a copy theirs had already moved past. Two
-    dicts merge key by key, and two lists by _merge_list."""
+    dicts merge key by key, and two lists by _merge_list; but a record in
+    `checks` is one value, so that no result lands on another relay's check."""
     b = cast(dict[str, Any], base) if isinstance(base, dict) else {}
     t = cast(dict[str, Any], theirs) if isinstance(theirs, dict) else {}
     for key in set(b) | set(mine) | set(t):
@@ -454,6 +457,14 @@ def _merge(base: Any, mine: dict[str, Any], theirs: Any) -> None:
             continue
         elif tv is _MISSING:
             del mine[key]
+        elif key == "checks":
+            old, new = cast(dict[str, Any], bv if isinstance(bv, dict) else {}), cast(dict[str, Any], tv)
+            kept = cast(dict[str, Any], mv)
+            for k in set(old) | set(new):
+                if k not in new:
+                    kept.pop(k, None)
+                elif new[k] != old.get(k):
+                    kept[k] = copy.deepcopy(new[k])
         elif isinstance(mv, dict) and isinstance(tv, dict):
             _merge(bv, cast(dict[str, Any], mv), tv)
         elif isinstance(mv, list) and isinstance(tv, list):

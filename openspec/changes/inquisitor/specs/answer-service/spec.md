@@ -659,6 +659,52 @@ check that failed or could not run.
   at the next opening that check passes
 - **THEN** the channel is on, and the answer service reads and posts in it
 
+### Requirement: A failed relay check is retried at each poll
+
+Each poll SHALL rerun each relay identity's own check that failed, GitHub's
+only outside a rate limit, and no check that passed. When the rerun check passes, the service SHALL rerun
+each posting check of that relay's channels that failed or could not run,
+and read and post in the relay's channels that are then on, without being
+reopened. A poll SHALL NOT rerun a posting check while its relay's own
+check stays passed.
+
+#### Scenario: A relay check that passes at a poll turns its channels on
+
+- **WHEN** the Linear relay's own check failed at opening, and passes at a
+  later poll
+- **THEN** that poll reads the subscribed Linear teams, whose questions are
+  shown again, and a pending answer that waited for the team to be on
+  returns to the queue
+- **AND** the next poll reruns none of the relay's checks, since its own
+  check has passed
+
+#### Scenario: A relay check that still fails keeps its channels off
+
+- **WHEN** the Discord relay's own check failed at opening, and fails again
+  at the next poll
+- **THEN** that poll reads no Discord channel, and the poll after it reruns
+  the check
+
+#### Scenario: A failed posting check alone waits for the next opening
+
+- **WHEN** the Discord relay's own check passed at opening, and the posting
+  check of one of its channels failed
+- **THEN** polls rerun neither check, and that channel stays off until the
+  next opening reruns its check
+
+#### Scenario: A relay that passes shows which of its channels stay off
+
+- **WHEN** the Discord relay's own check passes at a poll after failing,
+  and the bot still lacks `sendMessages` in one of its two channels
+- **THEN** the service reads the other channel, and tells the person why
+  this one is off
+
+#### Scenario: The GitHub relay's check waits for the rate limit's reset
+
+- **WHEN** the GitHub relay's own check failed, and a poll's request was
+  refused because the person's GitHub rate limit was reached
+- **THEN** no poll reruns the check until the reset time
+
 ### Requirement: A posting check reads what each surface grants
 
 Setup's **posting check** SHALL pass on GitHub when the repository is
@@ -2022,9 +2068,9 @@ A pending answer SHALL return to the queue with its text kept, to be
 posted only once the person confirms it again: when setup's posting check
 passes, if a permission refusal turned its channel off; when a later poll
 of its channel succeeds, if the fetch before its post failed. Where the
-channel's posting check could not run, the next opening SHALL return it,
-and turn the channel on, if the relay identity's own check passed when
-last run.
+channel's posting check could not run, the answer SHALL return, and the
+channel turn on, at the next opening whose run of the relay's own check
+passes, or at the poll where that check passes after failing.
 
 #### Scenario: A pending answer returns to the queue once its channel passes its check
 

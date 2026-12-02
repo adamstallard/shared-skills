@@ -2,6 +2,7 @@
 the candidates, saving, guessing a channel's repositories and creating a
 lore repository, with GitHub and the relay skills faked."""
 
+import datetime
 import json
 import unittest
 from typing import Any, cast
@@ -190,6 +191,177 @@ class Checks(unittest.TestCase):
         state.save(store)
         w.open()
         self.assertTrue(setup.is_on(state.load(), "discord", "111"))
+
+
+class RetryRelays(unittest.TestCase):
+    def world(self, relay: str) -> World:
+        """A service opened while the relay's own check failed."""
+        w = world(self)
+        self.good = w.skill_results[f"{relay} check"]
+        w.skill_results[f"{relay} check"] = (None, "down")
+        w.open()
+        self.calls: list[str] = []
+        real = w.skill_json
+
+        def spy(name: str, script: str, args: list[str], stdin: str | None = None) -> tuple[dict[str, Any] | None, str]:
+            if "check" in args:
+                self.calls.append(f"{name} {' '.join(args)}")
+            return real(name, script, args, stdin)
+        patch = mock.patch.object(host, "skill_json", spy)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return w
+
+    def poll(self) -> tuple[dict[str, Any], list[str]]:
+        """A poll's reply and the checks it ran."""
+        self.calls.clear()
+        with mock.patch.object(surfaces, "linear_items", return_value=[]) as self.linear, \
+                mock.patch.object(sources, "read_new", return_value="no") as self.discord:
+            out = cast(dict[str, Any], sources.poll({"command": "poll", "session_id": "s1"}))
+        return out, list(self.calls)
+
+    def test_a_relay_check_that_passes_at_a_poll_turns_its_channels_on(self) -> None:
+        # @scenario answer-service: A relay check that passes at a poll turns its channels on
+        relay = "linear-app --identity lbot"
+        w = self.world(relay)
+        w.question("linear:ENG-1:11", surface="linear", channel_key="linear:ENG", status="pending",
+                   thread={"surface": "linear", "issue": "ENG-1", "issue_id": "i1", "message": "11"})
+        store = state.load()
+        store.setdefault("pending", {})["linear:ENG-1:11"] = {
+            "question": "linear:ENG-1:11", "text": "Yes.", "why": "off", "returns": "check"}
+        state.save(store)
+        _, ran = self.poll()
+        self.assertEqual(ran, [f"{relay} check"])
+        self.linear.assert_not_called()
+        self.assertFalse(setup.is_on(state.load(), "linear", "ENG"))
+        w.skill_results[f"{relay} check"] = self.good
+        out, ran = self.poll()
+        self.assertEqual(ran, [f"{relay} check"])
+        self.linear.assert_called_once()
+        self.assertEqual([q["state"] for q in out["questions"] if q["id"] == "linear:ENG-1:11"], ["open"])
+        self.assertEqual(state.load().get("relay_accounts", {}).get("linear"), "lin-relay")
+        self.assertEqual(self.poll()[1], [])
+
+    def test_the_poll_a_relay_comes_back_at_knows_its_account(self) -> None:
+        # @scenario answer-service: A relay check that passes at a poll turns its channels on
+        relay = "linear-app --identity lbot"
+        w = self.world(relay)
+        w.skill_results[f"{relay} check"] = self.good
+        store = state.load()
+        store["relay_accounts"] = {}
+        state.save(store)
+        with mock.patch.object(sources, "poll_linear") as read:
+            self.poll()
+        self.assertIn("lin-relay", str(read.call_args.args[2]))
+
+    def test_a_relay_changed_in_setup_during_a_poll_keeps_its_own_result(self) -> None:
+        # @scenario answer-service: A failed identity check turns off its whole surface
+        w = self.world("discord-bot --identity dbot")
+        w.skill_results["discord-bot --identity dbot check"] = self.good
+        w.skill_results["discord-bot --identity newbot check"] = (None, "no token")
+
+        def save(cfg: Any) -> None:
+            section = json.loads(json.dumps(CONFIG["answer_service"]))
+            section["discord"]["relay"] = "newbot"
+            section["discord"]["subscriptions"].pop()
+            setup.save({"command": "setup.save", "session_id": "s1", "config": section})
+        with mock.patch.object(sources, "fetch_lore", save):
+            self.poll()
+        found = state.load().get("checks", {})
+        self.assertIs(found["discord:"]["ok"], False)
+        # The save also removed channel 222.
+        self.assertNotIn("discord:222", found)
+
+    def test_an_old_relays_posting_pass_does_not_stand_for_a_new_relay(self) -> None:
+        # @scenario answer-service: A relay check that passes at a poll turns its channels on
+        # A poll that overlaps a change of relay in setup may save the old pass.
+        w = self.world("linear-app --identity lbot")
+        section = json.loads(json.dumps(CONFIG["answer_service"]))
+        section["linear"]["relay"] = "lbot2"
+        config.save_answer_service(section)
+        store = state.load()
+        store.setdefault("checks", {})["linear:ENG"] = {
+            "surface": "linear", "channel": "ENG", "name": "relay can post", "ok": True, "relay": "lbot"}
+        state.save(store)
+        w.skill_results["linear-app --identity lbot2 check"] = (
+            {**cast(dict[str, Any], self.good[0]), "grantedScopes": ["read"]}, "")
+        self.poll()
+        self.assertIs(state.load().get("checks", {})["linear:ENG"]["ok"], False)
+
+    def test_an_answer_kept_before_a_check_that_passed_elsewhere_returns(self) -> None:
+        # @scenario answer-service: A pending answer returns to the queue once its channel passes its check
+        relay = "linear-app --identity lbot"
+        for where in ("setup", "an overlapped poll"):
+            with self.subTest(where=where):
+                w = self.world(relay)
+                w.skill_results[f"{relay} check"] = self.good
+                qid = "linear:ENG-1:11"
+
+                def keep(cfg: Any) -> None:
+                    w.question(qid, surface="linear", channel_key="linear:ENG", status="pending",
+                               thread={"surface": "linear", "issue": "ENG-1", "issue_id": "i1", "message": "11"})
+                    store = state.load()
+                    store.setdefault("pending", {})[qid] = {
+                        "question": qid, "text": "Yes.", "why": "off", "returns": "check"}
+                    state.save(store)
+                if where == "setup":
+                    keep(None)
+                    setup.status({"command": "setup.status", "session_id": "s1"})
+                else:
+                    with mock.patch.object(sources, "fetch_lore", keep):
+                        self.poll()
+                out, _ = self.poll()
+                self.assertEqual([q["state"] for q in out["questions"] if q["id"] == qid], ["open"])
+
+    def test_a_relay_check_that_still_fails_is_run_again(self) -> None:
+        # @scenario answer-service: A relay check that still fails keeps its channels off
+        self.world("discord-bot --identity dbot")
+        for _ in range(2):
+            out, ran = self.poll()
+            self.assertEqual(ran, ["discord-bot --identity dbot check"])
+            self.discord.assert_not_called()
+            self.assertEqual(out["ok"], True)
+
+    def test_a_failed_posting_check_alone_waits_for_the_next_opening(self) -> None:
+        # @scenario answer-service: A failed posting check alone waits for the next opening
+        w = self.world("linear-app --identity lbot")
+        w.skill_results["linear-app --identity lbot check"] = self.good
+        w.skill_results["discord-bot --identity dbot check --channel 111"] = (
+            {"ok": True, "defaultChannel": {"permissions": {**OPEN_PERMISSIONS, "sendMessages": False}}}, "")
+        w.open()
+        w.skill_results["discord-bot --identity dbot check --channel 111"] = (OPEN_CHANNEL, "")
+        self.assertEqual(self.poll()[1], [])
+        self.assertFalse(setup.is_on(state.load(), "discord", "111"))
+
+    def test_a_relay_that_passes_reruns_only_the_posting_checks_not_passed(self) -> None:
+        # @scenario answer-service: A relay that passes shows which of its channels stay off
+        relay = "discord-bot --identity dbot"
+        w = self.world(relay)
+        closed: dict[str, Any] = {"ok": True, "defaultChannel": {
+            "permissions": {**OPEN_PERMISSIONS, "sendMessages": False}}}
+        w.skill_results[f"{relay} check --channel 111"] = (closed, "")
+        store = state.load()
+        setup.turn_off(store, "discord", "111", "unread")
+        state.save(store)
+        w.skill_results[f"{relay} check"] = self.good
+        out, ran = self.poll()
+        # 222's posting check passed at the opening: on Discord it runs
+        # even when the relay's own check fails.
+        self.assertEqual(ran, [f"{relay} check", f"{relay} check --channel 111"])
+        self.assertEqual([c.args[1] for c in self.discord.call_args_list], ["222"])
+        self.assertEqual([n for n in out["notices"] if "111" in n["text"]],
+                         [{"kind": "channel-off", "text": "relay can post (111): give the bot sendMessages in channel 111"}])
+
+    def test_the_github_relays_check_waits_for_the_rate_limits_reset(self) -> None:
+        # @scenario answer-service: The GitHub relay's check waits for the rate limit's reset
+        relay = "github-app --identity answers"
+        w = self.world(relay)
+        store = state.load()
+        store["rate_limited_until"] = state.iso(w.now + datetime.timedelta(minutes=20))
+        state.save(store)
+        self.assertEqual(self.poll()[1], [])
+        w.now += datetime.timedelta(minutes=20)
+        self.assertEqual(self.poll()[1], [f"{relay} check"])
 
 
 class Branches(unittest.TestCase):

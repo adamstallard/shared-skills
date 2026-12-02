@@ -284,7 +284,8 @@ def _posting_check(surface: Surface, relay: str, channel: str,
                    identity: dict[str, Any] | None) -> state.Check:
     """Whether the relay can post in one channel (answer-service spec: *A
     posting check reads what each surface grants*). ok None: not checked."""
-    check: state.Check = {"surface": surface, "channel": channel, "name": "relay can post", "ok": None}
+    check: state.Check = {"surface": surface, "channel": channel, "name": "relay can post", "ok": None,
+                          "relay": relay}
     if surface == "github":
         names = identity.get("repositoryNames") if identity else None
         if not isinstance(names, list):
@@ -387,6 +388,64 @@ def _suggestion(repository: str, login: str | None, why: str) -> str:
     return text + ("" if admin else "; ask an admin of the repository to set it")
 
 
+def _run_identity(store: state.Store, surface: Surface, relay: str) -> tuple[state.Check, dict[str, Any] | None]:
+    """Run a relay identity's own check, and keep its
+    result, and the relay's account when the check names one."""
+    identity, result = _identity_check(surface, relay)
+    store.setdefault("checks", {})[channel_key(surface, "")] = identity
+    account = relay_account(surface, result)
+    if account is not None:
+        store.setdefault("relay_accounts", {})[surface] = account
+    # Under its question, a bot puts a tag line with the people it asks,
+    # which names the Discord relay as `<@id>`. Me.names_relay matches that
+    # id against relay_accounts["discord-id"]; without it, such a tag
+    # line reaches no one.
+    user_id = result.get("userId") if surface == "discord" and result else None
+    if isinstance(user_id, str):
+        store.setdefault("relay_accounts", {})["discord-id"] = user_id
+    return identity, result
+
+
+def retry_relays(store: state.Store, cfg: config.Config) -> list[Notice]:
+    """Rerun each relay identity's own check whose last result is a failure,
+    except the GitHub relay's while GitHub refuses requests for its rate
+    limit. When one now passes, rerun its channels' posting checks whose last
+    result is not a pass by this relay, and return a notice for each that fails (answer-service spec: *A failed relay check is retried at each poll*)."""
+    notices: list[Notice] = []
+    reset = state.parse_iso(store.get("rate_limited_until") or "")
+    for surface, s in surfaces(cfg).items():
+        relay = s.get("relay")
+        before = store.get("checks", {}).get(channel_key(surface, ""))
+        if not relay or before is None or before["ok"] is not False:
+            continue
+        if surface == "github" and reset is not None and reset > state.now():
+            continue
+        identity, result = _run_identity(store, surface, relay)
+        if identity["ok"] is not True:
+            continue
+        for sub in s.get("subscriptions", []):
+            cid = channel_id(sub)
+            if cid is None:
+                continue
+            key = channel_key(surface, cid)
+            old = store.get("checks", {}).get(key)
+            # A poll that overlapped a change of relay in setup may have saved
+            # the old relay's pass.
+            if old is not None and old["ok"] is True and old.get("relay", relay) == relay:
+                continue
+            posting = _posting_check(surface, relay, cid, result)
+            store.setdefault("checks", {})[key] = posting
+            if posting["ok"] is False:
+                notices.append(_off_notice(posting))
+    return notices
+
+
+def _off_notice(check: state.Check) -> Notice:
+    where = f" ({check['channel']})" if "channel" in check else ""
+    return {"kind": "channel-off" if where else "check-failed",
+            "text": f"{check['name']}{where}: {check.get('fix', 'failed')}"}
+
+
 def run_checks(cfg: config.Config, store: state.Store) -> list[SetupCheck]:
     """Run every check and return each result to show. The identity and
     posting checks' results replace the store's `checks`; the login and
@@ -412,18 +471,7 @@ def run_checks(cfg: config.Config, store: state.Store) -> list[SetupCheck]:
                         check_member(store, cfg, cid)
                         shown.append(cast(SetupCheck, dict(checks[member_key(cid)])))
             continue
-        identity, result = _identity_check(surface, relay)
-        checks[channel_key(surface, "")] = identity
-        account = relay_account(surface, result)
-        if account is not None:
-            store.setdefault("relay_accounts", {})[surface] = account
-        # A bot's tag line, the line under a question naming whom it asks,
-        # names the Discord relay as `<@id>`. Me.names_relay matches that
-        # id against relay_accounts["discord-id"]; without it, such a tag
-        # line reaches no one.
-        user_id = result.get("userId") if surface == "discord" and result else None
-        if isinstance(user_id, str):
-            store.setdefault("relay_accounts", {})["discord-id"] = user_id
+        identity, result = _run_identity(store, surface, relay)
         shown.append(cast(SetupCheck, dict(identity)))
         for sub in s.get("subscriptions", []):
             cid = channel_id(sub)
@@ -451,12 +499,7 @@ def recheck(store: state.Store) -> list[Notice]:
     run_checks(cfg, store)
     store["named_teams"] = {c.get("channel", ""): c.get("fix", "") for key, c in store.get("checks", {}).items()
                             if key.startswith(member_key("")) and c["ok"] is False}
-    notices: list[Notice] = []
-    for check in store.get("checks", {}).values():
-        if check["ok"] is False:
-            notices.append({"kind": "channel-off" if "channel" in check else "check-failed",
-                            "text": f"{check['name']}{' (' + check['channel'] + ')' if 'channel' in check else ''}: "
-                                    f"{check.get('fix', 'failed')}"})
+    notices = [_off_notice(check) for check in store.get("checks", {}).values() if check["ok"] is False]
     from service import relay
     relay.return_pending(store, "check")
     return notices

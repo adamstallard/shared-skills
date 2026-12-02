@@ -993,7 +993,8 @@ def poll(request: SessionRequest) -> PollResponse | state.ErrorResponse:
     for rec in state.questions(store).values():
         rec["new"] = False
     now = state.now()
-    notices: list[Notice] = []
+    # Before me(), which copies the relay accounts this saves.
+    notices = setup.retry_relays(store, cfg)
     person = me(cfg, store)
     if person.login is None:
         notices.append({"kind": "login", "text": "GitHub is off and nothing is recorded or posted by "
@@ -1007,6 +1008,9 @@ def poll(request: SessionRequest) -> PollResponse | state.ErrorResponse:
     notices += record.push_owed(store)
     from service import relay
     relay.return_pending(store, "poll", state.iso(now))
+    # Every poll: a check may have passed in setup, or while a post that
+    # still saw its channel off kept an answer.
+    relay.return_pending(store, "check")
     notices += store.pop("notices", [])
     state.save(store)
     return {"version": VERSION, "ok": True, "questions": views(store, cfg), "judge": listed(store, cfg),
