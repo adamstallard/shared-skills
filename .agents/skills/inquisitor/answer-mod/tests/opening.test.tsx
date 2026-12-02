@@ -246,6 +246,23 @@ test('after setup fails to read the configuration, r reads it again', async ($, 
   expect(await s.enter($, 'login alice')).toContain('alice')
 })
 
+test('r in setup whose configuration is on screen reads it again', async ($, on) => {
+  let config: Record<string, unknown> = {}
+  const s = session(on, {
+    core: {
+      open: () => ({ version: 1, ok: true, status: 'setup', notices: [] }),
+      'setup.status': () => ({ version: 1, ok: true, complete: false, config, checks: [] }),
+    },
+  })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /handfix/i)).toBeUndefined()
+  config = { github: { relay: 'handfix' } }
+  expect(await s.enter($, 'r')).toBe('Checked again.')
+  await ui.redraw()
+  expect(await shown(ui, /handfix/i)).toBeDefined()
+})
+
 test('r after a failed setup read is refused while a guess runs, whose result would replace what r read', async ($, on) => {
   let bad = false
   let file: Record<string, unknown> = {}
