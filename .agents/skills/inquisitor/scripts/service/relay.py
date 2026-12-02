@@ -564,8 +564,13 @@ def _record_view(rec: state.QRec, plans: list[tuple[dict[str, Any], list[str]]] 
         return {"place": None, "visibility": None, "not_recorded": "nothing is recorded"}
     branch = cast(dict[str, str], plans[0][0]["branch"])
     repo = branch.get("repository") or branch.get("lore") or ""
-    view: PreviewRecord = {"place": repo, "visibility": github.visibility(repo)}
-    if record.more_visible(repo, rec):
+    # github.visibility answers None when a read fails, so two calls can
+    # answer differently. "visibility" and the more_visible_than check both
+    # take the place's visibility from this one call; otherwise the band
+    # could show a visibility the warning did not rest on.
+    visibility = github.visibility(repo)
+    view: PreviewRecord = {"place": repo, "visibility": visibility}
+    if github.more_visible(visibility, record.thread_visibility(rec)):
         view["more_visible_than"] = (rec.get("url", "") if not rec.get("no_thread")
                                      else ", ".join(f["path"] for f in rec.get("files", [])))
     return view

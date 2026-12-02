@@ -2,6 +2,7 @@
 and the records each post pushes, with surfaces and `log` faked."""
 
 import unittest
+from unittest import mock
 from typing import Any, Literal, cast
 
 from service import relay, setup, state, surfaces
@@ -624,6 +625,27 @@ class Previews(unittest.TestCase):
         self.assertEqual(pv["record"]["visibility"], "public")
         self.assertIn("more_visible_than", pv["record"])
         self.assertEqual(w.posts, [])
+
+    def test_the_preview_reads_the_place_s_visibility_once(self) -> None:
+        # @scenario answer-service: The preview reports a branch visibility it could not read
+        # The first read of o/web fails (None) and a later one would answer
+        # private. The record's "visibility" and its more_visible_than key
+        # must both rest on the failed read, so that the band's line saying
+        # the place was treated as public matches the warning. Reading o/web
+        # once is how _record_view meets that.
+        reads: list[str] = []
+
+        def visible(repo: str) -> Any:
+            reads.append(repo)
+            return None if reads.count(repo) == 1 else "private"
+
+        rec = cast(Any, {"id": QID, "surface": "discord", "url": "discord:111/11",
+                         "thread": {"surface": "discord", "channel": "111", "message": "11"}})
+        with mock.patch.object(relay.github, "visibility", visible):
+            view = relay._record_view(rec, [({"branch": {"repository": "o/web"}}, [])])  # pyright: ignore[reportPrivateUsage]
+        self.assertIsNone(view["visibility"])
+        self.assertIn("more_visible_than", view)
+        self.assertEqual(reads.count("o/web"), 1)
 
     def test_the_preview_says_an_answer_reaches_a_more_visible_run(self) -> None:
         # @scenario answer-service: The preview says an answer also reaches a more visible item's run
