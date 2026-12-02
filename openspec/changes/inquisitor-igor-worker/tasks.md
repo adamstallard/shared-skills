@@ -64,6 +64,24 @@ repository's owner.
 - [ ] 1.5 Once igor provides `igor lore-search` and a role's `commands` can
       list the skill's script, build the rest of Igor-worker mode
 
+A review found and reproduced the bugs in tasks 1.6 to 1.10, which are in
+filter 1's search during an Igor's run. Fix them before any Igor runs the
+skill in real work.
+
+- [ ] 1.6 The script sends a question with a category (vulnerability, secret
+      or personal) to `igor lore-search` in full and does not say it has a
+      category, so that command may read GitHub for it. For such a question
+      the script itself makes no GitHub call
+- [ ] 1.7 The script ignores `landed: false` in what `igor lore-search`
+      returns, so it treats a decision on an unmerged branch as an answer
+- [ ] 1.8 The script crashes when `igor lore-search` returns invalid UTF-8,
+      or when the question holds a lone surrogate
+- [ ] 1.9 When `igor lore-search` returns a miss, or a question no one has
+      answered, the script's hit has an empty quote and the returned text is
+      lost
+- [ ] 1.10 In a worker's working tree, the script counts a gitignored file
+      under `openspec/specs/` as a decision, though no commit holds it
+
 ## 2. The answer service
 
 - [ ] 2.1 Read an Igor's handback by its account (task 0.5) and marker
