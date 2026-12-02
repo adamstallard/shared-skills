@@ -398,7 +398,7 @@ export function intent(c: Ctx, draft: string, places: string[] = []): Intent {
       kind: 'refused',
       why:
         c.answer?.pending
-          ? `Your answer waits to be relayed: ${c.answer.pending}. (e)dit it to change and post it, or (d)rop it.`
+          ? `Your answer is kept: clear the box, then (e)dit it to change and post it, or (d)rop it. It waits: ${c.answer.pending}`
           : q.branch && (kind === 'answer' || kind === 'recorded')
             ? 'This question is answered, in a log file on the questions branch, which takes no edits.'
             : c.answer?.auto
@@ -597,15 +597,16 @@ export async function boxChanged($: EngineInterface, text: string): Promise<void
   await update($, flashAtom, f => (f?.startsWith(NOT_POSTED) ? null : f))
 }
 
-/** How a notice says to post again: with Enter, or, for an answer the question shows as kept, by first pressing e to put it in the prompt box. */
+/** How a notice says to post again: with Enter. For an answer the question shows as kept, e puts it back in the box, and Enter posts it from there; the box is cleared first, since e typed after other text is only a letter. */
 const AGAIN = '⏎ again.'
-const EDIT_KEPT = 'press e to change or post it.'
+const EDIT_KEPT = 'clear the box and press e to change or post it.'
 const IF_KEPT = ` If it shows as kept, ${EDIT_KEPT}`
 const READ_IT = ' Read it, then '
 const sentence = (why: string) => (/[.?!]$/.test(why) ? why : `${why}.`)
 
-/** Shorter forms of a stopped post's notice, longest first, for the key row to take the longest that fits. */
-export function noticeForms(note: string): string[] {
+/** A stopped post's notice, then any shorter forms, longest first, for the key row to take the longest that fits. When `empty` says the box is empty, none says to clear it. */
+export function noticeForms(note: string, empty = false): string[] {
+  if (empty) return noticeForms(note).map(form => form.replace('clear the box and press e', 'press e').replace('Clear the box and press e.', 'Press e to post it.'))
   if (note.endsWith(IF_KEPT)) return [note, note.slice(0, -IF_KEPT.length)]
   const replied = /^Not posted: (.+?) replied since/.exec(note)
   if (replied) {
@@ -615,7 +616,7 @@ export function noticeForms(note: string): string[] {
     return [
       note,
       `${NOT_POSTED}${who} replied. Read it, then ${kept ? EDIT_KEPT : AGAIN}`,
-      `${NOT_POSTED}${who} replied. ${kept ? 'Press e to post it.' : '⏎ again to post.'}`,
+      `${NOT_POSTED}${who} replied. ${kept ? 'Clear the box and press e.' : '⏎ again to post.'}`,
       `${NOT_POSTED}${who} replied`,
       ...(first && first !== who ? [`${NOT_POSTED}${first} replied`] : []),
       `${NOT_POSTED}a new reply`,

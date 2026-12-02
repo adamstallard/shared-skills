@@ -268,13 +268,23 @@ for (const replies of [[], [{ author: 'api-bot[bot]', text: 'Only on 429s.', at:
     await s.start($)
     await s.enter($, 'Yes, back off.')
     const note = await s.enter($, 'Yes, back off.')
-    expect(note).toContain('Read it, then press e to change or post it.')
+    expect(note).toContain('Read it, then clear the box and press e to change or post it.')
     expect(note).not.toContain('⏎')
     expect(noticeForms(note ?? '').slice(1)).toEqual(
       replies.length
-        ? ['Not posted: api-bot[bot] replied. Read it, then press e to change or post it.', 'Not posted: api-bot[bot] replied. Press e to post it.', 'Not posted: api-bot[bot] replied', 'Not posted: a new reply']
-        : ['Not posted: read the thread, then press e to change or post it.'],
+        ? ['Not posted: api-bot[bot] replied. Read it, then clear the box and press e to change or post it.', 'Not posted: api-bot[bot] replied. Clear the box and press e.', 'Not posted: api-bot[bot] replied', 'Not posted: a new reply']
+        : ['Not posted: read the thread, then clear the box and press e to change or post it.'],
     )
+    const empty = noticeForms(note ?? '', true)
+    expect(empty.join()).not.toMatch(/clear the box/i)
+    expect(empty[1]).toContain('then press e to change or post it.')
+    if (replies.length) expect(empty[2]).toBe('Not posted: api-bot[bot] replied. Press e to post it.')
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal', viewport: { columns: 200, rows: 40 } })
+    await typeInBox($, 'Yes, back off.')
+    expect(await shown(ui, /clear the box, then \(e\)dit it/)).toBeDefined()
+    await typeInBox($, '')
+    expect(await shown(ui, /press e/i)).toBeDefined()
+    expect(await shown(ui, /clear the box/i)).toBeUndefined()
     await s.enter($, 'e')
     expect(s.filled).toContain('Yes, back off.')
     await s.enter($, 'Yes, back off.')
@@ -382,7 +392,7 @@ for (const why of ['GitHub answered 502', 'GitHub answered 502.', 'Really?'])
     await s.enter($, 'Yes.')
     const note = await s.enter($, 'Yes.')
     const said = why.endsWith('2') ? `${why}.` : why
-    expect(note).toBe(`Not posted: ${said} If it shows as kept, press e to change or post it.`)
+    expect(note).toBe(`Not posted: ${said} If it shows as kept, clear the box and press e to change or post it.`)
     expect(noticeForms(note ?? '')).toEqual([note, `Not posted: ${said}`])
     await s.clock.advance(61_000)
     await s.enter($, 'e')

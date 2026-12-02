@@ -449,7 +449,7 @@ export async function band($: EngineInterface, e: BandEvent, ui: ReturnType<Engi
       </Text>
     ) : flash?.startsWith(NOT_POSTED) || flash?.startsWith('Notice: ') ? (
       <Text color={LATER} wrap="truncate-end">
-        {noticeForms(flash).find(form => form.length <= room) ?? flash}
+        {noticeForms(flash, !draft.trim()).find(form => form.length <= room) ?? noticeForms(flash, !draft.trim())[0]}
       </Text>
     ) : flash ? (
       <Text color={DONE} wrap="truncate-end">
