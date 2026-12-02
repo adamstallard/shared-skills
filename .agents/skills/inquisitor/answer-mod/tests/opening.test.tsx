@@ -1030,7 +1030,7 @@ for (const [status, why] of [['held', 'a reply arrived in the thread'], ['failed
     expect(await shown(ui, new RegExp(why))).toBeDefined()
     await s.enter($, 'e')
     await s.enter($, 'e')
-    expect(s.filled).toContain('Yes!')
+    expect(s.filled.slice(-2)).toContain('Yes!')
   })
 
   test(`a ${status} answer to a question set aside shows as kept, with its text, after a poll`, async ($, on) => {
