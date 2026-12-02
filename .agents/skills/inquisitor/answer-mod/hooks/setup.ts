@@ -1,6 +1,6 @@
 // Setup, in the band in place of the queue: the configuration as the core
 // reads it, changed by lines typed in the prompt box, saved by the core.
-import { atom, read, update } from 'claude-code'
+import { atom, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { SetupCheck, SetupStatusResponse, Surface } from './core-protocol'
@@ -152,13 +152,17 @@ export function applySetup(config: Record<string, unknown>, it: SetupIntent, cha
 
 /** The setup on screen, or undefined. */
 async function current($: EngineInterface): Promise<{ setup: SetupStatusResponse; back: boolean; login?: string } | undefined> {
-  const s = await read($, serviceAtom)
+  // Once a call has read the setup, its later reads give that same value; an update gives the latest.
+  const s = await update($, serviceAtom, v => v)
   return s.status === 'setup' && s.setup ? { setup: s.setup, back: s.back, ...(s.login ? { login: s.login } : {}) } : undefined
 }
 
 async function put($: EngineInterface, setup: SetupStatusResponse, extra: { login?: string } = {}): Promise<void> {
   await update($, serviceAtom, s => (s.status === 'setup' ? { ...s, setup, ...extra } : s))
 }
+
+/** The channel whose repositories are being guessed, or undefined when no guess is running. */
+let guessing: string | undefined
 
 /** Does a setup line; returns what it did. `reopen` opens the service once setup is complete. */
 export async function enterSetup($: EngineInterface, draft: string, reopen: () => Promise<void>, quit: () => Promise<string>): Promise<string> {
@@ -170,6 +174,10 @@ export async function enterSetup($: EngineInterface, draft: string, reopen: () =
     await update($, flashAtom, () => note)
     return note
   }
+  // A finished guess puts the settings it started from, with its result, back on
+  // screen, which would lose a change made meanwhile. For simplicity every line
+  // but quit is refused, even one that changes nothing.
+  if (guessing && it.kind !== 'quit') return say(`Reading the history of ${guessing} to guess its repositories. Type that again when it is done.`)
   switch (it.kind) {
     case 'none':
       return say(SETUP_HELP)
@@ -213,7 +221,12 @@ export async function enterSetup($: EngineInterface, draft: string, reopen: () =
       let config = applySetup(now.setup.config, it, channels)
       let note = `Added ${it.id} on ${it.surface}. (s)ave keeps it.`
       if (it.surface !== 'github') {
-        const guess = await ask($, { command: 'setup.guess-repos', session_id: await $.session.id(), surface: it.surface, channel: it.id })
+        const session_id = await $.session.id()
+        guessing = it.id
+        const guess = await ask($, { command: 'setup.guess-repos', session_id, surface: it.surface, channel: it.id, config }).finally(() => {
+          guessing = undefined
+        })
+        if (!(await current($))) return say(`Setup closed before ${it.id} was added.`)
         if (!guess.ok) {
           note = `Added ${it.id}, but its repositories could not be guessed: ${guess.error}. Type repos ${it.id} owner/repo …, or repos ${it.id} none.`
         } else if (guess.repos.length) {

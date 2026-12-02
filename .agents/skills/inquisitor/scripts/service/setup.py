@@ -14,6 +14,7 @@ team for a member check.
 Standard library only.
 """
 
+import dataclasses
 import json
 import re
 from pathlib import Path
@@ -564,14 +565,17 @@ def _subscribed(repo: str, cfg: config.Config) -> bool:
 def guess_repos(request: SetupGuessRequest) -> GuessResponse | ErrorResponse:
     """Guess the subscribed repositories a Linear team or Discord channel
     concerns from its history (answer-service spec: *Setup guesses the
-    repositories a Linear or Discord channel concerns*). An empty list means
-    the setup screen asks the person."""
+    repositories a Linear or Discord channel concerns*), using the
+    answer_service settings on screen, saved or not. Saves nothing. On an
+    empty list, the setup screen asks the person for the repositories."""
     if not state.check_lock(request["session_id"]):
         return state.lost()
-    cfg = config.load()
+    cfg = dataclasses.replace(config.load(), answer_service=cast(config.AnswerServiceConfig, request["config"]))
     texts: list[str] = []
     if request["surface"] == "discord":
-        relay = cfg.answer_service.get("discord", {}).get("relay", "default")
+        relay = cfg.answer_service.get("discord", {}).get("relay")
+        if not relay:
+            return {"version": VERSION, "ok": False, "error": "no Discord relay is given to read the channel"}
         result, why = host.skill_json("discord-bot", "discord_bot.py",
                                       ["--identity", relay, "read", "--channel", request["channel"],
                                        "--limit", "100"])
@@ -579,13 +583,20 @@ def guess_repos(request: SetupGuessRequest) -> GuessResponse | ErrorResponse:
             return {"version": VERSION, "ok": False, "error": f"cannot read the channel: {why}"}
         texts = [str(cast(dict[str, Any], m).get("content", "")) for m in cast(list[Any], result.get("messages") or [])]
     else:
+        linear = dict(cast(dict[str, Any], request["config"].get("linear") or {}))
+        if "@" in str(linear.get("user", "")):
+            linear["user"], why = linear_user(linear)
+            if linear["user"] is None:
+                return {"version": VERSION, "ok": False, "error": f"Linear team {request['channel']} is not read: {why}"}
+            section: dict[str, Any] = {**request["config"], "linear": linear}
+            cfg = dataclasses.replace(cfg, answer_service=cast(config.AnswerServiceConfig, section))
+        # The check's result is not saved: polls would take it as true of the
+        # saved settings, and the settings on screen may never be saved.
         store = state.load()
         if not check_member(store, cfg, request["channel"]):
-            state.save(store)
             check = store.get("checks", {}).get(member_key(request["channel"]))
             fix = check.get("fix", "") if check else ""
             return {"version": VERSION, "ok": False, "error": f"Linear team {request['channel']} is not read: {fix}"}
-        state.save(store)
         data, why = host.linear(
             "query($team: String!) { issues(first: 100, filter: {team: {key: {eq: $team}}}) "
             "{ nodes { attachments { nodes { url } } } } }", {"team": request["channel"]},

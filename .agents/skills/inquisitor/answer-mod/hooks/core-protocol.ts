@@ -139,6 +139,7 @@ export type SetupGuessRequest = {
   session_id: string
   surface: 'linear' | 'discord'
   channel: string
+  config: Record<string, unknown>
 }
 export type SetupCreateLoreRequest = {
   command: 'setup.create-lore'

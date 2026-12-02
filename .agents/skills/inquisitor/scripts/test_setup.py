@@ -359,13 +359,118 @@ class Guess(unittest.TestCase):
             {"ok": True, "messages": [{"content": "see https://github.com/o/web/pull/4"},
                                       {"content": "o/api#12 broke, and x/y too"}]}, "")
         out = cast(dict[str, Any], setup.guess_repos({"command": "setup.guess-repos", "session_id": "s1",
-                                                      "surface": "discord", "channel": "111"}))
+                                                      "surface": "discord", "channel": "111",
+                                                      "config": CONFIG["answer_service"]}))
         self.assertEqual(out["repos"], ["o/api", "o/web"])
         w.skill_results["discord-bot --identity dbot read --channel 111 --limit 100"] = (
             {"ok": True, "messages": [{"content": "nothing here"}]}, "")
         out = cast(dict[str, Any], setup.guess_repos({"command": "setup.guess-repos", "session_id": "s1",
-                                                      "surface": "discord", "channel": "111"}))
+                                                      "surface": "discord", "channel": "111",
+                                                      "config": CONFIG["answer_service"]}))
         self.assertEqual(out["repos"], [])
+
+
+class GuessBeforeSaving(unittest.TestCase):
+    DRAFT: dict[str, Any] = {"github": {"relay": "g", "subscriptions": ["o/api"]},
+             "linear": {"relay": "draft-lbot", "user": "Maya@example.com", "subscriptions": []},
+             "discord": {"relay": "draft-dbot", "subscriptions": []}}
+
+    def guess(self, surface: str, channel: str, draft: dict[str, Any]) -> dict[str, Any]:
+        return cast(dict[str, Any], setup.guess_repos(cast(Any, {
+            "command": "setup.guess-repos", "session_id": "s1", "surface": surface, "channel": channel,
+            "config": draft})))
+
+    def test_a_linear_team_is_guessed_with_the_unsaved_relay_and_email(self) -> None:
+        # @scenario answer-service: A team added before the first save has its repositories guessed from the screen
+        world(self, {})
+        store = state.load()
+        store.setdefault("checks", {}).pop(setup.member_key("ENG"), None)
+        state.save(store)
+        asked: list[tuple[str, dict[str, Any], str | None]] = []
+        members: list[tuple[str | None, str, str]] = []
+
+        def linear(query: str, variables: dict[str, Any], relay: str | None) -> tuple[dict[str, Any] | None, str]:
+            asked.append((query, variables, relay))
+            if "email" in variables:
+                return {"users": {"nodes": [{"id": "u-7"}]}}, ""
+            return {"issues": {"nodes": [{"attachments": {"nodes": [{"url": "https://github.com/o/api/pull/3"}]}}]}}, ""
+
+        def member(relay: str | None, team: str, user: str) -> bool:
+            members.append((relay, team, user))
+            return True
+        with mock.patch.object(host, "linear", linear), mock.patch.object(surfaces, "linear_member", member):
+            out = self.guess("linear", "ENG", self.DRAFT)
+        self.assertEqual(out["repos"], ["o/api"])
+        self.assertEqual(members, [("draft-lbot", "ENG", "u-7")])
+        self.assertEqual({relay for _, _, relay in asked}, {"draft-lbot"})
+        self.assertFalse(common.config_path().exists() and "linear" in common.config_path().read_text())
+        self.assertNotIn(setup.member_key("ENG"), state.load().get("checks", {}))
+
+    def test_an_email_no_user_holds_says_why_the_team_was_not_guessed(self) -> None:
+        # No scenario: an email no user holds fails the guess, which reads the
+        # person's membership of the team by their Linear user.
+        world(self, {})
+
+        def linear(query: str, variables: dict[str, Any], relay: str | None) -> tuple[dict[str, Any] | None, str]:
+            return {"users": {"nodes": []}}, ""
+        with mock.patch.object(host, "linear", linear):
+            out = self.guess("linear", "ENG", self.DRAFT)
+        self.assertFalse(out["ok"])
+        self.assertIn("Maya@example.com", out["error"])
+
+    def test_a_saved_user_id_is_used_as_it_is(self) -> None:
+        # No scenario: a user id is used as given; only an email is turned into one.
+        world(self, {})
+        draft: dict[str, Any] = {**self.DRAFT, "linear": {"relay": "draft-lbot", "user": "u-9"}}
+        members: list[str] = []
+
+        def member(relay: str | None, team: str, user: str) -> bool:
+            members.append(user)
+            return True
+        with mock.patch.object(host, "linear", return_value=({"issues": {"nodes": []}}, "")), \
+                mock.patch.object(surfaces, "linear_member", member):
+            out = self.guess("linear", "ENG", draft)
+        self.assertEqual((out["ok"], out["repos"], members), (True, [], ["u-9"]))
+
+    def test_a_discord_channel_is_guessed_with_the_unsaved_relay(self) -> None:
+        # @scenario answer-service: A team added before the first save has its repositories guessed from the screen
+        # Discord's part: the channel is read with the relay on screen.
+        w = world(self, {})
+        w.skill_results["discord-bot --identity draft-dbot read --channel 111 --limit 100"] = (
+            {"ok": True, "messages": [{"content": "see https://github.com/o/api/pull/4"}]}, "")
+        self.assertEqual(self.guess("discord", "111", self.DRAFT)["repos"], ["o/api"])
+
+
+class GuessRefused(unittest.TestCase):
+    def test_a_failed_read_says_why(self) -> None:
+        # No scenario: a guess that cannot read the channel gives the reason.
+        w = world(self)
+        w.skill_results["discord-bot --identity dbot read --channel 111 --limit 100"] = (None, "no access")
+        asked: list[tuple[str, str]] = [("discord", "111"), ("linear", "ENG")]
+        for surface, channel in asked:
+            with self.subTest(surface=surface), mock.patch.object(host, "linear", return_value=(None, "no access")):
+                out = cast(dict[str, Any], setup.guess_repos(cast(Any, {
+                    "command": "setup.guess-repos", "session_id": "s1", "surface": surface, "channel": channel,
+                    "config": CONFIG["answer_service"]})))
+                self.assertFalse(out["ok"])
+                self.assertIn("no access", out["error"])
+
+    def test_a_session_without_the_lock_guesses_nothing(self) -> None:
+        # No scenario: a session without the lock guesses nothing.
+        world(self)
+        out = cast(dict[str, Any], setup.guess_repos({"command": "setup.guess-repos", "session_id": "other",
+                                                      "surface": "discord", "channel": "111",
+                                                      "config": CONFIG["answer_service"]}))
+        self.assertTrue(out["lock_lost"])
+
+    def test_a_discord_channel_is_not_read_without_a_relay(self) -> None:
+        # No scenario: with no relay on screen, no bot reads the channel.
+        w = world(self, {})
+        w.skill_results["discord-bot --identity default read --channel 111 --limit 100"] = ({"ok": True, "messages": []}, "")
+        out = cast(dict[str, Any], setup.guess_repos({"command": "setup.guess-repos", "session_id": "s1",
+                                                      "surface": "discord", "channel": "111", "config": {}}))
+        self.assertFalse(out["ok"])
+        self.assertIn("no Discord relay", out["error"])
 
 
 def lore_origin(clone: Any) -> str | None:
@@ -406,7 +511,8 @@ class Found4(unittest.TestCase):
             return {"issues": {"nodes": [{"attachments": {"nodes": [{"url": "https://github.com/o/api/pull/3"}]}}]}}, ""
         with mock.patch.object(host, "linear", linear):
             out = cast(dict[str, Any], setup.guess_repos({"command": "setup.guess-repos", "session_id": "s1",
-                                                          "surface": "linear", "channel": "ENG"}))
+                                                          "surface": "linear", "channel": "ENG",
+                                                      "config": CONFIG["answer_service"]}))
         self.assertFalse(out["ok"])
         self.assertEqual([q for q in read if "issues(" in q], [])
 

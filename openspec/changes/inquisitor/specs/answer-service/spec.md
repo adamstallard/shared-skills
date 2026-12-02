@@ -727,30 +727,44 @@ read and save every channel the person chose, whatever its checks found.
 
 ### Requirement: Setup guesses the repositories a Linear or Discord channel concerns
 
-When setup saves a Linear team or Discord channel with no `repos`, its
-code SHALL guess them from the channel's history: the subscribed
-repositories named by Linear's GitHub-integration links on the team's
-issues, or by GitHub URLs or `owner/repo` names, as in `o/web#12`, in
-its Discord messages. Setup SHALL show each repository beside the issues
-or messages naming it, save the guess when it names one or more, and
-otherwise ask the person. Only the person SHALL change a saved `repos`,
-in setup.
+When the person adds a Linear team or Discord channel in setup, setup's
+code SHALL guess its repositories from its history: the subscribed ones
+named by Linear's GitHub-integration links on the team's issues, or by
+GitHub URLs or `owner/repo` names, as in `o/web#12`, in the channel's
+messages. Setup SHALL show each repository beside the issues or messages
+naming it, keep the guess for the save, and ask the person when it is
+empty. Only the person SHALL change a saved `repos`, in setup.
 
 #### Scenario: A guess naming repositories is saved with its evidence
 
-- **WHEN** setup saves a Discord channel whose messages link pull
-  requests of `o/web` and name `o/api`, both subscribed
+- **WHEN** the person adds and saves a Discord channel whose messages link
+  pull requests of `o/web` and name `o/api`, both subscribed
 - **THEN** setup saves `repos: ["o/web", "o/api"]` and shows each
   repository beside the messages naming it, and later setups keep it
   unless the person changes it
 
 #### Scenario: A channel whose history names no repository is asked about
 
-- **WHEN** setup saves the Linear team `ENG`, whose issues carry no
+- **WHEN** the person adds the Linear team `ENG`, whose issues carry no
   GitHub link to a subscribed repository
 - **THEN** setup asks the person which subscribed repositories `ENG`
   concerns, and saves their answer, `repos: []` for none, which leaves
-  the team unmapped and is not guessed again
+  the team unmapped; a team with a saved answer is not guessed again
+
+### Requirement: A repository guess uses the settings on screen
+
+Setup SHALL guess a channel's repositories with the relay, the Linear user
+whose membership of the team it checks, and the subscribed repositories on
+its screen, saved or not, since the person can add a channel before their
+first save. Guessing SHALL save nothing.
+
+#### Scenario: A team added before the first save has its repositories guessed from the screen
+
+- **WHEN** nothing is saved yet, and the person gives setup a GitHub
+  repository `o/api`, a Linear relay and their Linear email, then adds the
+  team `ENG`, whose issues link pull requests of `o/api`
+- **THEN** setup guesses `o/api` for `ENG`, reading with the Linear relay
+  they gave, and nothing is saved until they save
 
 ### Requirement: Setup checks each questions branch takes the person's direct pushes
 

@@ -236,10 +236,15 @@ class SetupSaveRequest(TypedDict):
 
 
 class SetupGuessRequest(TypedDict):
+    """Guess a channel's repositories. config is the answer_service section
+    on screen, saved or not; config's linear object's `user` is a Linear user
+    id or an email."""
+
     command: Literal["setup.guess-repos"]
     session_id: str
     surface: Literal["linear", "discord"]
     channel: str
+    config: dict[str, object]
 
 
 class SetupCreateLoreRequest(TypedDict):

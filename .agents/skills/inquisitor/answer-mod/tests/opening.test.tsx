@@ -454,14 +454,21 @@ test('setup saves the person’s channels and guesses a Linear team’s reposito
   await s.enter($, 'relay github answers')
   await s.enter($, 'add github o/api')
   await s.enter($, 'relay linear eng-relay')
+  await s.enter($, 'user maya@example.com')
   expect(await s.enter($, 'add linear ENG')).toContain('names o/api')
+  // The guess gets the settings on screen, which nothing has saved yet.
+  expect(s.of('setup.guess-repos')[0]!['config']).toEqual({
+    keep: 1,
+    github: { relay: 'answers', subscriptions: ['o/api'] },
+    linear: { relay: 'eng-relay', user: 'maya@example.com', subscriptions: [{ id: 'ENG' }] },
+  })
   await s.enter($, 's')
   const saved = s.of('setup.save')[0]!
   expect(saved['login']).toBe('alice')
   expect(saved['config']).toEqual({
     keep: 1,
     github: { relay: 'answers', subscriptions: ['o/api'] },
-    linear: { relay: 'eng-relay', subscriptions: [{ id: 'ENG', repos: ['o/api'] }] },
+    linear: { relay: 'eng-relay', user: 'maya@example.com', subscriptions: [{ id: 'ENG', repos: ['o/api'] }] },
   })
   expect(s.of('open').length).toBe(2)
   expect(s.of('poll').length).toBe(1)
@@ -785,6 +792,39 @@ test('a save whose Linear email was not matched says why and stays in setup', as
   expect(s.of('setup.save')[1]!['config']).toEqual({ linear: { relay: 'r', user: 'u-7' } })
   expect(s.of('open').length).toBe(opened + 1)
 })
+
+for (const line of ['user maya@example.com', 's', '1', 'r', 'add linear OPS'])
+  test(`a setup line typed while a guess runs is refused, and works after it: ${line}`, async ($, on) => {
+    // No scenario: setup refuses every line but quit while a guess runs.
+    let land: () => void = () => {}
+    const held = new Promise<void>(r => {
+      land = r
+    })
+    const s = session(on, {
+      core: {
+        open: () => ({ version: 1, ok: true, status: 'setup', notices: [] }),
+        'setup.status': () => ({ version: 1, ok: true, complete: false, config: {}, checks: [] }),
+        'setup.guess-repos': async () => {
+          await held
+          return { version: 1, ok: true, repos: ['o/api'] }
+        },
+        'setup.save': req => ({ version: 1, ok: true, complete: false, config: req['config'], checks: [] }),
+      },
+    })
+    await s.start($)
+    await s.enter($, 'relay linear r')
+    const added = s.enter($, 'add linear ENG')
+    for (let i = 0; i < 50 && s.of('setup.guess-repos').length === 0; i++) await s.clock.settle()
+    const calls = s.of('setup.save').length + s.of('setup.status').length
+    expect(await s.enter($, line)).toContain('Type that again when it is done')
+    expect(s.of('setup.save').length + s.of('setup.status').length).toBe(calls)
+    expect(s.of('setup.guess-repos').length).toBe(1)
+    land()
+    expect(await added).toContain('names o/api')
+    await s.enter($, 'user maya@example.com')
+    await s.enter($, 's')
+    expect(s.of('setup.save')[0]!['config']).toEqual({ linear: { relay: 'r', user: 'maya@example.com', subscriptions: [{ id: 'ENG', repos: ['o/api'] }] } })
+  })
 
 test('a refused repository guess shows its reason', async ($, on) => {
   // No scenario: the mod shows why setup could not guess a team's repositories.
