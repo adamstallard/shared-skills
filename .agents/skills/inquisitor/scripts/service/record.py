@@ -190,7 +190,7 @@ def thread_visibility_read(rec: state.QRec, skip: str = "") -> tuple[github.Visi
                 if repo and not _same_repo(repo, skip):
                     v = github.visibility(repo)
                     if v is None:
-                        if repo not in unreadable:
+                        if not any(_same_repo(repo, u) for u in unreadable):
                             unreadable.append(repo)
                     else:
                         ranks.append(v)

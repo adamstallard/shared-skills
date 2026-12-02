@@ -727,6 +727,19 @@ class Previews(unittest.TestCase):
         self.assertIn("more_visible_than", record)
         self.assertEqual(record["unreadable_sources"], ["o/lib"])
 
+    # No scenario covers this case. It checks the inquisitor spec's
+    # requirement *An unreadable visibility that changes an outcome is
+    # reported*, here the more-visible warning: a repository whose
+    # visibility cannot be read, spelled in two capitalisations, is listed
+    # once in unreadable_sources, in the first spelling read, since GitHub
+    # matches names without regard to case.
+    def test_an_unread_source_is_named_once_whatever_its_case(self) -> None:
+        w = World(self)
+        w.visibility["o/api"] = None
+        ready(w, kind="file", no_thread=True, concerns="o/web", settled=True,
+              files=[{**FILE, "branch": "o/web", "repository": "o/api", "asked_from": "O/Api"}])
+        self.assertEqual(preview(text="Yes")["record"]["unreadable_sources"], ["o/api"])
+
     def test_the_preview_says_an_answer_reaches_a_more_visible_run(self) -> None:
         # @scenario answer-service: The preview says an answer also reaches a more visible item's run
         w = World(self)
