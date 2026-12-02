@@ -690,9 +690,10 @@ chose, so the failure replays exactly. A counterexample that cannot be
 reproduced has not been observed.
 
 **5. Bound it.** A fixed number of runs (a few hundred) or a few seconds per
-property, whichever comes first, inside Step 3's background pass. A property
-that finds nothing within its bound is done; do not raise the bound to keep
-looking.
+property, whichever comes first, inside Step 3's background pass. Run it
+through `scripts/timed-run.py` with those seconds as the limit; a run the
+runner stops found nothing within its bound. A property that finds nothing
+within its bound is done; do not raise the bound to keep looking.
 
 **6. Trace the shrunk input to a real entry point, or drop it.** The shrinker
 minimises the input, not its realism: the smallest failure is often a state no
@@ -899,6 +900,9 @@ An unchanged prefix hits prompt caching instead of re-billing the same context
 each time.
 
 ### Step 7 — Verify
+
+Each run goes through `scripts/timed-run.py`, as every test command does
+(SKILL.md, Step 2).
 
 - Every new regression test passes.
 - **Between iterations**, that plus whatever existing tests cover the files the
