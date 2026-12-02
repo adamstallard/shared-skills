@@ -3963,13 +3963,13 @@ agent checks its `Recorded in: ` link instead.
 - **WHEN** an agent's question about a public repository, which its
   concerns line settles, is asked in a private repository's GitHub
   thread, or on Linear or Discord, and the service posts an
-  `Inquisitor: ` reply by itself or the person declines with one without
-  confirming the miss
+  `Inquisitor: ` reply there on its own, with no one confirming the miss
 - **THEN** the reply goes out as it would with a readable miss, and the
   service pushes a hash-only miss file to the public repository's
   questions branch
-- **AND** for a `Recorded answer: ` post there, by itself or for a filter
-  1 decline, no miss file is pushed
+- **AND** when the service instead posts a `Recorded answer: ` reply in
+  that thread on its own, it pushes no miss file, hash-only or readable,
+  since that reply's asking agent checks its `Recorded in: ` link instead
 
 ### Requirement: An automatic Inquisitor reply goes out only with a miss file
 
