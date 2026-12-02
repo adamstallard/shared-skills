@@ -696,6 +696,118 @@ test('setup shows a relay check\'s warning under its result, and the check still
   expect(lines.slice(check, warned).join(' ')).not.toContain('not checked')
 })
 
+test('taking the service back onto another question closes the picking screen', async ($, on) => {
+  // No scenario covers this case. It checks the answer-service requirement *The person can pick another place in the preview*: the picking screen belongs to the question it was opened on, so a takeover that shows another question shows that question and no picking screen, even though that question's place is not fixed (a later test covers a fixed one).
+  const AGENT_Q = 'Should retries back off?\n\n1. Yes, exponentially: calls spread out under load\n2. No, retry at once: simpler'
+  const q1 = question('q1', { text: AGENT_Q, asked_at: '2026-10-20T09:00:00Z' })
+  const q2 = question('q2', { text: 'Second one?\n\n1. A\n2. B', asked_at: '2026-10-20T09:30:00Z' })
+  let mode: 'ok' | 'lost' | 'locked' = 'ok'
+  const s = session(on, {
+    core: {
+      open: req => (req['takeover'] === true ? { ...OPENED, screen: 'q2' } : mode === 'locked' ? { version: 1, ok: true, status: 'locked', lock: { session_id: 'sess-0', session_name: 'Answers', started: 'x', refreshed: 'y' }, notices: [] } : OPENED),
+      poll: () => (mode === 'lost' ? { version: 1, ok: false, error: 'another session holds the lock', lock_lost: true } : polled([q1, q2])),
+    },
+  })
+  await s.start($)
+  await s.enter($, 's')
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /WHERE SHOULD THE ANSWER BE RECORDED\?/)).toBeDefined()
+  mode = 'lost'
+  await s.clock.advance(61_000)
+  mode = 'locked'
+  await s.slash($, 'answer')
+  await s.clock.settle()
+  mode = 'ok'
+  await s.enter($, 't')
+  await ui.redraw()
+  expect(await shown(ui, /Second one\?/)).toBeDefined()
+  expect(await shown(ui, /WHERE SHOULD THE ANSWER BE RECORDED\?/)).toBeUndefined()
+})
+
+test('a second takeover back onto the question the picking screen was opened on keeps it closed', async ($, on) => {
+  // No scenario covers this case. It checks the answer-service requirement *The person can pick another place in the preview*: the picking screen closes when the service reopens on another question, so a second takeover, back onto the first question, shows that question and no picking screen.
+  const AGENT_Q = 'Should retries back off?\n\n1. Yes, exponentially: calls spread out under load\n2. No, retry at once: simpler'
+  const q1 = question('q1', { text: AGENT_Q, asked_at: '2026-10-20T09:00:00Z' })
+  const q2 = question('q2', { text: 'Second one?\n\n1. A\n2. B', asked_at: '2026-10-20T09:30:00Z' })
+  let mode: 'ok' | 'lost' | 'locked' = 'ok'
+  let screen = 'q2'
+  const s = session(on, {
+    core: {
+      open: req => (req['takeover'] === true ? { ...OPENED, screen } : mode === 'locked' ? { version: 1, ok: true, status: 'locked', lock: { session_id: 'sess-0', session_name: 'Answers', started: 'x', refreshed: 'y' }, notices: [] } : OPENED),
+      poll: () => (mode === 'lost' ? { version: 1, ok: false, error: 'another session holds the lock', lock_lost: true } : polled([q1, q2])),
+    },
+  })
+  await s.start($)
+  await s.enter($, 's')
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /WHERE SHOULD THE ANSWER BE RECORDED\?/)).toBeDefined()
+  for (const next of ['q2', 'q1']) {
+    screen = next
+    mode = 'lost'
+    await s.clock.advance(61_000)
+    mode = 'locked'
+    await s.slash($, 'answer')
+    await s.clock.settle()
+    mode = 'ok'
+    await s.enter($, 't')
+  }
+  await ui.redraw()
+  expect(await shown(ui, /Should retries back off\?/)).toBeDefined()
+  expect(await shown(ui, /WHERE SHOULD THE ANSWER BE RECORDED\?/)).toBeUndefined()
+})
+
+test('a second takeover back onto the first question keeps the picking screen closed even when the polls fail', async ($, on) => {
+  // No scenario covers this case. It checks the answer-service requirement *The person can pick another place in the preview*: a reopened service that shows another question closes the picking screen without waiting for a poll, so it stays closed when every poll after the takeover fails.
+  const q1 = question('q1', { text: 'Should retries back off?\n\n1. Yes\n2. No', asked_at: '2026-10-20T09:00:00Z' })
+  const q2 = question('q2', { text: 'Second one?\n\n1. A\n2. B', asked_at: '2026-10-20T09:30:00Z' })
+  let mode: 'ok' | 'lost' | 'locked' | 'fail' = 'ok'
+  let screen = 'q2'
+  const s = session(on, {
+    core: {
+      open: req => (req['takeover'] === true ? { ...OPENED, screen } : mode === 'locked' ? { version: 1, ok: true, status: 'locked', lock: { session_id: 'sess-0', session_name: 'Answers', started: 'x', refreshed: 'y' }, notices: [] } : OPENED),
+      poll: () => (mode === 'lost' ? { version: 1, ok: false, error: 'another session holds the lock', lock_lost: true } : mode === 'fail' ? { version: 1, ok: false, error: 'network down' } : polled([q1, q2])),
+    },
+  })
+  await s.start($)
+  await s.enter($, 's')
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /WHERE SHOULD THE ANSWER BE RECORDED\?/)).toBeDefined()
+  for (const next of ['q2', 'q1']) {
+    screen = next
+    mode = 'lost'
+    await s.clock.advance(61_000)
+    mode = 'locked'
+    await s.slash($, 'answer')
+    await s.clock.settle()
+    mode = 'fail'
+    await s.enter($, 't')
+  }
+  await ui.redraw()
+  expect(await shown(ui, /Should retries back off\?/)).toBeDefined()
+  expect(await shown(ui, /WHERE SHOULD THE ANSWER BE RECORDED\?/)).toBeUndefined()
+})
+
+test('a poll that drops the question then brings it back under the cursor keeps the picking screen closed', async ($, on) => {
+  // No scenario covers this case. It checks the answer-service requirement *The person can pick another place in the preview*: a poll that shows another question closes the picking screen, so it stays closed when a later poll puts the first question back on screen.
+  const q1 = question('q1', { text: 'Should retries back off?\n\n1. Yes\n2. No', asked_at: '2026-10-20T09:00:00Z' })
+  const q2 = question('q2', { text: 'Second one?\n\n1. A\n2. B', asked_at: '2026-10-20T09:30:00Z' })
+  let qs = [q1, q2]
+  const s = session(on, { core: { poll: () => polled(qs) } })
+  await s.start($)
+  await s.enter($, 's')
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /WHERE SHOULD THE ANSWER BE RECORDED\?/)).toBeDefined()
+  qs = [q2]
+  await s.clock.advance(61_000)
+  await ui.redraw()
+  expect(await shown(ui, /WHERE SHOULD THE ANSWER BE RECORDED\?/)).toBeUndefined()
+  qs = [q1]
+  await s.clock.advance(61_000)
+  await ui.redraw()
+  expect(await shown(ui, /Should retries back off\?/)).toBeDefined()
+  expect(await shown(ui, /WHERE SHOULD THE ANSWER BE RECORDED\?/)).toBeUndefined()
+})
+
 test('taking the service back onto a question whose place is fixed shows no picking screen', async ($, on) => {
   // No scenario covers this case. It checks the answer-service requirement *The person can pick another place in the preview*, which offers no pick while the place is fixed: a takeover shows q2 only after the poll that fixed q2's place has run, and q2 still shows no picking screen.
   const AGENT_Q = 'Should retries back off?\n\n1. Yes, exponentially: calls spread out under load\n2. No, retry at once: simpler'

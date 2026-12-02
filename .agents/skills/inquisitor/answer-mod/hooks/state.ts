@@ -44,7 +44,7 @@ export const INITIAL = {
   confirm: null as (Previewed & { asked: string }) | null,
   arrived: null as string | null,
   places: {} as Record<string, string>,
-  picking: false,
+  picking: null as string | null,
   knownPlaces: [] as string[],
   pending: [] as PendingView[],
   judging: null as Judging | null,

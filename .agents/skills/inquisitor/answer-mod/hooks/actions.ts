@@ -167,8 +167,8 @@ export async function snapshot($: EngineInterface): Promise<Ctx> {
     replies: base.replies,
     ...(seen?.fresh !== undefined ? { fresh: seen.fresh } : {}),
     ...(viewing?.id === base.id ? { viewing: viewing.page } : {}),
-    // placesFixed sets pickingAtom false only for the question shown when a poll runs. A takeover can show another question after its own poll, so a question with a fixed place never counts as picking, whatever pickingAtom holds.
-    picking: (await read($, pickingAtom)) && !q.placeFixed,
+    // pickingAtom names the question the picking screen was opened on, so a takeover, a poll or anything else that shows another question shows no picking screen. A question with a fixed place never counts as picking.
+    picking: (await read($, pickingAtom)) === base.id && !q.placeFixed,
     // While the question's place is fixed, the context carries no picked place, so no preview sends one: the core would refuse it. The pick stays in placesAtom and is sent again if the place unfixes.
     ...(place && !q.placeFixed ? { place } : {}),
     pending,
@@ -304,7 +304,7 @@ export async function runCommand($: EngineInterface, c: Ctx, key: string): Promi
     case 'v':
       return viewAll($, q)
     case 's':
-      return startPicking($)
+      return startPicking($, q.id)
     case 'g':
       return q.suggested && isAgents(q) && c.open ? agreeSuggested($, q, q.suggested.filter) : ''
     case 'w':
@@ -621,7 +621,7 @@ export async function go($: EngineInterface, i: number, note: string, moved?: bo
   await update($, editingAtom, () => ({}))
   await update($, decliningAtom, () => null)
   await update($, viewingAtom, () => null)
-  await update($, pickingAtom, () => false)
+  await update($, pickingAtom, () => null)
   await update($, previewedAtom, () => null)
   const was = (await read($, orderAtom))[await read($, cursorAtom)]
   await update($, cursorAtom, () => i)
@@ -879,7 +879,7 @@ export async function settle($: EngineInterface, one: Question, answer: Answer, 
   await update($, talkingAtom, () => null)
   await update($, decliningAtom, () => null)
   await update($, viewingAtom, () => null)
-  await update($, pickingAtom, () => false)
+  await update($, pickingAtom, () => null)
   await update($, previewedAtom, () => null)
   const queue = await queueOf($)
   const next = nextFresh(queue.findIndex(x => x.id === one.id), after, queue)
@@ -1031,22 +1031,22 @@ export async function proposeReply($: EngineInterface, draft: string): Promise<{
 
 // ── another place for the record ────────────────────────────────────────
 
-async function startPicking($: EngineInterface): Promise<string> {
-  await update($, pickingAtom, () => true)
+async function startPicking($: EngineInterface, id: string): Promise<string> {
+  await update($, pickingAtom, () => id)
   await update($, flashAtom, () => null)
   return 'Choose where the answer is recorded'
 }
 
 async function stopPicking($: EngineInterface): Promise<string> {
-  await update($, pickingAtom, () => false)
+  await update($, pickingAtom, () => null)
   return 'Back to the question'
 }
 
 const RECORDED_IN = 'The answer will be recorded in '
 
 /**
- * Questions a poll returned with their place now fixed. If the question
- * shown is one of them, the mod sets pickingAtom false, so the picking
+ * Called with the ids of the questions a poll returned with their place now
+ * fixed. If the question shown is one of them, this clears pickingAtom, so the picking
  * screen stays shut even if a later poll unfixes the place, and clears a
  * flash naming that question's picked place, since no preview sends the
  * pick while the place stays fixed.
@@ -1054,15 +1054,26 @@ const RECORDED_IN = 'The answer will be recorded in '
 export async function placesFixed($: EngineInterface, ids: readonly string[]): Promise<void> {
   const onScreen = (await read($, orderAtom))[await read($, cursorAtom)]
   if (onScreen === undefined || !ids.includes(onScreen)) return
-  await update($, pickingAtom, () => false)
+  await update($, pickingAtom, () => null)
   const place = (await read($, placesAtom))[onScreen]
   if (place !== undefined) await update($, flashAtom, f => (f === RECORDED_IN + place ? null : f))
+}
+
+/**
+ * Closes the picking screen when the question on screen is not the one it
+ * was opened on: a poll or a reopened service moved the cursor. Without
+ * this, the screen would come back once the cursor returned to that
+ * question.
+ */
+export async function closePickingOffScreen($: EngineInterface): Promise<void> {
+  const onScreen = (await read($, orderAtom))[await read($, cursorAtom)]
+  if ((await read($, pickingAtom)) !== onScreen) await update($, pickingAtom, () => null)
 }
 
 async function pickPlace($: EngineInterface, one: Question, place: string): Promise<string> {
   await update($, placesAtom, p => ({ ...p, [one.id]: place }))
   await update($, knownPlacesAtom, k => (k.includes(place) ? k : [...k, place]))
-  await update($, pickingAtom, () => false)
+  await update($, pickingAtom, () => null)
   await update($, previewedAtom, () => null)
   const note = RECORDED_IN + place
   await update($, flashAtom, () => note)

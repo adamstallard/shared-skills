@@ -230,7 +230,7 @@ declare module 'claude-code' {
       /** The place the person picked for each question's record, by id. */
       places: Record<string, string>
       /** True while the person picks another place for the record of the question on screen. */
-      picking: boolean
+      picking: string | null
       /** Every place the code has listed for a record: the subscribed and lore repositories. */
       knownPlaces: string[]
       /** Answers kept pending, from the core. */

@@ -4,7 +4,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, ToolInfo } from 'claude-code'
 
 import type { Answer } from '../types'
-import { arrive, placesFixed } from './actions'
+import { arrive, closePickingOffScreen, placesFixed } from './actions'
 import type { JudgeRequest, Notice, QuestionView, VerdictFields } from './core-protocol'
 import { PROPOSE_TOOL, SURFACE_NAME, VERDICT_TOOL, ageOf, cut, sourceOf, whereOf } from './questions'
 import { ask, holdsLock, lost, stopTimers, timers } from './service-core'
@@ -149,6 +149,7 @@ export async function openService($: EngineInterface, takeover: boolean): Promis
     const i = (await read($, orderAtom)).indexOf(res.screen)
     if (i >= 0) await update($, cursorAtom, () => i)
   }
+  await closePickingOffScreen($)
   await arrive($, await read($, cursorAtom))
 }
 
@@ -263,6 +264,7 @@ async function merge($: EngineInterface, views: readonly QuestionView[], first: 
   const keep = onSummary ? ids.length : atId ? ids.indexOf(atId) : 0
   const at = keep < 0 ? Math.min(order.indexOf(atId ?? ''), ids.length) : keep
   await update($, cursorAtom, () => at)
+  await closePickingOffScreen($)
   await placesFixed($, views.filter(v => v.place_fixed).map(v => v.id))
   // Another question on screen: the next Enter only shows it.
   if (ids[at] !== atId) await update($, arrivedAtom, () => ids[at] ?? null)
