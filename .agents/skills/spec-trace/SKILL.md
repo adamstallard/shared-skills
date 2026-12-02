@@ -152,8 +152,10 @@ without requiring it. So tag the tests in the pull request that writes them.
 change's scenarios still lack a test, because they reach `openspec/specs/`
 only at the archive. The command prints the table for the specs as they will
 be once every open change is archived; it applies the changes in memory and
-writes no file. Rows marked `(change: <name>)` are that change's scenarios:
-every scenario of a requirement it adds, modifies or renames, unchanged ones
+writes no file. A change is applied after each open change named in its
+`proposal.md` by a line such as `Builds on: seat-files (adamstallard/igor#171)`;
+changes that no such line relates are applied in alphabetical order. Rows
+marked `(change: <name>)` are that change's scenarios: every scenario of a requirement it adds, modifies or renames, unchanged ones
 included. `none` in the Tests column means no test tags that row's scenario
 yet.
 

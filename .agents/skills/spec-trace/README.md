@@ -194,8 +194,11 @@ test.
 once every open change is archived. It applies each change in memory, and
 changes no file: an added requirement joins its spec, a modified one
 replaces the requirement of the same name, a removed one goes, and a renamed
-one takes its new name. Each of the change's scenarios is marked
-`(change: <name>)`, including the unchanged scenarios of a requirement it
+one takes its new name. A change is applied after each open change its
+`proposal.md` says it builds on, in a line such as
+`Builds on: seat-files (adamstallard/igor#171)`. Changes that no such
+line relates are applied in alphabetical order. Each open change's scenarios
+are marked `(change: <name>)`, including the unchanged scenarios of a requirement it
 modifies or renames. `none` in the Tests column means no test tags that
 scenario yet:
 
