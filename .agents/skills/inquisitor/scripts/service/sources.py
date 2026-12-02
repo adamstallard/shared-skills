@@ -372,23 +372,33 @@ def take_item(store: state.Store, cfg: config.Config, person: threads.Me, item: 
 
 def poll_linear(store: state.Store, cfg: config.Config, person: threads.Me, notices: list[Notice],
                 now: datetime.datetime) -> None:
-    # Teams are picked by their relay checks alone, not by is_on, so a team
-    # whose member check failed is still visited: the check below runs at
-    # every poll, and the team comes back once that check passes again.
-    teams = [cid for s, cid in setup.channels(cfg) if s == "linear" and setup.relay_on(store, "linear", cid)]
+    # Membership decides what is shown, so each poll checks it for every
+    # subscribed team, even one whose relay checks turned it off. Items are
+    # read only for a team the relay checks allow.
+    teams = [cid for s, cid in setup.channels(cfg) if s == "linear"]
     if not teams or cfg.login is None:
         return
     relay = cfg.answer_service.get("linear", {}).get("relay")
     positions = store.setdefault("positions", {})
+    named = store.setdefault("named_teams", {})
     for team in teams:
         before = store.get("checks", {}).get(setup.member_key(team))
         if not setup.check_member(store, cfg, team):
             check = store.get("checks", {}).get(setup.member_key(team))
             why = check.get("fix", "") if check else ""
-            # The team is named in a notice once, when its check turns failing
-            # or its reason changes, not at every poll while it stays so.
-            if before is None or before["ok"] is True or before.get("fix") != why:
+            # The team is named in a notice when the reason changes, not at
+            # every poll. What was named is kept apart from the check, which
+            # setup's status also writes without telling the person.
+            if named.get(team) != why:
+                named[team] = why
                 notices.append({"kind": "channel-off", "text": f"Linear team {team} is not read: {why}"})
+            continue
+        # Membership is back if the last check failed, or if the team was
+        # named and setup's status has run the check since.
+        if named.pop(team, None) is not None or before is None or before["ok"] is not True:
+            from service import relay as relays
+            relays.return_pending(store, "check")
+        if not setup.relay_on(store, "linear", team):
             continue
         channel = f"linear:{team}"
         since = positions.get(channel) or state.iso(now - datetime.timedelta(days=FIRST_POLL_DAYS))

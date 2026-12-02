@@ -292,6 +292,8 @@ class Store(TypedDict, total=False):
     judge: list[JudgeEntry]
     verdicts: dict[str, dict[str, Any]]
     positions: dict[str, str]
+    # Each hidden Linear team the person was told of, with the reason given.
+    named_teams: dict[str, str]
     first_polled: dict[str, str]
     etags: dict[str, str]
     rate_limited_until: str | None

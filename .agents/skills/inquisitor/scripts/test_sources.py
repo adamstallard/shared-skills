@@ -616,6 +616,133 @@ class LinearMembership4(unittest.TestCase):
         self.assertTrue(any("relay" in c.get("fix", "") for c in eng), eng)
 
 
+class HiddenTeams(unittest.TestCase):
+    QID = "linear:ENG-1:11"
+
+    def world(self, **fields: Any) -> World:
+        from test_setup import LINEAR_CHECK
+        w = World(self)
+        w.lock()
+        w.skill_results["linear-app --identity lbot check"] = (LINEAR_CHECK, "")
+        w.question(self.QID, surface="linear", channel_key="linear:ENG",
+                   url="https://linear.app/o/issue/ENG-1#comment-11", re_url="https://linear.app/o/issue/ENG-1#comment-11",
+                   thread={"surface": "linear", "issue": "ENG-1", "issue_id": "i1", "message": "11"}, **fields)
+        return w
+
+    def poll(self) -> dict[str, Any]:
+        from unittest import mock
+        with mock.patch.object(surfaces, "linear_items", return_value=[]):
+            return poll()
+
+    def shown(self, out: dict[str, Any]) -> list[str]:
+        return [q["id"] for q in out["questions"] if q["id"] == self.QID]
+
+    def eng(self, notices: list[dict[str, Any]]) -> list[str]:
+        return [n["text"] for n in notices if "ENG" in n["text"]]
+
+    def test_a_team_setup_found_hidden_is_named_by_the_next_poll(self) -> None:
+        # No scenario: a team hidden by a check no one was told of is named.
+        from service import setup
+        w = self.world()
+        w.open()
+        w.members = set()
+        setup.status({"command": "setup.status", "session_id": "s1"})
+        self.assertEqual(len(self.eng(self.poll()["notices"])), 1)
+        self.assertEqual(self.eng(self.poll()["notices"]), [])
+
+    def test_a_team_named_at_opening_is_not_named_again_by_a_poll(self) -> None:
+        # No scenario: the opening's notice counts as naming the team.
+        w = self.world()
+        w.members = set()
+        self.assertEqual(len(self.eng(w.open()["notices"])), 1)
+        self.assertEqual(self.eng(self.poll()["notices"]), [])
+
+    def test_a_team_turned_off_then_left_is_hidden(self) -> None:
+        # @scenario answer-service: A team the person left is no longer shown
+        from service import setup
+        w = self.world()
+        w.open()
+        store = state.load()
+        setup.turn_off(store, "linear", "ENG", "refused")
+        state.save(store)
+        self.assertEqual(self.shown(self.poll()), [self.QID])
+        w.members = set()
+        self.assertEqual(self.shown(self.poll()), [])
+
+    def test_a_pending_answer_returns_when_membership_returns(self) -> None:
+        # @scenario answer-service: A pending answer returns to the queue once its channel passes its check
+        w = self.world(status="pending")
+        w.open()
+        w.members = set()
+        self.poll()
+        store = state.load()
+        state.questions(store)[self.QID]["status"] = "pending"
+        store.setdefault("pending", {})[self.QID] = cast(Any, {
+            "text": "Yes.", "why": "its channel is off", "returns": "check", "at": "2026-10-20T09:30:00Z"})
+        state.save(store)
+        w.members = None
+        self.poll()
+        self.assertEqual(w.rec(self.QID).get("status"), "open")
+
+    def test_a_pending_answer_returns_when_only_setup_saw_membership_fail(self) -> None:
+        # @scenario answer-service: A pending answer returns to the queue once its channel passes its check
+        from service import setup
+        w = self.world()
+        w.open()
+        self.poll()
+        w.members = set()
+        setup.status({"command": "setup.status", "session_id": "s1"})
+        store = state.load()
+        state.questions(store)[self.QID]["status"] = "pending"
+        store.setdefault("pending", {})[self.QID] = {"question": self.QID, "text": "Yes.",
+                                                     "why": "its channel is off", "returns": "check"}
+        state.save(store)
+        w.members = None
+        self.poll()
+        self.assertEqual(w.rec(self.QID).get("status"), "open")
+
+    def test_a_pending_answer_returns_when_setup_sees_membership_return(self) -> None:
+        # @scenario answer-service: A pending answer returns to the queue once its channel passes its check
+        from service import setup
+        w = self.world()
+        w.open()
+        self.poll()
+        w.members = set()
+        w.open()
+        store = state.load()
+        state.questions(store)[self.QID]["status"] = "pending"
+        store.setdefault("pending", {})[self.QID] = {"question": self.QID, "text": "Yes.",
+                                                     "why": "its channel is off", "returns": "check"}
+        state.save(store)
+        w.members = None
+        setup.status({"command": "setup.status", "session_id": "s1"})
+        self.poll()
+        self.assertEqual(w.rec(self.QID).get("status"), "open")
+
+    def test_a_team_whose_relay_is_off_is_not_read(self) -> None:
+        # No scenario: a member's team is read only while its relay checks allow it.
+        from unittest import mock
+        from service import setup
+        w = self.world()
+        w.open()
+        self.poll()
+        store = state.load()
+        setup.turn_off(store, "linear", "ENG", "refused")
+        state.save(store)
+        with mock.patch.object(surfaces, "linear_items", return_value=[]) as read:
+            poll()
+        read.assert_not_called()
+
+    def test_the_opening_notice_does_not_call_the_person_a_member(self) -> None:
+        # No scenario: the opening's notice never says the person is a member.
+        w = self.world()
+        w.members = set()
+        said = self.eng(w.open()["notices"])
+        self.assertEqual(len(said), 1)
+        self.assertNotIn("you are a member", said[0])
+        self.assertIn("you are not a member", said[0])
+
+
 class JudgeMembership(unittest.TestCase):
     def test_a_team_the_person_left_offers_nothing_to_judge(self) -> None:
         # @scenario answer-service: A team the person left is no longer shown

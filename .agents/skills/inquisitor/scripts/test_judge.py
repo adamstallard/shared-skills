@@ -547,7 +547,7 @@ class HiddenMidTurn(unittest.TestCase):
                 thread={"surface": "linear", "channel": "ENG", "issue": "ENG-1"})
         store = state.load()
         store.setdefault("checks", {})["linear-member:ENG"] = {
-            "surface": "linear", "channel": "ENG", "name": "you are a member", "ok": False,
+            "surface": "linear", "channel": "ENG", "name": "your membership", "ok": False,
             "fix": "whether you are a member could not be read: timeout"}
         state.save(store)
         self.assertTrue(verdict(qid, 1, question="yes", category="none", place="none", place_sure="no")["accepted"])

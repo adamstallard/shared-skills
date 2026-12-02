@@ -135,7 +135,7 @@ def check_member(store: state.Store, cfg: config.Config, team: str) -> bool:
     With no `user` or no relay it reads nothing and the check fails."""
     linear = cfg.answer_service.get("linear", {})
     user = linear.get("user")
-    check: state.Check = {"surface": "linear", "channel": team, "name": "you are a member", "ok": False}
+    check: state.Check = {"surface": "linear", "channel": team, "name": "your membership", "ok": False}
     if not isinstance(user, str) or not user:
         check["fix"] = "setup has no Linear user for you: give setup your Linear email"
     elif not linear.get("relay"):
@@ -410,6 +410,8 @@ def recheck(store: state.Store) -> list[Notice]:
     channel works again*)."""
     cfg = config.load()
     run_checks(cfg, store)
+    store["named_teams"] = {c.get("channel", ""): c.get("fix", "") for key, c in store.get("checks", {}).items()
+                            if key.startswith(member_key("")) and c["ok"] is False}
     notices: list[Notice] = []
     for check in store.get("checks", {}).values():
         if check["ok"] is False:

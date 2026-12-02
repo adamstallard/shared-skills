@@ -249,7 +249,7 @@ class World:
         checks = store.setdefault("checks", {})
         for surface in ("github", "linear", "discord"):
             checks[f"{surface}:"] = {"surface": surface, "name": "relay", "ok": True}
-        checks["linear-member:ENG"] = {"surface": "linear", "channel": "ENG", "name": "you are a member", "ok": True}
+        checks["linear-member:ENG"] = {"surface": "linear", "channel": "ENG", "name": "your membership", "ok": True}
         store["relay_accounts"] = {"github": "answers[bot]", "linear": "lin-relay", "discord": "dbot"}
         state.save(store)
 

@@ -803,6 +803,12 @@ export async function looked($: EngineInterface, c: Ctx): Promise<void> {
   if (c.q && (await read($, arrivedAtom)) === c.q.id) await update($, arrivedAtom, () => null)
 }
 
+/** The questions whose post is going out now. */
+export const sending = new Set<string>()
+let replied = 0
+/** How many posts the core has replied to. */
+export const sends = () => replied
+
 /** A preview as the person reads it: everything but the core's id for it. */
 const shownAs = (pv: PreviewResponse) => JSON.stringify({ ...pv, id: undefined })
 
@@ -833,12 +839,25 @@ async function send($: EngineInterface, one: Question, a: Act, verb: PlacedRow['
     await update($, confirmAtom, () => ({ key, res: pv, asked }))
     return stop($, `${NOT_POSTED}check the preview first: it answers ${one.asker.name} in ${one.where}. ⏎ again to post.`)
   }
+  sending.add(one.id)
+  try {
+    return await sendNow($, one, a, verb, pv, done)
+  } finally {
+    sending.delete(one.id)
+  }
+}
+
+/** Posts the preview that `send` let through. */
+async function sendNow($: EngineInterface, one: Question, a: Act, verb: PlacedRow['verb'], pv: PreviewResponse, done: Done): Promise<string> {
   const rowId = pv.post !== null ? await placeRow($, one, verb, pv.post, true) : undefined
   const res = await ask($, { command: 'post', session_id: await $.session.id(), preview: pv.id })
+  // Counted before the post's answer is written, so a poll's merge that sees the answer also sees the new count.
+  replied++
   await update($, previewedAtom, () => null)
   // A post the core holds for a reply keeps its preview, so the next Enter posts it.
   if (!res.ok || res.status !== 'held') await update($, confirmAtom, () => null)
   if (!res.ok || res.status === 'held' || res.status === 'failed') {
+    sending.delete(one.id)
     if (rowId) await dropRow($, rowId)
     if (!res.ok) return stop($, `${NOT_POSTED}${res.error}`)
     if (res.status === 'failed') return stop($, `${NOT_POSTED}${res.why ?? 'the surface refused it.'}`)
