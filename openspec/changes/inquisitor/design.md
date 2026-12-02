@@ -6,12 +6,6 @@ if the fact does not hold.
 
 ### Facts measured before building
 
-- **Does igor set `IGOR_RUN`, the variable by which the script tells an
-  Igor's run from any other session, as igor PR #216 specifies?** (task
-  0.9) Task 0.9 checks it once igor builds it. If igor does not, the
-  script counts an Igor's run as outside any run: it searches the
-  configured lore clones and may push to a questions branch, which in a
-  run only the Igor does.
 - **Can the agent open, and write in, a public repository's private
   security advisory?** (task 0.10) GitHub offers no advisories on a
   private repository. On a public one, an admin acting through `gh`
@@ -22,10 +16,6 @@ if the fact does not hold.
   vulnerability question only of the person, through the picker, records
   the question and answer nowhere, uses the answer only in the fix's code,
   and reports only that a vulnerability question is blocking.
-- **Does an Igor's host have Python and this skill for the Igor's own
-  process?** (task 0.29) If not, the Igor's `branch-search` call for its
-  worker fails, and the worker's search names the questions branches as not
-  searched.
 
 ### Facts the answer service relies on
 
@@ -39,40 +29,11 @@ if the fact does not hold.
   mod starts for the model to judge one message. So if the person's prompt
   joins, the mod refuses every `record_verdict` call made after that
   prompt until the turn ends, and the refused call's message awaits judgement again.
-- **Does an Igor's handback URL equal the URL the answer service builds?**
-  (task 0.23) If not, the Igor's recorded handback URL and the answer
-  service use one canonical form.
 - **How does each surface report a post refused for lack of
   permission?** (task 0.25) A refusal
   the answer service cannot tell is for lack of permission counts as
   refused for its text, so the
   answer waits for the person.
-- **Which GitHub App or Linear app user is an Igor's?** (task 0.38) If
-  nothing the person can read tells an Igor's identity from any other App
-  or app user, the answer service treats no comment as a handback, and the
-  README says so.
-
-### Values an igor change sets
-
-Each rule resting on one of these values states what holds once igor's
-change lands, with no fallback before it. The inquisitor decision record's
-Constraint on rules that depend on igor says why. Each value's task records
-it before its rule is built.
-
-- **What form does igor's handback marker take, and which igor change
-  defines it?** (task 0.6) igor issue #211 names the marker, but no igor
-  pull request, #216 included, defines it; this repository's owner decides
-  which igor change will. The answer service's *A handback is an Igor's
-  comment holding igor's marker* is built from that form, and not before.
-- **Does an Igor worker pass the question to `igor lore-search` on
-  standard input?** (task 0.40) igor PR #216's decision 23 sets standard
-  input, and the scenario *The question reaches igor's command on
-  standard input* is written for that form. Task 0.40 records the form
-  once #216 merges.
-- **At what path does igor's scribe write its decision records?** (task
-  8.0) igor PR #202 will set the path, once merged. Filter 1 searches the scribe's records in the
-  question's repository and in the lore repository, so it is built for that
-  path, and this change archives only once igor has set it.
 
 ### Answer-service cases not yet decided
 
@@ -86,7 +47,7 @@ The answer service's spec leaves each of these to the owner.
 - Does an answer on a questions branch need its `answered_by` to have
   write access, as a log file's does?
 - Which status wins when an answer's questions-branch file arrives for a
-  question already `ignored` or `passed`?
+  question already `ignored`?
 - Does a reply without Discord's reply link, paired with a relay post only
   by being the next message in a Discord thread or on Linear, reach the person when it
   mentions only someone else?

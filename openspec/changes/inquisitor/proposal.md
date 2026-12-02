@@ -40,16 +40,11 @@ it again.
   decline it as one the filters should have stopped.
 - shared-skills adopts OpenSpec, with spec-check and spec-trace's CI check.
 
-**Out of scope:** the Igor inquisitor role, which brings surviving questions
-to a team discussion under a per-channel budget of posts. An Igor is one of
-the AI teammates of igor, a separate project; igor #211 tracks the role.
-
 The specs hold each rule a test can check; each capability's decision
 record, `openspec/specs/<capability>/decisions.md`, holds the reasoning
 with evidence. design.md holds only Open Questions, what is undecided or
-unmeasured. What this change
-needs from other changes is in their issue bodies: igor's in
-adamstallard/igor#247 and github-app's in shared-skills #96.
+unmeasured. What this change needs from github-app is in the body of shared-skills issue
+#96.
 
 ## Capabilities
 

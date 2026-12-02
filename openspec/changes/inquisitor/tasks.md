@@ -10,15 +10,15 @@ spec.
 
 ## 0. Measure before building
 
-design.md's Open Questions say what the software does if each task's
-fact does not hold. Record each result on its task's line below, and as
-Evidence in the decision record of each capability it bears on; task
-0.29's result goes in igor issue #247's body instead, since it is a fact
-about igor's host. In the same commit, write the requirements the result
-supports, and drop the task's Open Question unless the result leaves a
-choice to the repository's owner. No task, in this section or another,
-has the number 0.13, 0.14, 0.22, 0.24, 0.26, 0.27, 0.32, 0.36, 0.42, 0.44 or 5.9:
-each is left unused so that the other tasks keep their numbers.
+design.md's Open Questions say what the software does if each task's fact
+does not hold. Record each result on its task's line below, and as
+Evidence in the decision record of each capability it bears on. In the
+same commit, write the requirements the result supports, and drop the
+task's Open Question unless the result leaves a choice to the repository's
+owner. No task, in this section or another, has the number 0.6, 0.12,
+0.13, 0.14, 0.22, 0.24, 0.26, 0.27, 0.29, 0.32, 0.36, 0.38, 0.40, 0.42,
+0.44, 4.3, 5.9 or 8.0: each is left unused so that the other tasks keep
+their numbers.
 
 - [x] 0.1 A `PreToolUse` hook with matcher `AskUserQuestion` fires before the
       picker opens. Done 2026-11-26, Claude Code 2.1.332, in a throwaway
@@ -59,12 +59,6 @@ each is left unused so that the other tasks keep their numbers.
       `author.login` and `author.type` on shared-skills, and on cli/cli
       gave `author` `null` for 2 of the file's 30 newest commits, which
       name no GitHub account, so the script skips them
-- [ ] 0.6 Record, once an igor change defines it, the form of the fixed
-      marker on igor's handback comments on GitHub and on Linear, a marker that no text the
-      Igor quotes from its item can produce, by which the answer service
-      tells a handback from the Igor's other comments. On GitHub and on
-      Linear, *A handback is an Igor's comment holding igor's marker*
-      waits on it
 - [x] 0.7 How the script can learn which login a post goes out as, when the
       agent posts through the github-app skill's script. Done 2026-11-27,
       reading github-app's script at 48370e0 with read-only calls: the
@@ -91,13 +85,9 @@ each is left unused so that the other tasks keep their numbers.
       review, since the owner authors them all. REST
       `commits/<sha>/pulls` gave the same pull request as GraphQL. The
       script skips the candidate where no approving review exists
-- [ ] 0.9 How the script tells a session with a person in it from a
-      headless run, such as an Igor worker or `claude -p`, and whether a
-      headless session that is not an Igor worker can post. The script
-      reads from `IGOR_RUN` whether it runs in an Igor's run and whether
-      that run is a worker's or the Igor's own; once igor builds it, check
-      that igor sets `IGOR_RUN` as igor PR #216 specifies. Local part done
-      2026-11-27, Claude Code 2.1.332: `CLAUDE_CODE_SESSION_ATTENDED` was
+- [x] 0.9 How the script tells a session with a person in it from a
+      headless run, such as `claude -p`, and whether a headless session
+      can post. Done 2026-11-27, Claude Code 2.1.332: `CLAUDE_CODE_SESSION_ATTENDED` was
       `1` in an interactive session detached in tmux, in its subagent's
       and its fork's Bash too, and `0` under `claude -p`, where a mod's
       `session.start` gave `isInteractive` `false` under `claude -p` and `true` in the interactive session;
@@ -109,13 +99,12 @@ each is left unused so that the other tasks keep their numbers.
       `gh issue comment … --body-file <signed file>` was blocked by
       prose's first-call gate, a `PreToolUse` hook that requires
       `prose.py start` before a session's first post, and never reached
-      GitHub. Told to run `prose.py start` first, the session posted, with
-      no permission flags, since this machine's user settings already
-      allowed both commands, and with `--allowedTools "Bash(python3:*)" "Bash(gh
-      issue comment:*)"`. So a headless session that is not an Igor
-      worker can post once it runs prose's first call; one with stricter
-      permission settings posts only where they allow those commands. Not
-      measured: `IGOR_RUN`, which waits on igor
+      GitHub. Told to run `prose.py start` first, the session posted in
+      two runs: with no permission flags, where this machine's user settings
+      already allowed both commands, and with `--allowedTools
+      "Bash(python3:*)" "Bash(gh issue comment:*)"`. So a headless session can post once it runs prose's first
+      call; one with stricter permission settings posts only where they
+      allow those commands
 - [ ] 0.10 Whether the agent can open, and write in, a repository's private
       security advisory, and what access that needs. Measured 2026-11-30
       on a private test repository: GitHub answered `404` to four calls,
@@ -159,12 +148,6 @@ each is left unused so that the other tasks keep their numbers.
       timeline listed a second `review_requested` event for that reviewer,
       dated after the review, as GraphQL's `ReviewRequestedEvent` did
       (cli/cli pull request #15141)
-- [x] 0.12 Whether an Igor's worker can run this skill, with a lore clone
-      and `inquisitor.json` in reach. It can't, and by the specs of igor PRs #174
-      and #175 it still can't once they land, though neither is built to
-      check. The implementation builds
-      everything except Igor-worker mode, which waits for what igor issue
-      #247 lists
 - [x] 0.15 That a conditional request answered `304`, sent with the
       person's `gh` login, does not count against the rate limit, as
       GitHub documents (answer-service spec: *The poll reads every GitHub
@@ -306,8 +289,8 @@ each is left unused so that the other tasks keep their numbers.
       126 without one had type `Bot` or a login ending `[bot]`. GitHub documents that a username holds
       only alphanumeric characters and hyphens, so no account can take on
       `[bot]`
-- [ ] 0.23 That the URL an asking agent records as `asked_in`, and the
-      handback comment URL an Igor records, equals character for character
+- [x] 0.23 That the URL an asking agent records as `asked_in` equals
+      character for character
       the URL the answer service builds from what it polls, on GitHub,
       Linear and Discord. Compare an issue comment's URL with a pull
       request comment's, `discord.com` with `discordapp.com`, and a Linear URL before and
@@ -346,8 +329,7 @@ each is left unused so that the other tasks keep their numbers.
       the same string as that comment's REST `html_url` and GraphQL
       `url`. Measured 2026-11-30 on a private repository: `gh pr comment`
       printed `https://github.com/<owner>/<repo>/pull/<n>#issuecomment-<id>`,
-      the same string as that comment's REST `html_url` and GraphQL `url`.
-      Not measured: an Igor's handback URL
+      the same string as that comment's REST `html_url` and GraphQL `url`
 - [ ] 0.25 How GitHub, Linear and Discord each report a relay post refused
       for its text, such as its length, against one refused for lack of
       permission. This is the mapping the answer-service spec's *A pending
@@ -391,10 +373,6 @@ each is left unused so that the other tasks keep their numbers.
       lines came back unchanged in a test Linear comment's `body` and in
       the `content` of a test Discord message posted with discord-bot's
       `post`
-- [ ] 0.29 Whether an Igor's host has Python and the inquisitor skill
-      installed for the Igor's own process, not only for its workers, so
-      the Igor can run `branch-search` (inquisitor spec: *The Igor reads
-      questions branches with the script*)
 - [x] 0.30 That `INQUISITOR_ANSWER=1 CLAUDE_CODE_NO_FLICKER=1 claude --name Answers`,
       with `--tools Read,Grep,Glob --strict-mcp-config`, starts Claude Code
       named `Answers` in its fullscreen layout, and that the mod sees
@@ -496,13 +474,6 @@ each is left unused so that the other tasks keep their numbers.
       and every other character reached the model as a plain prompt; a filled
       `!echo … > <file>` reached the model as text, not as a shell
       command
-- [ ] 0.38 How the answer service tells that a GitHub App or a Linear
-      app user is an Igor's, in a form no other account can take on. A
-      slug proves nothing, since anyone can register a GitHub App or
-      Linear app with any free name, `igor-` ones included; the task
-      finds what igor records that names each Igor's identity, such as
-      the App ID or Linear user id in igor issue #160's configuration
-      entry, and whether the person's credentials can read it
 - [x] 0.39 Whether Claude Code puts an `agentId` on a subagent's or a
       forked conversation's call to a mod's tool (answer-service spec:
       *Claude's draft goes to the prompt box, never to a post*). Done
@@ -511,10 +482,6 @@ each is left unused so that the other tasks keep their numbers.
       interactive run: a `general-purpose` subagent's and a fork's calls
       carried `agentId` at both hooks, and the main conversation's had no
       such key
-- [ ] 0.40 Once igor PR #216's task 4.5 reports, whether an Igor worker
-      can feed `igor lore-search` the question on standard input, or which
-      other way #216 gives the command to take it (inquisitor spec: *In an
-      Igor's run, filter 1 searches through igor*)
 - [x] 0.41 A way to remove every other plugin's tools from the answer
       session, including a tool registered after start, while those
       plugins stay on (answer-service spec: *The answer mod strips other
@@ -698,26 +665,18 @@ each is left unused so that the other tasks keep their numbers.
       check that only a question found in code may take it, the first call's
       note that a question may take `not asked`, and the post hook's
       `not asked` branch in `hooks._verdict_problem`
-- [x] 2.3 Filter 1's search. Items marked igor's are applied by
-      `igor lore-search`, which igor PR #216 builds.
+- [x] 2.3 Filter 1's search.
       - It searches decision documents, issues through `gh`, the
         repository's `questions` branch, and configured lore clones'
         entries and `questions` branch. It reads each `questions`
         branch through GitHub's API, and each lore clone's default
         branch with `git show`, checking none out (inquisitor spec: *A
-        questions branch is read through GitHub's API*). Task 8.0 adds igor's scribe's
-        decision records; until then the output names them as not
-        searched.
+        questions branch is read through GitHub's API*).
       - It matches as plain text, lists answers before input and ranks
         each group by distinct terms matched, showing at most 20 hits in
-        all, lore from `igor lore-search` included, and saying when it
-        left some out.
-      - During an Igor's run it searches lore only through `igor
-        lore-search`, passing the question on standard input.
+        all, and saying when it left some out.
       - It applies the authority rules:
-        - scope by the short name outside an Igor, and inside one as
-          igor's `scopeMatches` gives it (igor's);
-        - a decision record counted only when `accepted`;
+        - scope by the short name of the repository;
         - a change's own decisions counted within that change;
         - a questions-branch `decision` file counted only unchanged and
           when its `answered_by` has write access, the file taken at its
@@ -726,8 +685,7 @@ each is left unused so that the other tasks keep their numbers.
           work only once that commit has landed;
         - only the newest answer counting among a question's files on a
           questions branch, by the order of the commits that added them;
-        - during an Igor's run, `branch-search`, given the run's item,
-          leaving out each file more private than the item (the file's
+        - `branch-search`, given an item, leaving out each file more private than the item (the file's
           visibility set by *A log or miss file is as private as its
           more private repository*) and showing a file about a
           repository other than the item's as input.
@@ -736,21 +694,18 @@ each is left unused so that the other tasks keep their numbers.
 - [x] 2.3b `branch-search`, which searches one repository's `questions`
       branch and prints its hits as JSON, each labelled by task 2.3's
       checks (inquisitor spec: *The script searches a questions branch and
-      prints labelled hits as JSON*). The JSON is the contract with igor,
-      whose Igor runs the command for its worker: a test compares the
+      prints labelled hits as JSON*). Other programs read the JSON: a test compares the
       output for a fixed branch with a stored copy, field for field, so a
-      change to the format fails until the stored copy is changed, which
-      waits for igor's agreement
+      change to the format fails until the stored copy is changed
 - [x] 2.3c `miss-check`, which takes a repository, a surface and a reply's
       id and says whether that repository's questions branch holds the
       miss file that backs that `Inquisitor: ` reply (inquisitor spec: *The
-      script checks whether a miss file backs a reply*). Its JSON is part
-      of the contract with igor, under task 2.3b's test
+      script checks whether a miss file backs a reply*). Its JSON is also under task
+      2.3b's test
 - [x] 2.3d `file-answer`, which takes a repository and a questions-branch
       file name's date and 6-hex-digit suffix and prints only that file's answer, or `null` (inquisitor
-      spec: *The script prints one questions-branch file's answer*). Its
-      JSON is part of the contract with
-      igor, under task 2.3b's test
+      spec: *The script prints one questions-branch file's answer*). Its JSON is also under task
+      2.3b's test
 - [x] 2.3f The `permission unreadable` reason, in filter 1's labels and
       `branch-search`'s JSON, for a file whose `answered_by`'s write
       access to what its question concerns cannot be read (inquisitor spec: *A permission that
@@ -773,21 +728,13 @@ each is left unused so that the other tasks keep their numbers.
         passes (inquisitor
         spec: *A hash-only miss file shows nothing but that it exists*).
       - A log file for a question also asked in a post holds that post's
-        URL as `asked_in`, only on a questions branch no more visible than
-        the repository it points into. Igor-worker mode
-        writes no `asked_in`: the handback comment it would link exists only
-        once the Igor posts it, and the Igor writes it.
+        URL as `asked_in`, only on a questions branch no more visible than the repository it points into.
       - An answer file lists every file it answers in `answers`, refused
         when a named file is not on the branch or already holds an
         answer.
-      - Built by igor, not this task: the Igor writes `answers` for a
-        later run only for a file it finds by its own record's suffix
-        and date.
       - On a questions branch, `repository` only on a file about one
         repository, and `asked_from` on every log and miss file except a
-        handled file, a hash-only miss file and a file written during an
-        Igor's run. Outside a
-        run `asked_from` is the repository holding the current work
+        handled file and a hash-only miss file. `asked_from` is the repository holding the current work
         (for an answer file naming files it answers, the most private of
         their `asked_from`), or the branch's own repository once the person
         confirms sending the file somewhere more visible: a file is as
@@ -848,7 +795,7 @@ each is left unused so that the other tasks keep their numbers.
         `## Rephrased question`, `## Discussion` or `## Answer`.
       - `misses`, listing the misses by filter for a review.
 - [x] 2.4b `cite`, pushing a citation file in the format of *A citation
-      file has one format* (`entry` and `date`, no `run`), one for each stop or cite, to the
+      file has one format* (`entry` and `date`), one for each stop or cite, to the
       `questions` branch of the lore repository holding the entry, when
       filter 1 stops a question with a lore entry, or when the person in
       the answer service cites an `active` entry in scope by naming it in
@@ -858,8 +805,7 @@ each is left unused so that the other tasks keep their numbers.
       `active`; it does not check these itself. A push it cannot make stays pending as `log`'s does,
       except when called with the service option `log` also takes,
       which the answer service passes (inquisitor spec: *The answer
-      service's files are never kept pending*). During an Igor's run it pushes nothing; igor PR #216's
-      *An Igor publishes the citations its worker reports* covers it
+      service's files are never kept pending*)
 - [x] 2.5 One markdown parser in `qtext` both builds a question's text
       and finds a message's questions for the answer service: a line
       classifier (code fence, `>` line, list item, heading, bold label,
@@ -913,7 +859,7 @@ each is left unused so that the other tasks keep their numbers.
       the new one; a new record with any other verdict holds no identity.
       Only a new run of `tag` changes the identity (inquisitor spec: *Vetting a tagged question again keeps its
       identity only for ask*)
-- [ ] 2.7 `lore`, opening a lore pull request of one of three kinds: a
+- [x] 2.7 `lore`, opening a lore pull request of one of three kinds: a
       new entry, a promotion from the `questions` branch, or a lesson
       from misses, for which the agent gives it the miss files the lesson
       draws on. It makes the branch, the commit and the pull request
@@ -923,12 +869,9 @@ each is left unused so that the other tasks keep their numbers.
       confirmation option, which the agent passes only once the person
       confirms (inquisitor spec: *A lore pull request goes to a more
       visible lore repository only once confirmed*; *A person can confirm
-      a generalized lore entry for a more visible lore repository*). During an
-      Igor's run it opens nothing and writes the entry into the run's
-      report for the Igor to propose, as igor PR #216 is asked to. It
-      reuses a leftover `inquisitor/lore-<id>` branch only as *A leftover
+      a generalized lore entry for a more visible lore repository*). It reuses a leftover `inquisitor/lore-<id>` branch only as *A leftover
       lore branch is reused only after its pull requests closed unmerged*
-      allows. All of it is built but the Igor's-run part
+      allows
 - [x] 2.8 A test pinned to an igor commit that checks the lore entry
       format `lore` copies: the `entries/<id>.md` path, the id pattern and
       the frontmatter fields igor's lore store requires (inquisitor spec:
@@ -981,32 +924,10 @@ each is left unused so that the other tasks keep their numbers.
 - [x] 4.1 One test file per module, `scripts/test_<module>.py`, standard
       library only, each test tagged `@scenario <capability>: <Scenario
       name>` for the scenario it checks
-- [ ] 4.2 Every scenario but the expected gaps has a tagged test:
-      `spec_trace.py report --include-changes` marks only the expected
-      gaps `none`. A scenario about what the agent does is tagged on a
-      test that checks SKILL.md states the rule. An expected gap is a
-      scenario that only work not yet built in the igor repository can
-      make pass, or one whose rule waits on an unchecked task here that
-      records a fact first, such as tasks 0.6 and 0.38. An expected gap
-      gets no test, not even a skipped one, and is listed below, by name
-      or in a group:
-      - inquisitor: each scenario of an Igor's run, its worker or
-        Igor-worker mode, which needs igor PR #216 built, such as *In an
-        Igor's run, igor's lore hits share the ranking and the cap*, which
-        needs igor's `igor lore-search`
-      - inquisitor: *A proposed decision record is input* and *A lore
-        repository's accepted decision record is an answer*, which need
-        the decision-record path igor PR #202 sets
-      - answer-service: each scenario of an Igor's handback comment or an
-        Igor's log file, which needs tasks 0.6 and 0.38
-- [ ] 4.3 Once igor provides `igor lore-search` and a role's `commands`
-      can list the skill's script, build Igor-worker mode, write a tagged
-      test for each expected gap, and remove it from task 4.2's list;
-      do the same for a gap whose rule waited on a measuring task, once
-      that task is measured and the rule built.
-      The archive (task 8.0) waits for this, because archiving moves the
-      scenarios under `openspec/specs/`, where spec-trace's CI fails on an
-      untagged scenario
+- [x] 4.2 Every scenario has a tagged test: `spec_trace.py report
+      --include-changes` marks none of this change's scenarios `none`. A
+      scenario about what the agent does is tagged on a test that checks
+      SKILL.md states the rule
 - [x] 4.4 New Python passes `pyright --strict`, and the answer mod's
       TypeScript passes `tsc` at its strictest settings; `.github/workflows/checks.yml` runs
       pyright, every test, the mod's tests with `claude plugin test`, and
@@ -1040,21 +961,14 @@ each is left unused so that the other tasks keep their numbers.
       going on with its recommended answer, batching and tagging (on Linear
       and Discord too: the tag line and how to pick whom it tags), the order with prose, logging answers and
       misses, the three categories recorded by hash only, what a headless
-      session does (no picker, an Igor worker asking only in its handback
-      comment, stopping only work that needs a categorized or held-back
-      question's answer and what its report then says, and an Igor worker
-      raising igor's flag for a categorized question, listing once each
-      category its worker run met and marking those of the questions it
-      stopped on), describing no weakness in public text before its
+      session does (no picker, stopping only work that needs a categorized
+      or held-back question's answer, and what its report then says),
+      describing no weakness in public text before its
       advisory is published, reviewing misses, and lessons by scope
 - [x] 5.2 `README.md`: what the skill is for, `inquisitor.json` and
       `.inquisitor/reviewers`, what to say to the agent, and what to do
-      when the inquisitor's hooks block a picker or post. For each of
-      these tasks still open when the README is written, the README
-      states the limit it leaves, and whoever closes the task removes
-      that line: until tasks 0.6 and 0.38 are both done, no comment
-      counts as an Igor's handback; until tasks 0.16 and 0.17 are done,
-      Linear and Discord are built but not fully measured.
+      when the inquisitor's hooks block a picker or post. While task 0.16 is
+      open, the README says Linear is built but not fully measured, and whoever closes it removes that line.
 - [x] 5.3 A row in the top-level README's skills table, and `inquisitor` in its list of
       skills that turn on a hook
 - [x] 5.4 `manage-skills` installs it and wires its hooks: check with
@@ -1254,12 +1168,8 @@ each is left unused so that the other tasks keep their numbers.
       automatic post and that post deleted when another relay post
       came first (answer-service spec: *An automatic post is deleted
       when another relay post came first*), the preview showing where
-      the answer will be recorded; the person's pick of another place in
-      it (answer-service spec: *The person can pick another place in the
-      preview*); for an Igor's question on a more private repository, the
-      preview's line saying the answer also reaches the run on its item
-      (answer-service spec: *The preview says when an answer also reaches
-      a more visible item's run*); an answer whose last line
+      the answer will be recorded; the person's pick of another place in it (answer-service
+      spec: *The person can pick another place in the preview*); an answer whose last line
       starts `Re: ` sent back to the person for rewording, since a person reading the post would take that line for the post's own `Re: ` line, which ends the post,
       and answer files pushed as *An answer is recorded by a new log
       file* and *An edit to a questions-branch answer pushes a new log
@@ -1362,19 +1272,18 @@ each is left unused so that the other tasks keep their numbers.
         concerns line names, named by a hash of the reply's surface and id
         and either naming a `said_by` or hash-only (inquisitor spec: *A
         hash-only miss file shows nothing but that it exists*).
-- [x] 6.11 The answer service reads every bot account's message, an
-      Igor's handback included, by the region reader (task 2.5b), taking
-      only its items. It routes an untagged item to the person whose relay
-      post its message replies to; failing that, in a handback, to the
-      work item's assignee; otherwise to the subscribers with write access. Drop
+- [x] 6.11 The answer service reads every bot account's message by
+      the region reader (task 2.5b), taking only its items. It routes an
+      untagged item to the person whose relay post its message replies to;
+      failing that, to the subscribers with write access to what it
+      concerns. Drop
       from `service/threads.asked` its reading of the sentences outside a
       bot's items as one more question, and the single question it made of a bot's message
       with no section; and from `service/threads.reaches`, a bot message's
       routing to the first person it mentions, which tag lines and those
       fallbacks replace (answer-service spec: *The answer service reads an
       agent's post by its regions*; *Whom a message reaches is set by its
-      mentions*; *A handback's untagged question goes to the item's
-      assignee*)
+      mentions*)
 
 ## 7. linear-app
 
@@ -1414,14 +1323,6 @@ each is left unused so that the other tasks keep their numbers.
 
 ## 8. Archive
 
-- [ ] 8.0 Archive only once igor PR #216 has merged (filter 1's search
-      in an Igor worker depends on it), igor PR #202 has set the path of
-      the scribe's records, and task 4.3 has tagged every expected gap
-      (spec-trace's CI fails on an untagged scenario once archived). Make filter 1 search the scribe's records
-      where igor PR #202 puts them, in the repository a question concerns
-      and in the lore repository. Point the spec's
-      links to igor PR #216's lore-firing spec at igor's
-      `openspec/specs/lore-firing/spec.md` on main
 - [ ] 8.1 Archive with `openspec archive` and no flags. This pull request already
       edits the decision records, `openspec/specs/inquisitor/decisions.md`,
       `openspec/specs/answer-service/decisions.md`,

@@ -15,8 +15,8 @@ inquisitor's, or that spec's, *Title*:
 
 - **The skill** is the inquisitor skill, and its **script** the inquisitor
   script. **The `log` command** is the script's command that writes and
-  pushes every miss and log file except those an Igor writes itself, answer and handled files
-  being log files too (the inquisitor's terms and its *The log command
+  pushes every miss and log file, answer and handled files being
+  log files too (the inquisitor's terms and its *The log command
   takes its input in a private file*).
 - **Filters 1 to 4** stop a question before a person sees it: 1, already
   answered; 2, deferrable; 3, not a real question; 4, cheap to reverse
@@ -26,12 +26,6 @@ inquisitor's, or that spec's, *Title*:
   by itself*.
 - A question's **category** is `vulnerability`, `secret` or `personal` (the
   inquisitor's *Some questions are recorded by hash only*).
-- An **Igor** is one of the igor project's AI teammates, and an **Igor
-  worker** the agent an Igor starts to do an item (the inquisitor's *An
-  Igor is an igor teammate, and its worker does an item*). **An Igor's log
-  file** is an unanswered questions-branch log file whose `asked_in`
-  links a handback, as *A handback is an Igor's comment holding igor's
-  marker* defines one.
 - A **questions branch** is a repository's orphan branch `questions`,
   which holds its question and miss files (the inquisitor's Purpose).
 - A question's **concerns line** names the repository it concerns, and a
@@ -186,13 +180,12 @@ question is from; the name proves nothing about who asked.
 
 ### Requirement: An agent's question comes from a bot account or a log file
 
-**The asker** is whoever asked the question: a person, or an agent such
-as an Igor's worker. Unless it is a relayed question, the answer service
-SHALL count as **an agent's question** a fourth-source log file (*A
-question asked of the person comes from one of four sources*) and a
-message by a bot account (a GitHub App, Linear app user, or Discord bot or
-webhook), except a Discord crosspost, flagged `IS_CROSSPOST`. Every other
-question SHALL count as **a person's question**.
+**The asker** is whoever asked the question: a person or an agent. These SHALL count as
+**an agent's question**, except a relayed question: a fourth-source log
+file (*A question asked of the person comes from one of four sources*), and
+a message by a bot account (a GitHub App, Linear app user, or Discord bot
+or webhook) that is no Discord crosspost, flagged `IS_CROSSPOST`. Every
+other question SHALL count as **a person's question**.
 
 #### Scenario: A Discord crosspost is a person's question
 
@@ -275,8 +268,8 @@ something is shown once*).
 
 #### Scenario: A message's asked time is its posting time
 
-- **WHEN** an Igor's handback that mentions no one was posted at 09:10 on
-  an issue assigned to the person at 08:00, and a poll found it at 09:30
+- **WHEN** an agent's question tagging the person was posted at 09:10 on
+  an issue, and a poll found it at 09:30
 - **THEN** that question's asked time is 09:10
 
 #### Scenario: A review request, assignment or file is asked when first found
@@ -420,8 +413,8 @@ writes no miss it cannot place privately*, or with no login configured.
 
 ### Requirement: The answer service reads an agent's post by its regions
 
-The answer service SHALL take the questions of a bot account's message,
-an Igor's handback included, only from the inquisitor's *An agent's post
+The answer service SHALL take the questions of a bot account's message
+only from the inquisitor's *An agent's post
 declares its questions in three regions*: each item under a question
 label is a question, and no other text is, so a bot's message with no
 such item asks nothing. From a person's message it SHALL take, outside
@@ -476,9 +469,9 @@ Any other message SHALL be one question, whose relay posts name no item.
 
 #### Scenario: A bot's Linear message is split like a post
 
-- **WHEN** an Igor's Linear handback lists two questions under `Open
+- **WHEN** a Linear app user's comment lists two questions under `Open
   questions:`, each with a tag line mentioning the person and logged in
-  its own file whose `asked_in` links the handback
+  its own file whose `asked_in` links the comment
 - **THEN** the answer service shows them as questions 1 and 2, each
   question's hash leaving its tag line out, so that its file holds it,
   and a relay post answering the second holds `question 2: `
@@ -1144,7 +1137,7 @@ any other reply SHALL be judged as a new message.
 ### Requirement: Messages judged clearly not questions are ignored
 
 The answer service SHALL ignore a message of sources 1 or 2 (*A question
-asked of the person comes from one of four sources*), or a handback, that
+asked of the person comes from one of four sources*) that
 its model judges clearly not a question: it shows it nowhere, posts
 nothing on it and closes nothing. An unclear one SHALL be shown. The
 asker's reply to a `User asks: ` post SHALL never be ignored: whatever it
@@ -1155,11 +1148,6 @@ says, it puts the question that post asked about back in the queue.
 - **WHEN** a comment in a subscribed repository, by a person or an agent,
   mentions the person only to thank them, or asks a rhetorical question
 - **THEN** it is ignored
-- **AND** so is an Igor's handback that reaches the person as its issue's
-  assignee (*A handback's untagged question goes to the item's
-  assignee*) and says only that the work waits on a question recorded
-  elsewhere, or only that a question waits or stops the work, since it
-  holds no question the person could answer
 
 #### Scenario: The asker's thanks after a clarifying question is not ignored
 
@@ -1172,8 +1160,7 @@ says, it puts the question that post asked about back in the queue.
 An item of a bot account's message (*An agent's question comes from a
 bot account or a log file*) with no tag line SHALL reach each subscriber
 with write access to what it concerns, and no one when placed `other`,
-except as *A bot's message to a relay reaches the relay's person* and *A
-handback's untagged question goes to the item's assignee* say. A
+except as *A bot's message to a relay reaches the relay's person* says. A
 person's message, or a relayed question, SHALL reach each person it
 mentions.
 
@@ -1206,8 +1193,7 @@ SHALL reach only the person that line mentions.
 - **THEN** the person's answer service shows item 2 and not item 1, and
   Maya's shows item 1, if she subscribes to that repository
 - **AND** an untagged third item reaches each subscriber with write
-  access to what it concerns, or, in a handback, the assignee of the
-  handed-back issue or pull request
+  access to what it concerns
 - **AND** on Discord an item with the tag line `<@222>` reaches only the
   person whose Discord user id is `222`, and in a Linear comment one with
   the tag line `@maya`, Maya's Linear display name, or her profile link,
@@ -1365,69 +1351,16 @@ one.
   tags `maya`
 - **AND** in a post to GitHub, the same text mentions no one
 
-### Requirement: A handback is an Igor's comment holding igor's marker
-
-The answer service SHALL count as a **handback** only a comment that an
-Igor wrote, as an Igor's GitHub App or Linear app user, and that holds
-igor's handback marker.
-
-#### Scenario: An Igor comment without the handback marker is not a handback
-
-- **WHEN** an Igor posts, on an issue assigned to the person, a comment
-  without the handback marker, after a handback no relay post names
-- **THEN** the answer service still shows the earlier handback, and does
-  not treat the new comment as one
-
-#### Scenario: An Igor's marked Linear comment is a handback
-
-- **WHEN** an Igor's Linear app user comments, on an issue in a
-  subscribed team assigned to the person, holding igor's handback marker
-  and mentioning no one
-- **THEN** the answer service shows it as that issue's handback, reaching
-  the person as the assignee
-
-#### Scenario: Another App's marked comment is not a handback
-
-- **WHEN** a GitHub App or a Linear app user that is not an Igor's,
-  even a GitHub App whose slug starts with `igor-`, comments on an issue assigned to
-  the person, holding igor's handback marker, mentioning no one and
-  replying to no relay post, either of which would reach the person by
-  another rule
-- **THEN** it is not a handback, so it does not reach the person as the
-  issue's assignee
-
-### Requirement: Only an item's newest handback is shown
-
-An issue or pull request an Igor handed back SHALL be shown only through
-the questions its newest handback asks. Older handbacks are **passed over**:
-each machine works this out from the thread alone, writes no file for
-them, and never shows them again, even once the newest is answered.
-
-#### Scenario: A newer handback passes over an older unanswered one
-
-- **WHEN** an issue assigned to the person holds an Igor's handback no
-  relay post names, and the Igor posts a newer handback on it
-- **THEN** every answer service that reads the issue shows only the newer
-  handback, never shows
-  the older one's log file again, and an answer to the newer names only
-  the newer one's log file
-
 ### Requirement: An item that asks the person something is shown once
 
 An issue or pull request shown through a question in its description
-or newest handback SHALL not also be shown for its review request or
+SHALL not also be shown for its review request or
 assignment. A request or assignment made after those questions were
 answered or closed SHALL be shown as an item question, answered only by
 a later relay post that names the item and answers no numbered question.
 A request or assignment is dated on GitHub
 by its newest `review_requested` or `assigned` event, on Linear by the
 first poll that finds it.
-
-#### Scenario: A handed-back pull request is not also a review request
-
-- **WHEN** a handed-back pull request assigned to the person also requests
-  their review
-- **THEN** it is shown only through its newest handback
 
 #### Scenario: A review requested after the description's question is answered is a new question
 
@@ -1437,41 +1370,11 @@ first poll that finds it.
   description's question, and the request is then shown as an item
   question until a relay post naming the pull request answers it
 
-### Requirement: A handback's untagged question goes to the item's assignee
-
-A handback's question with no tag line, with the Igor's log file that
-follows the handback (*An Igor's log file follows its own handback
-comment*), SHALL reach the item's assignee as the third source (*A
-question asked of the person comes from one of four sources*), counting an
-assigned pull request as an assigned issue.
-
-#### Scenario: A handback that mentions no one reaches the assignee
-
-- **WHEN** an Igor's handback that mentions no one is on an issue or a
-  pull request assigned to the person
-- **THEN** it reaches the person's answer service under the third source
-
-#### Scenario: An Igor log file on someone else's item is not shown
-
-- **WHEN** an Igor's log file links a handback comment that mentions no
-  one, on an issue assigned to someone else
-- **THEN** this person's answer service shows neither the issue nor the
-  log file
-
-#### Scenario: An Igor log file on an unassigned item is shown to no one
-
-- **WHEN** an Igor's log file links a handback that mentions no one, on
-  an issue no one is assigned
-- **THEN** no answer service shows the handback or its log file until
-  someone is assigned the issue, and then only the assignee's
-
 ### Requirement: A log file follows the thread message its asked_in links
 
 A log file that holds a thread copy of a message this machine's polls
 have read SHALL follow that thread copy, taking whatever the answer
-service decides about it, and is never shown on its own; an Igor's log
-file instead follows its handback comment, as *An Igor's log file follows
-its own handback comment* says.
+service decides about the copy, and is never shown on its own.
 
 #### Scenario: A questions-branch file follows the message it links
 
@@ -1497,9 +1400,7 @@ its own handback comment* says.
 
 A log file that holds no thread copy (a term of this spec's Purpose) of a message this machine's polls
 have read SHALL be judged on its own, as a question of the fourth
-source, a questions-branch log file, save that an Igor's log file
-follows its handback comment as *An Igor's log file follows its own
-handback comment* says. The answer
+source, a questions-branch log file. The answer
 service SHALL NOT pair a file with a message by text similarity.
 
 #### Scenario: A log file linking a message this machine has not read is shown on its own
@@ -1519,54 +1420,6 @@ service SHALL NOT pair a file with a message by text similarity.
   the same words
 - **THEN** the log file and the message are shown as two questions, and
   neither is paired with the other
-
-### Requirement: An Igor's log file follows its own handback comment
-
-When this machine reads the item of the handback comment an Igor's log
-file's `asked_in` links, the file SHALL follow its thread copy of that
-comment, so that the file is passed over (*Only an item's newest handback
-is shown*) when the comment is. Only a Linear issue, whatever the file's
-`asked_from`, or a GitHub issue or pull request in the repository its
-`asked_from` names, counts as that item. When this machine reads no such
-item, the file is judged on its own.
-
-#### Scenario: An Igor's log file follows its handback comment
-
-- **WHEN** an Igor's log file's `asked_in` is the URL of its
-  handback comment on an issue assigned to the person, and the person
-  answers that handback
-- **THEN** the answer service relays the answer on the issue and pushes
-  an answer file naming the log file
-
-#### Scenario: A later Igor question on an answered item follows its handback comment
-
-- **WHEN** the person answered an Igor's question on an assigned issue,
-  and a later run posts a new handback there with a new log file whose
-  `asked_in` is the new handback's URL, and the person answers it
-- **THEN** the new handback is shown as the issue's newest handback, the
-  answer is relayed on the issue, and an answer file naming the new log
-  file is pushed
-
-#### Scenario: An Igor question about another repository follows its handback
-
-- **WHEN** an Igor's log file has `repository: o/api` and `asked_from:
-  o/web`, and its `asked_in` links a handback on an issue in `o/web`, a
-  subscribed repository
-- **THEN** the answer service follows the link, and an answer to that
-  handback names the log file
-- **AND** a log file with `asked_from: o/web` whose `asked_in` links a
-  handback on an issue in the subscribed `o/api` is judged on its own,
-  not with that handback
-
-#### Scenario: An Igor's log file follows its Linear handback comment
-
-- **WHEN** an Igor's log file has as `asked_in` the URL of its Igor's
-  handback comment on a Linear issue in a subscribed team, and sits on a
-  private repository's questions branch, the only kind a Linear
-  `asked_in` may be written on, and the person answers that handback
-- **THEN** the answer service relays the answer on the Linear issue and
-  pushes an answer file naming the log file, and never shows the log file
-  on its own
 
 ### Requirement: Later messages after an answer or a decline are new questions
 
@@ -1916,11 +1769,11 @@ a relay post SHALL name its question by replying to it.
 
 #### Scenario: A relay post names its question in its Re line
 
-- **WHEN** the person answers a question in a comment on a Linear issue,
-  a Linear issue assigned to them, a GitHub pull request's review request,
-  and an Igor's handback
+- **WHEN** the person answers three questions: one that a Linear comment
+  asks, a Linear issue assigned to them, and a GitHub pull request's review
+  request
 - **THEN** the relay posts end with `Re: ` and, in turn, that comment's
-  URL, the Linear issue's, the pull request's, and the handback comment's
+  URL, the Linear issue's and the pull request's
 - **AND** the Linear URLs take the form the inquisitor's scenario *Where
   an asked_in may be written* gives, with no title slug
 
@@ -2994,15 +2847,15 @@ none (*An item question is recorded only by its comment on the item*).
 ### Requirement: An item question is recorded only by its comment on the item
 
 A review request or an assigned issue shown as a question in its own
-right, not through a handback or a question in its description, is an **item question**. The answer service SHALL record
-an answer to one only by the comment it posts on the item, and SHALL
-write no log file or miss for it and run no filter 1 on it, since the
-item has no question text to hash or search.
+right, not through a question in its description, is an **item question**.
+The answer service SHALL record an answer to one only by the comment it
+posts on the item, and SHALL write no log file or miss for it and run no
+filter 1 on it, since the item has no question text to hash or search.
 
 #### Scenario: An answer to a review request is recorded only on the item
 
 - **WHEN** the person answers, or declines, a pull request requesting
-  their review that no handback is on
+  their review
 - **THEN** filter 1 does not run on it, the relay posts any confirmed
   comment on the pull request, and no log file or miss is pushed for it
 - **AND** the answer's preview says that comment is the only record
@@ -3014,8 +2867,7 @@ preview SHALL show which questions branch will hold the record and its
 visibility, or that nothing will be recorded and why. For an item
 question, it SHALL show that its comment is the only record. If the
 question has no thread, the preview SHALL also say that the asker gets
-nothing, unless *The preview says when an answer also reaches a more
-visible item's run* applies.
+nothing.
 
 #### Scenario: The preview names the branch and its visibility
 
@@ -3119,24 +2971,6 @@ shows any hit first, and posts nothing by itself.
 - **THEN** the answer's preview lets them pick another place for its
   record, and the decline's preview lets them pick none, so the miss
   goes to `o/web`'s questions branch
-
-### Requirement: The preview says when an answer also reaches a more visible item's run
-
-When the person is about to confirm an answer to a log file that has no
-`asked_in`, and whose `asked_from` names a repository more visible than
-the one whose questions branch holds the file, the preview SHALL add one
-line: the answer is also passed to an Igor's run on an item in the
-repository `asked_from` names, and that run must not quote it in the
-item.
-
-#### Scenario: The preview says an answer also reaches a more visible item's run
-
-- **WHEN** the person is about to confirm an answer to the log file an
-  Igor pushed, for its worker on an issue of the public `o/web`, to the
-  questions branch of the private `o/api`, with no `asked_in` and with
-  `asked_from: "o/web"`
-- **THEN** the preview adds one line saying the answer is also passed to
-  the Igor's run on that issue, and that the run must not quote it there
 
 ### Requirement: A questions-branch answer file records the answer as given
 
@@ -3546,7 +3380,7 @@ go unread, SHALL be searched in `global` lore alone.
   branch fetched then, not at each poll, and the decision documents there,
   its questions branch and its issues searched
 - **AND** a question about the organization has its configured lore
-  repository's entries, questions branch and decision records searched
+  repository's entries, questions branch and decision documents searched
 - **AND** a Linear question for a collective whose lore repository the
   model cannot tell, which so has no place, has only `global` lore
   searched
