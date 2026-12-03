@@ -29,8 +29,6 @@ The answer service's spec leaves each of these to the owner.
   with a notice, or stay.
 - Which status wins when an answer's questions-branch file arrives for a
   question already `ignored`?
-- Should a thread stuck on a transient error hold back posts in its
-  channel?
 - A `secret`, `personal` or `vulnerability` question is otherwise kept
   by hash only, yet its text stays on disk in two places: in the service's
   own files until the model's first judging turn finds it is such a

@@ -2724,10 +2724,23 @@ class Found7(unittest.TestCase):
                          ("111", None))
         self.assertEqual((s.get("stuck", {}), s.get("pending", {})["discord:12"]["returns"]), ({}, "never"))
 
-    def test_a_thread_without_access_is_stuck_and_holds_no_starters_answer(self) -> None:
-        # Owner decision: a thread without access counts as stuck, like one whose
-        # reads keep failing; a message's own stuck thread does not hold its
-        # pending answer back.
+    def test_another_stuck_place_keeps_a_pending_answer(self) -> None:
+        # @scenario answer-service: A stuck thread's answer is kept until a poll reads the thread
+        w = World(self)
+        self.pending_starter(w)
+        store = state.load()
+        state.questions(store)["discord:12"]["also_read"] = ["111", "66"]
+        store["stuck"] = {"discord:111/66": {"repository": "discord:111", "number": 66, "failures": 3,
+                                             "retry_at": state.iso(w.now + datetime.timedelta(hours=1))}}
+        state.save(store)
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any]:
+            return []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_threads", no_threads):
+            poll()
+        self.assertEqual(state.load().get("pending", {})["discord:12"]["returns"], "poll")
+
+    def test_a_stuck_threads_pending_answer_returns_once_it_reads_again(self) -> None:
+        # @scenario answer-service: A stuck thread's answer is kept until a poll reads the thread
         w = World(self)
         self.pending_starter(w)
         for _ in range(2):
@@ -2736,7 +2749,15 @@ class Found7(unittest.TestCase):
         s = self.polled(w, "Missing Access", "55")
         self.assertIn("discord:111", s.get("last_poll", {}))
         self.assertIsNotNone(s.get("stuck", {})["discord:111/55"]["retry_at"])
-        self.assertEqual(s.get("pending", {})["discord:12"]["returns"], "never")
+        self.assertEqual(s.get("pending", {})["discord:12"]["returns"], "poll")
+        w.now += datetime.timedelta(hours=2)
+        q = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any]:
+            return [q] if cid == "111" else []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_threads", no_threads):
+            poll()
+        self.assertEqual(state.load().get("pending", {})["discord:12"]["returns"], "never")
 
     def test_an_archived_thread_falls_back_on_discords_own_words(self) -> None:
         from unittest import mock
@@ -3350,23 +3371,98 @@ class Found9(unittest.TestCase):
         self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "held")
         self.assertEqual(w.posts, [])
 
-    def test_a_messages_own_stuck_thread_holds_no_post_back(self) -> None:
-        from test_relay import post, preview
-        w = World(self)
+    def stuck_starter(self, w: World, why: str, screen: str = "discord:12") -> None:
         w.lock()
         w.question("discord:12", surface="discord", url="discord:111/12", re_url="discord:111/12",
                    asked_by="maya", asked_at="2026-10-20T09:00:00.000000+00:00",
                    thread={"surface": "discord", "channel": "55", "starter_channel": "111", "message": "12"},
                    channel_key="discord:111", also_read=["111"])
+        w.question("discord:13", surface="discord", url="discord:111/13", re_url="discord:111/13",
+                   asked_by="maya", asked_at="2026-10-20T09:01:00.000000+00:00",
+                   thread={"surface": "discord", "channel": "111", "message": "13"}, channel_key="discord:111")
         store = state.load()
         store["stuck"] = {"discord:111/55": {"repository": "discord:111", "number": 55, "failures": 3,
                                              "retry_at": state.iso(w.now + datetime.timedelta(minutes=30))}}
+        store["screen"] = screen
         state.save(store)
-        w.threads_by_channel = {"55": cast(Any, "cannot reach Discord: timed out"),
+        w.threads_by_channel = {"55": cast(Any, why),
                                 "111": [_dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00",
                                             "111", thread="55")]}
         w.sent = surfaces.Sent(True, "301", "discord:111/301", "2026-10-20T10:01:00Z")
-        self.assertNotEqual(post(preview(qid="discord:12", text="Yes"))["status"], "failed")
+
+    def test_a_stuck_threads_answer_is_kept(self) -> None:
+        # @scenario answer-service: A stuck thread's answer is kept until a poll reads the thread
+        from test_relay import post, preview
+        for why in ("cannot reach Discord: timed out", "Missing Access"):
+            with self.subTest(why):
+                w = World(self)
+                self.stuck_starter(w, why)
+                self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "failed")
+                self.assertEqual((w.posts, state.load().get("pending", {})["discord:12"]["returns"]), ([], "poll"))
+
+    def test_a_refused_thread_that_is_not_stuck_gets_its_post_in_the_channel(self) -> None:
+        # @scenario answer-service: A thread closed to the relay gets its post in the channel
+        from test_relay import post, preview
+        for failed in (False, True):
+            with self.subTest(failed):
+                w = World(self)
+                self.stuck_starter(w, "Missing Access")
+                store = state.load()
+                store["stuck"] = {"discord:111/55": {"repository": "discord:111", "number": 55, "failures": 1,
+                                                     "retry_at": None}} if failed else {}
+                state.save(store)
+                self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "posted")
+
+    def test_an_unreadable_channel_holds_a_threads_post(self) -> None:
+        # @scenario answer-service: A failed fetch stops the post
+        from test_relay import post, preview
+        w = World(self)
+        self.stuck_starter(w, "")
+        w.threads_by_channel = {"55": [], "111": cast(Any, "Missing Access")}
+        self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "failed")
+
+    def test_a_stuck_thread_holds_no_other_questions_post(self) -> None:
+        # @scenario answer-service: A stuck thread holds no other question's post
+        from test_relay import post, preview
+        w = World(self)
+        self.stuck_starter(w, "cannot reach Discord: timed out", "discord:13")
+        self.assertEqual(post(preview(qid="discord:13", text="Yes"))["status"], "posted")
+
+    def test_a_stuck_thread_holds_no_edit_in_its_channel(self) -> None:
+        # @scenario answer-service: A stuck thread holds no edit in its channel
+        from test_relay import post, preview
+        w = World(self)
+        self.stuck_starter(w, "cannot reach Discord: timed out")
+        store = state.load()
+        store["relay_posts"] = {"discord:12": {"question": "discord:12", "surface": "discord", "id": "301",
+                                               "url": "discord:111/301", "text": "User says: Yes", "channel": "111"}}
+        state.questions(store)["discord:12"]["status"] = "answered"
+        state.save(store)
+        # A new post is held, whatever is already in the channel.
+        self.assertEqual(post(preview("ask", qid="discord:12", text="which?"))["status"], "failed")
+        self.assertEqual(post(preview("edit", qid="discord:12", text="No"))["status"], "posted")
+        store = state.load()
+        self.assertEqual(store.get("relay_posts", {})["discord:12"]["text"], "User says: No")
+        # So is the edit of a post in the stuck thread.
+        store.get("relay_posts", {})["discord:12"]["channel"] = "55"
+        state.save(store)
+        self.assertEqual(post(preview("edit", qid="discord:12", text="Maybe"))["status"], "failed")
+
+    def test_a_stuck_thread_gets_no_clarifying_question(self) -> None:
+        # @scenario answer-service: A stuck thread's answer is kept until a poll reads the thread
+        from test_relay import post, preview
+        w = World(self)
+        self.stuck_starter(w, "Missing Access")
+        self.assertEqual((post(preview("ask", qid="discord:12", text="which?"))["status"], w.posts), ("failed", []))
+
+    def test_a_stuck_thread_that_reads_again_takes_the_post(self) -> None:
+        # @scenario answer-service: A stuck thread takes a post once it can be read
+        from test_relay import post, preview
+        w = World(self)
+        self.stuck_starter(w, "")
+        w.threads_by_channel["55"] = []
+        self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "posted")
+        self.assertEqual([t.get("channel") for _, t, _ in w.posts], ["55"])
 
     def test_a_gap_too_long_to_read_is_told(self) -> None:
         # @scenario answer-service: A Discord gap over 1,000 messages is cut with a notice

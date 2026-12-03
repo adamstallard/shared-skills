@@ -159,11 +159,7 @@ def return_pending(store: state.Store, why: Literal["check", "poll"], polled: st
             # moved past it.
             stuck = store.get("stuck", {})
             if surface == "discord":
-                # The thread started on the question's message (starter_channel
-                # set) is not checked: a post that thread refuses goes to the
-                # channel.
-                t = rec.get("thread", {})
-                where = [*([] if t.get("starter_channel") else [str(t.get("channel"))]), *rec.get("also_read", [])]
+                where = [str(rec.get("thread", {}).get("channel")), *rec.get("also_read", [])]
                 held = [stuck[n] for n in (f"discord:{channel}/{w}" for w in where) if n in stuck]
             else:
                 t = rec.get("thread", {})
@@ -273,12 +269,16 @@ def _relay(rec: state.QRec, cfg: config.Config) -> str | None:
     return cfg.answer_service.get(rec["surface"], {}).get("relay")
 
 
-def _live(store: state.Store, rec: state.QRec, cfg: config.Config) -> list[threads.Msg] | str:
+def _live(store: state.Store, rec: state.QRec, cfg: config.Config, edit: bool = False) -> list[threads.Msg] | str:
     """The messages newer than the last poll in each place a Discord
     question is read (its thread, then also_read), oldest first, without
-    moving discord_seen past them. A place deleted since is dropped. The
-    thread started on the question's message is passed over when the relay
-    cannot use it, since the answer then goes to the channel."""
+    moving discord_seen past them. A place deleted since is dropped. When
+    Discord refuses to let the relay use the thread started on the question's
+    message, that thread is passed over, since the answer then goes to the
+    channel. Returns the error instead when any other read fails, or when
+    that thread is already stuck (polls retry it hourly). edit: the read is
+    for the edit of a post already made, which a stuck thread holds back
+    only when the post is in it."""
     from service import sources
     relay = _relay(rec, cfg)
     if relay is None:
@@ -298,6 +298,8 @@ def _live(store: state.Store, rec: state.QRec, cfg: config.Config) -> list[threa
         if started:
             t["channel"], t["starter_channel"] = started, cid
             rec["also_read"] = sorted((set(rec.get("also_read", [])) | {cid}) - {started})
+    post = store.get("relay_posts", {}).get(rec["id"])
+    edit_in_channel = edit and post is not None and post.get("channel") == cid
     got: dict[str, threads.Msg] = {}
     stuck = store.get("stuck", {})
     for place in dict.fromkeys(sources.places_of(rec)):
@@ -305,11 +307,6 @@ def _live(store: state.Store, rec: state.QRec, cfg: config.Config) -> list[threa
             continue
         own = place == t.get("channel") and bool(t.get("starter_channel"))
         held = stuck.get(f"discord:{cid}/{place}")
-        if own and held is not None and held["retry_at"]:
-            # The thread started on the question's message is not read while
-            # stuck: a post the thread refuses goes to the channel, so the
-            # thread does not hold the post back.
-            continue
         read = surfaces.read_thread(cast(state.Thread, {**t, "channel": place}), relay)
         if not isinstance(read, str) and surfaces.older(read) is not None:
             more = sources.read_new(relay, cid, None if place == cid else place, seen.get(place), None)
@@ -319,7 +316,10 @@ def _live(store: state.Store, rec: state.QRec, cfg: config.Config) -> list[threa
             if place != cid and surfaces.thread_gone(place, msgs):
                 rec["also_read"] = [p for p in rec.get("also_read", []) if p != place]
                 continue
-            if own and surfaces.no_thread(msgs):
+            # A stuck thread may hold replies no poll has read, so its failed
+            # read is returned as an error.
+            is_stuck = held is not None and held["retry_at"]
+            if own and (edit_in_channel if is_stuck else surfaces.no_thread(msgs)):
                 continue
             return msgs
         after = sources.snowflake(seen.get(place, ""))
@@ -371,12 +371,12 @@ def _after_question(msgs: list[threads.Msg], rec: state.QRec, asked_at: str) -> 
             if m["at"] > asked_at or (at is not None and i > at and m["at"] == asked_at)]
 
 
-def check_thread(store: state.Store, rec: state.QRec, cfg: config.Config) -> tuple[str, str]:
+def check_thread(store: state.Store, rec: state.QRec, cfg: config.Config, edit: bool = False) -> tuple[str, str]:
     """Fetch a question's thread just before a post: ("ok", ""), ("failed",
     why), ("settled", why) when a relay post there answers or handles it,
     or ("reply", why) when a reply the person has not seen is there."""
     if rec["surface"] == "discord":
-        return _check_discord(store, rec, cfg)
+        return _check_discord(store, rec, cfg, edit)
     msgs = surfaces.read_thread(rec.get("thread", {}), _relay(rec, cfg))
     if isinstance(msgs, str):
         return "failed", f"the thread could not be read: {msgs}"
@@ -435,11 +435,11 @@ def latest_post(store: state.Store, rec: state.QRec, msgs: list[threads.Msg] = [
     return max(named)[1] if named else None
 
 
-def _check_discord(store: state.Store, rec: state.QRec, cfg: config.Config) -> tuple[str, str]:
+def _check_discord(store: state.Store, rec: state.QRec, cfg: config.Config, edit: bool) -> tuple[str, str]:
     """check_thread on Discord: the record holds every relay post and later
     reply a poll read; only messages since the last poll are fetched."""
     from service import sources
-    msgs = _live(store, rec, cfg)
+    msgs = _live(store, rec, cfg, edit)
     if isinstance(msgs, str):
         return "failed", f"the thread could not be read: {msgs}"
     person = _me(store)
@@ -972,7 +972,7 @@ def _post(request: PostRequest) -> PostResponse | ErrorResponse:
         return done("failed", "its channel is off here, so nothing is posted")
     if relay is None:
         return done("failed", "no relay identity is configured for this surface")
-    status, why = check_thread(store, rec, cfg)
+    status, why = check_thread(store, rec, cfg, action == "edit")
     if action == "edit" and status != "failed":
         # The relay post being edited is the one answering the question.
         status, why = "ok", ""

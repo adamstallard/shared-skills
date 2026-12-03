@@ -1915,6 +1915,41 @@ succeeds; from then on, polls treat it like any other item.
   positions past it, and the issue is tried again about every hour until a
   read succeeds
 
+### Requirement: A stuck Discord thread keeps its questions' answers
+
+While a Discord thread is a stuck item and cannot be read just before a
+post, the answer service SHALL make no new post about a question in the
+thread, in it or in its channel. It SHALL keep an answer pending, and
+return it to the queue once a poll reads the thread. A stuck thread SHALL
+hold back no post about a question outside it, and no edit of a post made
+in the channel.
+
+#### Scenario: A stuck thread's answer is kept until a poll reads the thread
+
+- **WHEN** the person answers a question in a stuck thread, and the read
+  just before the post fails
+- **THEN** nothing is posted and the answer is kept pending
+- **AND** once a poll reads the thread, the question goes back into the
+  queue with the answer kept
+
+#### Scenario: A stuck thread takes a post once it can be read
+
+- **WHEN** the person answers a question in a stuck thread, and the read
+  just before the post succeeds
+- **THEN** the answer is posted
+
+#### Scenario: A stuck thread holds no other question's post
+
+- **WHEN** a channel's thread is stuck, and the person answers a question
+  asked in the channel outside that thread
+- **THEN** the answer is posted
+
+#### Scenario: A stuck thread holds no edit in its channel
+
+- **WHEN** the answer to a message was posted in its channel, the thread
+  started on that message is stuck, and the person edits the answer
+- **THEN** the post in the channel is edited
+
 ### Requirement: A question asked inside a deleted Discord thread leaves the queue
 
 When Discord reports a thread deleted, not only unreadable, a question
