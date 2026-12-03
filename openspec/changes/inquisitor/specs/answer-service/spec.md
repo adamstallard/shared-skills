@@ -2415,21 +2415,23 @@ pushed.
 
 ### Requirement: A relay post's file is deleted once its command returns
 
-The answer service SHALL delete the private file it passes a relay
-post's command once that command returns. For a question with a
-category, it SHALL write that file when the preview is made, so the post
-sends exactly the text previewed, and SHALL delete the file when the
-preview is voided, and at an opening when it finds one an earlier
-session left. Such a file SHALL be exempt from *A question with a
-category keeps no file of its own*'s ban on files holding the
-text.
+Where a relay post's command takes its text in a private file, the answer
+service SHALL delete that file once the command returns. A question with a
+category's previewed text SHALL be kept in a private file of the service's
+own, so the post sends exactly that text, until the post is done or the
+preview is voided. An opening SHALL delete any of these files an earlier
+session left. *A question with a category keeps no file of its own*'s ban on
+files holding the text does not cover them.
 
 #### Scenario: A secret question's previewed answer is on disk only until posted
 
 - **WHEN** the person previews an answer to a question with the category
   `secret`, and confirms it
 - **THEN** the answer's text is in a private file from the preview until
-  the relay's command returns, and in no file after
+  the post is done, and in no file after
+- **AND** on GitHub the relay's command gets the text on standard input; on
+  Linear and Discord it gets a second private file, deleted once the command
+  returns
 - **AND** such a file that an earlier session left is deleted when the
   answer service next opens
 
