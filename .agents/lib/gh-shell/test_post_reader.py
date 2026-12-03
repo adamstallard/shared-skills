@@ -525,6 +525,12 @@ class GithubAppApi(Reader):
         self.assert_no_post('"$G"; echo api', "python3 /abs/github_app.py | gh pr list",
                             '"$G" --identity b; echo api')
 
+    # @scenario gh-post: A github-app api write that another command runs is unreadable
+    def test_an_api_call_run_through_another_command(self):
+        call = "python3 /abs/github_app.py api repos/o/r/issues/5/comments -f body=x"
+        self.assert_unreadable(f"env {call}", f"xargs {call}", f"echo {call}")
+        self.assert_no_post(f"bash -c '{call}'")
+
     # @scenario gh-post: Four commands each hold an api word
     def test_a_module_joined_to_its_option(self):
         self.assert_unreadable("python3 -mgithub_app api repos/o/r/issues/5/comments -f body=x")

@@ -58,6 +58,25 @@ a word that:
 - **THEN** each holds an api word, so the reader judges it as `gh api
   repos/o/r/pulls/5`, a read and no post
 
+### Requirement: An api word counts wherever its command names github-app
+
+An api word after a word that names github-app's script or module SHALL count
+wherever in a command the two stand, so it counts even where another command
+runs the script or only prints it.
+
+#### Scenario: A github-app api write that another command runs is unreadable
+
+- **WHEN** a hook asks about `env python3 /abs/github_app.py api
+  repos/o/r/issues/5/comments -f body=x`, about `xargs python3
+  /abs/github_app.py api repos/o/r/issues/5/comments -f body=x`, and about
+  `echo python3 /abs/github_app.py api repos/o/r/issues/5/comments -f
+  body=x`, which only prints the call
+- **THEN** the reader reports each command as unreadable, since each holds an
+  api word whose call writes, and is no canonical form
+- **AND** it reports that `bash -c 'python3 /abs/github_app.py api
+  repos/o/r/issues/5/comments -f body=x'` sends no post: the quotes make one
+  word of the whole call, so no word of it is `api`
+
 ### Requirement: A command run by a variable may hold an api word
 
 An `api` SHALL be an api word too after a simple command's first word, when
