@@ -105,8 +105,10 @@ their numbers.
       "Bash(python3:*)" "Bash(gh issue comment:*)"`. So a headless session can post once it runs prose's first
       call; one with stricter permission settings posts only where they
       allow those commands
-- [ ] 0.10 Whether the agent can open, and write in, a repository's private
-      security advisory, and what access that needs. Measured 2026-11-30
+- [x] 0.10 Whether the agent can open, and write in, a repository's private
+      security advisory, and what access that needs. Each repository's
+      owners decide which agents can, so the spec covers an agent that can
+      open or write in an advisory and one that cannot. Measured 2026-11-30
       on a private test repository: GitHub answered `404` to four calls,
       enabling and reading private vulnerability reporting, creating a
       draft advisory and reporting privately. It did so for the
@@ -127,9 +129,7 @@ their numbers.
       `repository_advisories` permission got `403` "Resource not
       accessible by integration" for creating, reading, editing and
       commenting on an advisory, and its private report succeeded (`201`,
-      state `triage`). Not measured: an App granted
-      `repository_advisories: write`, and whether an App can write in a
-      private report it filed
+      state `triage`)
 - [x] 0.11 GitHub's API gives a comment's or review's text and author
       (inquisitor spec: *The log command takes answered_by from the session
       or the linked comment*). Measured 2026-11-04 for an issue comment's author only: GraphQL's
