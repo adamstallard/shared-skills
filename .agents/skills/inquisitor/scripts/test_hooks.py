@@ -825,6 +825,23 @@ class Scripts(Base):
         result = self.script("check-ask.sh", json.dumps(picker_payload(("Retry?", ["Yes"]))))
         self.assertEqual(result.returncode, 2)
 
+    # @scenario inquisitor: The picker hook fails open
+    def test_ask_script_without_its_folder(self) -> None:
+        # dirname fails. This python3 exits 2 as a real one does when
+        # inquisitor.py is not in the folder, so the script must not run it.
+        bin_dir = Path(tempfile.mkdtemp(dir=self.dir))
+        for name, status in (("dirname", 1), ("python3", 2)):
+            (bin_dir / name).write_text(f"#!/bin/sh\nexit {status}\n")
+            os.chmod(bin_dir / name, 0o755)
+        for shell in ("/bin/sh", "/bin/dash"):
+            if not os.path.exists(shell):
+                continue
+            with self.subTest(shell=shell):
+                result = subprocess.run([shell, str(HERE / "check-ask.sh")], input="{}", cwd=self.dir,
+                                        capture_output=True, text=True, check=False,
+                                        env={**os.environ, "PATH": str(bin_dir)})
+                self.assertEqual((result.returncode, result.stderr), (0, ""))
+
     # @scenario inquisitor: A verdict recorded in another repository counts
     def test_another_repository(self) -> None:
         self.record(picker_hash("Should retries back off?", ["Yes", "No"]), "ask")
