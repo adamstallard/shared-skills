@@ -56,7 +56,7 @@ a word that:
   repos/o/r/pulls/5`, `python3 -mpkg.github_app.__main__ api
   repos/o/r/pulls/5`, and `python3.12 -u "$G" api repos/o/r/pulls/5`
 - **THEN** each holds an api word, so the reader judges it as `gh api
-  repos/o/r/pulls/5`, a read and no post
+  repos/o/r/pulls/5`, which sends no post
 - **AND** with `-X POST -f body=x` added, each is unreadable
 
 ### Requirement: An api word counts wherever its command names github-app
@@ -176,8 +176,9 @@ part anywhere after the one before it:
 - `gh`, then `api`;
 - a word naming github-app's script or module, then `api`, github-app's
   post word;
-- a python word, then a `$` or backtick character in any word, which may
-  stand for github-app's script, then `api`;
+- a python word, then a word holding a `$` or backtick, which may stand
+  for github-app's script, then `api`, which is github-app's post word
+  here too;
 - a word naming discord-bot's script or module, then a discord-bot post
   word;
 - a word naming linear-app's script or module, then `post` or `edit`;

@@ -12,9 +12,8 @@ github-app SHALL treat as a relay identity the identity that
 `answer_service.github.relay` names in `inquisitor.json`, and every
 other identity with the same App ID, since each posts as the relay's bot
 (answer-service spec: *The person runs the service, and a relay identity
-posts for them*). Where the relay and its App ID can be
-read, *relay identity* means exactly those identities; the requirements
-below say when it widens.
+posts for them*). The requirements below say which other
+identities are relay identities.
 
 #### Scenario: The identity the configuration names is a relay identity
 
@@ -400,11 +399,10 @@ token and cache that instead.
 
 github-app's `forget` SHALL delete the token cached in the keychain under
 the account `<identity>:token` for any identity, relay identity or not,
-whatever the letter case of the name `forget` is given. A token
-cached while the identity was the GitHub relay stays in the keychain after
-`inquisitor.json` no longer names the identity as the relay, so deleting only
-a current relay identity's token would leave that one behind. When the keychain
-holds the token and fails to delete it, `forget` SHALL warn.
+whatever the letter case of the name `forget` is given. A token cached while
+the identity was a relay identity stays in the keychain after the identity
+stops being one, so `forget` covers every identity. When the keychain tool
+fails to delete a token the keychain holds, `forget` SHALL warn.
 
 #### Scenario: forget deletes any identity's cached token
 

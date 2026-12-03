@@ -3426,9 +3426,9 @@ The service SHALL fetch a subscribed repository's default branch only
 just before filter 1 checks a question placed in it. A question placed
 `other` SHALL go unsearched, and the service SHALL say so, because a
 `global` lore entry shown as an answer may contradict an unread
-repository's rules. A question with no place because its `place` is `none` (*A question is
-placed by what it concerns*), naming no repository whose rules could
-go unread, SHALL be searched in `global` lore alone.
+repository's rules. A question whose `place` is `none`,
+and which so has no place (*A question is placed by what it concerns*),
+SHALL be searched in `global` lore alone.
 
 #### Scenario: A question about an unsubscribed repository is not searched
 
