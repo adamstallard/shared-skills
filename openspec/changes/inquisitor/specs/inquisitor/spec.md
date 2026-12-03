@@ -2244,13 +2244,13 @@ the agent to ask in a comment on a Linear issue.
 
 #### Scenario: A question in a Linear issue's description is refused
 
-- **WHEN** an agent calls `mcp__linear__save_issue` with a `description`
-    holding an item under "Open questions", even after the inquisitor's
-  second call recorded its question as `ask`
+- **WHEN** an agent calls `mcp__linear__save_issue` with a `description`,
+  which is Linear summary text, holding an item that ends in `?` under "Open questions", even after the
+  inquisitor's second call recorded its question as `ask`
 - **THEN** the post hook blocks the call and tells the agent to ask it in
     a comment on an issue
-- **AND** it blocks an item under the deferral label "Not in this change"
-  too
+- **AND** it blocks the call too when that item is under the deferral
+  label "Not in this change"
 - **AND** it lets the call through when the description's only `?` is in
   a URL, or in a fenced code block a `(not a question)` line follows
 
@@ -3528,10 +3528,10 @@ one, SHALL hold `asked_from`.
 Every miss file SHALL be `misses/<hash>.md`, `<hash>` being the lowercase
 hex SHA-256 of these parts as UTF-8, joined by LFs with none after: for a
 reply the answer service posted, its surface (`github`, `linear` or
-`discord`) and id, on GitHub its `node_id`; else, for a question asked in a
-message, whoever replied to it, `message` and that message's URL; else
-`file` and the question's
-log file path on the questions branch the miss goes to. A writer finding the name taken SHALL push nothing.
+`discord`) and id, on GitHub its `node_id`; else, for a question
+asked in no message or with no thread, `file` and its log file's path on
+the questions branch the miss goes to; else `message` and the
+message's URL. A writer finding the name taken SHALL push nothing.
 
 #### Scenario: A retried push of a miss already on the branch pushes nothing
 
@@ -3560,8 +3560,8 @@ log file path on the questions branch the miss goes to. A writer finding the nam
   two items asked it, the hash would take the path first in byte order
 - **AND** for a question in a Linear comment, declined with no reply posted, the
   hash takes
-  `message`, an LF and the comment's URL, even when the question has a
-  log file
+  `message`, an LF and the comment's URL, even when the question has a log
+  file, unless the answer service shows the question from that file alone
 
 #### Scenario: A miss with no reply, log file or message URL gets no file
 
@@ -3580,7 +3580,7 @@ gets its own miss file.
 #### Scenario: Two questions of one message get two miss files
 
 - **WHEN** one agent's message lists two questions under `Open questions:`,
-  neither in a log file, and the person declines each with "the agent
+  and the person declines each with "the agent
   shouldn't have asked"
 - **THEN** two miss files are pushed: one hash takes `message`, the message's
   URL and `1`, joined by LFs, and the other takes `2` in place of `1`

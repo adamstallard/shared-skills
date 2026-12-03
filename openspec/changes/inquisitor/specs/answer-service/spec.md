@@ -465,16 +465,11 @@ in `?`.
 The answer service SHALL treat each item of an open-questions section in
 a GitHub issue or pull request description, comment or review, whoever
 wrote it, since an agent may post on GitHub under its person's login, or
-in a bot account's Linear or Discord message, as its own question,
-numbered in order from 1. A relay post about an item SHALL hold
+in a bot account's Linear or Discord message, as its own question, numbered from 1. A relay post about an item SHALL hold
 `question <n>: ` right after its reserved prefix, never the item's words.
-Relay posts about any other question SHALL name no item.
+Any other message that asks SHALL be one question, its relay posts unnumbered.
 
-#### Scenario: A message with no such item is one question
 
-- **WHEN** a person's comment mentioning the person holds two sentences
-  ending in `?` and no open-questions item
-- **THEN** the answer service shows it as one question
 
 #### Scenario: Each listed question is shown and answered by itself
 
@@ -1143,9 +1138,10 @@ than the person's relays posts starting `User says: `.
 
 #### Scenario: Replies to the relay on each surface are questions
 
-- **WHEN** after a relay post, someone replies to it on Discord, comments
-  after it in the same Linear comment thread, or replies to it in a
-  GitHub review thread, or the asker comments next in the GitHub issue or
+- **WHEN** after a relay post, someone asks something in a reply to it on
+  Discord, or in a comment after it in the same
+  Linear comment thread, or in a reply to it in a
+  GitHub review thread, or the asker asks something in their next comment in the GitHub issue or
   pull request conversation
 - **THEN** the answer service shows each as a question asked of the
   person
@@ -1186,7 +1182,7 @@ The answer service SHALL ignore a message of sources 1 or 2 (*A question
 asked of the person comes from one of four sources*) that
 its model judges clearly not a question: it shows it nowhere, posts
 nothing on it and closes nothing. One it
-judges `unclear` that reaches the person SHALL be shown, not ignored. The
+judges `unclear` SHALL be shown if it is of source 2 or reaches the person. The
 asker's reply to a `User asks: ` post SHALL never be ignored: whatever it
 says, it puts the question that post asked about back in the queue.
 
@@ -1488,8 +1484,7 @@ as it was.
 - **WHEN** a question in a GitHub issue is the asker's next comment after
   a relay post there, so it replies to that post; the person answered the
   question, or declined it with a reply posted, such as filter 2's; and
-  then the asker comments again without a mention, or someone
-  mentions the person there
+  then the asker comments again with a question and no mention, or anyone asks something in that issue, mentioning the person
 - **THEN** every machine shows the comment as a new question, the asker's
   as a reply to the relay post and a mention as a mention, and the earlier
   question stays as it was

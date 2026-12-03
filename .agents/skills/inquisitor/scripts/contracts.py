@@ -282,8 +282,10 @@ class AnswerIn(TypedDict):
 class MissName(TypedDict):
     """What names a miss file, as kind and value. For a reply the answer
     service posted: the surface and the reply's id, only when `log` is
-    given --service. Else, for a question asked in a message: `message` and
-    that message's URL. Else: `file` and the log file's path. The item
+    given --service. Else, for a question asked in no message, or one the
+    answer service shows from its log file alone: `file` and the path of
+    the question's log file. Else: `message` and the
+    asking message's URL. The item
     field, only with `message`, is the question's number, when the message
     lists its questions."""
 

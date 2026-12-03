@@ -903,8 +903,9 @@ their numbers.
       outcome, a crash or unreadable verdict records included
 - [x] 3.2 `scripts/check-post.sh`: `PreToolUse` on Bash, the GitHub MCP
       tools and the Linear MCP's tools, through
-      `.agents/lib/gh-shell/`. Every check below applies to a Discord or
-      Linear message the reader returns too. It blocks a post holding a
+      `.agents/lib/gh-shell/`. Every check below applies to a Discord or Linear message the reader
+      returns too, except that Linear summary text gets only the
+      summary-text and reserved-prefix checks. It blocks a post holding a
       question tagged for a github-app identity unless the post goes
       through github-app's script (inquisitor spec: *A tag made for an
       App's post goes out only through github-app*). It blocks a post in which a
