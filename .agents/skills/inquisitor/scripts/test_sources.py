@@ -2489,8 +2489,9 @@ class CategoryCopies(unittest.TestCase):
         self.assertNotIn("hunter2", self.on_disk())
 
     def test_a_reply_kept_by_a_secret_and_another_question_keeps_the_others_text(self) -> None:
-        # A message later in the thread may be saved with both; only the
-        # secret question's copy loses its text.
+        # @scenario answer-service: A judged secret's text is in none of the service's files
+        # One reply is saved with two questions; only the secret question's
+        # copy loses its text.
         w = World(self)
         self.asked(w)
         self.judged(w, "yes")

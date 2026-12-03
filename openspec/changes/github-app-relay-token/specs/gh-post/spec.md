@@ -40,13 +40,13 @@ any `--identity` options, each as `--identity <value>` or
 
 An **api word** SHALL be an `api` after the script or module that a simple
 command runs, itself or with python. Only `--identity` options may stand
-between the two, and the script or module's word:
+between the two. The script or module's word SHALL fit one of these:
 
-- ends in `github_app.py`, github-app's script;
-- names github-app's module: without a leading `-m` or a trailing
-  `.__main__`, is `github_app` or ends in `.github_app`; or
-- is a script that the shell expands, run by `python`, `python3`,
-  `python3.<n>` or a path ending in one.
+- it ends in `github_app.py`, github-app's script;
+- it is github-app's module: without a leading `-m` or a trailing
+  `.__main__`, `github_app` or a name ending in `.github_app`; or
+- it is a script that the shell expands, run by `python`, `python3`,
+  `python3.<n>` or a path to one.
 
 #### Scenario: Four commands each hold an api word
 
@@ -71,8 +71,9 @@ An `api` SHALL be an api word too after a simple command's first word, when
 that word is a variable alone, or after its second, when both are, since
 the first may be python, with only `--identity` options between. This holds
 on a line that names `gh` or github-app's script or module and, after the
-first word, also where such an option stands between. A line holding such
-an api word holds github-app's post word.
+first word, also where such an option stands between. Such a line holds
+github-app's post word, listed below. After a script the shell expands, no
+other `api` counts in such a command.
 
 #### Scenario: A github-app api call run by a variable clearly posts
 

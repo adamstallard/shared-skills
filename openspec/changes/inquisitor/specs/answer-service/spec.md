@@ -2831,16 +2831,18 @@ question, since that name is already pushed.
 When the model judges that a message has a category, whether or not it is a
 question, the answer service SHALL remove from its state folder every saved
 text of the message, of the replies saved with it, and of relay posts about
-it, except their reserved prefix, and save no such text later. Claude Code's
-session transcript is outside this rule.
+it, except those posts' reserved prefix, and save no such text
+later. But a copy of such a reply saved with another question, or as a
+question, keeps its text. Claude Code's session transcript is outside this
+rule.
 
 #### Scenario: A judged secret's text is in none of the service's files
 
 - **WHEN** the model judges that a Discord message holds a password, whether
   or not the message is a question, and the service had saved the message,
   replies with it and a copy of it as a reply to another question
-- **THEN** once judged, no text of the message or its replies is in the
-  state folder
+- **THEN** once judged, no text of the message is in the state folder, and
+  no text of those replies is saved with it
 - **AND** no text of a later reply is saved with that message
 
 ### Requirement: A relay post's file is deleted once its command returns
