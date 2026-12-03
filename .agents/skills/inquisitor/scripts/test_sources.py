@@ -3373,6 +3373,34 @@ class SourceGaps(unittest.TestCase):
                 self.poll_channel([self.d("300", "dbot", "555", "User says: yes", reply_to="12", bot=bot)])
                 self.assertEqual(w.rec("discord:12").get("status"), "open")
 
+    def test_another_machines_post_leaves_an_ignored_question_ignored(self) -> None:
+        # @scenario answer-service: Another machine's relay post leaves an ignored question ignored
+        # Post 20 is another machine's: this machine has no record of making it.
+        w = World(self)
+        self.channel_question(w, status="ignored")
+        asks = self.d("20", "dbot", "800", "User asks: which branch?", reply_to="12", bot=True)
+        self.poll_channel([asks])
+        self.assertEqual(w.rec("discord:12").get("status"), "ignored")
+        self.poll_channel([asks, self.d("21", "maya", "501", "main", reply_to="20")])
+        self.assertEqual(w.rec("discord:12").get("status"), "ignored")
+        self.assertNotIn("discord:21", state.questions(state.load()))
+
+    def test_another_machines_post_leaves_an_ignored_github_question_ignored(self) -> None:
+        # @scenario answer-service: Another machine's relay post leaves an ignored question ignored
+        w = World(self, GH_ONLY)
+        w.lock()
+        w.question(asked_by="maya", agent=False, asker="person", status="ignored")
+        url = "https://github.com/o/api/issues/7"
+        msgs = [msg("desc", "bob", "x", kind="description"), msg("11", "maya", "@adam thanks?", "2026-10-20T09:00:00Z"),
+                msg("12", "answers[bot]", f"User asks: which branch?\n\nRe: {url}#issuecomment-11",
+                    "2026-10-20T09:10:00Z", bot=True)]
+        w.gh_answers["issues?state=all"] = surfaces.GhAnswer(200, None, [{"url": "x/7", "updated_at": "2026-10-20T09:20:00Z"}])
+        for more in ([], [msg("13", "maya", "main", "2026-10-20T09:20:00Z")]):
+            msgs += more
+            w.items[7] = surfaces.Item("github:o/api#7", url, msgs, repository="o/api", number=7)
+            poll()
+            self.assertEqual(w.rec().get("status"), "ignored")
+
     def test_the_askers_answer_reopens_a_waiting_question(self) -> None:
         w = World(self)
         self.channel_question(w, status="waiting")

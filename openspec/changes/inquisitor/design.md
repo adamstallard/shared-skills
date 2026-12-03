@@ -34,12 +34,8 @@ The answer service's spec leaves each of these to the owner.
   question already `ignored`?
 - Should a poll find a thread started on a message older than the last
   one it saw?
-- What does a machine do with another machine's relay post on a question
-  it holds as `ignored`?
 - A reply comes after a relay post starting `User asks: ` but before an
   answer the person has not yet seen: is it a new question?
-- Should a third person's reply to another machine's relay post, made
-  since the last poll, hold the next post?
 - What becomes of a thread whose first message was deleted, and are later
   edits to that thread's messages still read?
 - Should a thread stuck on a transient error hold back posts in its

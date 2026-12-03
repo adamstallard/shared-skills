@@ -1200,8 +1200,8 @@ asked of the person comes from one of four sources*) that
 its model judges clearly not a question: it shows it nowhere, posts
 nothing on it and closes nothing. One it
 judges `unclear` SHALL be shown if it is of source 2 or reaches the person. The
-asker's reply to a `User asks: ` post SHALL never be ignored: whatever it
-says, it puts the question that post asked about back in the queue.
+asker's reply to a `User asks: ` post about a question not ignored SHALL
+never be ignored: whatever it says, it puts that question back in the queue.
 
 #### Scenario: A message that is clearly not a question is ignored
 
@@ -1214,6 +1214,18 @@ says, it puts the question that post asked about back in the queue.
 - **WHEN** the latest relay post naming a question starts with
   `User asks: `, and the asker replies to it only to thank the person
 - **THEN** the reply puts the question back in the queue with it
+
+### Requirement: An ignored question stays ignored on its machine
+
+Once the answer service on one machine ignores a question, it SHALL keep
+ignoring that question, and the asker's replies to `User asks: ` posts
+about it, whatever the person posts from another machine.
+
+#### Scenario: Another machine's relay post leaves an ignored question ignored
+
+- **WHEN** one machine ignored a question, the person asks its asker
+  something about it from another machine, and the asker replies
+- **THEN** on the first machine the question stays ignored throughout
 
 ### Requirement: Whom a message reaches is set by its mentions
 
@@ -2408,8 +2420,8 @@ asker when the asker is a person. The question then waits for the asker.
 ### Requirement: A question's state is kept, never rebuilt from a page
 
 The answer service SHALL keep each question's state in the state folder.
-The newest of the person's relay posts naming the question, from any
-machine, sets the state: `User says: ` or `Recorded answer: ` to answered, `Inquisitor: ` to
+The newest of the person's relay posts naming a question this machine has
+not ignored, from any machine, sets the question's state: `User says: ` or `Recorded answer: ` to answered, `Inquisitor: ` to
 handled, `User asks: ` to waiting for the asker. A poll SHALL record
 only messages newer than the last it saw in each thread, never
 rebuilding a known state from a page.
@@ -2538,7 +2550,8 @@ post so held back leaves its question unanswered.
 In a Discord channel, outside its threads, only a message that is a
 Discord reply to the question's message or to any of the person's relay
 posts about it, or that mentions the asker and so may answer them, SHALL
-count as a reply that holds back a relay post.
+count as a reply that holds back a relay post. A reply to a relay post
+from another machine counts once this machine's poll has read that post.
 
 #### Scenario: In a Discord channel only a linked or mentioning message stops a post
 
