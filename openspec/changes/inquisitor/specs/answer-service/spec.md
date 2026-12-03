@@ -1941,13 +1941,13 @@ relay by hand.
 
 ### Requirement: A pending answer returns to the queue once its channel works again
 
-A pending answer SHALL return to the queue with its text kept, to be
-posted only once the person confirms it again: when setup's posting check
-passes, if a permission refusal turned its channel off; when a later poll
-of its channel succeeds, if the fetch before its post failed. Where the
-channel's posting check could not run, the answer SHALL return, and the
-channel turn on, at the next opening whose run of the relay's own check
-passes, or at the poll where that check passes after failing.
+A pending answer SHALL return to the queue, its text kept, to be posted only
+once confirmed again. One kept because its channel was off, unsubscribed or
+refused the post for lack of permission returns once that channel is
+subscribed and on; one whose fetch before posting failed, once a later poll
+of its channel succeeds. For this, a channel whose posting check could not
+run turns on when the relay's own check passes, at the service's opening or
+at a poll after failing.
 
 #### Scenario: A pending answer returns to the queue once its channel passes its check
 
@@ -1980,13 +1980,13 @@ passes, or at the poll where that check passes after failing.
 
 ### Requirement: A pending answer that no check returns waits for the person
 
-A pending answer SHALL stay pending unless *A pending answer returns to
-the queue once its channel works again* returns it, which happens only
-after a permission refusal or a failed fetch: never after a refusal for
-its text, or for a cause the service cannot tell, shown with the
-surface's error. From its question view, the person SHALL be able to
-edit it and post it after a preview, or drop it, which posts nothing and closes its question in
-their answer service for good.
+A pending answer SHALL stay pending unless *A pending answer returns to the
+queue once its channel works again* returns it: never after a refusal for
+its text, or for a cause the service cannot tell. The answer SHALL be shown
+with the surface's error. From the question view, the person SHALL be able
+to edit the answer and, while its channel is on, post it after a preview, or
+drop it, which posts nothing and closes its question in their answer service
+for good.
 
 #### Scenario: A text refused for its length stays pending after a recheck
 
