@@ -216,15 +216,15 @@ class DiscordPost(TypedDict):
 
 class Pending(TypedDict):
     """An answer the person gave that was not relayed. why: what to tell the
-    person. returns: what returns it to the queue: "check" (its channel's
+    person. returns: what returns the question to the queue: "check" (its channel's
     posting check passing), "poll" (a good poll of its channel), or
-    "never" (refused for its text, or held for an unseen reply: no event
+    "never" (refused for its text, or held for a reply not shown with the question: no event
     returns it, and it stays pending until the person edits or drops it).
     pushed: an answer file holding this text was pushed while the answer
     was kept, before any relay post (answer-service spec: *An answer
     logged at once gets a new file only when posted edited*). named: the
-    keys (branch, lore and path) of the question's files named by the
-    answer files pushed so far, for this text or an earlier one. set_aside:
+    keys (branch, lore and path) of the question's files that the answer
+    files pushed so far, for this text or an earlier one, name. set_aside:
     the question was set aside when hold_returned made this answer pending
     again; the question is set aside again when it returns to the queue."""
 

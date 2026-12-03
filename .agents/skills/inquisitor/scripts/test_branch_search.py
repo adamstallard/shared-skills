@@ -263,9 +263,9 @@ class Labels(Base):
 
 class Offline(Base):
     def test_offline_asks_github_nothing(self) -> None:
-        # @scenario inquisitor: The search command takes a question with a category only on standard input
-        # filter1 labels with Checks(offline=True) for a question with a
-        # category, which must then reach nothing off the machine.
+        # @scenario inquisitor: A question holding a secret is not searched for on GitHub
+        # For a question with a category, labelling must reach nothing off
+        # the machine.
         f = bf(answer_file(1, recorded_in=f"openspec/changes/retry/design.md@{SHA}"))
         with mock.patch.object(branch_search, "gh_json", return_value=[{"merged_at": "x"}]):
             hits = {h.hit["path"]: h.hit for h in label_branch([f], "o/api", False, Checks(offline=True))}

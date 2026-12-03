@@ -1,8 +1,7 @@
-"""Filter 1's search, used by the first call, and the `search` command that
-runs it alone for the answer service (inquisitor spec: *Filter 1 searches
-every place an answer is recorded* through *Only an answer with authority
-stops a question* and its authority rules; *The search command runs filter
-1 alone for the answer service*).
+"""Filter 1's search, used by vet's first call and the answer service, and
+the `search` command that runs it alone (inquisitor spec: *Filter 1 searches
+every place an answer is recorded*; *Only an answer with authority stops a
+question*; *The search command runs filter 1 alone*).
 
 Owned by P4 (tasks 2.3, 2.3e). Standard library only.
 """
@@ -36,8 +35,7 @@ IGOR_NOTE = "runs as in an Igor's run because IGOR_RUN is set"
 
 @dataclass(frozen=True)
 class SearchArgs:
-    """input: a SearchInput file, or `-` for standard input, the only way a
-    question with a category may come."""
+    """input: a SearchInput file, or `-` for standard input."""
 
     input: str
 
@@ -665,7 +663,6 @@ def _branch(repository: str, lore_branch: bool, checks: Checks, wanted: set[str]
 # -- the search command -------------------------------------------------------------
 
 _KINDS = ("picker", "post", "text")
-_CATEGORIES = ("vulnerability", "secret", "personal")
 
 
 def parse_question(raw: Any) -> QuestionIn:
@@ -698,29 +695,19 @@ def parse_question(raw: Any) -> QuestionIn:
         if not isinstance(files, list) or not all(isinstance(f, str) for f in cast(list[Any], files)):
             raise Refused("files must be a list of strings")
         out["files"] = cast(list[str], files)
-    category = q.get("category")
-    if category is not None:
-        if category not in _CATEGORIES:
-            raise Refused("category must be vulnerability, secret or personal")
-        out["category"] = category
     return out
 
 
 def read_input(path: str) -> SearchInput:
-    """A SearchInput from a file only its owner can read
-    (private_files.read_private) or standard input; a question with
-    a category only from standard input (inquisitor spec: *The search
-    command takes its question as the first call does*)."""
+    """A SearchInput, read by private_files.read_private (inquisitor spec:
+    *The search command takes its question privately*)."""
     try:
         parsed: Any = json.loads(read_private(path))
     except json.JSONDecodeError as e:
         raise Refused(f"the input is not JSON: {e}") from e
     if not isinstance(parsed, dict) or cast(dict[str, Any], parsed).get("version") != VERSION:
         raise Refused(f"the input must be a JSON object with version {VERSION}")
-    question = parse_question(cast(dict[str, Any], parsed).get("question"))
-    if "category" in question and path != "-":
-        raise Refused("a question with a category comes only on standard input, never in a file")
-    return {"version": VERSION, "question": question}
+    return {"version": VERSION, "question": parse_question(cast(dict[str, Any], parsed).get("question"))}
 
 
 def run(args: SearchArgs) -> int:

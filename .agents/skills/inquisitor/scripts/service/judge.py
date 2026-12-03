@@ -1,13 +1,13 @@
 """The model's judgements of incoming messages: record_verdict's checks,
 the model's two judging turns for each message, the first filter (a
-`search` of the recorded answers, called filter 1), and the automatic
+search of the recorded answers, called filter 1), and the automatic
 replies the code posts by itself
 (answer-service spec: *The model's judgements reach the service's code
 only through record_verdict*).
 
 In turn 1 the model sets `question`, `category`, `place` and
-`place_sure`. The code then runs filter 1 and queues turn 2, in which the
-model sets `filter` and `hit`. The code acts on a turn's accepted fields
+`place_sure`. Unless the message is no question, the code then calls
+run_search and queues turn 2, in which the model sets `filter` and `hit`. The code acts on a turn's accepted fields
 once that turn ends. A field that no accepted call set counts as its
 cautious value.
 

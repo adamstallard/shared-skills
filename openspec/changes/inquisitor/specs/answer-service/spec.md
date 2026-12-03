@@ -1732,19 +1732,21 @@ the team, because it was moved or deleted, SHALL stop being a stuck item.
 When a poll of the new team, or the read before a relay post, finds that a
 question's Linear issue moved to another team, the answer service SHALL close
 on this machine every question of that issue not answered or handled,
-assignments included, and drop its pending answer, even when the read
-finds an unseen reply. It SHALL tell the person which issue moved, post nothing for those
-questions, and make no request only to look for a move.
+assignments included, and drop their pending answers, even when the read
+also finds a reply that holds a post. It SHALL tell the person which issue moved, post nothing and push no
+handled file for those questions, and make no request just to look for a move.
 
 #### Scenario: A moved Linear issue's questions leave with a notice
 
 - **WHEN** an issue with two open questions, one of them with a pending
-  answer, and the person's assignment is moved to a subscribed team, and the
-  person is then a member of both teams
-- **THEN** at the next poll of the new team all three leave the queue with
-  the pending answer, a notice names the issue and says it moved, and
-  nothing is posted
-- **AND** the poll shows the issue's questions as new ones, and makes no
+  answer and held by a log file, and the person's assignment is moved to a
+  subscribed team, and the person is then a member of both teams
+- **THEN** at the next poll of the new team all three are closed and the
+  pending answer is dropped, a notice names the issue and says it moved, and
+  nothing is posted and no handled file pushed
+- **AND** the poll shows the issue's questions as new ones, those
+  answered before the move too, since a question's
+  id holds its issue's identifier, and makes no
   request beyond those for an issue that has not moved
 
 #### Scenario: A post to a moved Linear issue is not made
@@ -1752,7 +1754,11 @@ questions, and make no request only to look for a move.
 - **WHEN** an issue is moved to a team that is not subscribed, and the
   person answers one of its questions
 - **THEN** nothing is posted, no answer is kept, every question of that
-  issue leaves the queue, and the person is told that the issue moved
+  issue not answered or handled is closed, and the person is told that the issue moved
+- **AND** if an earlier answer to that question was pending, its text is
+  shown once, though never the text for a question with a category
+- **AND** the same holds when the thread read before the post also finds
+  a reply not shown with the question
 
 ### Requirement: A Linear poll's positions miss nothing written while it reads
 
@@ -1988,8 +1994,7 @@ succeeds; from then on, polls treat it like any other item.
 
 While a Discord thread is a stuck item and cannot be read just before a
 post, the answer service SHALL make no new post about a question in the
-thread, in it or in its channel. It SHALL keep an answer pending, and
-return it to the queue once a poll reads the thread. A stuck thread SHALL
+thread, in it or in its channel. It SHALL keep the stopped answer pending. A stuck thread SHALL
 hold back no post about a question outside it, and no edit of a post made
 in the channel.
 
@@ -2247,7 +2252,7 @@ The answer service SHALL keep a confirmed answer that cannot be posted
 in its thread as **answered, not relayed**, on this machine's **pending
 list**, with the thread it must go to, when its channel is off or not
 subscribed on this machine, its post is refused or fails, or the fetch before
-posting failed or found a reply the person has not seen. It SHALL tell only the
+posting failed or found a reply not shown with the question. It SHALL tell only the
 person that the asker has not got such an answer, and show its text to
 relay by hand.
 
@@ -2261,13 +2266,13 @@ relay by hand.
 
 ### Requirement: A pending answer returns to the queue once its channel works again
 
-A pending answer SHALL return to the queue, its text kept, to be posted only
+A pending answer SHALL return to the queue, its text kept, posted only
 once confirmed again. One kept because its channel was off, unsubscribed or
 refused the post for lack of permission returns once that channel is
-subscribed and on; one whose fetch before posting failed, once a later poll
-of its channel succeeds. For this, a channel whose posting check could not
-run turns on when the relay's own check passes, at the service's opening or
-at a poll after failing.
+subscribed and on; one whose fetch before posting failed returns once a later
+poll of its channel succeeds and its thread is not stuck. For this, a channel whose posting check
+could not run turns on when the relay's own check passes: at opening, or
+at a poll if that check had failed.
 
 #### Scenario: A pending answer returns to the queue once its channel passes its check
 
@@ -2297,12 +2302,14 @@ at a poll after failing.
   limit, and the first poll of that channel after the reset succeeds
 - **THEN** the question goes back into the queue with the answer kept,
   and is posted once the person approves it again
+- **AND** while the answer's issue or thread is a stuck item, the answer
+  stays pending
 
 ### Requirement: A pending answer that no check returns waits for the person
 
 A pending answer SHALL stay pending unless *A pending answer returns to the
-queue once its channel works again* returns it or its question leaves the
-queue or is settled: never after a refusal for
+queue once its channel works again* returns it, or its question is closed, answered or handled. That
+requirement never returns one after a refusal for
 its text, or for a cause the service cannot tell. The answer SHALL be shown
 with the surface's error.
 
@@ -2421,8 +2428,8 @@ category it SHALL show no text.
 
 ### Requirement: A questions-branch answer's file is pushed after its post
 
-When an answer gets an answer file and a fetch of its thread just before
-its post finds no new message, the answer service SHALL record the
+When an answer gets an answer file and the fetch of its thread just before
+its post lets it go out, the answer service SHALL record the
 **owed push** in the state folder, post, add the post's URL to the
 record, and push the file with that URL as its `answer_link`, retrying a
 failed push at each poll and opening. The record of a post that fails
@@ -2480,7 +2487,8 @@ pushed as an owed push without fetching the thread, once the answer is confirmed
 
 - **WHEN** the person confirms an answer whose thread's channel is on, and
   the thread, fetched just before the relay post as *A questions-branch
-  answer's file is pushed after its post* says, holds a new message
+  answer's file is pushed after its post* says, holds a reply not shown with
+  the question
 - **THEN** nothing is posted or pushed, and the answer stays pending
 
 ### Requirement: An answer logged at once gets a new file only when posted edited
@@ -2576,9 +2584,8 @@ asker when the asker is a person. The question then waits for the asker.
 The answer service SHALL keep each question's state in the state folder.
 The newest of the person's relay posts naming a question this machine has
 not ignored, from any machine, sets the question's state: `User says: ` or `Recorded answer: ` to answered, `Inquisitor: ` to
-handled, `User asks: ` to waiting for the asker. A poll SHALL record
-only messages newer than the last it saw in each thread, never
-rebuilding a known state from a page.
+handled, `User asks: ` to waiting for the asker. A Discord poll SHALL record only messages newer than the last
+it saw, and no poll SHALL rebuild a known state from a page.
 
 #### Scenario: A relay reply marks the question answered on every machine
 
@@ -2659,8 +2666,8 @@ The answer service SHALL show with a question each reply that goes with it
 (*A reply pairs with the latest relay post to its asker in its thread*) and
 each one that held back a post to it. Before each relay post it SHALL fetch
 the thread again and post nothing if the fetch fails, a relay post there
-answers or handles the question, or a reply the service has not shown the
-person is there, even their own, telling the person why. An automatic
+makes the question answered or handled, or a reply not shown with the
+question is there, even the person's, telling them why. An automatic
 post so held back leaves its question unanswered.
 
 #### Scenario: Replies since the question are shown
@@ -2824,16 +2831,18 @@ question, since that name is already pushed.
 When the model judges that a message has a category, whether or not it is a
 question, the answer service SHALL remove from its state folder every saved
 text of the message, of the replies saved with it, and of relay posts about
-it, except their reserved prefix, and save no such text later. Claude Code's
-session transcript is outside this rule.
+it, except those posts' reserved prefix, and save no such text
+later. But a copy of such a reply saved with another question, or as a
+question, keeps its text. Claude Code's session transcript is outside this
+rule.
 
 #### Scenario: A judged secret's text is in none of the service's files
 
 - **WHEN** the model judges that a Discord message holds a password, whether
   or not the message is a question, and the service had saved the message,
   replies with it and a copy of it as a reply to another question
-- **THEN** once judged, no text of the message or its replies is in the
-  state folder
+- **THEN** once judged, no text of the message is in the state folder, and
+  no text of those replies is saved with it
 - **AND** no text of a later reply is saved with that message
 
 ### Requirement: A relay post's file is deleted once its command returns
@@ -3056,7 +3065,7 @@ from choosing what the code does beyond a closed set.
   `personal` and `none`; `filter`, the filter that clearly stops the
   question, `1` to `4`, or `none`, its set for a person's question being
   only `1` and `none`; `hit`, only with `filter` `1`: the
-  position, counting from 1, in `search`'s `hits` of the hit that answers
+  position, counting from 1, in filter 1's `hits` of the hit that answers
   the question with authority, as the inquisitor's *Only an answer with
   authority stops a question* defines it; `place`, unless the question's
   concerns line (*A concerns line settles what an agent's question
@@ -3111,9 +3120,9 @@ accepted call in its turn set counting as its cautious value.
 - **WHEN** the model judges a message
 - **THEN** in the first turn it sets `question`, `category` and whichever
   of `place` and `place_sure` apply to the question (*record_verdict's
-  fields are a closed list*); the code then runs
-  `search` with those, unless `place` is `other` or `category`
-  is not `none`, and puts `search`'s `hits`, if any, before the model; in
+  fields are a closed list*); unless `question` is
+  `no`, the code then runs filter 1 where *Filter 1 runs before a
+  question is shown* has it run, and puts filter 1's `hits`, if any, before the model; in
   the second, which follows even with no search or no hits, unless the first set `question` to `no`, the
   model, after considering any hits, sets
   `filter`, and also `hit` when `filter` is `1`
@@ -3528,7 +3537,7 @@ itself; for Linear or Discord the service SHALL pass it the relayed text.
 
 ### Requirement: A handled file closes a questions-branch question
 
-When a decline, a dropped pending answer, a `Recorded answer: ` post, an
+When a decline, the person's drop of a pending answer, a `Recorded answer: ` post, an
 `Inquisitor: ` reply or an answer to a question with a category takes a
 question off the queue, the
 service SHALL push a **handled file** for each unanswered
@@ -3573,7 +3582,7 @@ retried* stops it.
 
 - **WHEN** a questions-branch file holds a question, the person declines
   its thread copy for the inquisitor, and the decline's post fails or a
-  reply the person has not seen holds it back
+  reply not shown with the question holds it back
 - **THEN** no handled file is pushed
 
 #### Scenario: An answer to a question with a category pushes only a handled file
@@ -3839,8 +3848,7 @@ editing that post.
 
 Before the answer service shows a question, whoever asked it, it SHALL
 run filter 1 on it, unless it is an item question, has a category or is
-placed `other`. It SHALL run the inquisitor script's `search` with the
-person's credentials, as the inquisitor's *Filter 1 searches every place an answer is
+placed `other`. It SHALL search with the person's credentials, as the inquisitor's *Filter 1 searches every place an answer is
 recorded* and *Only an answer with authority stops a question* say. The
 service's model judges whether a hit with authority answers the question; a
 hit that is only input stops nothing.
@@ -3853,13 +3861,13 @@ hit that is only input stops nothing.
 
 ### Requirement: The answer service's filter 1 reads only subscribed and lore repositories
 
-The service SHALL fetch a subscribed repository's default branch only
-just before filter 1 checks a question placed in it. A question placed
-`other` SHALL go unsearched, and the service SHALL say so, because a
-`global` lore entry shown as an answer may contradict an unread
-repository's rules. A question whose `place` is `none`,
-and which so has no place (*A question is placed by what it concerns*),
-SHALL be searched in `global` lore alone.
+Filter 1 SHALL read only the service's clones of subscribed and lore
+repositories, and those repositories' questions branches and issues. The service SHALL fetch a
+subscribed repository's default branch only just before filter 1 checks a
+question placed in it. A question placed `other` SHALL go unsearched, and the
+service SHALL say so, because a `global` lore entry may contradict the unread
+repository's rules. A question with no place SHALL be searched in `global`
+lore alone.
 
 #### Scenario: A question about an unsubscribed repository is not searched
 
@@ -3882,10 +3890,8 @@ SHALL be searched in `global` lore alone.
 
 The service's model SHALL first judge whether the question has a
 category, as the inquisitor's *Some questions are recorded by hash only*
-defines one. For a question with a category, whose text it has removed (*A
-message judged to have a category leaves the service's files*), the answer
-service SHALL search nothing and post nothing by itself. Any other question
-that filter 1 runs on SHALL reach the `search` command in a private file.
+defines one. For a question with a category, the answer service SHALL search
+nothing and post nothing by itself.
 
 #### Scenario: A question with a category is searched for nowhere
 
@@ -3893,7 +3899,6 @@ that filter 1 runs on SHALL reach the `search` command in a private file.
   service
 - **THEN** nothing is searched for it, on the machine or off it, and nothing
   is posted by itself
-- **AND** a question filter 1 runs on reaches `search` in a private file
 
 ### Requirement: Filter 1 posts a recorded answer by itself in the question's thread
 

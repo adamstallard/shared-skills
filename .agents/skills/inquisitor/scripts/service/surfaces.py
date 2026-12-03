@@ -740,8 +740,8 @@ class IssueThread(list[Msg]):
 
 
 def read_thread(thread: state.Thread, relay: str | None) -> list[Msg] | str:
-    """A thread's messages read again, before a post or a question's
-    showing, or why they could not be read."""
+    """A thread's messages read again before a post, or why they could not
+    be read."""
     surface: Surface | None = thread.get("surface")
     if surface == "github":
         item = github_item(thread.get("repository", ""), thread.get("number", 0))

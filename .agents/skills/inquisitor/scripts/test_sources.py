@@ -1131,6 +1131,7 @@ class LinearPages(unittest.TestCase):
         self.assertEqual((got.ids, got.positions[1]), ({}, "2026-10-20T09:05:00Z"))
 
     def test_a_stuck_issue_keeps_its_pending_answer(self) -> None:
+        # @scenario answer-service: An answer held back by a failed fetch returns after a good poll
         w = World(self)
         w.lock()
         w.question("linear:ENG-1:c1-0", surface="linear", channel_key="linear:ENG", status="pending",
@@ -1661,11 +1662,19 @@ class LinearMoved(unittest.TestCase):
     def test_the_new_teams_poll_takes_a_moved_issues_questions_out(self) -> None:
         # @scenario answer-service: A moved Linear issue's questions leave with a notice
         w, linear, ids = self.moved(["ENG", "NEW"])
+        # A log file holds the question whose pending answer is dropped. If a
+        # move pushed handled files, one would name that log file.
+        store = state.load()
+        path = "questions/2026-10-01-x-abcdef.md"
+        state.questions(store)[ids[1]]["files"] = [
+            {"branch": "o/api", "path": path, "lore": False, "repository": "o/api", "asked_from": "o/api", "asked_in": None}]
+        state.save(store)
         linear.issues[1]["updatedAt"] = "2026-10-20T10:00:00Z"
         linear.queries.clear()
         with mock.patch("service.host.linear", linear):
             out = poll()
         self.left(w, ids)
+        self.assertEqual((w.logs, state.load().get("owed", [])), ([], []))
         told = [n["text"] for n in out["notices"] if "ENG-0" in n["text"]]
         self.assertEqual(len(told), 1)
         self.assertIn("moved", told[0])
@@ -1721,6 +1730,30 @@ class LinearMoved(unittest.TestCase):
         self.assertEqual([state.questions(store)[q].get("status") for q in ids], ["answered", "closed", "closed"])
         self.assertTrue(any("ENG-0" in n["text"] for n in store.get("notices", [])))
 
+    def test_a_move_found_with_an_unseen_reply_closes_the_question(self) -> None:
+        # @scenario answer-service: A post to a moved Linear issue is not made
+        # The issue's second comment is the unseen reply to the first.
+        for team, status, kept in (("NEW", "closed", False), ("ENG", "pending", True)):
+            with self.subTest(team=team):
+                w, linear, ids = self.moved(["ENG"])
+                linear.issues[1]["team"] = team
+                linear.written["c0-1"] = "2026-10-20T11:00:00Z"
+                comment = linear.comment
+
+                def later(cid: str) -> dict[str, Any]:
+                    got = comment(cid)
+                    return {**got, "createdAt": "2026-10-20T11:00:00Z",
+                            "url": "https://linear.app/o/issue/ENG-0#comment-aaaaaaaa"} if cid == "c0-1" else got
+                with mock.patch.object(surfaces, "read_thread", REAL_READ_THREAD), \
+                        mock.patch("service.host.linear", linear), mock.patch.object(linear, "comment", later):
+                    pv = cast(Any, relays.preview(cast(Any, {"command": "preview", "session_id": "s1",
+                                                             "question": ids[0], "action": "answer", "text": "Yes"})))
+                    relays.post({"command": "post", "session_id": "s1", "preview": pv["id"]})
+                store = state.load()
+                self.assertEqual(state.questions(store)[ids[0]].get("status"), status)
+                self.assertEqual(ids[0] in store.get("pending", {}), kept)
+                self.assertEqual((w.posts, w.logs), ([], []))
+
     def test_an_edit_in_a_moved_issue_posts_only_for_a_question_already_settled(self) -> None:
         # @scenario answer-service: A post to a moved Linear issue is not made
         from service import relay as relays
@@ -1756,6 +1789,7 @@ class LinearMoved(unittest.TestCase):
                 with mock.patch("service.host.linear", linear):
                     out = poll()
                 self.assertEqual([state.questions(state.load())[q].get("status") for q in ids], [status] * 3)
+                self.assertIn("linear:NEW-5:c0-0", state.questions(state.load()))
                 self.assertFalse([n for n in out["notices"] if "moved" in n["text"]])
 
 
@@ -2494,8 +2528,9 @@ class CategoryCopies(unittest.TestCase):
         self.assertNotIn("hunter2", self.on_disk())
 
     def test_a_reply_kept_by_a_secret_and_another_question_keeps_the_others_text(self) -> None:
-        # A message later in the thread may be saved with both; only the
-        # secret question's copy loses its text.
+        # @scenario answer-service: A judged secret's text is in none of the service's files
+        # One reply is saved with two questions; only the secret question's
+        # copy loses its text.
         w = World(self)
         self.asked(w)
         self.judged(w, "yes")
@@ -2688,6 +2723,8 @@ class Found4(unittest.TestCase):
         self.assertEqual(state.load().get("stuck"), {})
 
     def test_a_pending_answer_on_a_stuck_item_stays_pending(self) -> None:
+        # @scenario answer-service: An answer held back by a failed fetch returns after a good poll
+        # Checks that scenario's last line.
         w = World(self, GH_ONLY)
         w.lock()
         qid = "github:o/api#9:11"

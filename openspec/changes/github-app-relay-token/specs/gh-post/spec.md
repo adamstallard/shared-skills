@@ -38,16 +38,15 @@ any `--identity` options, each as `--identity <value>` or
 
 ### Requirement: An api word is an api after a word that may name github-app
 
-An **api word** SHALL be an `api` following, with only `--identity`
-options between, as `--identity <value>` or `--identity=<value>`,
-a word that:
+An **api word** SHALL be an `api` after the script or module that a simple
+command runs, itself or with python. Only `--identity` options may stand
+between the two. The script or module's word SHALL fit one of these:
 
-- ends in `github_app.py`, github-app's script;
-- names github-app's module: with any leading `-m` dropped, is
-  `github_app` or `github_app.__main__`, or ends in `.github_app` or
-  `.github_app.__main__`; or
-- the shell expands, standing as the script in a simple command run by
-  `python`, `python3`, `python3.<n>` or a path ending in one.
+- it ends in `github_app.py`, github-app's script;
+- it is github-app's module: without a leading `-m` or a trailing
+  `.__main__`, `github_app` or a name ending in `.github_app`; or
+- it is a script that the shell expands, run by `python`, `python3`,
+  `python3.<n>` or a path to one.
 
 #### Scenario: Four commands each hold an api word
 
@@ -59,33 +58,22 @@ a word that:
   repos/o/r/pulls/5`, which sends no post
 - **AND** with `-X POST -f body=x` added, each is unreadable
 
-### Requirement: An api word counts wherever its command names github-app
+#### Scenario: A github-app api call run through another command passes unread
 
-An api word after a word that names github-app's script or module SHALL count
-wherever in a command the two stand, so it counts even where another command
-runs the script or only prints it.
-
-#### Scenario: A github-app api write that another command runs is unreadable
-
-- **WHEN** a hook asks about `env python3 /abs/github_app.py api
-  repos/o/r/issues/5/comments -f body=x`, about `xargs python3
-  /abs/github_app.py api repos/o/r/issues/5/comments -f body=x`, and about
-  `echo python3 /abs/github_app.py api repos/o/r/issues/5/comments -f
-  body=x`, which only prints the call
-- **THEN** the reader reports each command as unreadable, since each holds an
-  api word whose call writes, and is no canonical form
-- **AND** it reports that `bash -c 'python3 /abs/github_app.py api
-  repos/o/r/issues/5/comments -f body=x'` sends no post: the quotes make one
-  word of the whole call, so no word of it is `api`
+- **WHEN** a hook asks about `python3 /abs/github_app.py api
+  repos/o/r/issues/5/comments -f body=x` after `env`, `xargs`, `echo`,
+  `timeout 9` or `time`, or inside `bash -c '…'`
+- **THEN** the reader reports that each sends no post
 
 ### Requirement: A command run by a variable may hold an api word
 
 An `api` SHALL be an api word too after a simple command's first word, when
 that word is a variable alone, or after its second, when both are, since
 the first may be python, with only `--identity` options between. This holds
-on a line that names `gh` or github-app's script or module and, after the
-first word, also where such an option stands between. A line holding such
-an api word holds github-app's post word.
+on a line that names `gh` or github-app's script or module, or, after the
+first word, where such an option stands between. This `api` is github-app's
+post word, listed below. A command such as `"$PY" -u "$G" api` holds no api
+word.
 
 #### Scenario: A github-app api call run by a variable clearly posts
 
@@ -116,10 +104,10 @@ that is not an option the script takes or its value, as
 when its subcommand is a **discord-bot post word**: `post`, `edit` or
 `thread`, and linear-app's when it is `post` or `edit`. Any other script
 or module, run alone or by python, SHALL clearly post when followed, past
-any `--identity` options, by a `gh` command that posts, alone or after
-`run [--]`. A command holding an api word (*An api word is an api after
-a word that may name github-app*) SHALL clearly post when the api word
-and the words after it, read as a `gh api` call, clearly post.
+any `--identity` options, by a `gh` command that clearly posts, or by `run
+[--]` and any command that does. A command holding an api word, as the two
+requirements above define one, SHALL clearly post when that word and the
+words after it, read as a `gh api` call, clearly post.
 
 #### Scenario: A discord-bot post outside the reader's form is unreadable
 

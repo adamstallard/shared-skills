@@ -372,9 +372,12 @@ def _after_question(msgs: list[threads.Msg], rec: state.QRec, asked_at: str) -> 
 
 
 def check_thread(store: state.Store, rec: state.QRec, cfg: config.Config, edit: bool = False) -> tuple[str, str]:
-    """Fetch a question's thread just before a post: ("ok", ""), ("failed",
-    why), ("settled", why) when a relay post there answers or handles it,
-    ("moved", why) when its Linear issue is in another team, or ("reply", why) when a reply the person has not seen is there."""
+    """Fetch a question's thread just before a post, and record what it
+    shows. Returns the first that holds: ("failed", why) when it cannot be
+    read; ("settled", why) when a relay post there answers or handles the
+    question; ("moved", why) when its Linear issue is in another team;
+    ("reply", why) when a reply not shown with the question is there; else
+    ("ok", "")."""
     if rec["surface"] == "discord":
         return _check_discord(store, rec, cfg, edit)
     msgs = surfaces.read_thread(rec.get("thread", {}), _relay(rec, cfg))

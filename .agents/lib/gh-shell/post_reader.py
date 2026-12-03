@@ -251,12 +251,12 @@ def _names_gh(text: str) -> bool:
 
 
 def _api_word_text(text: str) -> bool:
-    """Whether text may hold an api word: a word naming github-app's script
-    or module, or python and then any `$` or backtick anywhere after it,
-    followed anywhere after by the word api. Coarse, like _discord_words: it
+    """Whether text may hold an api word: the word api anywhere after either
+    a word naming github-app's script or module, or python with a `$` or
+    backtick anywhere between. Coarse, like _discord_words: it
     is one of read_command's gates, and read_command blocks a line it cannot
-    split when this is true. Each command of a split line is judged exactly,
-    by _app_api or _api_call."""
+    split when this is true. On a split line, _app_api or _app_form_posts
+    judges each api word exactly."""
     return _in_order(text, APP_WORD, API_WORD) \
         or _in_order(text, PYTHON_WORD, EXPANSION, API_WORD)
 
@@ -489,60 +489,14 @@ def _skill_call(words: list[Word], scripts: set[str], script: str) -> list[Word]
 APP_MODULE_NAME = re.compile(rf"(?:[\w.-]+\.)?{APP_MODULE}(?:\.__main__)?")
 
 
-def _python_script(words: list[Word]) -> int | None:
-    """Where the script stands in a simple command run by python, python3,
-    python3.<n> or a path ending in one: the first word after python's
-    options and the values of -X and -W; None for any other program, for
-    one running a module with -m or code with -c, and when no word follows
-    the options."""
-    if not words or not PYTHON_WORD.fullmatch(words[0][0].rsplit("/", 1)[-1]):
-        return None
-    k = 1
-    while k < len(words) and words[k][0].startswith("-"):
-        if words[k][0].startswith(("-m", "-c")):
-            return None
-        k += 2 if words[k][0] in ("-X", "-W") else 1
-    return k if k < len(words) else None
-
-
-def _api_call(words: list[Word]) -> list[Word] | None:
-    """The `gh api` call a simple command's api word stands for (gh-post
-    spec: *The reader reads the github-app skill's api command as gh api*):
-    `gh api` and the words after the api word; None when the command holds
-    none. An api word is an `api` after one of these, with only --identity
-    options between: a word ending in github_app.py; a word naming
-    github-app's module, any leading -m dropped; a python command's script
-    word, when the shell expands that word; a first word that is one
-    variable alone, which may hold the script; or a second such word after
-    it, since the first may hold python."""
-    scripts = {_python_script(words)}
-    if words and VARIABLE.fullmatch(words[0][1]):
-        scripts.add(0)
-        if len(words) > 1 and VARIABLE.fullmatch(words[1][1]):
-            scripts.add(1)
-    for k, (text, source) in enumerate(words):
-        module = text[2:] if text.startswith("-m") and text != "-m" else text
-        if not (text.endswith(APP_SCRIPT) or APP_MODULE_NAME.fullmatch(module)
-                or k in scripts and not literal(source)):
-            continue
-        i = k + 1
-        while i < len(words) and (words[i][0] == "--identity" or words[i][0].startswith("--identity=")):
-            i += 2 if words[i][0] == "--identity" else 1
-        if i < len(words) and words[i][0] == "api":
-            return [("gh", "gh"), ("api", words[i][1]), *words[i + 1:]]
-    return None
-
-
 def _app_api(words: list[Word], scripts: set[str]) -> list[Word] | None:
     """The `gh api` call a github-app `api` call runs, when a simple command
     is python or python3 (PYTHONS), then the script by its path or by a
     variable assigned it earlier in the line (scripts), then any --identity
-    options, then api; else None. The variable must be the whole word: a
-    word's text leaves expansions out, so a word that is only a variable has
-    empty text. app_command reads a gh call in the same form. _resolve marks
-    a command in this form as github-app's, so a canonical post it carries
-    is read as sent through github-app. _api_call catches every other
-    command holding an api word."""
+    options, then api; else None. The variable must be the whole word.
+    _resolve marks a command in this form as github-app's, so a canonical
+    post it carries is read as sent through github-app. _app_form_posts
+    judges every other command holding an api word."""
     if len(words) < 3 or words[0][0].rsplit("/", 1)[-1] not in PYTHONS:
         return None
     text, source = words[1]
@@ -1253,7 +1207,7 @@ def _linear_posts(words: list[Word]) -> bool:
     return _subcommand(words) in LINEAR_POSTS
 
 
-def _python_posts(words: list[Word]) -> bool:
+def _python_posts(words: list[Word]) -> bool | None:
     """Whether a command clearly posts (see _posts) whose first word is
     python, github-app's script or no literal word, as its callers pass
     it. It posts when python runs discord-bot's script or module with the
@@ -1264,11 +1218,12 @@ def _python_posts(words: list[Word]) -> bool:
     command that posts. A first word that is no literal word is tried as
     both python and the script."""
     if not PYTHON.fullmatch(_names(words[:1])[0]):
-        return _app_form_posts(words, 0) or (not literal(words[0][1]) and _python_args_post(words))
+        posts = _app_form_posts(words, 0)
+        return _python_args_post(words) if posts is None and not literal(words[0][1]) else posts
     return _python_args_post(words)
 
 
-def _python_args_post(words: list[Word]) -> bool:
+def _python_args_post(words: list[Word]) -> bool | None:
     """Whether words[1:], read as python's arguments, clearly post (see
     _python_posts): python's options and the values of -X and -W come
     first, then the script, or the module after -m or joined to it."""
@@ -1278,35 +1233,50 @@ def _python_args_post(words: list[Word]) -> bool:
     if k < len(words) and words[k][0].startswith("-m"):
         joined = words[k][0] != "-m"
         if not joined and k + 1 >= len(words):
-            return False
+            return None
         module = words[k][0][2:] if joined else words[k + 1][0]
         name = module.removesuffix(".__main__").split(".")[-1]
         if name == DISCORD_MODULE:
-            return _discord_posts(words[k + (1 if joined else 2):])
+            return _discord_posts(words[k + (1 if joined else 2):]) or None
         if name == LINEAR_MODULE:
-            return _linear_posts(words[k + (1 if joined else 2):])
+            return _linear_posts(words[k + (1 if joined else 2):]) or None
         return _app_form_posts(words, k if joined else k + 1)
     if k < len(words) and words[k][0].endswith(DISCORD_SCRIPT):
-        return _discord_posts(words[k + 1:])
+        return _discord_posts(words[k + 1:]) or None
     if k < len(words) and words[k][0].endswith(LINEAR_SCRIPT):
-        return _linear_posts(words[k + 1:])
+        return _linear_posts(words[k + 1:]) or None
     return _app_form_posts(words, k)
 
 
-def _app_form_posts(words: list[Word], script: int) -> bool:
-    """Whether the words after index script, where a script or module of
-    any name stands, start a command that posts in github-app's form (see
-    _python_posts)."""
+def _app_form_posts(words: list[Word], script: int) -> bool | None:
+    """Whether the command whose script or module, of any name, is at index
+    script clearly posts. After any --identity options, it may hold a gh
+    call that posts, with or without `run [--]` before it, or an api word
+    (gh-post spec: *An api word is an api after a word that may name
+    github-app*; *A command run by a variable may hold an api word*). False
+    when it holds an api word that clearly posts nothing; None when it holds
+    neither."""
     i = script + 1
     while i < len(words) and (words[i][0] == "--identity" or words[i][0].startswith("--identity=")):
         i += 2 if words[i][0] == "--identity" else 1
     if i >= len(words):
-        return False
+        return None
     if words[i][0] == "run":
         rest = words[i + 1:]
         rest = rest[1:] if rest[:1] and rest[0][0] == "--" else rest
         return bool(rest) and _starts_post(rest)
-    return _names(words[i:i + 1])[0] == "gh" and _starts_post(words[i:])
+    if words[i][0] == "api":
+        text, source = words[script]
+        if not (text.endswith(APP_SCRIPT) or APP_MODULE_NAME.fullmatch(text.removeprefix("-m"))):
+            # An expanded script may be github-app's; an expanded -m module or -c code is not read.
+            may_name = not literal(source) and not words[script - 1][0].startswith(("-m", "-c")) \
+                and not text.startswith("-m") \
+                if PYTHON.fullmatch(_names(words[:1])[0]) \
+                else all(VARIABLE.fullmatch(src) for _, src in words[:script + 1])
+            if not may_name:
+                return None
+        return _api_posts([("gh", "gh"), *words[i:]])
+    return _names(words[i:i + 1])[0] == "gh" and _starts_post(words[i:]) or None
 
 
 def _starts_post(words: list[Word]) -> bool:
@@ -1322,9 +1292,10 @@ def _starts_post(words: list[Word]) -> bool:
     if name.endswith(LINEAR_SCRIPT):
         return _linear_posts(words[1:])
     if PYTHON.fullmatch(name) or name.endswith(APP_SCRIPT):
-        return _python_posts(words)
+        return bool(_python_posts(words))
     if not literal(words[0][1]):
-        return _python_posts(words) or _starts_post([("gh", "gh")] + words[1:])
+        posts = _python_posts(words)
+        return _starts_post([("gh", "gh")] + words[1:]) if posts is None else posts
     return False
 
 
@@ -1352,16 +1323,9 @@ def _posts(command: _Command) -> bool:
         return _discord_posts(words)
     if command.linear:
         return _linear_posts(words)
-    api = None if command.app else _api_call(words)
-    if api is not None:
-        # A command holding an api word posts exactly when the gh api call it
-        # stands for would (gh-post spec: *A skill's script clearly posts by
-        # its subcommand*). A command _resolve already marked as github-app's
-        # already holds the gh api words, so _starts_post judges it.
-        return _api_posts(api)
     if command.unassigned or command.held:
         after = words[command.script_at + 1:]
-        return _python_posts(words) or command.was_discord and _discord_posts(after) \
+        return bool(_python_posts(words)) or command.was_discord and _discord_posts(after) \
             or command.was_linear and _linear_posts(after)
     return _starts_post(words)
 

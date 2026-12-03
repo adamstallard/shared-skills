@@ -73,7 +73,7 @@ def parser() -> argparse.ArgumentParser:
     lo.add_argument("--confirm-visible", action="store_true", help="the person confirmed the "
                     "entry for a more visible lore repository")
 
-    s = sub.add_parser("search", help="filter 1 alone, as JSON, for the answer service")
+    s = sub.add_parser("search", help="filter 1 alone, as JSON")
     s.add_argument("--input", required=True, metavar="FILE", help="a SearchInput file, or -")
 
     b = sub.add_parser("branch-search", help="search one questions branch; the question "
