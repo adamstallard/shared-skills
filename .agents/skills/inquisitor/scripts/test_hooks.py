@@ -856,6 +856,7 @@ class Scripts(Base):
         result = self.script("check-post.sh", self.GH_POST, {"PATH": str(bin_dir)})
         self.assertEqual(result.returncode, 0)
         self.assertIn("cannot find its folder", result.stdout)
+        self.assertEqual(result.stderr, "")
 
     # Python runs isolated, so a module on PYTHONPATH cannot stand in for one
     # the hook imports.

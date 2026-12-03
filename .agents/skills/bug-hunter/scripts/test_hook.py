@@ -101,6 +101,8 @@ class CommitTrailerTests(unittest.TestCase):
                 "user.email=test@example.com",
                 "-c",
                 "commit.gpgsign=false",
+                "-c",
+                "core.editor=true",
                 *args,
             ],
             cwd=self.repo,

@@ -198,7 +198,16 @@ class TimedRunTests(unittest.TestCase):
             return None if len(calls) == 1 else real_poll()
 
         proc.poll = poll  # type: ignore[method-assign]
-        self.assertEqual(runner.clear_group(proc, proc.pid, 1.0), "nothing")
+        real_killpg = os.killpg
+
+        # Linux's killpg signals a zombie, so this one refuses as macOS's does.
+        def killpg(pgid: int, signum: int) -> None:
+            if proc.returncode is None:
+                raise PermissionError
+            real_killpg(pgid, signum)
+
+        with mock.patch.object(runner.os, "killpg", killpg):
+            self.assertEqual(runner.clear_group(proc, proc.pid, 1.0), "nothing")
         proc.wait()
 
     def test_a_command_the_os_cannot_exec_exits_126(self) -> None:

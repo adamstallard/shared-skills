@@ -1556,7 +1556,7 @@ class RelayRegressions(RelayFixture):
         self.assertEqual((code, out), (1, ""))
         self.assertIn("'worker' is a relay identity", err)
 
-    @unittest.skipUnless(os.path.exists(__file__.upper()) or os.path.exists(__file__.lower()),
+    @unittest.skipUnless(os.path.exists(__file__.swapcase()),
                          "needs a case-insensitive file system")
     def test_a_relay_named_in_another_case_is_no_sharer_of_itself(self):
         self.inquisitor({"answer_service": {"github": {"relay": "Maya-Relay"}}})
