@@ -4,6 +4,7 @@ discussion records, the question on screen, set-aside and reopening.
 World, the faked machine and surfaces every answer-service test uses,
 lives here."""
 
+import contextlib
 import datetime
 import fcntl
 import json
@@ -12,6 +13,7 @@ import re
 import stat
 import tempfile
 import unittest
+from collections.abc import Generator
 from pathlib import Path
 from typing import Any, cast
 from unittest import mock
@@ -57,6 +59,16 @@ def msg(mid: str, author: str, text: str, at: str = "2026-10-20T09:00:00Z", *, b
 
 ME = threads.Me(login="adam", linear="lin-adam", discord="900",
                 relays={"github": "answers[bot]", "linear": "lin-relay", "discord": "dbot"})
+
+
+@contextlib.contextmanager
+def linear_read(*items: surfaces.Item) -> Generator[mock.Mock]:
+    """Polls of Linear teams that find and read these issues."""
+    changes = surfaces.LinearChanges({f"i{n}": i.key for n, i in enumerate(items)},
+                                     ("2026-10-20T09:00:00Z", "2026-10-20T09:00:00Z"), {})
+    with mock.patch.object(surfaces, "linear_changes", return_value=changes) as read, \
+            mock.patch.object(surfaces, "linear_items", return_value=(list(items), {})):
+        yield read
 
 
 class World:

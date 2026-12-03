@@ -168,8 +168,11 @@ class Harness(unittest.TestCase):
                 "--iteration", str(self.iteration), "--version", "v",
                 "--skill", str(HERE.parent), "--reps", "1", "--parallel", parallel,
                 *(cases or ("clean",))]
+        # A background test run often ignores SIGINT, and run_bench.py would
+        # inherit that and not stop, so start it with `sig`'s default handling.
         p = subprocess.Popen(args, env=env, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, start_new_session=True)
+                             stderr=subprocess.DEVNULL, start_new_session=True,
+                             preexec_fn=lambda: signal.signal(sig, signal.SIG_DFL))
         time.sleep(1.5)
         os.killpg(p.pid, sig)
         try:

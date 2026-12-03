@@ -168,3 +168,15 @@
 - **Rationale: A message awaits judgement until its turn ends.**
   This entry explains how the answer mod learns that a judging prompt was dropped, so it can put the next listed message before the model: a prompt a settings hook refuses starts no turn, and the mod's `$.prompt.submit` call resolves with `drop`.
   Evidence: the 2026-11-29 measurement in Claude Code 2.1.332 with a `UserPromptSubmit` hook that exits 2, recorded in task 0.46, [tasks.md](../../changes/inquisitor/tasks.md)
+
+- **Rationale: A refused token request counts as lack of permission.**
+  Linear answers a token request from a client it does not know with HTTP 400, a status it also gives some refusals unrelated to permission, so the status alone cannot show that the client is the cause.
+  Evidence: the 2026-12-03 measurement of a token request with made-up credentials, recorded in task 0.25, [tasks.md](../../changes/inquisitor/tasks.md)
+
+- **Rationale: The poll reads every page of a Linear team's changes.**
+  Linear lists at most 250 results a page, so when more have changed than a page holds, one page leaves some out. A new comment, an edited one and a reply can each leave the issue's update time as it was, so a list of issues by that time misses questions; a comment's own update time moves when it is edited. Pages are kept small because Linear refuses a query of over 10,000 complexity points and allows an OAuth app 2,000,000 an hour, and it counts a connection's fields once for each item its page may hold, whatever the page returns.
+  Evidence: the 2026-12-03 measurements recorded in task 0.50, [tasks.md](../../changes/inquisitor/tasks.md); [Linear's API schema](https://github.com/linear/linear/blob/master/packages/sdk/src/schema.graphql), the `first` argument; [Linear's rate limits](https://linear.app/developers/rate-limiting), both read 2026-12-03
+
+- **Rationale: A Linear poll's positions miss nothing written while it reads.**
+  A position taken from the newest update on any page would skip changes: an issue on a page already read can change before a later page is read, and that later page can hold a still newer update. The first page's times come from Linear's clock, whatever this machine's says. A comment's update time was up to 2.2 seconds before its creation time. Whether Linear shows a comment later than its update time was not measured, so each list starts 60 seconds early in case it does. Remembering what was read keeps the issues in those 60 seconds from being read whole again at every poll of a team where nothing changes.
+  Evidence: the 2026-12-03 measurements recorded in task 0.50, [tasks.md](../../changes/inquisitor/tasks.md); [Linear's API schema](https://github.com/linear/linear/blob/master/packages/sdk/src/schema.graphql): each page is a separate request, continued by a cursor, read 2026-12-03

@@ -12,8 +12,9 @@ import common
 import config
 from common import Refused
 from service import host, setup, sources, state, surfaces
-from test_state import CONFIG, World
+from test_state import CONFIG, World, linear_read
 
+REAL_POST = surfaces.post  # kept, since World replaces surfaces.post with a fake
 GH_CHECK = {"ok": True, "app": "answers", "permissions": {"issues": "write", "pull_requests": "write"},
             "repositoryNames": ["o/api"]}
 DISCORD_CHECK = {"ok": True, "bot": "dbot", "userId": "800", "messageContent": True, "memberSearch": False,
@@ -215,7 +216,7 @@ class RetryRelays(unittest.TestCase):
     def poll(self) -> tuple[dict[str, Any], list[str]]:
         """A poll's reply and the checks it ran."""
         self.calls.clear()
-        with mock.patch.object(surfaces, "linear_items", return_value=[]) as self.linear, \
+        with linear_read() as self.linear, \
                 mock.patch.object(sources, "read_new", return_value="no") as self.discord:
             out = cast(dict[str, Any], sources.poll({"command": "poll", "session_id": "s1"}))
         return out, list(self.calls)
@@ -861,6 +862,63 @@ class Found(unittest.TestCase):
         posting = find(cast(list[dict[str, Any]], setup.run_checks(config.load(), store)), "discord", "111")
         self.assertIsNone(posting["ok"])
         self.assertIn("not checked", posting.get("fix", ""))
+
+    def test_a_team_off_after_a_refused_token_request_is_on_once_the_relays_check_passes(self) -> None:
+        # @scenario answer-service: A refused token request is a refusal for lack of permission
+        from test_relay import post, preview, ready
+        w = world(self)
+        ready(w, surface="linear", url="https://linear.app/o/issue/ENG-1#comment-11",
+              re_url="https://linear.app/o/issue/ENG-1#comment-11", channel_key="linear:ENG",
+              thread={"surface": "linear", "issue": "ENG-1", "issue_id": "i-1", "parent": "c-0", "message": "11"})
+        answered: dict[str, Any] = {"ok": False, "error": "Linear answered 400: Invalid client: client is invalid",
+                    "status": 400, "tokenRequest": True}
+        with mock.patch.object(host, "skill", return_value=host.Done(1, json.dumps(answered), "")):
+            w.sent = REAL_POST("lbot", {"surface": "linear", "issue": "ENG-1", "issue_id": "i-1"}, "User says: Yes")
+        self.assertEqual(post(preview(text="Yes"))["status"], "pending")
+        store = state.load()
+        self.assertFalse(setup.is_on(store, "linear", "ENG"))
+        # linear-app's own check needs a token too, so it fails while Linear
+        # refuses token requests, and the answer stays pending.
+        w.skill_results["linear-app --identity lbot check"] = (None, answered["error"])
+        setup.recheck(store)
+        self.assertFalse(setup.is_on(store, "linear", "ENG"))
+        self.assertEqual(state.questions(store)["github:o/api#7:11"].get("status"), "pending")
+        w.skill_results["linear-app --identity lbot check"] = (
+            {**LINEAR_CHECK, "grantedScopes": ["read", "write"], "visibleTeams": ["ENG"]}, "")
+        setup.recheck(store)
+        self.assertTrue(setup.is_on(store, "linear", "ENG"))
+        self.assertEqual(state.questions(store)["github:o/api#7:11"].get("status"), "open")
+        self.assertEqual(store.get("pending", {})["github:o/api#7:11"]["text"], "Yes")
+
+    def test_setup_offers_the_teams_past_the_first_page(self) -> None:
+        # @scenario answer-service: Setup offers the person's teams past the first page
+        world(self)
+
+        def linear(query: str, variables: dict[str, Any], relay: str | None) -> tuple[dict[str, Any] | None, str]:
+            def team(key: str) -> dict[str, Any]:
+                return {"key": key, "name": key, "members": {"nodes": [{"id": "lin-adam"}]}}
+            if variables.get("after") == "c1":
+                return {"teams": {"nodes": [team("ZED")], "pageInfo": {"hasNextPage": False, "endCursor": "c2"}}}, ""
+            return {"teams": {"nodes": [team("ABC")], "pageInfo": {"hasNextPage": True, "endCursor": "c1"}}}, ""
+        with mock.patch.object(host, "linear", linear):
+            offered = [c["id"] for c in setup.candidates(config.load()) if c["surface"] == "linear"]
+        self.assertEqual([t for t in offered if t in ("ABC", "ZED")], ["ABC", "ZED"])
+
+    def test_setup_says_when_a_page_of_teams_could_not_be_read(self) -> None:
+        # @scenario answer-service: Setup says when the Linear teams could not be read
+        world(self)
+
+        def linear(query: str, variables: dict[str, Any], relay: str | None) -> tuple[dict[str, Any] | None, str]:
+            if variables.get("after") == "c1":
+                return None, "Linear answered 429: Rate limit exceeded"
+            return {"teams": {"nodes": [], "pageInfo": {"hasNextPage": True, "endCursor": "c1"}}}, ""
+        with mock.patch.object(host, "linear", linear):
+            out = cast(dict[str, Any], setup.status({"command": "setup.status", "session_id": "s1"}))
+        shown = [c for c in out["checks"] if c["name"] == "Linear's teams can be listed"]
+        self.assertEqual([(c["surface"], c["ok"], c["fix"]) for c in shown],
+                         [("linear", False, "Linear's teams could not be read: Linear answered 429: "
+                                            "Rate limit exceeded")])
+        self.assertTrue(any(c["id"] == "ENG" for c in out["candidates"]))
 
     def test_an_unsubscribed_channels_check_is_dropped(self) -> None:
         cfg: dict[str, Any] = {"login": "adam", "lore": [],

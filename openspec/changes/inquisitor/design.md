@@ -1,7 +1,7 @@
 ## Open Questions
 
-The first list below asks one question. It names the task that measures
-the answer, and says what the software does if the answer is no.
+The first list below asks one question. It names the task that measures the
+answer, and says what the agent does if the answer is no.
 
 ### Facts the agents' rules rely on
 
@@ -21,6 +21,13 @@ the answer, and says what the software does if the answer is no.
 The answer service's spec leaves each of these to the owner.
 
 
+- What happens to a Linear question whose issue moves to another team? The
+  poll of its old team no longer reads it, but the question stays in the
+  queue under the old team and the old issue name, even when the person is
+  not a member of the new team. Moving an issue changes its update time, so
+  if the new team is subscribed too, its poll finds the question again as a
+  new one. The question could move to the new team, close
+  with a notice, or stay.
 - What happens to a Discord thread with more than 100 messages since the
   last poll? One option: the poll reads the newest 100 and tells the
   person the older ones were not read.
@@ -29,9 +36,6 @@ The answer service's spec leaves each of these to the owner.
 - Does a reply without Discord's reply link, paired with a relay post only
   by being the next message in a Discord thread or on Linear, reach the person when it
   mentions only someone else?
-- After an answer, is a Discord reply linked to a message other than a
-  relay post, such as the question, a new question when it does not
-  mention the person?
 - Should edits and deletions of messages older than the last one seen be
   noticed? discord-bot reports no edits, so polls miss them.
 - Should a poll find a thread started on a message older than the last

@@ -284,16 +284,18 @@ class Check(TypedDict):
 
 
 class Stuck(TypedDict):
-    """A GitHub item or a Discord thread whose read failed on polls in a
-    row. repository: the item's repository, or "discord:<channel>" for a
-    thread, whose id is then the number. retry_at: once it has failed
-    STUCK_AFTER times, when it is next tried; until then it holds its place's
-    poll position back."""
+    """A GitHub item, a Linear issue or a Discord thread whose read failed
+    on polls in a row. repository: the item's repository, "linear:<team>" for
+    an issue, whose id is then `issue`, or "discord:<channel>" for a thread,
+    whose id is then the number. retry_at: when it is next
+    tried, once it has failed STUCK_AFTER times. Before it has, its place's
+    poll position does not move."""
 
     repository: str
     number: int
     failures: int
     retry_at: str | None
+    issue: NotRequired[str]
 
 
 class Store(TypedDict, total=False):
@@ -320,6 +322,7 @@ class Store(TypedDict, total=False):
     notices: list[Notice]
     relay_accounts: dict[str, str]
     stuck: dict[str, Stuck]
+    linear_seen: dict[str, dict[str, str]]
     discord_seen: dict[str, str]
     discord_posts: dict[str, DiscordPost]
 

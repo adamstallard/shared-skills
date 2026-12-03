@@ -203,10 +203,10 @@ their numbers.
       { members(first: 100) } }` listed the person. The answer service's
       own query, `_LINEAR_MEMBER` in `surfaces.py`, puts a filter on the
       members: `members(filter: {id: {eq: $user}})`. Measured 2026-12-03 UTC,
-      read-only, with the same token: that query, word for word, found the
-      team; with the person's id as `$user` it listed the person, and with an
-      id no user has it listed no one. Not
-      tested: that no person's account can have `user.app` `true`. Linear's
+      read-only, with the same token: that query, run without its
+      `first: 1` arguments, found the team. With the person's id as `$user`,
+      the same run listed the person, and a run with an id no user has
+      listed no one. Not tested: that no person's account can have `user.app` `true`. Linear's
       GraphQL schema describes `User.app` as "Whether this account represents
       an installed application rather than a person", and this task takes
       that as enough
@@ -341,9 +341,9 @@ their numbers.
       `url`. Measured 2026-11-30 on a private repository: `gh pr comment`
       printed `https://github.com/<owner>/<repo>/pull/<n>#issuecomment-<id>`,
       the same string as that comment's REST `html_url` and GraphQL `url`
-- [x] 0.25 How GitHub and Discord report a relay post refused for lack of
-      permission, and how Linear and Discord report one refused for its
-      text, such as its length. Only these refusals were produced. The
+- [x] 0.25 How GitHub, Linear and Discord report a relay post refused for
+      lack of permission, and one refused for its text, such as its length.
+      Only the refusals below were measured. The
       answer service tells the two kinds apart by them (answer-service spec:
       *A pending answer that no check returns waits for the person*). Measured
       2026-11-30: Linear refused a comment over 100,000 characters with
@@ -371,7 +371,24 @@ their numbers.
       repository list: a comment on an issue there got HTTP 403 "Resource
       not accessible by integration", while opening an issue there
       succeeded, `201`, authored by the App's bot with no
-      `performed_via_github_app`
+      `performed_via_github_app`. GitHub's refusal for the text, measured
+      2026-12-03: a comment of 262,144 ASCII characters was accepted and
+      one of 262,145 refused, and one of 65,536 emoji was accepted and one
+      of 65,537 refused, so the limit looks like 262,144 bytes. Each
+      refusal was HTTP 422 "Body is too long (maximum is 65536
+      characters)", and an empty or blank comment got HTTP 422 "Body
+      cannot be blank". The service reads the too-long message as a
+      refusal for the text. The blank message was not run through the
+      service, nor was anything `gh` or github-app prints for these
+      refusals. Linear's
+      refusals, measured 2026-12-03: `commentCreate` with a made-up token
+      got HTTP 401, code `AUTHENTICATION_ERROR`, which the service reads as
+      lack of permission, and a token request with made-up client
+      credentials got HTTP 400 "Invalid client: client is invalid"
+      (answer-service spec: *A refused token request counts as lack of
+      permission*). Not measured: how Linear refuses a relay that may read
+      but not comment. Before any post, setup's check of the relay's
+      scopes turns off a relay whose token lacks `write`
 - [x] 0.28 Post the lines `Inquisitor: a person must decide this
       (required by spec-trace).` and `Concerns: o/web` in a Linear comment
       and a Discord message, read each back as the answer service would,
@@ -575,6 +592,29 @@ their numbers.
       issues, an approximate count, in two teams. Questions that mention
       someone appeared in comments, and the survey found none in a
       description
+- [x] 0.50 Whether a new comment on a Linear issue, an edit of a comment,
+      an assignment and a move to another team each move the issue's
+      `updatedAt`, and whether an edit moves the comment's (answer-service
+      spec: *The poll reads every page of a Linear team's changes*, *A Linear
+      poll reads only issues still in its team*). Measured 2026-12-03 in a
+      test team:
+      on an issue seconds old, a comment, its edit and a reply each left the
+      issue's `updatedAt` as it was for the 15 seconds watched, and an edit
+      of the description moved it. On an issue 5 minutes old, the first
+      comment moved its `updatedAt`. That comment's edit, about 20 seconds
+      after it, and a reply, about 40 seconds after it, did not. Assigning a
+      person moved the issue's `updatedAt`, both seconds after the issue was
+      created and seconds after a comment. Unassigning them moved it, both
+      seconds and about 3 minutes after the assignment. Changing the issue's
+      team moved it, both seconds and over 2 minutes after the issue was
+      created. A moved issue kept its id and got a new name, such as ENG-12.
+      Read the same day in two teams:
+      of their 45 issues with a comment, one issue's newest comment was newer
+      than its `updatedAt`, by 2.2 seconds, so a list of issues by `updatedAt`
+      can miss a comment. Each of 12 edited comments had
+      the same `updatedAt` as its `editedAt`, within 0.03 seconds, and a
+      filter by a comment's `updatedAt` found it. An unedited comment's
+      `updatedAt` was up to 2.2 seconds before its `createdAt`
 
 ## 1. Shared post reader
 
@@ -982,7 +1022,7 @@ their numbers.
 - [x] 5.2 `README.md`: what the skill is for, `inquisitor.json` and
       `.inquisitor/reviewers`, what to say to the agent, and what to do
       when the inquisitor's hooks block a picker or post. The README says it
-      is not known how Linear words a refusal for lack of permission
+      is not known how Linear refuses a relay that may read but not comment
 - [x] 5.3 A row in the top-level README's skills table, and `inquisitor` in its list of
       skills that turn on a hook
 - [x] 5.4 `manage-skills` installs it and wires its hooks: check with

@@ -166,11 +166,30 @@ def github_item(repository: str, number: int) -> Item | GhAnswer:
 # -- Linear ---------------------------------------------------------------------------------
 
 _LINEAR_COMMENT = "id body bodyData createdAt url user { id name app } botActor { id name } parent { id }"
-_LINEAR_ISSUES = """query($team: String!, $since: DateTimeOrDuration!) {
-  issues(first: 50, filter: {team: {key: {eq: $team}}, updatedAt: {gt: $since}}) {
+# Linear refuses a query of over 10,000 points, counting a connection's
+# fields once for each item its page may hold, whatever it returns, and allows
+# 2,000,000 points an hour. By its published formula, a page of 50 issues, each
+# with 10 comments, is under 5,000 points, a page of 100 comments under 800,
+# and a page of either list below under 350.
+_LINEAR_PAGE = "pageInfo { hasNextPage endCursor }"
+_LINEAR_LIST = 50  # the lists' page size, and how many issues one query reads
+_LINEAR_CHANGED = """query($team: String!, $since: DateTimeOrDuration!, $after: String) {
+  issues(first: 50, after: $after, orderBy: updatedAt,
+         filter: {team: {key: {eq: $team}}, updatedAt: {gte: $since}}) { """ + _LINEAR_PAGE + """
+    nodes { id identifier updatedAt } } }"""
+# A comment on the issue's description has no issue of its own.
+_LINEAR_WRITTEN = """query($team: String!, $since: DateTimeOrDuration!, $after: String) {
+  comments(first: 50, after: $after, orderBy: updatedAt,
+           filter: {updatedAt: {gte: $since}, or: [{issue: {team: {key: {eq: $team}}}},
+                    {documentContent: {issue: {team: {key: {eq: $team}}}}}]}) { """ + _LINEAR_PAGE + """
+    nodes { id updatedAt issue { id identifier } documentContent { issue { id identifier } } } } }"""
+_LINEAR_ISSUES = """query($ids: [ID!], $team: String!, $size: Int!) {
+  issues(first: $size, filter: {id: {in: $ids}, team: {key: {eq: $team}}}) {
     nodes { id identifier url description createdAt
       creator { id name app } assignee { id }
-      comments(first: 100) { nodes { """ + _LINEAR_COMMENT + """ } } } } }"""
+      comments(first: 10) { """ + _LINEAR_PAGE + " nodes { " + _LINEAR_COMMENT + """ } } } } }"""
+_LINEAR_COMMENTS = ("query($id: String!, $after: String) { issue(id: $id) { comments(first: 100, after: $after) { "
+                    + _LINEAR_PAGE + " nodes { " + _LINEAR_COMMENT + " } } } }")
 
 _LINEAR_SLUG = re.compile(r"(https://linear\.app/[^/]+/issue/[A-Z][A-Z0-9]*-[0-9]+)(?:/[^#?]*)?((?:#comment-[0-9a-f]{8})?)")
 
@@ -263,8 +282,8 @@ def _linear_comment(com: dict[str, Any]) -> Msg:
             "kind": "comment", "labels": linear_labels(com.get("bodyData"))}
 
 
-_LINEAR_MEMBER = ("query($team: String!, $user: ID!) { teams(filter: {key: {eq: $team}}) "
-                  "{ nodes { members(filter: {id: {eq: $user}}) { nodes { id } } } } }")
+_LINEAR_MEMBER = ("query($team: String!, $user: ID!) { teams(first: 1, filter: {key: {eq: $team}}) "
+                  "{ nodes { members(first: 1, filter: {id: {eq: $user}}) { nodes { id } } } } }")
 
 
 def linear_member(relay: str | None, team: str, user: str) -> bool | str:
@@ -281,29 +300,159 @@ def linear_member(relay: str | None, team: str, user: str) -> bool | str:
     return any(cast(dict[str, Any], m).get("id") == user for m in members)
 
 
-def linear_items(team: str, since: str, relay: str | None) -> list[Item] | str:
-    """A Linear team's issues updated since a time, each with its
-    description and comments, read as the relay, or why they could not be
-    read."""
-    data, why = host.linear(_LINEAR_ISSUES, {"team": team, "since": since}, relay)
-    if data is None:
-        return why
+def linear_pages(query: str, variables: dict[str, Any], path: tuple[str, ...], relay: str | None,
+                 first: Any = None) -> list[dict[str, Any]] | str:
+    """Every node of a Linear connection, page after page, or why a page
+    could not be read. query takes the previous page's end cursor as `$after`,
+    and path leads from a page's data to the connection. first: the
+    connection's first page, when a query has read it already."""
+    nodes: list[dict[str, Any]] = []
+    after: str | None = None
+    used: set[str] = set()
+    conn: Any = first
+    while True:
+        if conn is None:
+            data, why = host.linear(query, {**variables, "after": after}, relay)
+            if data is None:
+                return why
+            conn = cast(Any, data)
+            for key in path:
+                conn = cast(dict[str, Any], conn).get(key) if isinstance(conn, dict) else None
+        if not isinstance(conn, dict) or not isinstance(cast(dict[str, Any], conn).get("nodes"), list):
+            return f"Linear sent no {path[-1]}"
+        page = cast(dict[str, Any], conn)
+        nodes += [cast(dict[str, Any], n) for n in page["nodes"]]
+        info = cast(dict[str, Any], page.get("pageInfo") or {})
+        if info.get("hasNextPage") is not True:
+            return nodes
+        after = info.get("endCursor")
+        # A page with no new cursor would be read for ever.
+        if not isinstance(after, str) or after in used:
+            return f"Linear gave no next page of {path[-1]}"
+        used.add(after)
+        conn = None
+
+
+@dataclass
+class LinearChanges:
+    """What a Linear team's poll found changed. ids: the changed issues'
+    identifiers, such as ENG-12, by id. positions: those of its issues and
+    comments. The next poll's lists start LINEAR_OVERLAP before them. seen:
+    the update time of each issue and comment this poll listed that the next
+    poll's lists may repeat, by id."""
+
+    ids: dict[str, str]
+    positions: tuple[str, str]
+    seen: dict[str, str]
+
+
+# How far before its position a list starts, in case Linear shows a write
+# later than the update time it gives it (the inquisitor change's task 0.50).
+LINEAR_OVERLAP = datetime.timedelta(seconds=60)
+
+
+def _before(at: str) -> str:
+    t = state.parse_iso(at)
+    return state.iso(t - LINEAR_OVERLAP) if t is not None else at
+
+
+def linear_changes(team: str, since: tuple[str, str], seen: dict[str, str],
+                   relay: str | None) -> LinearChanges | str:
+    """The issues of a Linear team that changed, or had a comment written or
+    edited, since LINEAR_OVERLAP before its two positions, leaving out what
+    `seen` holds unchanged; or why a page could not be read."""
+    ids: dict[str, str] = {}
+    found: dict[str, str] = {}
+    positions: list[str] = []
+    for query, name, start in ((_LINEAR_CHANGED, "issues", since[0]), (_LINEAR_WRITTEN, "comments", since[1])):
+        nodes = linear_pages(query, {"team": team, "since": _before(start)}, (name,), relay)
+        if isinstance(nodes, str):
+            return nodes
+        position = start
+        for n, node in enumerate(nodes):
+            at = node.get("updatedAt")
+            stamp = state.parse_iso(at) if isinstance(at, str) else None
+            if not isinstance(at, str) or stamp is None:
+                return "Linear sent no update time"
+            # Only the first page. An issue listed there may change before a
+            # later page is read, and that page may hold a still newer change,
+            # whose time as the position would skip the first one.
+            if n < _LINEAR_LIST and stamp > (state.parse_iso(position) or stamp):
+                position = at
+            holder = cast(dict[str, Any], node.get("documentContent") or {})
+            issue: Any = node if name == "issues" else node.get("issue") or holder.get("issue")
+            if not isinstance(issue, dict):
+                continue
+            key = str(node.get("id"))
+            found[key] = at
+            if seen.get(key) != at:
+                i = cast(dict[str, Any], issue)
+                ids[str(i.get("id"))] = str(i.get("identifier"))
+        positions.append(position)
+    ends = [state.parse_iso(_before(p)) for p in positions]
+    floor = min(e for e in ends if e is not None) if all(ends) else None
+    kept = {k: at for k, at in found.items() if floor is None or (state.parse_iso(at) or floor) >= floor}
+    return LinearChanges(ids, (positions[0], positions[1]), kept)
+
+
+def _linear_item(issue: dict[str, Any], relay: str | None) -> Item | str:
+    """A Linear issue as an Item, with its comments past the first page, or
+    why one of their pages could not be read."""
+    creator = cast(dict[str, Any], issue.get("creator") or {})
+    url = linear_url(str(issue.get("url", "")))
+    desc = str(issue.get("description") or "")
+    msgs: list[Msg] = [{"surface": "linear", "id": "desc", "url": url, "author": str(creator.get("id", "")),
+                        "name": str(creator.get("name", "")), "bot": creator.get("app") is True,
+                        "crosspost": False, "text": desc, "at": str(issue.get("createdAt", "")),
+                        "reply_to": None, "mentions": [], "kind": "description"}]
+    comments = linear_pages(_LINEAR_COMMENTS, {"id": str(issue.get("id"))}, ("issue", "comments"), relay,
+                            issue.get("comments") or {})
+    if isinstance(comments, str):
+        return comments
+    msgs += [_linear_comment(c) for c in comments]
+    assignee = cast(dict[str, Any], issue.get("assignee") or {}).get("id")
+    return Item(f"linear:{issue.get('identifier')}", url, msgs, [str(assignee)] if assignee else [])
+
+
+def _linear_down(why: str, relay: str | None) -> bool:
+    """Whether a failed read of one issue is Linear's doing and not that
+    issue's: its rate limit, or a request that names no issue fails too."""
+    return ("Linear answered 429" in why or "rate limit" in why.lower()
+            or host.linear("query { viewer { id } }", {}, relay)[0] is None)
+
+
+def linear_items(ids: list[str], team: str, relay: str | None) -> tuple[list[Item], dict[str, str]] | str:
+    """The Linear issues with these ids, read whole as the relay, and by id why
+    each of the others failed; or why Linear itself
+    could not be read. An issue Linear no longer gives for the team, as one
+    moved to another team, is in neither."""
     items: list[Item] = []
-    for node in cast(list[Any], cast(dict[str, Any], data.get("issues") or {}).get("nodes") or []):
-        issue = cast(dict[str, Any], node)
-        creator = cast(dict[str, Any], issue.get("creator") or {})
-        url = linear_url(str(issue.get("url", "")))
-        desc = str(issue.get("description") or "")
-        msgs: list[Msg] = [{"surface": "linear", "id": "desc", "url": url, "author": str(creator.get("id", "")),
-                            "name": str(creator.get("name", "")), "bot": creator.get("app") is True,
-                            "crosspost": False, "text": desc, "at": str(issue.get("createdAt", "")),
-                            "reply_to": None, "mentions": [], "kind": "description"}]
-        msgs += [_linear_comment(cast(dict[str, Any], c))
-                 for c in cast(list[Any], cast(dict[str, Any], issue.get("comments") or {}).get("nodes") or [])]
-        assignee = cast(dict[str, Any], issue.get("assignee") or {}).get("id")
-        items.append(Item(f"linear:{issue.get('identifier')}", url, msgs,
-                          [str(assignee)] if assignee else []))
-    return items
+    failed: dict[str, str] = {}
+    chunks = [ids[n:n + _LINEAR_LIST] for n in range(0, len(ids), _LINEAR_LIST)]
+    while chunks:
+        chunk = chunks.pop(0)
+        data, why = host.linear(_LINEAR_ISSUES, {"ids": chunk, "team": team, "size": len(chunk)}, relay)
+        nodes = cast(dict[str, Any], data.get("issues") or {}).get("nodes") if data is not None else None
+        if not isinstance(nodes, list):
+            why = why or "Linear sent no issues"
+            if _linear_down(why, relay):
+                return why
+            # One of several issues may be at fault, so each is read alone.
+            if len(chunk) == 1:
+                failed[chunk[0]] = why
+            else:
+                chunks = [[i] for i in chunk] + chunks
+            continue
+        for node in cast(list[Any], nodes):
+            issue = cast(dict[str, Any], node)
+            item = _linear_item(issue, relay)
+            if isinstance(item, Item):
+                items.append(item)
+            elif _linear_down(item, relay):
+                return item
+            else:
+                failed[str(issue.get("id"))] = item
+    return items, failed
 
 
 # -- Discord --------------------------------------------------------------------------------
@@ -431,12 +580,17 @@ _LINEAR_DENIED = {"forbidden", "authentication_error", "authentication error", "
 
 def _linear_refusal(answer: dict[str, Any]) -> Literal["permission", "text", "failed"]:
     """The refusal kind of linear-app's failed command, from what it passes
-    on, Linear's HTTP `status` and its `errors`: "failed" when no status came
-    back, so Linear was never reached; "permission" on 401, 403 or a denied
-    error code; "text" for any other refusal."""
+    on: Linear's HTTP `status`, its `errors`, and `tokenRequest` when the
+    failed request was linear-app's for a new token. "failed" when no status
+    came back; "permission" on 401, 403 or a
+    denied error code; "text" for any other status. A token request carries
+    no text, so it is "permission" on any 4xx but 408 and 429, which say try
+    again later, and otherwise "failed"."""
     status = answer.get("status")
     if not isinstance(status, int):
         return "failed"
+    if answer.get("tokenRequest") is True:
+        return "permission" if 400 <= status < 500 and status not in (408, 429) else "failed"
     if status in (401, 403):
         return "permission"
     for error in cast(list[Any], answer.get("errors") if isinstance(answer.get("errors"), list) else []):
@@ -562,10 +716,5 @@ def read_thread(thread: state.Thread, relay: str | None) -> list[Msg] | str:
         if relay is None:
             return "no Discord relay is configured"
         return discord_read(relay, thread.get("channel", ""))
-    data, why = host.linear(
-        "query($id: String!) { issue(id: $id) { comments(first: 100) { nodes { " + _LINEAR_COMMENT + " } } } }",
-        {"id": thread.get("issue", "")}, relay)
-    if data is None:
-        return why
-    return [_linear_comment(cast(dict[str, Any], c)) for c in cast(list[Any], cast(dict[str, Any], cast(
-        dict[str, Any], data.get("issue") or {}).get("comments") or {}).get("nodes") or [])]
+    comments = linear_pages(_LINEAR_COMMENTS, {"id": thread.get("issue", "")}, ("issue", "comments"), relay)
+    return comments if isinstance(comments, str) else [_linear_comment(c) for c in comments]
