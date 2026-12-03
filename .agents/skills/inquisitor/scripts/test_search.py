@@ -683,6 +683,16 @@ class Command(Base):
         self.assertTrue(all("committed" not in h for h in hits.values()))
         self.assertEqual(asked, [])
 
+    def test_no_search_reads_a_lore_repositorys_documents(self) -> None:
+        # @scenario answer-service: A question about an unsubscribed repository is not searched
+        # Checks that scenario's line on a question about an organization.
+        self.configure([self.lore("lore", {"entries/g.md": entry("global"),
+                                           "openspec/specs/r/spec.md": "Retries back off.\n"}, owners=["o"])])
+        for service in (True, False):
+            with self.subTest(service=service):
+                hits = search.filter1(q(lore="o/lore"), service)["hits"]
+                self.assertEqual([h["where"] for h in hits], ["entries/g.md"])
+
     def test_refuses_readable_file(self) -> None:
         # @scenario inquisitor: The search command refuses a file others can read
         with self.assertRaises(Refused):

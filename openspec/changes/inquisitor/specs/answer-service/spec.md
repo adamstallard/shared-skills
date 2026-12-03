@@ -3500,8 +3500,9 @@ SHALL be searched in `global` lore alone.
 - **AND** a question about subscribed `o/web` has its clone's default
   branch fetched then, not at each poll, and the decision documents there,
   its questions branch and its issues searched
-- **AND** a question about the organization has its configured lore
-  repository's entries, questions branch and decision documents searched
+- **AND** for a question about the organization `o`, the `global` entries
+  and the questions branch of each configured lore repository serving `o`
+  are searched, and nothing else
 - **AND** a Linear question for a collective whose lore repository the
   model cannot tell, which so has no place, has only `global` lore
   searched

@@ -438,7 +438,7 @@ def filter1(question: QuestionIn, service: bool) -> SearchResult:
     text = _text(question)
     wanted = question_terms(text)
     concerns = question["concerns"]
-    repo, team = concerns.get("repository"), concerns.get("lore")
+    repo = concerns.get("repository")
     offline = "category" in question
     checks = Checks(offline=offline)
     hits: list[SearchHit] = []
@@ -516,9 +516,6 @@ def filter1(question: QuestionIn, service: bool) -> SearchResult:
         else:
             found_entries = lore_hits(entries, wanted, lore.repository, scopes)
             hits += _stamp(found_entries, clone, ref) if service else found_entries
-        if service and repo is None and team is not None and lore.repository == team and entries is not None:
-            docs = read_tree(clone, ref, DOC_PREFIXES) if ref else None
-            hits += _stamp(doc_hits(docs or {}, wanted, lore.repository, "decision"), clone, ref)
         if lore.repository is None:
             not_searched.append(f"questions branch of {name}: its origin is not a GitHub repository")
         else:

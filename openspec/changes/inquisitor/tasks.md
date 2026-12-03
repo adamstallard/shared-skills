@@ -569,6 +569,12 @@ their numbers.
       `force` `false` to a commit that does not descend from its head
       answered `422` "Update is not a fast forward"; and `PATCH` of a ref
       that does not exist answered `422` "Reference does not exist"
+- [x] 0.49 Where on Linear questions that mention someone are asked
+      (answer-service spec: *A Linear issue's description asks nothing*).
+      Surveyed 2026-12-02: the descriptions and comments of about 250
+      issues, an approximate count, in two teams. Questions that mention
+      someone appeared in comments, and the survey found none in a
+      description
 
 ## 1. Shared post reader
 
