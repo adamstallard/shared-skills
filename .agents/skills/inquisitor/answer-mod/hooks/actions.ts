@@ -864,6 +864,8 @@ async function send($: EngineInterface, one: Question, a: Act, verb: PlacedRow['
 async function sendNow($: EngineInterface, one: Question, a: Act, verb: PlacedRow['verb'], pv: PreviewResponse, done: Done): Promise<string> {
   const rowId = pv.post !== null ? await placeRow($, one, verb, pv.post, true) : undefined
   const res = await ask($, { command: 'post', session_id: await $.session.id(), preview: pv.id })
+  // Logged, since a toast goes away and the core has deleted the kept answer: this may be the last copy of its text.
+  if (res.ok && res.dropped) $.ui.log(res.dropped)
   // Counted before the post's answer is written, so a poll's merge that sees the answer also sees the new count.
   replied++
   await update($, previewedAtom, () => null)

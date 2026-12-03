@@ -445,6 +445,41 @@ class Pending(unittest.TestCase):
         self.assertEqual(w.posts, [])
         self.assertEqual(w.rec().get("status"), "answered")
 
+    def settled_at_the_post(self, **rec: Any) -> Any:
+        w = World(self)
+        ready(w, **rec)
+        store = state.load()
+        store["pending"] = {QID: {"question": QID, "text": "Yes, hourly.", "why": "r", "returns": "never",
+                                  "named": ["o/api:questions/a.md"]}}
+        state.save(store)
+        w.thread.append(msg("13", "answers[bot]", f"User says: yes\n\nRe: {URL}", "2026-10-20T09:40:00Z", bot=True))
+        out: Any = post(preview(text="Yes, daily."))
+        self.assertEqual(out["status"], "held")
+        self.assertNotIn(QID, state.load().get("pending", {}))
+        return w, out
+
+    def test_a_kept_answer_dropped_by_a_post_is_told_once(self) -> None:
+        # @scenario answer-service: A post that finds its question answered tells the kept answer
+        w, out = self.settled_at_the_post()
+        self.assertIn("already settled: " + w.rec().get("url", "-"), out["dropped"])
+        self.assertIn("Your answer: Yes, hourly.", out["dropped"])
+        self.assertEqual(w.rec().get("handled_for"), ["o/api:questions/a.md"])
+        res: Any = state.open_service({"command": "open", "session_id": "s1", "session_name": "s", "takeover": True})
+        self.assertEqual([n for n in res["notices"] if n["kind"] == "kept-dropped"], [])
+
+    def test_a_post_with_no_kept_answer_tells_none(self) -> None:
+        # @scenario answer-service: A post that finds its question answered may have no text to tell
+        w = World(self)
+        ready(w)
+        w.thread.append(msg("13", "answers[bot]", f"User says: yes\n\nRe: {URL}", "2026-10-20T09:40:00Z", bot=True))
+        self.assertNotIn("dropped", post(preview(text="Yes")))
+
+    def test_a_category_questions_answer_is_not_told(self) -> None:
+        # @scenario answer-service: A post that finds its question answered may have no text to tell
+        _, out = self.settled_at_the_post(has_category=True)
+        self.assertNotIn("dropped", out)
+        self.assertNotIn("hourly", str(out))
+
 
 class Records(unittest.TestCase):
     def test_a_branch_question_is_logged_after_its_post(self) -> None:

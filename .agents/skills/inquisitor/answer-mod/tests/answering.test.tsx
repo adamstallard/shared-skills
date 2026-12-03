@@ -255,6 +255,28 @@ test('a post the core holds for a reply the person has not seen shows the reply,
   expect(await shown(ui, /only on 429s/)).toBeDefined()
 })
 
+test('a kept answer that a post removed is told in the transcript', async ($, on) => {
+  // @scenario answer-service: A post that finds its question answered tells the kept answer
+  const logged: string[] = []
+  on('ui.log', (_, e, next) => {
+    if (e.to !== 'debug') logged.push(e.text)
+    return next(e)
+  })
+  const s = session(on, {
+    core: {
+      poll: () => polled([question('q1', { text: AGENT_Q })]),
+      preview: () => previewOf('User says: Yes.'),
+      post: () => ({ version: 1, ok: true, status: 'held', warnings: [], why: 'answered', dropped: 'Your answer: Yes, hourly.' }),
+    },
+  })
+  await s.start($)
+  await s.enter($, 'Yes.')
+  expect(logged).toEqual([])
+  await s.enter($, 'Yes.')
+  expect(logged).toEqual(['Your answer: Yes, hourly.'])
+  expect(s.toasts).not.toContain('Your answer: Yes, hourly.')
+})
+
 for (const replies of [[], [{ author: 'api-bot[bot]', text: 'Only on 429s.', at: '2026-10-20T10:04:00Z', url: 'https://github.com/o/api/pull/12#issuecomment-1002' }]])
   test(`a held answer the core kept says to press e, which puts it in the box to post, after ${replies.length ? 'a reply' : 'no reply shown'}`, async ($, on) => {
     let held = false

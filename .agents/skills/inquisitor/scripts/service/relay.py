@@ -217,6 +217,11 @@ def _forget_kept(store: state.Store, rec: state.QRec) -> None:
         rec["handled_for"] = [*done, *(k for k in kept.get("named", []) if k not in done)]
 
 
+def _told(rec: state.QRec, p: state.Pending) -> str:
+    return ("An answer you had kept was dropped, because its question was already settled: "
+            f"{rec.get('url', '')}\nYour answer: {p['text']}")
+
+
 def drop_settled(store: state.Store) -> list[Notice]:
     """Drop each kept answer whose question is settled, whatever settled it,
     and return a notice with its text (answer-service spec: *A settled
@@ -226,9 +231,7 @@ def drop_settled(store: state.Store) -> list[Notice]:
         rec = state.questions(store).get(qid)
         if rec is not None and rec.get("status") in ELSEWHERE:
             _forget_kept(store, rec)
-            told.append({"kind": "kept-dropped",
-                         "text": "An answer you had kept was dropped, because its question was already settled: "
-                                 f"{rec.get('url', '')}\nYour answer: {p['text']}"})
+            told.append({"kind": "kept-dropped", "text": _told(rec, p)})
     return told
 
 
@@ -971,9 +974,14 @@ def _post(request: PostRequest) -> PostResponse | ErrorResponse:
     if status != "ok":
         if action == "answer":
             if status == "settled":
-                # Settled elsewhere: a pending answer it held is not relayed.
-                store.get("pending", {}).pop(rec["id"], None)
-                return done("held", why)
+                # The question was settled without this post: post nothing
+                # and delete any kept answer. Return its text to show once
+                # only if the question has no category.
+                _forget_kept(store, rec)
+                response = done("held", why)
+                if kept is not None and not rec.get("has_category"):
+                    response["dropped"] = _told(rec, kept)
+                return response
             keep_pending(store, rec, text, why, "poll" if status == "failed" else "never", prior, revision, same)
         return done("held" if status == "reply" else "failed", why)
     owed: list[state.Owed] = []

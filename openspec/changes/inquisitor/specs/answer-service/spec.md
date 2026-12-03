@@ -2040,6 +2040,27 @@ that post may keep its answer again; the next opening drops them.
 - **WHEN** the queue opens while a post is running
 - **THEN** it drops no kept answer
 
+### Requirement: An answer's post that finds its question answered or handled drops the kept answer
+
+When the post of an answer finds its question already answered or handled,
+the answer service SHALL drop the question's kept answer, if it has one, and
+show that answer's text once, in the transcript. For a question with a
+category it SHALL show no text.
+
+#### Scenario: A post that finds its question answered tells the kept answer
+
+- **WHEN** the person posts an edit of a kept answer, and the thread holds
+  another machine's relay post answering the question
+- **THEN** nothing is posted, the kept answer is dropped, and the kept
+  answer's text, not the edit's, is shown in the transcript, and not again
+  at the next opening
+
+#### Scenario: A post that finds its question answered may have no text to tell
+
+- **WHEN** the post of an answer finds its question answered, and the
+  question has no kept answer, or has a category
+- **THEN** no answer's text is shown
+
 ### Requirement: A questions-branch answer's file is pushed after its post
 
 When an answer gets an answer file and a fetch of its thread just before

@@ -559,11 +559,17 @@ class PreviewResponse(TypedDict):
 
 class PostResponse(TypedDict):
     """status "posted", "pending" (not posted, and kept as a pending
-    answer), "held" (a reply arrived since the preview) or "failed".
+    answer), "held" (not posted, because a reply arrived since the
+    preview or the question was already settled) or "failed".
+    dropped: set when the question was already settled and the core
+    removed the question's kept answer, unless the question has a
+    category: the message to show the person once, which holds that
+    answer's text.
     returns, with "pending": what puts the answer back in the person's
     queue: "check" (its channel's posting check passing), "poll" (a later
-    poll reading its channel without error) or "never" (only the person
-    editing or dropping it)."""
+    poll reading its channel without error) or "never" (nothing does, so it
+    stays pending until the person drops it, or edits it and posts it
+    again)."""
 
     version: int
     ok: Literal[True]
@@ -571,6 +577,7 @@ class PostResponse(TypedDict):
     url: NotRequired[str]
     warnings: list[str]
     why: NotRequired[str]
+    dropped: NotRequired[str]
     returns: NotRequired[Literal["check", "poll", "never"]]
 
 
