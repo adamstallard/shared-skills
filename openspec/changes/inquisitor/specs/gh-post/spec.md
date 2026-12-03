@@ -309,12 +309,12 @@ The reader SHALL count a word as a **literal word** only when it holds no
 ### Requirement: The canonical gh pr and gh issue posts are a closed list
 
 A canonical `gh pr` or `gh issue` post SHALL be `comment <number>`,
-`create`, `edit <number>`, `review <number>` with one mode
-(`--approve`, `--request-changes` or a valueless `--comment`), `close
-<number>` or `reopen <number>`; its body, if any, given once, by `--body-file <file>` naming a regular file or `--body
-<word>`, or for `close` and `reopen` by `--comment <word>`; and no
-other option but `--title`, the mode and those *A canonical gh post is
-read* lists, each long, never `--opt=value`.
+`create`, `edit <number>`, `review <number>` with one mode (`--approve`,
+`--request-changes` or a valueless `--comment`), `close <number>` or `reopen
+<number>`; its body, given once, by `--body-file <file>` naming a regular
+file or `--body <word>`, or for `close` and `reopen` by `--comment <word>`;
+and no other option but `--title`, the mode and those in *A canonical gh
+post is read*. All are long, never `--opt=value`.
 
 #### Scenario: A canonical gh post is read
 

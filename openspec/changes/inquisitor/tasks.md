@@ -166,10 +166,7 @@ their numbers.
       that the identity can edit its own comment; and that Linear marks a
       comment's author as an app user in a form no person's account can
       take on. The task also finds whether the
-      relay's token can read an issue assignment's time, which *An item
-      that asks the person something is shown once* compares with when
-      the item's questions were answered, and whether the token reads the
-      workspace users' emails and the person's membership of a team. Measured 2026-11-19 as an app
+      relay's token reads the workspace users' emails and the person's membership of a team. Measured 2026-11-19 as an app
       identity on a test issue: a host command's GraphQL `commentCreate` returns the
       comment's `id` and `url`, while the Linear MCP's tools return only
       the `id`; the identity edits its own comment; a reply holds its
@@ -206,7 +203,7 @@ their numbers.
       { members(first: 100) } }` listed the person. The answer service's
       own query differs from the last only in its filter on the members:
       `members(filter: {id: {eq: <the person>}})`. Not measured: that
-      filter, an assignment's time, and that no person's account can have
+      filter, and that no person's account can have
       `user.app` `true`: the only support for that is a description in
       Linear's GraphQL schema
 - [x] 0.17 That a `discord-bot` identity, as merged in shared-skills PR #1,
@@ -1319,8 +1316,9 @@ their numbers.
       folder; and delete the keychain's copy in `forget` (linear-app spec:
       *A relay identity's credentials come only from the keychain*; *A
       relay identity's token is cached only in the keychain*)
-- [x] 7.4 Add `post`, `edit` and `delete`, passing on Linear's refusals
-      (linear-app spec: *post, edit and delete act as an identity without
+- [x] 7.4 Add `post`, `edit`, `delete` and `query`, passing on Linear's
+      refusals (linear-app spec: *query reads as an identity without
+      printing its token*; *post, edit and delete act as an identity without
       printing its token*; *post, edit and delete pass on Linear's
       refusal*; *A comment's text comes from a named file and reaches
       Linear only as a GraphQL variable*)

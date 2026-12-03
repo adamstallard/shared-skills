@@ -403,7 +403,8 @@ the account `<identity>:token` for any identity, relay identity or not,
 however the command spells its letter case. A token cached while the
 identity was a relay identity stays in the keychain after `inquisitor.json`
 stops naming it, so deleting only a current relay identity's token would
-leave that one behind.
+leave that one behind. When `forget` cannot delete one spelling's
+token, it SHALL warn and still try the other spellings.
 
 #### Scenario: forget deletes any identity's cached token
 
@@ -496,7 +497,7 @@ which may hold a token. On either it SHALL exit non-zero.
   input, then `api -X PATCH repos/o/r/issues/comments/9 -F body=@-`, then
   `api -X DELETE repos/o/r/issues/comments/9`
 - **THEN** the comment is posted, edited and deleted as the App's bot,
-  each response body is printed, and no program is started but the
+  each response body is printed, and github-app gives the token to no program it starts but the
   keychain tool
 
 #### Scenario: api follows no redirect
@@ -550,8 +551,7 @@ it means to gh.
 github-app SHALL read every option, its own and `api`'s, only by its
 whole name, refusing a prefix such as `--iden` for `--identity` or
 `--inp` for `--input`, since a prefix such as `--iden` between the
-script and `api` would hide an `api` post from the inquisitor's post
-hooks.
+script and `api` would hide an `api` post from the post hooks.
 
 #### Scenario: An abbreviated option is refused
 

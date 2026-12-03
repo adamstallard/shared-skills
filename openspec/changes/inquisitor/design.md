@@ -21,10 +21,8 @@ after this change merges.
 
 ### Facts the answer service relies on
 
-- **Can the answer service work on Linear?** (task 0.16) If the relay's
-  token cannot read the time a Linear issue was assigned, the assignment is
-  dated by the time a poll first finds it. If any other part of the task
-  fails, Linear stays off and the README says so.
+- **Can the answer service work on Linear?** (task 0.16) If any fact it measures turns out false, Linear
+  stays off and the README says so.
 - **Does a prompt the person submits while a judging turn runs join that
   turn?** (task 0.45) A verdict must answer the judging prompt, which the
   mod starts for the model to judge one message. So if the person's prompt
@@ -82,8 +80,6 @@ The answer service's spec leaves each of these to the owner.
   question's options from its numbered list. When the asker later posts a
   reply holding a new numbered list, does the service offer the new
   options in place of the old?
-- discord-bot's `check` prints no bot id, so a mention of the relay as
-  `<@id>` cannot be matched to it: should `check` print it?
 - The answer-service decision record's *Rationale: The poll reads every
   GitHub question source* budgets the poll at 5,000 GitHub requests an
   hour, enough for about 27 repositories. It omits the questions-branch reads made

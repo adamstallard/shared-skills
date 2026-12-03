@@ -3,12 +3,12 @@
 ### Requirement: The reader reads the github-app skill's api command as gh api
 
 The shared post reader SHALL read a github-app `api` call as the `gh api`
-call with the same arguments, under every rule of this spec for a `gh
-api` call, so a github-app `api` call is a canonical post exactly when
-that `gh api` call is one. The reader finds such a call in one form:
-`python` or `python3`, then github-app's script by its path or by a
-variable assigned it earlier in the line, then any `--identity` options,
-each as `--identity <value>` or `--identity=<value>`, then `api`.
+call with the same arguments, under every rule of this spec for a `gh api`
+call, and report any post it makes as sent through the github-app skill. The form
+read so is `python` or `python3`, then github-app's script by its path or by
+a variable assigned that path earlier in the line, then
+any `--identity` options, each as `--identity <value>` or
+`--identity=<value>`, then `api`.
 
 #### Scenario: A canonical post through the api command is read
 
@@ -57,6 +57,7 @@ a word that:
   repos/o/r/pulls/5`, and `python3.12 -u "$G" api repos/o/r/pulls/5`
 - **THEN** each holds an api word, so the reader judges it as `gh api
   repos/o/r/pulls/5`, a read and no post
+- **AND** with `-X POST -f body=x` added, each is unreadable
 
 ### Requirement: An api word counts wherever its command names github-app
 
