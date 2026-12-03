@@ -1291,11 +1291,11 @@ theirs to look up.
 
 In a bot account's tag line, a mention of a person's relay identity, the
 bot account that posts for them, SHALL count as a mention of that person:
-on GitHub `@<slug>` for the App whose login is `<slug>[bot]`, and on
-Discord `<@id>` naming the relay bot's user id, which setup reads from
-discord-bot's check. An untagged item of a bot account's message
-replying to a relay post (*A reply to a relay post is read per surface*)
-SHALL reach that relay's person.
+on GitHub `@<slug>` for the App whose login is `<slug>[bot]`, on Linear a
+mention of the relay's account, and on Discord
+`<@id>` with the relay bot's id, which discord-bot's check reports. When a bot
+account's message replies to a relay post (*A reply to a relay post is
+read per surface*), each untagged item of it SHALL reach that relay's person.
 
 #### Scenario: A bot's reply to a relay post that mentions no one reaches that relay's person
 
@@ -1308,9 +1308,10 @@ SHALL reach that relay's person.
 - **WHEN** an agent's bot account asks a question whose tag line names
   the person's relay identity, and Maya also subscribes with write access
 - **THEN** the person's answer service shows it, and Maya's does not
-- **AND** so it does for the tag line `@relay-app` on GitHub, when the
-  person's relay App's login is `relay-app[bot]`, and for `<@555>` on
-  Discord, when the person's relay bot's user id is `555`
+- **AND** the same holds for the tag line `@relay-app` on GitHub, when the
+  person's relay App's login is `relay-app[bot]`, for `@relay` on Linear,
+  when the comment mentions the relay's account by that display name, and for
+  `<@555>` on Discord, when the person's relay bot's user id is `555`
 
 ### Requirement: A mention is read one way by the post hook and the answer service
 
@@ -1790,9 +1791,8 @@ what a preview made for the question on screen showed, unchanged.
 Another question taking the screen, or an edit to the one shown, SHALL
 void that preview, so at the person's next confirmation the answer
 service posts nothing and shows the question then on screen, with any
-rephrasing, and the preview of the typed text as an answer to it. An
-automatic post, one the answer service makes without the person, needs
-no preview.
+rephrasing, and the preview of the typed text as an answer to it. A
+post the answer service makes by itself needs no preview.
 
 #### Scenario: A preview for another question posts nothing
 
@@ -2366,10 +2366,10 @@ count as a reply that holds back a relay post.
 
 ### Requirement: An automatic post is deleted when another relay post came first
 
-After each automatic post, the answer service SHALL fetch the thread once
-more. It SHALL delete its own post when another of the person's relay
-posts naming the question was posted before it, or at the same time, as
-the surface reports times, with an id that sorts before its own byte by
+After each post it makes by itself, the answer service SHALL fetch the
+thread again. It SHALL delete that post when another of the person's relay
+posts naming the question came first: at an earlier time, as the surface
+reports times, or at the same time with the id that sorts first byte by
 byte. It then shows the question as the earlier post leaves it.
 Deleting takes back no push made or owed for the deleted post, such as
 its miss file. If the fetch or the delete fails, both posts stay.

@@ -1347,6 +1347,16 @@ class SharerRegressions(RelayFixture):
         self.assertEqual(self.status("worker")[:2], (True, "client-id"))
         self.assertTrue(any(w.startswith("worker uses") for w in ga.sharer_warnings("maya-relay")))
 
+    # Credentials that hold a client ID count as holding the App ID stored for it.
+    # @scenario github-app: A sharer is judged by the App ID its credentials hold
+    def test_a_client_id_in_the_environment_is_judged_by_the_app_id_stored_for_it(self):
+        os.environ.update({"GITHUB_APP_IDENTITY": "worker", "GITHUB_APP_ID": "Iv23liAbCdEf",
+                           "GITHUB_APP_PRIVATE_KEY_FILE": ga.default_key_path("worker")})
+        for stored, sharer in (({"Iv23liAbCdEf": "123"}, True), ({}, False)):
+            with self.subTest(stored=stored):
+                self.store_identity("worker", "456", clientIdAppIds=stored)
+                self.assertEqual(any(w.startswith("worker uses") for w in ga.sharer_warnings("maya-relay")), sharer)
+
 
 class MalformedRelaySetting(RelayFixture):
     # @scenario github-app: An unreadable configuration refuses token commands for every identity

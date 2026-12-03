@@ -185,8 +185,9 @@ A sharer is a relay identity.
   which has no stored config, with `GITHUB_APP_ID=123` and a key, `check` for
   `maya-relay` warns that `envbot` uses the relay's App, and that `acme`,
   judged again by its stored `123`, does too
-- **AND** `worker`, which stores a client ID, is a sharer when the App ID
-  stored for that client ID is `123`
+- **AND** `worker`, whose credentials come from the environment with a
+  client ID in `GITHUB_APP_ID`, is a sharer when `worker.json` stores
+  the App ID `123` for that client ID, and no sharer when it stores none
 
 ### Requirement: store-credentials and check warn of each sharer
 
@@ -223,9 +224,8 @@ While `inquisitor.json` exists but holds no JSON object,
 `answer_service.github.relay` or a key on the way to it has the wrong
 type, or that relay is not an identity name, github-app SHALL treat
 every identity as a relay identity under every rule of this spec,
-because it cannot trust the setting. So every command that refuses a
-relay identity refuses for every identity until the setting is fixed.
-Its refusals and `check`'s warnings SHALL say why, and how to fix it.
+because it cannot trust the setting. Its refusals and `check`'s warnings
+SHALL say why, and how to fix it.
 
 #### Scenario: An unreadable configuration refuses token commands for every identity
 
@@ -351,8 +351,9 @@ working.
 
 ### Requirement: A relay identity's token is cached only in the keychain
 
-github-app SHALL cache a relay identity's token in the system keychain
-under the service `github-app` and the account `<identity>:token`, with
+github-app SHALL cache a relay identity's token, where it caches one, in
+the system keychain, in the entry whose service field is `github-app` and
+account field `<identity>:token`, with
 `<identity>` in lower case,
 reusing the token until it is halfway through its life. It SHALL never
 cache that token in github-app's state folder, nor put it in the
@@ -529,8 +530,8 @@ it means to gh.
 
 - **WHEN** an agent runs `api` with `-X`/`--method`, `-f`/`--raw-field`,
   `-F`/`--field` or `--input`, in any form gh accepts
-- **THEN** `api` sends the request gh api would send, with `@-` and
-  `--input -` reading standard input
+- **THEN** `api` sends a request that means what gh api's would, with
+  `@-` and `--input -` reading standard input
 - **AND** for the raw field `-f body={owner}`, and for `-F body=@c.md` where `c.md`
   holds `{owner}`, it sends `{owner}` unfilled, as gh does
 
