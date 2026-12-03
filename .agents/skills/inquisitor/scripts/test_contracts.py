@@ -16,8 +16,6 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures" / "json"
 # Each fixture by the type it holds; a file holding a list maps to list[<type>].
 SHAPES: dict[str, Any] = {
     "branch-search.json": contracts.BranchSearchResult,
-    "file-answer.json": contracts.FileAnswerResult,
-    "file-answer-none.json": contracts.FileAnswerResult,
     "log-input-answer.json": contracts.LogInput,
     "log-input-handled.json": contracts.LogInput,
     "log-input-miss.json": contracts.LogInput,

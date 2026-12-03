@@ -1,6 +1,7 @@
 """Tests for branch_search: labelling a questions branch's files, and the
-branch-search, miss-check and file-answer commands, whose JSON is compared
-field for field with the stored copies in fixtures/json/.
+branch-search and miss-check commands, whose JSON is compared field for
+field with the stored copies in fixtures/json/. Also for
+log_command.file_rank, a file's visibility.
 A test's `@scenario` lines name the OpenSpec scenarios it checks; the
 spec-trace skill's checker fails CI on a tag that names no scenario."""
 
@@ -18,6 +19,7 @@ from unittest import mock
 import branch_search
 import branches
 import github
+import log_command
 from branch_search import Checks, label_branch, question_terms, rank
 from common import Refused
 from contracts import BranchHit
@@ -108,20 +110,9 @@ class Base(unittest.TestCase):
             p = mock.patch.object(target, attr, getattr(self.fake, attr))
             p.start()
             self.addCleanup(p.stop)
-        p = mock.patch.object(github, "more_visible", more_visible)
-        p.start()
-        self.addCleanup(p.stop)
 
-    def labels(self, files: list[BF], branch: str = "o/api", lore: bool = False,
-               **kw: Any) -> dict[str, BranchHit]:
-        return {h.hit["path"]: h.hit for h in label_branch(list(files), branch, lore, Checks(), **kw)}
-
-
-_RANK = {"private": 0, "internal": 1, "public": 2}
-
-
-def more_visible(a: github.Visibility | None, b: github.Visibility | None) -> bool:
-    return _RANK[a or "public"] > _RANK[b or "private"]
+    def labels(self, files: list[BF], branch: str = "o/api", lore: bool = False) -> dict[str, BranchHit]:
+        return {h.hit["path"]: h.hit for h in label_branch(list(files), branch, lore, Checks())}
 
 
 class Labels(Base):
@@ -353,188 +344,71 @@ class Named(Base):
         q = bf(question_file(1, text="Should retries back off?\n@o/devs"))
         a1 = bf(answer_file(2, by="alice", text="Alice says yes.", answers=(name(1),)))
         a2 = bf(answer_file(3, by="bob", text="Bob says no.", answers=(name(1),)))
-        out = run_command(branch_search.run_file_answer,
-                          branch_search.FileAnswerArgs("o/api", "2026-10-01", "000001"), [q, a2, a1])
-        self.assertEqual(out, {"version": 1, "answer": "Bob says no."})
+        hits = self.labels([q, a2, a1])
+        self.assertEqual(hits[q.path]["answer"], "Bob says no.")
         # The answer doesn't count from someone GitHub doesn't show in the team.
         self.fake.teams = {}
         q = bf(question_file(1, text="Should retries back off?\n@o/devs"))
-        out = run_command(branch_search.run_file_answer,
-                          branch_search.FileAnswerArgs("o/api", "2026-10-01", "000001"), [q, a2])
-        self.assertEqual(out, {"version": 1, "answer": None})
-        # The file answer ignores a role tag: write access decides, as untagged.
+        hits = self.labels([q, a2])
+        self.assertIsNone(hits[q.path]["answer"])
+        # A role tag is ignored: write access decides, as for a question that tags no one.
         self.fake.writers = {"o/api": {"bob"}}
         q = bf(question_file(1, text="Should retries back off?\n<@&789>"))
-        out = run_command(branch_search.run_file_answer,
-                          branch_search.FileAnswerArgs("o/api", "2026-10-01", "000001"), [q, a1, a2])
-        self.assertEqual(out, {"version": 1, "answer": "Bob says no."})
+        hits = self.labels([q, a1, a2])
+        self.assertEqual(hits[q.path]["answer"], "Bob says no.")
         # Bob's answer counts too when the only tag is a Discord user's or a
         # Linear profile's: such a tag names no GitHub login, not even alice,
         # who wrote a1, though the profile's name is alice.
         for tag in ("<@1>", "https://linear.app/o/profiles/alice"):
             with self.subTest(tag=tag):
                 q = bf(question_file(1, text=f"Should retries back off?\n{tag}"))
-                out = run_command(branch_search.run_file_answer,
-                                  branch_search.FileAnswerArgs("o/api", "2026-10-01", "000001"), [q, a1, a2])
-                self.assertEqual(out, {"version": 1, "answer": "Bob says no."})
+                hits = self.labels([q, a1, a2])
+                self.assertEqual(hits[q.path]["answer"], "Bob says no.")
 
-    def test_file_answer_takes_the_tagged_person(self) -> None:
-        # @scenario inquisitor: The file answer prints the named file's answer and nothing else
-        q = bf(question_file(1, text="Should retries back off?\n@alice"))
+    def test_a_tag_line_is_never_the_questions_first_line(self) -> None:
+        # No scenario: the question's own first line is never a tag line, even a lone @login.
+        q = bf(question_file(1, text="@bob\nShould retries back off?\n@alice"))
         a1 = bf(answer_file(2, text="Alice says yes.", answers=(name(1),)))
         a2 = bf(answer_file(3, by="bob", text="Bob says no.", answers=(name(1),)))
-        out = run_command(branch_search.run_file_answer,
-                          branch_search.FileAnswerArgs("o/api", "2026-10-01", "000001"), [q, a1, a2])
-        self.assertEqual(out, {"version": 1, "answer": "Alice says yes."})
-        # The question's own first line is never a tag line, even a lone @login.
-        q = bf(question_file(1, text="@bob\nShould retries back off?\n@alice"))
-        out = run_command(branch_search.run_file_answer,
-                          branch_search.FileAnswerArgs("o/api", "2026-10-01", "000001"), [q, a1, a2])
-        self.assertEqual(out, {"version": 1, "answer": "Alice says yes."})
-        none = run_command(branch_search.run_file_answer,
-                           branch_search.FileAnswerArgs("o/api", "2026-10-01", "000001"), [q])
-        self.assertEqual(none, json.loads((FIXTURES / "json/file-answer-none.json").read_text()))
-        with self.assertRaises(Refused):
-            run_command(branch_search.run_file_answer,
-                        branch_search.FileAnswerArgs("o/api", "2026-10-09", "000009"), [q])
+        self.assertEqual(self.labels([q, a1, a2])[q.path]["answer"], "Alice says yes.")
 
 
-class Run(Base):
-    def test_other_repository_is_input_in_a_run(self) -> None:
-        # @scenario inquisitor: A file about a repository other than the item's is input
-        # @scenario inquisitor: Given an item, the branch search hides and labels files for it
-        self.fake.vis = {"o/lore": "public", "o/web": "public", "o/doc": "public", "o/api": "private"}
-        self.fake.writers = {"o/doc": {"alice"}, "o/api": {"alice"}, "o/lore": {"alice"}}
-        doc = bf(answer_file(1, repository="o/doc", asked_from="o/doc"))
-        private = bf(answer_file(2, question="Other?"))
-        org = bf(answer_file(3, question="Org?", repository=None, asked_from="o/web"))
-        hits = self.labels([doc, private, org], branch="o/lore", lore=True, item="o/web")
-        self.assertEqual(hits[doc.path].get("reason"), "unconfirmed")
-        self.assertNotIn(private.path, hits)
-        self.assertEqual(hits[org.path]["label"], "decision")
-        hits = self.labels([doc, private], branch="o/lore", lore=True, item="o/web", item_private=True)
-        self.assertEqual(hits[private.path].get("reason"), "unconfirmed")
-
-    def test_a_run_sees_its_own_repositorys_branch(self) -> None:
-        # @scenario inquisitor: A search for an item sees its own repository's questions branch
-        self.fake.vis = {}
-        own = bf(answer_file(1, repository="o/api", asked_from="O/api"))
-        self.assertIn(own.path, self.labels([own], branch="o/api", item="o/api"))
-
-    def test_a_file_about_the_item_in_other_case_counts_in_a_run(self) -> None:
-        # No scenario: a file whose repository is the item in other letter case
-        # is about the item, not about another repository. A decision needs a
-        # writer of the file's repository; the fake, unlike GitHub, keys write
-        # access by the exact name, so O/api gets o/api's writers.
-        self.fake.vis = {}
-        self.fake.writers["O/api"] = self.fake.writers["o/api"]
-        own = bf(answer_file(1, repository="O/api", asked_from="o/api"))
-        self.assertEqual(self.labels([own], branch="o/api", item="o/api")[own.path]["label"], "decision")
-
-    def test_only_files_about_the_item_count_in_a_run(self) -> None:
-        # @scenario inquisitor: A file about a repository other than the item's is input
-        self.fake.vis = {"o/lore": "public", "o/web": "public", "o/doc": "public"}
-        self.fake.writers = {"o/web": {"alice"}, "o/doc": {"alice"}, "o/lore": {"alice"}}
-        own = bf(answer_file(1, repository="o/web", asked_from="o/web", text="Web answer."))
-        other = bf(answer_file(2, repository="o/doc", asked_from="o/doc", text="Doc answer.",
-                               answers=(name(3),)))
-        named = bf(question_file(3, text="Unrelated?", repository=None, asked_from="o/web"))
-        hits = self.labels([own, other, named], branch="o/lore", lore=True, item="o/web")
-        # The newer file about o/doc neither supersedes the o/web answer nor answers the file it names.
-        self.assertEqual(hits[own.path]["label"], "decision")
-        self.assertEqual(hits[other.path].get("reason"), "unconfirmed")
-        self.assertEqual((hits[named.path]["answer"], hits[named.path].get("reason")),
-                         (None, "unanswered"))
-        # A file about o/doc is input even when an answer file that counts names it in `answers`.
-        borrower = bf(question_file(4, text="Doc retries?", repository="o/doc", asked_from="o/doc"))
-        lender = bf(answer_file(5, question="Org retries?", repository=None, asked_from="o/web",
-                                answers=(name(4),)))
-        hits = self.labels([borrower, lender], branch="o/lore", lore=True, item="o/web")
-        self.assertEqual((hits[borrower.path]["label"], hits[borrower.path].get("reason")),
-                         ("input", "unconfirmed"))
-        self.assertEqual(hits[lender.path]["label"], "decision")
-
-    def test_hidden_answer_file_leaks_through_no_named_file(self) -> None:
-        # @scenario inquisitor: Given an item, the branch search hides and labels files for it
-        self.fake.vis = {"o/lore": "public", "o/web": "public", "o/priv": "private"}
-        self.fake.writers = {"o/lore": {"alice"}}
-        q = bf(question_file(1, repository=None, asked_from="o/web"))
-        a = bf(answer_file(2, repository=None, asked_from="o/priv", text="SECRET private detail",
-                           answers=(name(1),)))
-        hits = self.labels([q, a], branch="o/lore", lore=True, item="o/web")
-        self.assertNotIn(a.path, hits)
-        self.assertNotIn("SECRET", json.dumps(hits))
-
-    def test_hidden_newer_answer_supersedes_a_visible_one(self) -> None:
-        # @scenario inquisitor: Given an item, the branch search hides and labels files for it
-        # @scenario inquisitor: A hidden newer answer supersedes a visible older one
-        self.fake.vis = {"o/lore": "public", "o/web": "public", "o/priv": "private"}
-        self.fake.writers = {"o/lore": {"alice"}}
-        named = bf(question_file(6, text="Back off how?", repository=None, asked_from="o/web"))
-        old = bf(answer_file(1, repository=None, asked_from="o/web", text="Old public answer."))
-        new = bf(answer_file(2, repository=None, asked_from="o/priv", text="SECRET newer answer",
-                             answers=(name(6),)))
-        hits = self.labels([named, old, new], branch="o/lore", lore=True, item="o/web")
-        self.assertEqual(set(hits), {named.path, old.path})
-        self.assertEqual((hits[old.path]["label"], hits[old.path].get("reason")), ("input", "superseded"))
-        self.assertEqual((hits[named.path]["answer"], hits[named.path].get("reason")), (None, "unanswered"))
-        self.assertNotIn("SECRET", json.dumps(hits))
-        # A hidden newer answer naming a file replaces an older visible answer to it, and the
-        # named file shows unanswered rather than taking either answer.
-        q = bf(question_file(3, text="Cap retries?", repository=None, asked_from="o/web"))
-        first = bf(answer_file(4, question="How long a cap?", repository=None, asked_from="o/web",
-                               text="A minute.", answers=(name(3),)))
-        second = bf(answer_file(5, question="Cap them?", repository=None, asked_from="o/priv",
-                                text="SECRET cap", answers=(name(3),)))
-        hits = self.labels([q, first, second], branch="o/lore", lore=True, item="o/web")
-        self.assertEqual(set(hits), {q.path, first.path})
-        self.assertEqual(hits[first.path].get("reason"), "superseded")
-        self.assertEqual((hits[q.path]["answer"], hits[q.path].get("reason")), (None, "unanswered"))
-        self.assertNotIn("SECRET", json.dumps(hits))
-        # Seen from a private item, nothing is hidden and the newer answer counts.
-        hits = self.labels([named, old, new], branch="o/lore", lore=True, item="o/web", item_private=True)
-        self.assertEqual(hits[new.path]["label"], "decision")
-        self.assertEqual(hits[named.path]["answer"], "SECRET newer answer")
-        self.assertEqual(hits[old.path].get("reason"), "superseded")
+class Visibility(Base):
+    def rank(self, f: LogFile, branch: str = "o/web") -> int:
+        return log_command.file_rank(branch, f, log_command.Visibility())
 
     def test_asked_from_private_file_is_private(self) -> None:
         # @scenario inquisitor: A file asked from a private repository is private
         # @scenario inquisitor: A well-formed asked_from whose visibility can't be read is private
         self.fake.vis = {"o/web": "public", "o/api": "private"}
-        asked = bf(question_file(1, repository="o/web", asked_from="o/api"))
-        unknown = bf(question_file(2, repository="o/web", asked_from="o/zzz"))
-        linked = bf(question_file(3, repository="o/web", asked_from="o/web",
-                                  asked_in="https://github.com/o/api/pull/1#issuecomment-2"))
-        public = bf(question_file(4, repository="o/web", asked_from="o/web"))
-        hits = self.labels([asked, unknown, linked, public], branch="o/web", item="o/web")
-        self.assertEqual(set(hits), {public.path})
+        asked = question_file(1, repository="o/web", asked_from="o/api")
+        unknown = question_file(2, repository="o/web", asked_from="o/zzz")
+        linked = question_file(3, repository="o/web", asked_from="o/web",
+                               asked_in="https://github.com/o/api/pull/1#issuecomment-2")
+        public = question_file(4, repository="o/web", asked_from="o/web")
+        self.assertEqual([self.rank(f) for f in (asked, unknown, linked, public)], [0, 0, 0, 2])
 
-
-class Visibility(Base):
     def test_most_private_repository_decides(self) -> None:
         # @scenario inquisitor: A file asked from a private repository is private
         self.fake.vis = {"o/lore": "public", "o/web": "public", "o/api": "private"}
-        private = bf(question_file(1, repository="o/api", asked_from="o/web"))
-        public = bf(question_file(2, repository="o/web", asked_from="o/web"))
-        hits = self.labels([private, public], branch="o/lore", lore=True, item="o/web")
-        self.assertEqual(set(hits), {public.path})
+        private = question_file(1, repository="o/api", asked_from="o/web")
+        public = question_file(2, repository="o/web", asked_from="o/web")
+        self.assertEqual([self.rank(f, "o/lore") for f in (private, public)], [0, 2])
 
     def test_one_unreadable_visibility_makes_it_private(self) -> None:
         # @scenario inquisitor: A well-formed asked_from whose visibility can't be read is private
         self.fake.vis = {"o/web": "public"}
-        unknown = bf(question_file(1, repository="o/web", asked_from="o/zzz"))
-        hits = self.labels([unknown], branch="o/web", item="o/web")
-        self.assertEqual(hits, {})
-
+        self.assertEqual(self.rank(question_file(1, repository="o/web", asked_from="o/zzz")), 0)
 
     def test_asked_in_into_an_unreadable_repository_is_private(self) -> None:
         # @scenario inquisitor: An asked_in into a repository of unreadable visibility is private
         self.fake.vis = {"o/web": "public"}
         f = question_file(1, repository="o/web", asked_from="o/web",
                           asked_in="https://github.com/o/api/pull/1#issuecomment-2")
-        self.assertEqual(branch_search.file_visibility(f, "o/web", Checks()), "private")
+        self.assertEqual(self.rank(f), 0)
         self.fake.vis["o/api"] = "public"
-        self.assertEqual(branch_search.file_visibility(f, "o/web", Checks()), "public")
+        self.assertEqual(self.rank(f), 2)
+
 
 class Landed(Base):
     def test_landed_values(self) -> None:
@@ -624,9 +498,7 @@ class Commands(Base):
     def test_unfetchable_branch_prints_nothing(self) -> None:
         # @scenario inquisitor: A branch the command cannot read is reported, not empty
         for fn, args in ((branch_search.run_branch_search, branch_search.BranchSearchArgs("o/api")),
-                         (branch_search.run_miss_check, branch_search.MissCheckArgs("o/api", "github", "X")),
-                         (branch_search.run_file_answer,
-                          branch_search.FileAnswerArgs("o/api", "2026-10-01", "000001"))):
+                         (branch_search.run_miss_check, branch_search.MissCheckArgs("o/api", "github", "X"))):
             out = io.StringIO()
             with redirect_stdout(out), self.assertRaises(Refused):
                 run_command(fn, args, None)

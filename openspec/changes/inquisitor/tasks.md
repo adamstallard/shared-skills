@@ -699,11 +699,7 @@ their numbers.
         - an answer whose `recorded_in` pins a commit counted for other
           work only once that commit has landed;
         - only the newest answer counting among a question's files on a
-          questions branch, by the order of the commits that added them;
-        - `branch-search`, given an item, leaving out each file more private than the item (the file's
-          visibility set by *A log or miss file is as private as its
-          more private repository*) and showing a file about a
-          repository other than the item's as input.
+          questions branch, by the order of the commits that added them.
       - It reports each source it did not search, and when a fetch last
         updated each clone's remote-tracking default branch.
 - [x] 2.3b `branch-search`, which searches one repository's `questions`
@@ -716,10 +712,6 @@ their numbers.
       id and says whether that repository's questions branch holds the
       miss file that backs that `Inquisitor: ` reply (inquisitor spec: *The
       script checks whether a miss file backs a reply*). Its JSON is also under task
-      2.3b's test
-- [x] 2.3d `file-answer`, which takes a repository and a questions-branch
-      file name's date and 6-hex-digit suffix and prints only that file's answer, or `null` (inquisitor
-      spec: *The script prints one questions-branch file's answer*). Its JSON is also under task
       2.3b's test
 - [x] 2.3f The `permission unreadable` reason, in filter 1's labels and
       `branch-search`'s JSON, for a file whose `answered_by`'s write

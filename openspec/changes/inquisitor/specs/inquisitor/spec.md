@@ -461,15 +461,6 @@ count as no more visible than itself.
   `o/api`, and the visibility of `o/api` cannot be read
 - **THEN** the file counts as private
 
-#### Scenario: A search for an item sees its own repository's questions branch
-
-- **WHEN** `branch-search` runs with `--item o/api` on `o/api`'s questions
-  branch, the visibility of `o/api` cannot be read, and a log file there is
-  about `o/api` and asked from `O/api`, the same repository in other letter
-  case
-- **THEN** the file is shown, though a file more private than the item
-  would be hidden
-
 #### Scenario: A record line names no repository as wider than itself
 
 - **WHEN** a question about `o/api`, asked in a session working in
@@ -795,10 +786,7 @@ The script's `branch-search` command SHALL search one repository's
 questions branch for the question on standard input and print one JSON
 object whose `hits` each hold the file's `path`,
 `question`, any `answer`, a `label` of `decision` or `input`, an input's
-`reason`, and `landed`. **The item** is the issue or pull request
-searched for. When `--item` names its repository (`--linear`: a Linear
-issue), *Given an item, a file about another repository is input* SHALL
-apply.
+`reason`, and `landed`.
 
 #### Scenario: The branch search prints each hit with the script's labels
 
@@ -824,17 +812,6 @@ apply.
   `false` when it has not landed or the script cannot check, the two
   counting alike, and `null` for a
   file whose `recorded_in` pins no commit
-
-#### Scenario: Given an item, the branch search hides and labels files for it
-
-- **WHEN** `branch-search` is run with `--item o/web`, `o/web` being
-  public, on a public lore repository's questions branch, and two files
-  match: a `decision` file that would count, about the public `o/doc`, and a file
-  about a private repository
-- **THEN** the first is an `input` hit whose `reason` is `unconfirmed`, as
-  for any file about another repository, and the second is in no hit
-- **AND** with `--linear` added, the item counts as private, so the
-  second is shown too, as an `input` hit whose `reason` is `unconfirmed`
 
 #### Scenario: A branch the command cannot read is reported, not empty
 
@@ -1079,24 +1056,6 @@ labelled as superseded.
 - **THEN** filter 1 treats the second as the answer, and shows the first as
   input, labelled as superseded
 
-### Requirement: A file the item's visibility hides still supersedes
-
-A file more private than the item SHALL still count and supersede
-as any other file does, and the search SHALL show nothing of it. A file that the hidden file answers SHALL show as unanswered, because the hidden answer
-can't be used on the item, while asking again on that item gets
-one that can. An older visible file in its hash group SHALL be shown as
-input, labelled as superseded; the label alone shows that a newer answer
-exists.
-
-#### Scenario: A hidden newer answer supersedes a visible older one
-
-- **WHEN** a branch search for the public item `o/web` finds two
-  `decision` files with the same question that would each count, the
-  older asked from `o/web` and the newer from the private `o/priv`, and
-  the newer names in `answers` an unanswered file asked from `o/web`
-- **THEN** it shows the older as input, labelled as superseded, shows
-  nothing of the newer, and shows the named file as unanswered
-
 ### Requirement: A file is as new as the commit that added it, and supersedes only if it would count
 
 A file's newness SHALL be the place, in its branch's commit order, of the
@@ -1167,24 +1126,6 @@ answer it replaced does not count again.
 - **AND** the search shows the second as its own hash group's answer
 - **AND** the first still supersedes the older files in its hash group, so
   they show as input, labelled as superseded
-
-### Requirement: Given an item, a file about another repository is input
-
-Given an item, the branch search SHALL show a questions-branch file whose
-`repository` key names a repository other than the item's only as input,
-labelled unconfirmed, whoever its `answered_by` names, because an agent
-steered by text in its item could name any repository in a file it logs.
-It SHALL leave out each file more private than **the item's visibility**,
-its repository's or, for a Linear issue, private.
-
-#### Scenario: A file about a repository other than the item's is input
-
-- **WHEN** given an item in `o/web`, a questions-branch
-  `decision` file whose `repository` key names `o/api` matches the question,
-  and its `answered_by` has write access to `o/api`
-- **THEN** the search shows the file as input, labelled unconfirmed
-- **AND** a file about the organization, holding no `repository`, is not
-  about another repository, so this rule leaves it to the other checks
 
 ### Requirement: A hit that is not an answer is shown as labelled, quoted input
 
@@ -2991,27 +2932,6 @@ a repository goes somewhere more visible* notwithstanding.
 - **WHEN** filter 1 stops a question with the category `personal` because a
   lore entry answers it
 - **THEN** no citation file is pushed
-
-### Requirement: The script prints one questions-branch file's answer
-
-The script's `file-answer` command SHALL take a repository and the date
-and 6-hex-digit suffix of a file name on its questions branch, and print
-one JSON object holding only that file's answer, as *A named file's answer
-is the newest answer file naming it* decides it, or `null` when it has
-none. When not exactly one file on the branch has that date and suffix, it
-SHALL exit with an error and print no `answer`.
-
-#### Scenario: The file answer prints the named file's answer and nothing else
-
-- **WHEN** `file-answer` is run for `o/api` and the date and suffix of a
-  question file tagging `alice`, and two answer files name that file in
-  `answers`, both passing every other check: the older answered by
-  `alice`, the newer by `bob`, whom the file does not tag
-- **THEN** it prints `{"version": 1, "answer": "<alice's answer>"}`, since
-  only the tagged person's file can be its answer, and no other field: no
-  answer file's name, path or author
-- **AND** when it cannot read the branch, or no single file has that date
-  and suffix, it exits with an error and prints no `answer`
 
 ### Requirement: Only an answer service writes a handled file
 

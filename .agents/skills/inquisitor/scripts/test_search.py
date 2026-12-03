@@ -22,7 +22,7 @@ import search
 from common import Refused
 from contracts import QuestionIn, SearchResult
 from formats import Answer, LogFile, render
-from test_branch_search import BF, Fake, more_visible
+from test_branch_search import BF, Fake
 
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
            "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_NOSYSTEM": "1"}
@@ -87,7 +87,6 @@ class Base(unittest.TestCase):
         patches = [
             mock.patch.object(github, "write_access", self.fake.write_access),
             mock.patch.object(github, "visibility", self.fake.visibility),
-            mock.patch.object(github, "more_visible", more_visible),
             mock.patch.object(github, "session_login", self.session_login),
             mock.patch.object(search, "gh_json", self.gh_json),
             mock.patch.object(search, "_gh_in", self.gh_in),

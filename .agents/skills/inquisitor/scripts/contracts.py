@@ -2,11 +2,11 @@
 
 These shapes are the interfaces between the build parts: a part changing
 one changes it here, and its copy under fixtures/json/, in the same commit.
-A test checks the outputs of branch-search, miss-check and file-answer
-field for field against those copies.
+A test checks the outputs of branch-search and miss-check field for field
+against those copies.
 
-Terms such as filter, miss, category, place, relay and the two
-calls are the inquisitor and answer-service specs' terms
+Terms such as filter, miss, category, place, relay, and the inquisitor's
+first and second calls, are the inquisitor and answer-service specs' terms
 (openspec/changes/inquisitor/specs/, or openspec/specs/ once archived).
 
 Standard library only.
@@ -192,11 +192,6 @@ class BranchSearchResult(TypedDict):
 class MissCheckResult(TypedDict):
     version: int
     backed: bool
-
-
-class FileAnswerResult(TypedDict):
-    version: int
-    answer: str | None
 
 
 HitSource = Literal["decision-document", "issue", "questions-branch", "lore-entry"]

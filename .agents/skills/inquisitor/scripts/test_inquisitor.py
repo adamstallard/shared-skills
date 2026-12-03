@@ -84,16 +84,13 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(self.called(search, "run", ["search", "--input", "-"]), search.SearchArgs(input="-"))
 
     # No scenario: how the commands' flags become their arguments.
-    def test_branch_search_miss_check_and_file_answer(self) -> None:
+    def test_branch_search_and_miss_check(self) -> None:
         a = self.called(branch_search, "run_branch_search",
-                        ["branch-search", "--repository", "o/api", "--item", "o/web", "--linear"])
-        self.assertEqual(a, branch_search.BranchSearchArgs(repository="o/api", item="o/web", linear=True))
+                        ["branch-search", "--repository", "o/api"])
+        self.assertEqual(a, branch_search.BranchSearchArgs(repository="o/api"))
         a = self.called(branch_search, "run_miss_check",
                         ["miss-check", "--repository", "o/api", "--surface", "discord", "--id", "9"])
         self.assertEqual(a, branch_search.MissCheckArgs(repository="o/api", surface="discord", id="9"))
-        a = self.called(branch_search, "run_file_answer",
-                        ["file-answer", "--repository", "o/api", "--date", "2026-10-20", "--suffix", "a1b2c3"])
-        self.assertEqual(a, branch_search.FileAnswerArgs(repository="o/api", date="2026-10-20", suffix="a1b2c3"))
 
     # No scenario: the mod and hook commands take no flags; the hooks get
     # standard input as is.

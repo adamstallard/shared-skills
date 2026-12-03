@@ -79,18 +79,11 @@ def parser() -> argparse.ArgumentParser:
     b = sub.add_parser("branch-search", help="search one questions branch; the question "
                        "comes on standard input")
     b.add_argument("--repository", required=True, metavar="OWNER/REPO")
-    b.add_argument("--item", metavar="OWNER/REPO", help="a run's item's repository")
-    b.add_argument("--linear", action="store_true", help="the item is a Linear issue")
 
     mc = sub.add_parser("miss-check", help="whether a miss file backs an Inquisitor reply")
     mc.add_argument("--repository", required=True, metavar="OWNER/REPO")
     mc.add_argument("--surface", required=True, choices=["github", "linear", "discord"])
     mc.add_argument("--id", required=True, help="the reply's id (a GitHub reply's node_id)")
-
-    fa = sub.add_parser("file-answer", help="one questions-branch file's answer")
-    fa.add_argument("--repository", required=True, metavar="OWNER/REPO")
-    fa.add_argument("--date", required=True, metavar="YYYY-MM-DD")
-    fa.add_argument("--suffix", required=True, metavar="HEX6")
 
     sub.add_parser("install-mod", help="link the answer mod and the answer launcher")
     sub.add_parser("uninstall-mod", help="remove those links")
@@ -123,13 +116,10 @@ def dispatch(a: argparse.Namespace) -> int:
         return search.run(search.SearchArgs(input=a.input))
     if command == "branch-search":
         return branch_search.run_branch_search(branch_search.BranchSearchArgs(
-            repository=a.repository, item=a.item, linear=a.linear))
+            repository=a.repository))
     if command == "miss-check":
         return branch_search.run_miss_check(branch_search.MissCheckArgs(
             repository=a.repository, surface=a.surface, id=a.id))
-    if command == "file-answer":
-        return branch_search.run_file_answer(branch_search.FileAnswerArgs(
-            repository=a.repository, date=a.date, suffix=a.suffix))
     if command == "install-mod":
         return install_mod.install()
     if command == "uninstall-mod":

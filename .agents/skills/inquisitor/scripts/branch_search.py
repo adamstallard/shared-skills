@@ -1,12 +1,14 @@
-"""The questions-branch commands `branch-search`, `miss-check` and
-`file-answer`. A test compares each command's JSON field for field with
-its stored copy in fixtures/json/.
+"""The questions-branch commands `branch-search` and `miss-check`. A
+test compares each command's JSON field for field with its stored copy in
+fixtures/json/.
 
 The labelling of a questions branch's files lives here too, and filter 1,
 the search that looks for an earlier answer to a question (search.py),
-imports it, so both label a file the same way (inquisitor spec: *A
+imports it, so that search and `branch-search` label a file the same way
+(inquisitor spec: *A
 questions-branch decision counts only unchanged and by write access*
-through *Given an item, a file about another repository is input*).
+through *A replaced answer file stops counting even in its own hash
+group*).
 
 Owned by build part P4 of the implementation plan. Standard library only.
 """
@@ -22,8 +24,8 @@ from typing import Any, Literal, cast
 import branches
 import github
 from common import VERSION, Refused, print_json
-from contracts import BranchHit, BranchSearchResult, FileAnswerResult, MissCheckResult
-from formats import (HandledFile, HashOnlyMiss, LogFile, MissFile, Unreadable, is_login,
+from contracts import BranchHit, BranchSearchResult, MissCheckResult
+from formats import (HashOnlyMiss, LogFile, MissFile, Unreadable, is_login,
                      is_repository, miss_hash, parse)
 from qtext import Question, question_hash, question_text, read_tag, terms
 
@@ -97,9 +99,6 @@ def is_lore_repository(repository: str, configured: set[str]) -> bool:
 
 # -- labelling a branch's files ----------------------------------------------------
 
-_GITHUB_REPO = re.compile(r"https://github\.com/([^/]+/[^/]+)/")
-_RANK = {"private": 0, "internal": 1, "public": 2}
-
 
 @dataclass
 class Checks:
@@ -111,7 +110,6 @@ class Checks:
     offline: bool = False
     _access: dict[tuple[str, str], bool | None] = field(default_factory=lambda: {})
     _member: dict[tuple[str, str], bool | None] = field(default_factory=lambda: {})
-    _vis: dict[str, github.Visibility | None] = field(default_factory=lambda: {})
 
     def access(self, repository: str | None, login: str) -> bool | None:
         """Whether login can push to repository, as GitHub reports it.
@@ -148,44 +146,6 @@ class Checks:
             if self._member[key]:
                 return True
         return False
-
-    def visibility(self, repository: str) -> github.Visibility | None:
-        if self.offline or not is_repository(repository):
-            return None
-        if repository not in self._vis:
-            self._vis[repository] = github.visibility(repository)
-        return self._vis[repository]
-
-
-def file_visibility(f: LogFile | MissFile | Unreadable, branch_repo: str,
-                    checks: Checks, skip: str | None = None) -> github.Visibility:
-    """The most private of: branch_repo, which holds the file; the file's
-    `repository` and `asked_from`; and where its GitHub `asked_in` points. A
-    Linear or Discord `asked_in`, an unreadable file, and an unreadable
-    visibility of any of those repositories count as private (inquisitor
-    spec: *A log or miss file is as private as its more private
-    repository*). The caller passes as `skip` the repository it would show
-    the file in. Any repository named `skip`, ignoring case, is left out
-    before its visibility is read, since a repository is never more visible
-    than itself. When all of them are `skip`, the file counts as public,
-    unless its `asked_in` is on Linear or Discord."""
-    if isinstance(f, Unreadable):
-        return "private"
-    repos = [branch_repo, f.repository, f.asked_from]
-    if f.asked_in is not None:
-        m = _GITHUB_REPO.match(f.asked_in)
-        if not m:
-            return "private"
-        repos.append(m.group(1))
-    found: list[github.Visibility] = ["public"]
-    for repo in repos:
-        if repo is None or (skip is not None and repo.lower() == skip.lower()):
-            continue
-        vis = checks.visibility(repo)
-        if vis is None:
-            return "private"
-        found.append(vis)
-    return min(found, key=lambda v: _RANK[v])
 
 
 def _tags(question: str) -> list[str] | None:
@@ -269,28 +229,13 @@ def landed_check(repository: str, path: str, commit: str, checks: Checks) -> boo
 
 
 def label_branch(files: list[branches.BranchFile], branch_repo: str, lore_branch: bool,
-                 checks: Checks, item: str | None = None,
-                 item_private: bool = False) -> list[Labelled]:
+                 checks: Checks) -> list[Labelled]:
     """The hits filter 1 (search.py's search for an earlier answer) may
     show from a questions branch's files, in branch order, each labelled by
     the inquisitor spec's authority rules. The returned list leaves out
     three kinds of file: citation files, handled files and hash-only miss
-    files.
-
-    item, when given, is the repository of the issue or pull request the
-    search is for. Then a log file about another repository never
-    counts as a decision, and a log, miss or unreadable file more private
-    than the item (item_private makes the item private without asking
-    GitHub) is hidden: left out, and its answer is shown on no other file. A hidden file's newer answer to the same question
-    still supersedes an older visible one, which is labelled superseded,
-    so nobody takes a replaced answer as current."""
+    files."""
     parsed = [parse(f.path, f.content, lore_branch) for f in files]
-    hidden: set[int] = set()
-    if item is not None:
-        item_vis = "private" if item_private else checks.visibility(item)
-        hidden = {i for i, f in enumerate(parsed)
-                  if isinstance(f, (LogFile, MissFile, Unreadable))
-                  and github.more_visible(item_vis, file_visibility(f, branch_repo, checks, skip=item))}
 
     def concerned(f: LogFile) -> str | None:
         return f.repository or (branch_repo if lore_branch else None)
@@ -303,8 +248,6 @@ def label_branch(files: list[branches.BranchFile], branch_repo: str, lore_branch
         if not isinstance(f, LogFile) or f.answer is None or f.answer.authority != "decision":
             return False
         if files[i].changed:
-            return False
-        if item is not None and f.repository is not None and f.repository.lower() != item.lower():
             return False
         return checks.access(concerned(f), f.answer.answered_by)
 
@@ -360,8 +303,7 @@ def label_branch(files: list[branches.BranchFile], branch_repo: str, lore_branch
     out: list[Labelled] = []
     for i, f in enumerate(parsed):
         path = files[i].path
-        if i in hidden or isinstance(f, (HandledFile, HashOnlyMiss)) \
-                or not isinstance(f, (LogFile, MissFile, Unreadable)):
+        if not isinstance(f, (LogFile, MissFile, Unreadable)):
             continue
         if isinstance(f, Unreadable):
             out.append(Labelled({"path": path, "question": "", "answer": None, "label": "input",
@@ -373,7 +315,7 @@ def label_branch(files: list[branches.BranchFile], branch_repo: str, lore_branch
                                  "filter": f.filter, "said": f.said}, _match_text(f.question), i))
             continue
         source = f.answer
-        if source is None and i in named_answer and named_answer[i] not in hidden:
+        if source is None and i in named_answer:
             answer_file = parsed[named_answer[i]]
             assert isinstance(answer_file, LogFile)
             source = answer_file.answer
@@ -389,8 +331,6 @@ def label_branch(files: list[branches.BranchFile], branch_repo: str, lore_branch
             hit["reason"] = "permission unreadable" if read[i] is None else "unconfirmed"
         elif i in superseded or i in replaced:
             hit["reason"] = "superseded"
-        elif item is not None and f.repository is not None and f.repository.lower() != item.lower():
-            hit["reason"] = "unconfirmed"
         else:
             hit["label"] = "decision"
         if pinned is not None:
@@ -413,16 +353,10 @@ def rank(hits: list[Labelled], wanted: set[str]) -> list[tuple[Labelled, int]]:
 
 @dataclass(frozen=True)
 class BranchSearchArgs:
-    """repository: the questions branch's repository. item: the repository
-    of the issue or pull request the search is for. When item is given, the
-    search shows no file more private than that issue or pull request, and
-    labels a file about another repository input. linear: item is a
-    Linear issue's repository, and the issue counts as private.
-    The question comes on standard input."""
+    """repository: the questions branch's repository. The question comes on
+    standard input."""
 
     repository: str
-    item: str | None = None
-    linear: bool = False
 
 
 @dataclass(frozen=True)
@@ -430,16 +364,6 @@ class MissCheckArgs:
     repository: str
     surface: Literal["github", "linear", "discord"]
     id: str
-
-
-@dataclass(frozen=True)
-class FileAnswerArgs:
-    """date and suffix: a questions-branch file name's `yyyy-mm-dd` and 6
-    lowercase hex digits."""
-
-    repository: str
-    date: str
-    suffix: str
 
 
 def _configured_lore() -> set[str]:
@@ -464,15 +388,12 @@ def _branch(repository: str) -> list[branches.BranchFile]:
 
 def run_branch_search(args: BranchSearchArgs) -> int:
     """Print a contracts.BranchSearchResult. Raises Refused, which the
-    command turns into exit 1 with nothing printed, when --item or the
-    repository is not owner/repo or the branch cannot be read."""
-    if args.item is not None and not is_repository(args.item):
-        raise Refused(f"{args.item!r} is not an owner/repo")
+    command turns into exit 1 with nothing printed, when the repository is
+    not owner/repo or the branch cannot be read."""
     question = sys.stdin.read()
     files = _branch(args.repository)
     lore_branch = is_lore_repository(args.repository, _configured_lore())
-    labelled = label_branch(files, args.repository, lore_branch, Checks(), item=args.item,
-                            item_private=args.linear)
+    labelled = label_branch(files, args.repository, lore_branch, Checks())
     wanted = question_terms(question_text(Question(kind="text", question=question)))
     result: BranchSearchResult = {"version": VERSION, "repository": args.repository,
                                   "hits": [h.hit for h, _ in rank(labelled, wanted)]}
@@ -495,38 +416,3 @@ def run_miss_check(args: MissCheckArgs) -> int:
     result: MissCheckResult = {"version": VERSION, "backed": backed}
     print_json(result)
     return 0
-
-
-def run_file_answer(args: FileAnswerArgs) -> int:
-    """Print a contracts.FileAnswerResult: the named file's answer, as the
-    newest counting answer file naming it decides it, or null."""
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.date) or not re.fullmatch(r"[0-9a-f]{6}", args.suffix):
-        raise Refused("the date must be yyyy-mm-dd and the suffix 6 lowercase hex digits")
-    files = _branch(args.repository)
-    pattern = re.compile(rf"questions/{re.escape(args.date)}-[a-z0-9-]+-{args.suffix}\.md")
-    matching = [i for i, f in enumerate(files) if pattern.fullmatch(f.path)]
-    if len(matching) != 1:
-        raise Refused(f"{len(matching)} files on the questions branch of {args.repository} "
-                      f"have that date and suffix; exactly one must")
-    target = files[matching[0]]
-    lore_branch = is_lore_repository(args.repository, _configured_lore())
-    answer = named_answer_of(files, target.path, args.repository, lore_branch, Checks())
-    result: FileAnswerResult = {"version": VERSION, "answer": answer}
-    print_json(result)
-    return 0
-
-
-def named_answer_of(files: list[branches.BranchFile], path: str, branch_repo: str,
-                    lore_branch: bool, checks: Checks) -> str | None:
-    """The answer that the newest counting answer file naming the file at
-    path gives it (inquisitor spec: *A named file's answer is the newest
-    answer file naming it*). None when there is none, or when the file holds
-    its own answer."""
-    labelled = label_branch(files, branch_repo, lore_branch, checks)
-    target = parse(path, next(f.content for f in files if f.path == path), lore_branch)
-    if not isinstance(target, LogFile) or target.answer is not None:
-        return None
-    for h in labelled:
-        if h.hit["path"] == path:
-            return h.hit["answer"]
-    return None
