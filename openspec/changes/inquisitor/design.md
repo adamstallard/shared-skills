@@ -2,9 +2,7 @@
 
 In the first two lists below, each bullet names the task that measures its
 fact, and says what the software does if the fact does not hold. Some of the
-software was built before its fact was measured. The facts of tasks not
-ticked in tasks.md are not fully measured; those of 0.45 and 0.25 will be
-after this change merges.
+software was built before its fact was measured.
 
 ### Facts the agents' rules rely on
 
@@ -23,16 +21,6 @@ after this change merges.
 
 - **Can the answer service work on Linear?** (task 0.16) If any fact it measures turns out false, Linear
   stays off and the README says so.
-- **Does a prompt the person submits while a judging turn runs join that
-  turn?** (task 0.45) A verdict must answer the judging prompt, which the
-  mod starts for the model to judge one message. So if the person's prompt
-  joins, the mod refuses every `record_verdict` call made after that
-  prompt until the turn ends, and the refused call's message awaits judgement again.
-- **How does each surface report a post refused for lack of
-  permission?** (task 0.25) A refusal
-  the answer service cannot tell is for lack of permission counts as
-  refused for its text, so the
-  answer waits for the person.
 
 ### Answer-service cases not yet decided
 

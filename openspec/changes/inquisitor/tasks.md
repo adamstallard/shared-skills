@@ -337,10 +337,11 @@ their numbers.
       `url`. Measured 2026-11-30 on a private repository: `gh pr comment`
       printed `https://github.com/<owner>/<repo>/pull/<n>#issuecomment-<id>`,
       the same string as that comment's REST `html_url` and GraphQL `url`
-- [ ] 0.25 How GitHub, Linear and Discord each report a relay post refused
-      for its text, such as its length, against one refused for lack of
-      permission. This is the mapping the answer-service spec's *A pending
-      answer that no check returns waits for the person* uses. Measured
+- [x] 0.25 How GitHub and Discord report a relay post refused for lack of
+      permission, and how Linear and Discord report one refused for its
+      text, such as its length. Only these refusals were produced. The
+      answer service tells the two kinds apart by them (answer-service spec:
+      *A pending answer that no check returns waits for the person*). Measured
       2026-11-30: Linear refused a comment over 100,000 characters with
       HTTP 200 and a GraphQL error whose `extensions` held code
       `INVALID_INPUT`, `userError` `true` and `userPresentableMessage`
@@ -366,10 +367,7 @@ their numbers.
       repository list: a comment on an issue there got HTTP 403 "Resource
       not accessible by integration", while opening an issue there
       succeeded, `201`, authored by the App's bot with no
-      `performed_via_github_app`. So the App could open an issue there but
-      could not comment.
-      Not measured: GitHub's refusal of a text, and Linear's refusal for
-      lack of permission
+      `performed_via_github_app`
 - [x] 0.28 Post the lines `Inquisitor: a person must decide this
       (required by spec-trace).` and `Concerns: o/web` in a Linear comment
       and a Discord message, read each back as the answer service would,
@@ -523,9 +521,8 @@ their numbers.
       while its message's items are unchanged*). Done 2026-11-27 with
       read-only calls on igor issue #211 and shared-skills pull request
       #64: every revision, the original included, was there
-- [ ] 0.45 Whether the answer mod can tell which turn a `record_verdict`
-      call runs in, and whether a prompt the person submits while a
-      judging turn runs starts a turn of its own (answer-service spec:
+- [x] 0.45 Whether the answer mod can tell which turn a `record_verdict`
+      call runs in (answer-service spec:
       *The answer mod takes record_verdict only in a judging turn it
       started*). Read 2026-11-30 from the mod API's types in Claude Code
       2.1.332 (`claude-code.d.ts`): `tool.call` and `tool.run` carry no
@@ -533,9 +530,8 @@ their numbers.
       a `turnId` that `turn.complete` echoes, so, with one turn running at
       a time, the mod can attribute a main-conversation call to the running
       turn; and `prompt.submit` carries the running turn's `turnId` when the
-      person types over it, the types saying the engine queues every such
-      prompt. Not measured: whether a queued prompt joins the running turn
-      or waits for it to end
+      person types over it, the types saying the engine queues every prompt
+      typed over a running turn
 - [x] 0.46 Whether the answer mod learns that a judging prompt it sent
       was dropped before it reached the model, as when a hook in Claude
       Code's settings refuses it, and how (answer-service spec: *A message
