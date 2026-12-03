@@ -540,12 +540,14 @@ def _discord_page(relay: str, channel: str, thread: str | None, extra: list[str]
     return page
 
 
-def discord_threads(relay: str, channel: str) -> list[str]:
-    """The threads started on a channel's latest messages."""
-    result, _ = host.skill_json("discord-bot", "discord_bot.py",
-                                ["--identity", relay, "read", "--limit", "100", "--channel", channel])
-    return [str(cast(dict[str, Any], m)["threadId"]) for m in cast(list[Any], (result or {}).get("messages") or [])
-            if isinstance(m, dict) and cast(dict[str, Any], m).get("threadId")]
+def discord_threads(relay: str, channel: str) -> list[str] | str:
+    """The ids of a channel's active threads, those Discord has not archived,
+    or why they could not be listed."""
+    result, why = host.skill_json("discord-bot", "discord_bot.py",
+                                  ["--identity", relay, "threads", "--channel", channel])
+    if result is None:
+        return why
+    return [str(cast(dict[str, Any], t)["threadId"]) for t in cast(list[Any], result.get("threads") or [])]
 
 
 # -- relay posts ------------------------------------------------------------------------------

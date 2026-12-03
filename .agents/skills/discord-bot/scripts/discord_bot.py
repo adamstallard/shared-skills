@@ -776,6 +776,20 @@ def cmd_thread(api, config, args):
     return {"threadId": thread["id"], "threadName": thread["name"], "messageId": args.message_id, "channelId": where["id"]}
 
 
+def cmd_threads(api, config, args):
+    """The channel's unarchived threads that the bot can see."""
+    where, guild_id = target(api, config, args)
+    active = api.request("GET", f"/guilds/{guild_id}/threads/active")
+    return {
+        "channel": "#" + where.get("name", ""),
+        "threads": [
+            {"threadId": t["id"], "threadName": t.get("name", "")}
+            for t in active.get("threads", [])
+            if t.get("parent_id") == where["id"]
+        ],
+    }
+
+
 def invite_url(application_id):
     """The link that adds the bot to a server with exactly the permissions in PERMISSIONS.
 
@@ -1116,6 +1130,9 @@ def parser():
     c.add_argument("--message-id", required=True)
     c.add_argument("--name", required=True, help=f"thread title, cut to {MAX_THREAD_NAME} characters")
 
+    c = sub.add_parser("threads", help="list the channel's active threads")
+    where(c, threads=False)
+
     c = sub.add_parser("roles", help="list the role ids a member holds in the channel's server")
     where(c)
     c.add_argument("--user", required=True, help="the member's user id")
@@ -1137,6 +1154,7 @@ COMMANDS = {
     "delete": cmd_delete,
     "thread": cmd_thread,
     "check": cmd_check,
+    "threads": cmd_threads,
     "roles": cmd_roles,
     "invite-url": cmd_invite_url,
 }

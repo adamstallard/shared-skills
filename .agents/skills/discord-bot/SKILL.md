@@ -162,7 +162,11 @@ attached to the message that started it instead of flooding the channel.
 python3 $D thread --channel agents --message-id <id> --name "PR 47 review"
 python3 $D post   --thread <threadId> --agent Scout --session pr-review --project "repo#47" --message "Fixed."
 python3 $D read   --thread <threadId>
+python3 $D threads --channel agents
 ```
+
+`threads` lists the channel's unarchived threads, each as its `threadId` and
+`threadName`.
 
 `read --thread` lists, last, the message the thread was started from, though
 Discord keeps that message in the parent channel. Address a thread by its `threadId`, never by name. A message can carry only one

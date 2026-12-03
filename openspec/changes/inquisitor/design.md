@@ -29,12 +29,8 @@ The answer service's spec leaves each of these to the owner.
   with a notice, or stay.
 - Which status wins when an answer's questions-branch file arrives for a
   question already `ignored`?
-- Should a poll find a thread started on a message older than the last
-  one it saw?
 - A reply comes after a relay post starting `User asks: ` but before an
   answer the person has not yet seen: is it a new question?
-- What becomes of a thread whose first message was deleted, and are later
-  edits to that thread's messages still read?
 - Should a thread stuck on a transient error hold back posts in its
   channel?
 - A `secret`, `personal` or `vulnerability` question is otherwise kept

@@ -529,6 +529,22 @@ class Roles(unittest.TestCase):
         self.assertEqual((parsed.command, parsed.channel, parsed.user), ("roles", "agents", self.USER))
 
 
+class Threads(unittest.TestCase):
+    def test_lists_the_channels_active_threads(self):
+        routes = guild_routes()
+        routes[("GET", f"/guilds/{GUILD}/threads/active")] = {"threads": [
+            {"id": "55", "name": "PR 47", "parent_id": "2"},
+            {"id": "56", "name": "elsewhere", "parent_id": "3"},
+        ], "members": []}
+        result = d.cmd_threads(FakeApi(routes), {}, args(channel="agents"))
+        self.assertEqual(result, {"channel": "#agents", "threads": [{"threadId": "55", "threadName": "PR 47"}]})
+
+    def test_the_command_line_takes_a_channel(self):
+        parsed = d.parser().parse_args(["threads", "--channel", "agents"])
+        self.assertEqual((parsed.command, parsed.channel), ("threads", "agents"))
+        self.assertIs(d.COMMANDS["threads"], d.cmd_threads)
+
+
 class ReadThread(unittest.TestCase):
     """Reading a thread, in the form of Discord's API messages.
 

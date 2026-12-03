@@ -1831,15 +1831,35 @@ holding only an embed.
 ### Requirement: A Discord poll reads the channel and the threads in play
 
 Each Discord poll SHALL read, past the last message seen in each, the
-channel, the channel's active threads, the threads started on its new
-messages, the threads of its questions not yet answered or handled,
-waiting ones included, and stuck threads due a retry.
+channel, the channel's active threads, the threads started on the messages
+it reads in the channel, the threads of the channel's questions not yet
+answered or handled, questions waiting for the asker included, and threads
+whose last read failed, stuck ones only when due a retry.
 
 #### Scenario: A question's thread is read though no longer active
 
 - **WHEN** a Discord question moved into a thread that Discord no longer
   lists as active, and the question is still open
 - **THEN** each poll still reads that thread for new messages
+
+#### Scenario: A thread started on an older message is read while active
+
+- **WHEN** someone asks the person a question in an active thread whose
+  first message is older than the last one a poll saw in the channel, or
+  was deleted
+- **THEN** the poll finds the question
+
+#### Scenario: A thread whose read failed is read at the next poll
+
+- **WHEN** one poll could not read an active thread, and Discord archives
+  the thread before the next poll
+- **THEN** the next poll still reads the thread
+
+#### Scenario: Active threads that cannot be listed are told
+
+- **WHEN** Discord refuses the list of a channel's active threads
+- **THEN** the poll tells the person, and still reads the channel and the
+  other threads named above
 
 ### Requirement: A Discord poll reads back at most 1,000 messages in a place
 

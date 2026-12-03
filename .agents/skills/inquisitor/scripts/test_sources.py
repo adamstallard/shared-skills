@@ -518,6 +518,18 @@ class Credentials(unittest.TestCase):
         self.assertEqual((latest.newest, before.newest), ("299", None))
         self.assertEqual(asked[1], ["--identity", "dbot", "read", "--limit", "100", "--before", "200", "--thread", "55"])
 
+    def test_a_channels_active_threads_are_listed_as_the_relay(self) -> None:
+        asked: list[list[str]] = []
+        answers: list[Any] = [{"channel": "#agents", "threads": [{"threadId": "55", "threadName": "a"}]}, None]
+
+        def skill_json(name: str, script: str, args: list[str], stdin: str | None = None) -> tuple[Any, str]:
+            asked.append([name, *args])
+            return answers.pop(0), "Missing Access"
+        with mock.patch("service.host.skill_json", skill_json):
+            self.assertEqual(surfaces.discord_threads("dbot", "111"), ["55"])
+            self.assertEqual(surfaces.discord_threads("dbot", "111"), "Missing Access")
+        self.assertEqual(asked[0], ["discord-bot", "--identity", "dbot", "threads", "--channel", "111"])
+
     def test_linear_is_polled_as_the_relay(self) -> None:
         # @scenario answer-service: Linear is read by its relay through query
         from unittest import mock
@@ -2882,7 +2894,8 @@ class MutationGaps(unittest.TestCase):
         reads = self.stuck_channel(w, state.iso(w.now + datetime.timedelta(hours=1)), {
             "o/zzz#7": {"repository": "o/zzz", "number": 7, "failures": 3, "retry_at": state.iso(w.now)},
             "discord:111/66": {"repository": "discord:111", "number": 66, "failures": 1, "retry_at": None}})
-        self.assertEqual(reads, [None])
+        # Thread 66, not yet stuck, is read at each poll.
+        self.assertEqual(reads, [None, "66"])
 
     def test_the_channel_is_never_read_as_its_own_thread(self) -> None:
         from unittest import mock
@@ -3037,6 +3050,84 @@ class RecordModel(unittest.TestCase):
         self.assertEqual(befores, ["200"])
         self.assertIn("discord:150", state.questions(state.load()))
         self.assertNotIn("discord:90", state.questions(state.load()))
+
+    def test_an_active_thread_on_an_older_message_is_read(self) -> None:
+        # @scenario answer-service: A thread started on an older message is read while active
+        w = World(self)
+        w.lock()
+        store = state.load()
+        store["discord_seen"] = {"111": "140"}
+        state.save(store)
+        # The thread's first message, 90, was deleted, so the read lists only the question.
+        q = _dm("150", "maya", "<@900> ship it?", "2026-10-20T09:30:00.000000+00:00", "90")
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any]:
+            return [q] if where == "90" else []
+
+        def threads_of(relay_: str, cid: str) -> list[str]:
+            return ["90"] if cid == "111" else []
+        with mock.patch.object(surfaces, "discord_read", read), \
+                mock.patch.object(surfaces, "discord_threads", threads_of):
+            poll()
+        self.assertIn("discord:150", state.questions(state.load()))
+
+    def test_a_thread_archived_after_a_failed_read_is_read_again(self) -> None:
+        # @scenario answer-service: A thread whose read failed is read at the next poll
+        w = World(self)
+        w.lock()
+        store = state.load()
+        store["discord_seen"] = {"111": "140"}
+        state.save(store)
+        q = _dm("150", "maya", "<@900> ship it?", "2026-10-20T09:30:00.000000+00:00", "90")
+        polls: list[int] = [0]
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any] | str:
+            return [] if where != "90" else "timed out" if polls[0] == 0 else [q]
+
+        def threads_of(relay_: str, cid: str) -> list[str]:
+            return ["90"] if cid == "111" and polls[0] == 0 else []
+        with mock.patch.object(surfaces, "discord_read", read), \
+                mock.patch.object(surfaces, "discord_threads", threads_of):
+            poll()
+            polls[0] = 1
+            poll()
+        self.assertIn("discord:150", state.questions(state.load()))
+
+    def test_threads_started_on_the_latest_page_are_read(self) -> None:
+        w = World(self)
+        w.lock()
+        store = state.load()
+        store["discord_seen"] = {"111": "100"}
+        state.save(store)
+        # The thread's starter was seen before, and Discord lists no active thread.
+        starter = {**_dm("90", "sam", "release notes", "2026-10-20T08:00:00.000000+00:00", "111"), "thread": "90"}
+        q = _dm("150", "maya", "<@900> ship it?", "2026-10-20T09:30:00.000000+00:00", "90")
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any]:
+            return {None: [starter] if cid == "111" else [], "90": [q]}[where]
+        with mock.patch.object(surfaces, "discord_read", read), \
+                mock.patch.object(surfaces, "discord_threads", no_threads):
+            poll()
+        self.assertIn("discord:150", state.questions(state.load()))
+
+    def test_a_failed_list_of_active_threads_is_told_and_stops_nothing_else(self) -> None:
+        # @scenario answer-service: Active threads that cannot be listed are told
+        w = World(self)
+        w.lock()
+        q = _dm("150", "maya", "<@900> ship it?", "2026-10-20T09:30:00.000000+00:00", "111")
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any]:
+            return [q] if cid == "111" else []
+
+        def threads_of(relay_: str, cid: str) -> list[str] | str:
+            return "Missing Access" if cid == "111" else []
+        with mock.patch.object(surfaces, "discord_read", read), \
+                mock.patch.object(surfaces, "discord_threads", threads_of):
+            out = poll()
+        self.assertIn("discord:150", state.questions(state.load()))
+        self.assertEqual([n["kind"] for n in out["notices"] if "active threads" in n["text"]
+                          and "Missing Access" in n["text"]], ["check-failed"])
+        self.assertNotIn("discord:111", state.load().get("last_poll", {}))
 
     def test_a_page_with_items_left_out_is_not_taken_for_the_last(self) -> None:
         # @scenario answer-service: A Discord page with unreadable items is not the last

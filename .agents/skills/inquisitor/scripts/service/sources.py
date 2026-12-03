@@ -501,11 +501,13 @@ def made(mid: str) -> datetime.datetime:
 class Read:
     """A Discord place's new messages, oldest first; top: the newest item's
     id, new or not, readable or not, which the next read goes back to; cut:
-    the read stopped at MAX_PAGES with older new messages left."""
+    the read stopped at MAX_PAGES with new messages left unread; started:
+    the threads started on any message read, even one seen before."""
 
     msgs: list[threads.Msg]
     top: str | None
     cut: bool
+    started: list[str]
 
 
 def read_new(relay: str, cid: str, where: str | None, after: str | None, floor: datetime.datetime | None,
@@ -537,7 +539,8 @@ def read_new(relay: str, cid: str, where: str | None, after: str | None, floor: 
            and (floor is None or stamp(m["at"]) >= floor or m["id"] in keep)]
     ids = list(got) if newest is None else [*got, newest]
     top = max(ids, key=snowflake) if ids else None
-    return Read(sorted(new, key=lambda m: (stamp(m["at"]), snowflake(m["id"]))), top, cut)
+    return Read(sorted(new, key=lambda m: (stamp(m["at"]), snowflake(m["id"]))), top, cut,
+                [m["thread"] for m in got.values() if "thread" in m])
 
 
 def post_questions(store: state.Store, channel: str, m: threads.Msg, p: threads.RelayPost) -> list[str]:
@@ -613,18 +616,22 @@ def poll_discord(store: state.Store, cfg: config.Config, person: threads.Me, not
             notices.append({"kind": "check-failed", "text": f"Discord channel {cid} could not be read: {got}"})
             continue
         reads[None] = got
-        first = got.msgs
-        # The poll also reads stuck threads due a retry and the threads of the
-        # channel's questions still in play, besides the threads on its latest
-        # page and those started on its new messages.
+        # Besides the channel's active threads, the poll reads threads whose last
+        # read failed, hourly once stuck, the threads of questions still in play,
+        # and threads started on the messages it read, since Discord may have
+        # archived any of them.
         due = [name.rsplit("/", 1)[1] for name, s in stuck.items() if s["repository"] == channel
-               and s["retry_at"] is not None and s["retry_at"] <= state.iso(now)]
+               and (s["retry_at"] or "") <= state.iso(now)]
         homes = [p for r in qs.values() if r.get("channel_key") == channel and r.get("status") not in OUT_OF_PLAY
                  for p in places_of(r) if p and p != cid]
-        thread_ids = list(dict.fromkeys([*surfaces.discord_threads(relay, cid),
-                                         *(m["thread"] for m in first if "thread" in m), *due, *homes]))
-        new: dict[str | None, list[threads.Msg]] = {None: first}
+        active = surfaces.discord_threads(relay, cid)
+        new: dict[str | None, list[threads.Msg]] = {None: got.msgs}
         whole = True
+        if isinstance(active, str):
+            notices.append({"kind": "check-failed",
+                            "text": f"The active threads of Discord channel {cid} could not be listed: {active}"})
+            active, whole = [], False
+        thread_ids = list(dict.fromkeys([*active, *got.started, *due, *homes]))
         gone: set[str] = set()
         for where in thread_ids:
             name = f"discord:{cid}/{where}"

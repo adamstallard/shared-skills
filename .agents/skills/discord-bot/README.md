@@ -123,7 +123,7 @@ uses:
 
 | Permission               | Used for                                   |
 | ------------------------ | ------------------------------------------ |
-| View Channel             | seeing the channels at all                 |
+| View Channel             | seeing the channels; the `threads` command |
 | Send Messages            | `post`                                     |
 | Read Message History     | `read`, and finding a message to edit      |
 | Create Public Threads    | `thread`                                   |
