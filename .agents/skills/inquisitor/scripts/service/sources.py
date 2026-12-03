@@ -329,8 +329,8 @@ def poll_github(store: state.Store, cfg: config.Config, person: threads.Me, noti
 
 def _failed_again(stuck: dict[str, state.Stuck], name: str, place: str, n: int, failed: str,
                   notices: list[Notice], now: datetime.datetime) -> bool:
-    """Count one more failed read of an item (a GitHub item, or a Discord
-    thread). True once it has failed STUCK_AFTER polls in a row: it is then
+    """Count one more failed read of an item (a GitHub item, a Linear issue
+    or a Discord thread). True once it has failed STUCK_AFTER polls in a row: it is then
     skipped, so its place's poll position moves past it, and tried again
     every RETRY_STUCK; a read that succeeds brings it back."""
     held = stuck.setdefault(name, {"repository": place, "number": n, "failures": 0, "retry_at": None})
@@ -413,16 +413,50 @@ def poll_linear(store: state.Store, cfg: config.Config, person: threads.Me, noti
         if not setup.relay_on(store, "linear", team):
             continue
         channel = f"linear:{team}"
-        since = positions.get(channel) or state.iso(now - datetime.timedelta(days=FIRST_POLL_DAYS))
-        read = surfaces.linear_items(team, since, relay)
-        if isinstance(read, str):
+        floor = state.iso(now - datetime.timedelta(days=FIRST_POLL_DAYS))
+        since = positions.get(channel) or floor, positions.get(f"{channel}:comments") or floor
+        seen = store.setdefault("linear_seen", {})
+        changes = surfaces.linear_changes(team, since, seen.get(channel, {}), relay)
+        read = changes if isinstance(changes, str) else _read_linear(store, channel, changes.ids, relay, now)
+        if isinstance(changes, str) or isinstance(read, str):
             notices.append({"kind": "check-failed", "text": f"Linear team {team} could not be read: {read}"})
             continue
-        items, until = read
+        items, failed = read
+        stuck = store.setdefault("stuck", {})
+        whole = True
+        for issue, why in failed.items():
+            name = f"linear:{changes.ids[issue]}"
+            if not _failed_again(stuck, name, channel, 0, f"Linear issue {changes.ids[issue]} could not be read: {why}",
+                                 notices, now):
+                whole = False
+            stuck[name]["issue"] = issue
         for item in items:
             take_item(store, cfg, person, item, channel, state.iso(now))
-        positions[channel] = until
-        store.setdefault("last_poll", {})[channel] = state.iso(now)
+        if whole:
+            positions[channel], positions[f"{channel}:comments"] = changes.positions
+            seen[channel] = changes.seen
+            store.setdefault("last_poll", {})[channel] = state.iso(now)
+
+
+def _read_linear(store: state.Store, channel: str, ids: dict[str, str], relay: str | None,
+                 now: datetime.datetime) -> tuple[list[surfaces.Item], dict[str, str]] | str:
+    """A Linear team's changed issues read whole, and those that could not
+    be, or why Linear could not be read. Stuck issues due a retry are added
+    to `ids` and read, and those not yet due left out. One that is read, or that Linear
+    no longer gives for the team, is stuck no more, and the failure count of
+    one this poll did not list starts over."""
+    stuck = store.setdefault("stuck", {})
+    held = {s.get("issue", ""): (name, s["retry_at"]) for name, s in stuck.items() if s["repository"] == channel}
+    due = {i: name.split(":", 1)[1] for i, (name, at) in held.items() if at is not None and at <= state.iso(now)}
+    waiting = {i for i, (_, at) in held.items() if at is not None and i not in due}
+    ids.update(due)
+    wanted = [i for i in ids if i not in waiting]
+    read = surfaces.linear_items(wanted, channel.split(":", 1)[1], relay)
+    if not isinstance(read, str):
+        for i, (name, _) in held.items():
+            if i not in waiting and i not in read[1]:
+                stuck.pop(name, None)
+    return read
 
 
 def poll_unsubscribed(store: state.Store, cfg: config.Config, notices: list[Notice]) -> None:

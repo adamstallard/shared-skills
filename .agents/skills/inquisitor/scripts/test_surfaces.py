@@ -278,7 +278,7 @@ class LinearReads(unittest.TestCase):
             msgs = surfaces.read_thread({"surface": "linear", "issue": "ENG-1"}, None)
         assert isinstance(msgs, list)
         with mock.patch.object(host, "linear", issues):
-            items = surfaces.linear_items("ENG", "2026-11-29T00:00:00Z", "key")
+            items = surfaces.linear_items(["i1"], "ENG", "key")
         assert isinstance(items, tuple)
         polled = items[0][0].msgs
         self.assertEqual([m["kind"] for m in polled], ["description", "comment", "comment", "comment"])

@@ -166,7 +166,9 @@ def return_pending(store: state.Store, why: Literal["check", "poll"], polled: st
                 where = [*([] if t.get("starter_channel") else [str(t.get("channel"))]), *rec.get("also_read", [])]
                 held = [stuck[n] for n in (f"discord:{channel}/{w}" for w in where) if n in stuck]
             else:
-                item = f"{rec.get('thread', {}).get('repository')}#{rec.get('thread', {}).get('number')}"
+                t = rec.get("thread", {})
+                item = (f"linear:{t.get('issue')}" if surface == "linear"
+                        else f"{t.get('repository')}#{t.get('number')}")
                 held = [stuck[item]] if item in stuck else []
             ok = (store.get("last_poll", {}).get(rec.get("channel_key", ""), "") >= (now if polled else now[:16])
                   and all(h["retry_at"] is None for h in held))

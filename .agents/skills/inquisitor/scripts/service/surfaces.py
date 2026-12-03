@@ -167,18 +167,24 @@ def github_item(repository: str, number: int) -> Item | GhAnswer:
 
 _LINEAR_COMMENT = "id body bodyData createdAt url user { id name app } botActor { id name } parent { id }"
 # Linear refuses a query of over 10,000 points, counting a connection's
-# fields once for each item its page may hold, whatever it returns. By its
-# published formula, a page of 50 issues, each with 10 comments, is under
-# 5,000 points, and a page of 100 comments under 800. It also allows 2,000,000
-# points an hour, so a poll asks for pages of no more issues than
-# _LINEAR_NEWEST found. In a team with no change it finds one, the newest
-# issue, which `gte` matches at every poll.
+# fields once for each item its page may hold, whatever it returns, and allows
+# 2,000,000 points an hour. By its published formula, a page of 50 issues, each
+# with 10 comments, is under 5,000 points, a page of 100 comments under 800,
+# and a page of either list below under 350.
 _LINEAR_PAGE = "pageInfo { hasNextPage endCursor }"
-_LINEAR_FILTER = "filter: {team: {key: {eq: $team}}, updatedAt: {gte: $since}}"
-_LINEAR_NEWEST = ("query($team: String!, $since: DateTimeOrDuration!) { issues(first: 50, orderBy: updatedAt, "
-                  + _LINEAR_FILTER + ") { nodes { updatedAt } } }")
-_LINEAR_ISSUES = """query($team: String!, $since: DateTimeOrDuration!, $size: Int!, $after: String) {
-  issues(first: $size, after: $after, """ + _LINEAR_FILTER + """) { """ + _LINEAR_PAGE + """
+_LINEAR_LIST = 50  # the lists' page size, and how many issues one query reads
+_LINEAR_CHANGED = """query($team: String!, $since: DateTimeOrDuration!, $after: String) {
+  issues(first: 50, after: $after, orderBy: updatedAt,
+         filter: {team: {key: {eq: $team}}, updatedAt: {gte: $since}}) { """ + _LINEAR_PAGE + """
+    nodes { id identifier updatedAt assignee { id } } } }"""
+# A comment on the issue's description has no issue of its own.
+_LINEAR_WRITTEN = """query($team: String!, $since: DateTimeOrDuration!, $after: String) {
+  comments(first: 50, after: $after, orderBy: updatedAt,
+           filter: {updatedAt: {gte: $since}, or: [{issue: {team: {key: {eq: $team}}}},
+                    {documentContent: {issue: {team: {key: {eq: $team}}}}}]}) { """ + _LINEAR_PAGE + """
+    nodes { id updatedAt issue { id identifier } documentContent { issue { id identifier } } } } }"""
+_LINEAR_ISSUES = """query($ids: [ID!], $team: String!, $size: Int!) {
+  issues(first: $size, filter: {id: {in: $ids}, team: {key: {eq: $team}}}) {
     nodes { id identifier url description createdAt
       creator { id name app } assignee { id }
       comments(first: 10) { """ + _LINEAR_PAGE + " nodes { " + _LINEAR_COMMENT + """ } } } } }"""
@@ -327,51 +333,129 @@ def linear_pages(query: str, variables: dict[str, Any], path: tuple[str, ...], r
         conn = None
 
 
-def linear_items(team: str, since: str, relay: str | None) -> tuple[list[Item], str] | str:
-    """A Linear team's issues updated at or after a time, each with its
-    description and comments, read as the relay, and the time the next poll
-    reads from; or why a page could not be read. That time is the newest
-    update Linear reported before the first page, or the same time again
-    when it reported none, so a change made while pages are read is read by
-    the next poll. Linear's default order for the pages is by creation,
-    which a change doesn't move."""
-    variables = {"team": team, "since": since}
-    data, why = host.linear(_LINEAR_NEWEST, variables, relay)
-    if data is None:
-        return why
-    newest = cast(dict[str, Any], data.get("issues") or {}).get("nodes")
-    if not isinstance(newest, list):
-        return "Linear sent no issues"
-    changed = cast(list[Any], newest)
-    if not changed:
-        return [], since
-    until = since
-    for node in changed:
-        stamp = cast(dict[str, Any], node).get("updatedAt")
-        if not isinstance(stamp, str):
-            return "Linear sent no update time"
-        until = max(until, stamp)
-    issues = linear_pages(_LINEAR_ISSUES, {**variables, "size": len(changed)}, ("issues",), relay)
-    if isinstance(issues, str):
-        return issues
+@dataclass
+class LinearChanges:
+    """What a Linear team's poll found changed. ids: the changed issues'
+    identifiers, such as ENG-12, by id. positions: where the next poll's
+    lists of issues and of comments start, less LINEAR_OVERLAP. seen: each issue and comment the
+    next poll's lists repeat, by id, with what it looked like when listed."""
+
+    ids: dict[str, str]
+    positions: tuple[str, str]
+    seen: dict[str, str]
+
+
+# How far before its position a list starts, in case Linear shows a write
+# later than the update time it gives it (the inquisitor change's task 0.50).
+LINEAR_OVERLAP = datetime.timedelta(seconds=60)
+
+
+def _before(at: str) -> str:
+    t = state.parse_iso(at)
+    return state.iso(t - LINEAR_OVERLAP) if t is not None else at
+
+
+def linear_changes(team: str, since: tuple[str, str], seen: dict[str, str],
+                   relay: str | None) -> LinearChanges | str:
+    """The issues of a Linear team that changed, or had a comment written or
+    edited, since LINEAR_OVERLAP before its two positions, leaving out what
+    `seen` holds unchanged; or why a page could not be read."""
+    ids: dict[str, str] = {}
+    found: dict[str, str] = {}
+    positions: list[str] = []
+    for query, name, start in ((_LINEAR_CHANGED, "issues", since[0]), (_LINEAR_WRITTEN, "comments", since[1])):
+        nodes = linear_pages(query, {"team": team, "since": _before(start)}, (name,), relay)
+        if isinstance(nodes, str):
+            return nodes
+        position = start
+        for n, node in enumerate(nodes):
+            at = node.get("updatedAt")
+            stamp = state.parse_iso(at) if isinstance(at, str) else None
+            if not isinstance(at, str) or stamp is None:
+                return "Linear sent no update time"
+            # Only the first page. An issue listed there may change before a
+            # later page is read, and that page may hold a still newer change,
+            # whose time as the position would skip the first one.
+            if n < _LINEAR_LIST and stamp > (state.parse_iso(position) or stamp):
+                position = at
+            holder = cast(dict[str, Any], node.get("documentContent") or {})
+            issue: Any = node if name == "issues" else node.get("issue") or holder.get("issue")
+            if not isinstance(issue, dict):
+                continue
+            # Linear may leave an issue's update time as it was when the
+            # issue is assigned.
+            look = f"{at} {cast(dict[str, Any], node.get('assignee') or {}).get('id')}"
+            key = str(node.get("id"))
+            found[key] = look
+            if seen.get(key) != look:
+                i = cast(dict[str, Any], issue)
+                ids[str(i.get("id"))] = str(i.get("identifier"))
+        positions.append(position)
+    ends = [state.parse_iso(_before(p)) for p in positions]
+    floor = min(e for e in ends if e is not None) if all(ends) else None
+    kept = {k: look for k, look in found.items()
+            if floor is None or (state.parse_iso(look.split(" ")[0]) or floor) >= floor}
+    return LinearChanges(ids, (positions[0], positions[1]), kept)
+
+
+def _linear_item(issue: dict[str, Any], relay: str | None) -> Item | str:
+    """A Linear issue as an Item, with its comments past the first page, or
+    why one of their pages could not be read."""
+    creator = cast(dict[str, Any], issue.get("creator") or {})
+    url = linear_url(str(issue.get("url", "")))
+    desc = str(issue.get("description") or "")
+    msgs: list[Msg] = [{"surface": "linear", "id": "desc", "url": url, "author": str(creator.get("id", "")),
+                        "name": str(creator.get("name", "")), "bot": creator.get("app") is True,
+                        "crosspost": False, "text": desc, "at": str(issue.get("createdAt", "")),
+                        "reply_to": None, "mentions": [], "kind": "description"}]
+    comments = linear_pages(_LINEAR_COMMENTS, {"id": str(issue.get("id"))}, ("issue", "comments"), relay,
+                            issue.get("comments") or {})
+    if isinstance(comments, str):
+        return comments
+    msgs += [_linear_comment(c) for c in comments]
+    assignee = cast(dict[str, Any], issue.get("assignee") or {}).get("id")
+    return Item(f"linear:{issue.get('identifier')}", url, msgs, [str(assignee)] if assignee else [])
+
+
+def _linear_down(why: str, relay: str | None) -> bool:
+    """Whether a failed read of one issue is Linear's doing and not that
+    issue's: its rate limit, or a request that names no issue fails too."""
+    return ("Linear answered 429" in why or "rate limit" in why.lower()
+            or host.linear("query { viewer { id } }", {}, relay)[0] is None)
+
+
+def linear_items(ids: list[str], team: str, relay: str | None) -> tuple[list[Item], dict[str, str]] | str:
+    """The Linear issues with these ids, read whole as the relay, and by id why
+    each of the others failed; or why Linear itself
+    could not be read. An issue Linear no longer gives for the team, as one
+    moved to another team, is in neither."""
     items: list[Item] = []
-    for issue in issues:
-        creator = cast(dict[str, Any], issue.get("creator") or {})
-        url = linear_url(str(issue.get("url", "")))
-        desc = str(issue.get("description") or "")
-        msgs: list[Msg] = [{"surface": "linear", "id": "desc", "url": url, "author": str(creator.get("id", "")),
-                            "name": str(creator.get("name", "")), "bot": creator.get("app") is True,
-                            "crosspost": False, "text": desc, "at": str(issue.get("createdAt", "")),
-                            "reply_to": None, "mentions": [], "kind": "description"}]
-        comments = linear_pages(_LINEAR_COMMENTS, {"id": str(issue.get("id"))}, ("issue", "comments"), relay,
-                                issue.get("comments") or {})
-        if isinstance(comments, str):
-            return comments
-        msgs += [_linear_comment(c) for c in comments]
-        assignee = cast(dict[str, Any], issue.get("assignee") or {}).get("id")
-        items.append(Item(f"linear:{issue.get('identifier')}", url, msgs,
-                          [str(assignee)] if assignee else []))
-    return items, until
+    failed: dict[str, str] = {}
+    chunks = [ids[n:n + _LINEAR_LIST] for n in range(0, len(ids), _LINEAR_LIST)]
+    while chunks:
+        chunk = chunks.pop(0)
+        data, why = host.linear(_LINEAR_ISSUES, {"ids": chunk, "team": team, "size": len(chunk)}, relay)
+        nodes = cast(dict[str, Any], data.get("issues") or {}).get("nodes") if data is not None else None
+        if not isinstance(nodes, list):
+            why = why or "Linear sent no issues"
+            if _linear_down(why, relay):
+                return why
+            # One of several issues may be at fault, so each is read alone.
+            if len(chunk) == 1:
+                failed[chunk[0]] = why
+            else:
+                chunks = [[i] for i in chunk] + chunks
+            continue
+        for node in cast(list[Any], nodes):
+            issue = cast(dict[str, Any], node)
+            item = _linear_item(issue, relay)
+            if isinstance(item, Item):
+                items.append(item)
+            elif _linear_down(item, relay):
+                return item
+            else:
+                failed[str(issue.get("id"))] = item
+    return items, failed
 
 
 # -- Discord --------------------------------------------------------------------------------

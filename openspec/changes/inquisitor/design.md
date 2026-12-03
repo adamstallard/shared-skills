@@ -16,10 +16,10 @@ the answer, and says what the software does if the answer is no.
   the question and answer nowhere, uses the answer only in the fix's code,
   and reports only that a vulnerability question is blocking.
 
-- **Does a new comment, an edit of a comment, or an assignment move a Linear
-  issue's `updatedAt`?** (task 0.50) If a kind of change does not, polls
-  miss changes of that kind with no notice; reading the team's comments by
-  when each was created or edited, or its assigned issues, would find them.
+- **Does an assignment always move a Linear issue's `updatedAt`?** (task
+  0.50) If it sometimes does not, polls miss the assignment until the issue
+  changes again or gets a comment. Listing the issues assigned to the person
+  at each poll would find it.
 
 ### Answer-service cases not yet decided
 
@@ -34,9 +34,6 @@ The answer service's spec leaves each of these to the owner.
 - Does a reply without Discord's reply link, paired with a relay post only
   by being the next message in a Discord thread or on Linear, reach the person when it
   mentions only someone else?
-- After an answer, is a Discord reply linked to a message other than a
-  relay post, such as the question, a new question when it does not
-  mention the person?
 - Should edits and deletions of messages older than the last one seen be
   noticed? discord-bot reports no edits, so polls miss them.
 - Should a poll find a thread started on a message older than the last

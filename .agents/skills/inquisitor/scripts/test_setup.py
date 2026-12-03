@@ -12,7 +12,7 @@ import common
 import config
 from common import Refused
 from service import host, setup, sources, state, surfaces
-from test_state import CONFIG, World
+from test_state import CONFIG, World, linear_read
 
 REAL_POST = surfaces.post  # kept, since World replaces surfaces.post with a fake
 GH_CHECK = {"ok": True, "app": "answers", "permissions": {"issues": "write", "pull_requests": "write"},
@@ -216,7 +216,7 @@ class RetryRelays(unittest.TestCase):
     def poll(self) -> tuple[dict[str, Any], list[str]]:
         """A poll's reply and the checks it ran."""
         self.calls.clear()
-        with mock.patch.object(surfaces, "linear_items", return_value=([], "2026-10-20T09:00:00Z")) as self.linear, \
+        with linear_read() as self.linear, \
                 mock.patch.object(sources, "read_new", return_value="no") as self.discord:
             out = cast(dict[str, Any], sources.poll({"command": "poll", "session_id": "s1"}))
         return out, list(self.calls)

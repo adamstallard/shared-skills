@@ -13,7 +13,7 @@ import branches
 import config
 from service import relay as relays
 from service import sources, state, surfaces
-from test_state import CONFIG, ME, World, msg
+from test_state import CONFIG, ME, World, linear_read, msg
 
 # Functions World replaces, as the surfaces module defines them.
 REAL_GH_GET = surfaces.gh_get
@@ -511,7 +511,7 @@ class Credentials(unittest.TestCase):
             return {"issues": {"nodes": []}}, ""
         with mock.patch("service.host.linear", linear):
             poll()
-        self.assertEqual(relays, ["lbot"])
+        self.assertEqual(relays, ["lbot", "lbot"])  # the list of issues, then of comments
 
 
 CONNECTIONS = {"issues", "comments", "teams", "members"}
@@ -554,24 +554,31 @@ def never(query: str, variables: dict[str, Any]) -> bool:
 
 
 class PagedLinear:
-    """Linear's issues and comments served page by page, newest created
-    first, as its API documents. A cursor is the id of a page's last node."""
+    """Linear's lists and issues as its API documents them: a list ordered by
+    update time gives the newest first, a page at a time, and a cursor is the
+    id of a page's last node."""
 
     def __init__(self, issues: int, comments: int, page: int = 2) -> None:
         self.page = page
-        self.issues: list[dict[str, Any]] = [{"id": f"i{n}", "identifier": f"ENG-{n}", "url": f"https://linear.app/o/issue/ENG-{n}",
-                        "description": "", "createdAt": "2026-10-01T08:00:00Z", "creator": None, "assignee": None,
-                        "updatedAt": f"2026-10-20T09:{n:02}:00Z", "asked": [f"c{n}-{c}" for c in range(comments)]}
-                       for n in reversed(range(issues))]
+        self.issues: list[dict[str, Any]] = [
+            {"id": f"i{n}", "identifier": f"ENG-{n}", "url": f"https://linear.app/o/issue/ENG-{n}", "description": "",
+             "createdAt": "2026-10-01T08:00:00Z", "creator": None, "assignee": None, "team": "ENG",
+             "updatedAt": f"2026-10-20T09:{n:02}:00Z"} for n in reversed(range(issues))]
+        # Each comment by its id, such as c3-0, whose issue is i3.
+        self.written: dict[str, str] = {f"c{n}-{c}": f"2026-10-20T09:{n:02}:00Z"
+                                        for n in range(issues) for c in range(comments)}
+        self.hidden: set[str] = set()
         self.queries: list[tuple[str, dict[str, Any]]] = []
         self.fail: Hook = never
         self.before: Hook = never
+        self.why = "Linear answered 429: Rate limit exceeded"
 
     def comment(self, cid: str) -> dict[str, Any]:
         n = cid[1:].split("-")[0]
         return {"id": cid, "body": f"@adam What about {cid}?", "createdAt": "2026-10-20T09:00:00Z",
                 "url": f"https://linear.app/o/issue/ENG-{n}#comment-{cid}", "user": {"id": "u-m", "name": "maya"},
-                "botActor": None, "parent": None,
+                "botActor": None, "parent": None, "updatedAt": self.written[cid],
+                "issue": {"id": f"i{n}", "identifier": f"ENG-{n}"}, "documentContent": None,
                 "bodyData": {"type": "doc", "content": [{"type": "user_mention", "attrs": {"id": "lin-adam"}}]}}
 
     def paged(self, nodes: list[dict[str, Any]], after: str | None) -> dict[str, Any]:
@@ -580,27 +587,39 @@ class PagedLinear:
         more = start + self.page < len(nodes)
         return {"nodes": got, "pageInfo": {"hasNextPage": more, "endCursor": got[-1]["id"] if got else None}}
 
+    def listed(self, nodes: list[dict[str, Any]], variables: dict[str, Any]) -> dict[str, Any]:
+        found = [n for n in nodes if sources.stamp(n["updatedAt"]) >= sources.stamp(variables["since"])]
+        return self.paged(sorted(found, key=lambda n: n["updatedAt"], reverse=True), variables.get("after"))
+
+    def shown(self) -> list[dict[str, Any]]:
+        return [self.comment(c) for c in self.written if c not in self.hidden]
+
+    def in_team(self, team: str) -> list[dict[str, Any]]:
+        issues = {i["id"] for i in self.issues if i["team"] == team}
+        return [c for c in self.shown() if c["issue"] is None or c["issue"]["id"] in issues]
+
     def comments(self, issue: dict[str, Any], after: str | None) -> dict[str, Any]:
-        return self.paged([self.comment(c) for c in issue["asked"]], after)
+        return self.paged([c for c in self.shown() if c["issue"]["id"] == issue["id"]], after)
 
     def __call__(self, query: str, variables: dict[str, Any], relay: str | None) -> tuple[dict[str, Any] | None, str]:
         self.queries.append((query, variables))
         self.before(query, variables)
         if self.fail(query, variables):
-            return None, "Linear answered 429: Rate limit exceeded"
-        after = variables.get("after")
+            return None, self.why
         if "members(" in query:
             return {"teams": {"nodes": [{"members": {"nodes": [{"id": variables["user"]}]}}]}}, ""
-        if "orderBy: updatedAt" in query:
-            newest = sorted(self.issues, key=lambda i: i["updatedAt"], reverse=True)
-            return {"issues": {"nodes": [{"updatedAt": i["updatedAt"]} for i in newest
-                                         if i["updatedAt"] >= variables["since"]]}}, ""
+        if "viewer" in query:
+            return {"viewer": {"id": "lin-relay"}}, ""
         if "issue(id" in query:
             issue = next(i for i in self.issues if variables["id"] in (i["id"], i["identifier"]))
-            return {"issue": {"comments": self.comments(issue, after)}}, ""
-        matching = [i for i in self.issues if i["updatedAt"] >= variables["since"]]
-        page = self.paged(matching, after)
-        return {"issues": {**page, "nodes": [{**i, "comments": self.comments(i, None)} for i in page["nodes"]]}}, ""
+            return {"issue": {"comments": self.comments(issue, variables.get("after"))}}, ""
+        if "$ids" in query:
+            found = [i for i in self.issues if i["id"] in variables["ids"]
+                     and ("team: {key" not in query or i["team"] == variables["team"])]
+            return {"issues": {"nodes": [{**i, "comments": self.comments(i, None)} for i in found]}}, ""
+        if " comments(" in query:
+            return {"comments": self.listed(self.in_team(variables["team"]), variables)}, ""
+        return {"issues": self.listed([i for i in self.issues if i["team"] == variables["team"]], variables)}, ""
 
 
 class LinearPages(unittest.TestCase):
@@ -616,8 +635,15 @@ class LinearPages(unittest.TestCase):
         w = World(self)
         w.lock()
         store = state.load()
-        store.setdefault("positions", {})["linear:ENG"] = "2026-10-20T09:00:00Z"
+        positions = store.setdefault("positions", {})
+        positions["linear:ENG"] = positions["linear:ENG:comments"] = "2026-10-20T09:00:00Z"
         state.save(store)
+
+    def read(self, linear: PagedLinear) -> set[str]:
+        """The issues a poll tries to read whole."""
+        linear.queries.clear()
+        self.poll(linear)
+        return {i for _, v in linear.queries for i in v.get("ids", [])}
 
     def test_every_page_of_issues_and_comments_is_read(self) -> None:
         # @scenario answer-service: A question past the first page is shown
@@ -629,9 +655,12 @@ class LinearPages(unittest.TestCase):
     def test_a_failed_page_moves_nothing_and_is_read_again(self) -> None:
         # @scenario answer-service: A Linear page that fails is read again at the next poll
         failures: list[tuple[str, Hook]] = [
-            ("newest update", lambda q, v: "orderBy: updatedAt" in q),
-            ("later issue page", lambda q, v: "issue(id" not in q and v.get("after") == "i3"),
-            ("later comment page", lambda q, v: "issue(id" in q and v.get("after") == "c0-3")]
+            ("first issue page", lambda q, v: "issues(" in q and "since" in v),
+            ("later issue page", lambda q, v: "issues(" in q and v.get("after") == "i3"),
+            ("first comment page", lambda q, v: " comments(" in q and "since" in v),
+            ("later comment page", lambda q, v: "since" in v and v.get("after") == "c4-1"),
+            ("the issues", lambda q, v: "$ids" in q),
+            ("an issue's later comments", lambda q, v: "issue(id" in q and v.get("after") == "c0-3")]
         for name, fail in failures:
             with self.subTest(name):
                 self.start()
@@ -640,7 +669,9 @@ class LinearPages(unittest.TestCase):
                 out = self.poll(linear)
                 store = state.load()
                 self.assertEqual(store.get("positions", {})["linear:ENG"], "2026-10-20T09:00:00Z")
+                self.assertEqual(store.get("positions", {})["linear:ENG:comments"], "2026-10-20T09:00:00Z")
                 self.assertNotIn("linear:ENG", store.get("last_poll", {}))
+                self.assertEqual(store.get("stuck", {}), {})
                 self.assertEqual(self.ids(), set())
                 self.assertEqual([n["text"] for n in out["notices"] if "Linear" in n["text"]],
                                  ["Linear team ENG could not be read: Linear answered 429: Rate limit exceeded"])
@@ -654,23 +685,257 @@ class LinearPages(unittest.TestCase):
         linear = PagedLinear(issues=5, comments=1)
 
         def change(query: str, variables: dict[str, Any]) -> bool:
-            # Before the second issue page: a comment on an issue of the
-            # first page, already read, then a change to an issue of the last page.
-            if variables.get("after") == "i3" and "issue(id" not in query:
-                linear.issues[0]["asked"].append("c4-9")
+            # Before the second page of the issue list: a comment on an issue of
+            # the first page, already listed, then a change to an issue of the last page.
+            if variables.get("after") == "i3" and "since" in variables:
+                linear.written["c4-9"] = "2026-10-20T09:30:00Z"
                 linear.issues[0]["updatedAt"] = "2026-10-20T09:30:00Z"
                 linear.issues[-1]["updatedAt"] = "2026-10-20T09:31:00Z"
+                linear.hidden.add("c4-9")
                 linear.before = never
             return True
         linear.before = change
         self.poll(linear)
         self.assertEqual(len(self.ids()), 5)
+        linear.hidden.clear()
         self.poll(linear)
         self.assertEqual(len(self.ids()), 6)
+
+    def test_a_comment_that_leaves_its_issues_time_alone_is_found(self) -> None:
+        # @scenario answer-service: A comment that leaves its issue's update time alone is found
+        self.start()
+        linear = PagedLinear(issues=3, comments=1)
+        self.poll(linear)
+        linear.written["c0-9"] = "2026-10-20T09:40:00Z"
+        self.assertEqual(self.read(linear), {"i0"})
+        self.assertIn("linear:ENG-0:c0-9", self.ids())
+        linear.written["c1-0"] = "2026-10-20T09:41:00Z"  # edited
+        self.assertEqual(self.read(linear), {"i1"})
+
+    def test_a_comment_on_a_description_is_found(self) -> None:
+        self.start()
+        linear = PagedLinear(issues=2, comments=0)
+        self.poll(linear)
+        linear.written["c0-9"] = "2026-10-20T09:40:00Z"
+        real = linear.comment
+
+        def inline(cid: str) -> dict[str, Any]:
+            c = real(cid)
+            return {**c, "documentContent": {"issue": c["issue"]}, "issue": None}
+
+        def listing(query: str, variables: dict[str, Any]) -> bool:
+            linear.comment = inline if " comments(" in query and "since" in variables else real
+            return True
+        linear.before = listing
+        self.assertEqual(self.read(linear), {"i0"})
+
+    def test_a_comment_shown_late_is_found(self) -> None:
+        # @scenario answer-service: A comment Linear shows late is found
+        self.start()
+        linear = PagedLinear(issues=2, comments=1)
+        linear.written["c1-0"] = "2026-10-20T09:10:02Z"
+        linear.written["c0-9"] = "2026-10-20T09:10:00Z"
+        linear.hidden.add("c0-9")
+        self.poll(linear)
+        self.assertNotIn("linear:ENG-0:c0-9", self.ids())
+        linear.hidden.clear()
+        self.poll(linear)
+        self.assertIn("linear:ENG-0:c0-9", self.ids())
+
+    def test_an_unchanged_issue_is_not_read_again(self) -> None:
+        # @scenario answer-service: An unchanged Linear issue is not read again
+        self.start()
+        linear = PagedLinear(issues=2, comments=1)
+        linear.issues[0]["updatedAt"] = linear.issues[1]["updatedAt"]  # changed in one bulk edit
+        self.assertEqual(self.read(linear), {"i0", "i1"})
+        self.assertEqual(self.read(linear), set())
+        linear.issues[0]["assignee"] = {"id": "lin-adam"}  # its update time stays
+        self.assertEqual(self.read(linear), {"i1"})
+        self.assertIn("linear:ENG-1:request:first", self.ids())
+
+    def test_an_issue_that_cannot_be_read_does_not_block_its_team(self) -> None:
+        # @scenario answer-service: A Linear issue that cannot be read does not block its team
+        failures: list[tuple[str, Hook]] = [
+            ("the issue", lambda q, v: "i1" in v.get("ids", [])),
+            ("its later comments", lambda q, v: v.get("id") == "i1" and v.get("after") is not None)]
+        for name, fail in failures:
+            with self.subTest(name):
+                w = World(self)
+                w.lock()
+                linear = PagedLinear(issues=3, comments=3)
+                linear.fail, linear.why = fail, "Linear answered 500: no"
+                told: list[list[str]] = []
+                for _ in range(4):
+                    out = self.poll(linear)
+                    told.append([n["text"] for n in out["notices"] if "Linear" in n["text"]])
+                    self.assertEqual(len(self.ids()), 6)
+                once = "Linear issue ENG-1 could not be read: Linear answered 500: no"
+                self.assertEqual(told, [[once], [once],
+                                        [f"{once} on 3 polls in a row: it is skipped and tried again every hour"], []])
+                store = state.load()
+                self.assertEqual(store.get("positions", {})["linear:ENG"], "2026-10-20T09:02:00Z")
+                self.assertIn("linear:ENG", store.get("last_poll", {}))
+                self.assertEqual(self.read(linear), set())
+                w.now += datetime.timedelta(minutes=61)
+                self.assertIn("i1", self.read(linear))
+                self.assertEqual(len(self.ids()), 6)
+                linear.fail = never
+                w.now += datetime.timedelta(minutes=61)
+                self.read(linear)
+                self.assertEqual(len(self.ids()), 9)
+                self.assertEqual(state.load().get("stuck", {}), {})
+
+    def test_a_failing_issue_is_not_counted_while_linear_itself_fails(self) -> None:
+        # @scenario answer-service: No issue is blamed when Linear itself fails
+        self.start()
+        linear = PagedLinear(issues=2, comments=1)
+        linear.why = "cannot reach Linear: timed out"
+
+        def down(query: str, variables: dict[str, Any]) -> bool:
+            return "$ids" in query or "viewer" in query
+        linear.fail = down
+        out = self.poll(linear)
+        self.assertEqual([n["text"] for n in out["notices"] if "Linear" in n["text"]],
+                         ["Linear team ENG could not be read: cannot reach Linear: timed out"])
+        self.assertEqual((state.load().get("stuck", {}), self.ids()), ({}, set()))
+
+    def test_a_stuck_issue_that_is_gone_is_forgotten(self) -> None:
+        w = World(self)
+        w.lock()
+        linear = PagedLinear(issues=2, comments=1)
+
+        def second(query: str, variables: dict[str, Any]) -> bool:
+            return "i1" in variables.get("ids", [])
+        linear.fail, linear.why = second, "Linear answered 500: no"
+        for _ in range(3):
+            self.poll(linear)
+        self.assertEqual(list(state.load().get("stuck", {})), ["linear:ENG-1"])
+        linear.fail = never
+        del linear.issues[0], linear.written["c1-0"]
+        w.now += datetime.timedelta(minutes=61)
+        self.poll(linear)
+        self.assertEqual(state.load().get("stuck", {}), {})
+
+    def test_an_issue_moved_to_another_team_is_not_read_for_its_old_team(self) -> None:
+        # @scenario answer-service: A Linear issue moved to another team is not read for its old one
+        self.start()
+        linear = PagedLinear(issues=2, comments=1)
+
+        def move(query: str, variables: dict[str, Any]) -> bool:
+            if "$ids" in query:  # listed, not yet read
+                linear.issues[0].update(team="OPS", identifier="OPS-5")
+            return True
+        linear.before = move
+        self.poll(linear)
+        self.assertEqual(self.ids(), {"linear:ENG-0:c0-0"})
+
+    def test_a_stuck_issue_moved_to_another_team_is_not_read_for_its_old_team(self) -> None:
+        # @scenario answer-service: A Linear issue moved to another team is not read for its old one
+        w = World(self)
+        w.lock()
+        linear = PagedLinear(issues=1, comments=1)
+        linear.why = "Linear answered 500: no"
+
+        def issues(query: str, variables: dict[str, Any]) -> bool:
+            return "$ids" in query
+        linear.fail = issues
+        for _ in range(3):
+            self.poll(linear)
+        self.assertEqual(list(state.load().get("stuck", {})), ["linear:ENG-0"])
+        linear.fail = never
+        linear.issues[0].update(team="OPS", identifier="OPS-5")
+        w.now += datetime.timedelta(minutes=61)
+        self.poll(linear)
+        self.assertEqual(self.ids(), set())
+        self.assertEqual(state.load().get("stuck", {}), {})
+
+    def test_failures_that_are_not_in_a_row_do_not_make_an_issue_stuck(self) -> None:
+        self.start()
+        linear = PagedLinear(issues=2, comments=0)
+        self.poll(linear)
+        linear.why = "Linear answered 500: no"
+
+        def second(query: str, variables: dict[str, Any]) -> bool:
+            return "i1" in variables.get("ids", [])
+        linear.fail = second
+        for n in range(3):
+            linear.written["c1-9"] = f"2026-10-20T09:4{n}:00Z"
+            self.poll(linear)
+            self.assertEqual(state.load().get("stuck", {})["linear:ENG-1"]["failures"], 1)
+            del linear.written["c1-9"]
+            self.poll(linear)
+            self.assertEqual(state.load().get("stuck", {}), {})
+
+    def test_a_rate_limit_is_not_the_issues_fault(self) -> None:
+        for why in ("Linear answered 429: Too Many Requests", "Linear answered 400: Rate limit exceeded"):
+            with self.subTest(why):
+                self.start()
+                linear = PagedLinear(issues=2, comments=1)
+
+                def issues(query: str, variables: dict[str, Any]) -> bool:
+                    return "$ids" in query
+                linear.fail, linear.why = issues, why
+                out = self.poll(linear)
+                self.assertEqual([n["text"] for n in out["notices"] if "Linear" in n["text"]],
+                                 [f"Linear team ENG could not be read: {why}"])
+                self.assertEqual(state.load().get("stuck", {}), {})
+
+    def test_429_inside_an_error_is_not_a_rate_limit(self) -> None:
+        self.start()
+        linear = PagedLinear(issues=2, comments=1)
+        linear.why = "Linear answered 400: no issue 3f429aaa"
+
+        def second(query: str, variables: dict[str, Any]) -> bool:
+            return "i1" in variables.get("ids", [])
+        linear.fail = second
+        self.poll(linear)
+        self.assertEqual(list(state.load().get("stuck", {})), ["linear:ENG-1"])
+
+    def test_the_position_is_the_newest_of_the_first_page(self) -> None:
+        issues = [{"id": f"i{n}", "identifier": f"ENG-{n}", "updatedAt": "2026-10-20T09:01:00Z"} for n in range(51)]
+        issues[50]["updatedAt"] = "2026-10-20T09:09:00Z"
+        pages: list[dict[str, Any]] = [
+            {"issues": {"nodes": issues[:50], "pageInfo": {"hasNextPage": True, "endCursor": "i49"}}},
+            {"issues": {"nodes": issues[50:]}}, {"comments": {"nodes": []}}]
+        with mock.patch("service.host.linear", side_effect=[(p, "") for p in pages]):
+            got = surfaces.linear_changes("ENG", ("2026-10-20T09:00:00Z", "2026-10-20T09:00:00Z"), {}, "lbot")
+        assert isinstance(got, surfaces.LinearChanges)
+        self.assertEqual(got.positions, ("2026-10-20T09:01:00Z", "2026-10-20T09:00:00Z"))
+        self.assertEqual(len(got.ids), 51)
+
+    def test_a_comment_on_no_issue_is_left_out(self) -> None:
+        self.start()
+        node = {"id": "c1", "updatedAt": "2026-10-20T09:05:00Z", "issue": None, "documentContent": None}
+        answers: list[tuple[dict[str, Any], str]] = [({"issues": {"nodes": []}}, ""), ({"comments": {"nodes": [node]}}, "")]
+        with mock.patch("service.host.linear", side_effect=answers):
+            got = surfaces.linear_changes("ENG", ("2026-10-20T09:00:00Z", "2026-10-20T09:00:00Z"), {}, "lbot")
+        assert isinstance(got, surfaces.LinearChanges)
+        self.assertEqual((got.ids, got.positions[1]), ({}, "2026-10-20T09:05:00Z"))
+
+    def test_a_stuck_issue_keeps_its_pending_answer(self) -> None:
+        w = World(self)
+        w.lock()
+        w.question("linear:ENG-1:c1-0", surface="linear", channel_key="linear:ENG", status="pending",
+                   url="https://linear.app/o/issue/ENG-1#comment-c1-0",
+                   thread={"surface": "linear", "issue": "ENG-1", "message": "c1-0"})
+        store = state.load()
+        store["pending"] = {"linear:ENG-1:c1-0": cast(Any, {"text": "Yes", "why": "x", "returns": "poll"})}
+        store["stuck"] = {"linear:ENG-1": {"repository": "linear:ENG", "number": 0, "failures": 3, "issue": "i1",
+                                           "retry_at": state.iso(w.now + datetime.timedelta(minutes=50))}}
+        state.save(store)
+        linear = PagedLinear(issues=2, comments=1)
+        self.poll(linear)
+        self.assertEqual(w.rec("linear:ENG-1:c1-0").get("status"), "pending")
+        w.now += datetime.timedelta(minutes=61)
+        self.poll(linear)
+        self.assertNotEqual(w.rec("linear:ENG-1:c1-0").get("status"), "pending")
 
     def test_an_answer_without_issues_or_times_is_a_failed_read(self) -> None:
         answers: list[tuple[dict[str, Any], str]] = [
             ({"issues": None}, "Linear sent no issues"),
+            ({"issues": {"nodes": [{"updatedAt": "soon"}]}}, "Linear sent no update time"),
+            ({"issues": {"nodes": []}, "comments": None}, "Linear sent no comments"),
+            ({"issues": {"nodes": []}, "comments": {"nodes": [{}]}}, "Linear sent no update time"),
             ({"issues": {"nodes": [{}]}}, "Linear sent no update time")]
         for answer, why in answers:
             with self.subTest(why):
@@ -688,7 +953,7 @@ class LinearPages(unittest.TestCase):
         self.start()
         linear = PagedLinear(issues=0, comments=0)
         self.poll(linear)
-        self.assertEqual(len(linear.queries), 1)
+        self.assertEqual(len(linear.queries), 2)  # the two lists
         self.assertEqual(state.load().get("positions", {})["linear:ENG"], "2026-10-20T09:00:00Z")
 
     def test_a_next_page_with_no_new_cursor_is_a_failed_read(self) -> None:
@@ -748,8 +1013,12 @@ class LinearPages(unittest.TestCase):
         # Linear allows an OAuth app 2,000,000 points an hour. 20 teams are
         # each polled about 60 times an hour.
         self.start()
-        linear = PagedLinear(issues=1, comments=1)
+        linear = PagedLinear(issues=100, comments=1, page=50)
+        for issue in linear.issues:
+            issue["updatedAt"] = "2026-10-20T09:00:00Z"  # changed in one bulk edit
+        linear.written = dict.fromkeys(linear.written, "2026-10-20T09:00:00Z")
         self.poll(linear)
+        self.assertEqual(len(self.ids()), 100)
         linear.queries.clear()
         with mock.patch("service.host.linear", linear):
             poll()
@@ -768,7 +1037,7 @@ class LinearDescription(unittest.TestCase):
         desc = msg("desc", "app", "Open questions:\n\n- Should we cache?\n  @adam\n", bot=True, surface="linear",
                    kind="description", url=url)
         item = surfaces.Item("linear:ENG-1", url, [desc], ["lin-adam"])
-        with mock.patch.object(surfaces, "linear_items", return_value=([item], "2026-10-20T09:00:00Z")):
+        with linear_read(item):
             out = poll()
         self.assertEqual(out["judge"], [])
         self.assertEqual([q["id"] for q in out["questions"]], ["linear:ENG-1:request:first"])
@@ -780,7 +1049,7 @@ class ItemAskedBack(unittest.TestCase):
 
     def poll_item(self, w: World, item: surfaces.Item) -> None:
         if item.key.startswith("linear:"):
-            with mock.patch.object(surfaces, "linear_items", return_value=([item], "2026-10-20T09:00:00Z")):
+            with linear_read(item):
                 poll()
             return
         assert item.number is not None
@@ -1205,8 +1474,7 @@ class UnsubscribedTeams(unittest.TestCase):
         w.config(cfg)
 
     def poll(self) -> dict[str, Any]:
-        from unittest import mock
-        with mock.patch.object(surfaces, "linear_items", return_value=([], "2026-10-20T09:00:00Z")):
+        with linear_read():
             return poll()
 
     def shown(self) -> list[tuple[str, Any]]:
@@ -1390,8 +1658,7 @@ class HiddenTeams(unittest.TestCase):
         return w
 
     def poll(self) -> dict[str, Any]:
-        from unittest import mock
-        with mock.patch.object(surfaces, "linear_items", return_value=([], "2026-10-20T09:00:00Z")):
+        with linear_read():
             return poll()
 
     def shown(self, out: dict[str, Any]) -> list[str]:
@@ -1481,7 +1748,6 @@ class HiddenTeams(unittest.TestCase):
 
     def test_a_team_whose_relay_is_off_is_not_read(self) -> None:
         # No scenario: a member's team is read only while its relay checks allow it.
-        from unittest import mock
         from service import setup
         w = self.world()
         w.open()
@@ -1489,7 +1755,7 @@ class HiddenTeams(unittest.TestCase):
         store = state.load()
         setup.turn_off(store, "linear", "ENG", "refused")
         state.save(store)
-        with mock.patch.object(surfaces, "linear_items", return_value=([], "2026-10-20T09:00:00Z")) as read:
+        with linear_read() as read:
             poll()
         read.assert_not_called()
 

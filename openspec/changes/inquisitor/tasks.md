@@ -593,9 +593,21 @@ their numbers.
       someone appeared in comments, and the survey found none in a
       description
 - [ ] 0.50 Whether a new comment on a Linear issue, an edit of a comment
-      and an assignment each move the issue's `updatedAt`, by which the
-      poll finds changed issues (answer-service spec: *The poll reads every
-      page of a Linear team's changes*)
+      and an assignment each move the issue's `updatedAt`, and whether an
+      edit moves the comment's (answer-service spec: *The poll reads every
+      page of a Linear team's changes*). Measured 2026-12-03 in a test team:
+      on an issue seconds old, a comment, its edit and a reply each left the
+      issue's `updatedAt` as it was for the 15 seconds watched, and an edit
+      of the description moved it. On an issue 5 minutes old, the first
+      comment moved it, and that comment's edit, about 20 seconds later, and
+      a reply, about 40 seconds later, did not. How long after a change
+      to an issue its `updatedAt` ignores comments was not measured. Read the same day in two teams:
+      of their 45 issues with a comment, one issue's newest comment was newer
+      than its `updatedAt`, by 2.2 seconds. Each of 12 edited comments had
+      the same `updatedAt` as its `editedAt`, within 0.03 seconds, and a
+      filter by a comment's `updatedAt` found it. An unedited comment's
+      `updatedAt` was up to 2.2 seconds before its `createdAt`. Not measured:
+      whether an assignment moves the issue's `updatedAt`
 
 ## 1. Shared post reader
 
