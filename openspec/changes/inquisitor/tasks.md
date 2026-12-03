@@ -1224,9 +1224,9 @@ their numbers.
       linear-app's `post`, `edit` and `delete`, a refusal's cause read
       from what linear-app passes on (answer-service spec: *A relay post
       is posted by a host command, unvetted*); the `Re: ` line on GitHub
-      and Linear posts, post ids, editing in place, the thread read before
-      a question is shown and before each post, the thread read after each
-      automatic post and that post deleted when another relay post
+      and Linear posts, post ids, editing in place, the thread read
+      before each post, and again after each
+      automatic post, which is deleted when another relay post
       came first (answer-service spec: *An automatic post is deleted
       when another relay post came first*), the preview showing where
       the answer will be recorded; the person's pick of another place in it (answer-service
@@ -1295,7 +1295,7 @@ their numbers.
       guidance on its automatic replies, and, for each scenario whose
       behaviour this task builds, a test tagged `@scenario <capability>: <Scenario name>`.
       - Built in this task:
-        - filter 1 on every incoming question not placed `other`, except an item question, run through the script's
+        - filter 1 on every incoming question not placed `other`, except an item question or one with a category, run through the script's
           `search` command, and the `Recorded answer: ` post;
         - placing a question (answer-service
           spec: *A question is placed by what it concerns*; *A channel's repositories place its questions*), and placing an agent's question by its concerns line
