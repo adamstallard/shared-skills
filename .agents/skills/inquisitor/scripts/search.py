@@ -482,7 +482,7 @@ def filter1(question: QuestionIn, service: bool) -> SearchResult:
     text = _text(question)
     wanted = question_terms(text)
     concerns = question["concerns"]
-    repo, team = concerns.get("repository"), concerns.get("lore")
+    repo = concerns.get("repository")
     offline = "category" in question
     run = igor_run()
     checks = Checks(offline=offline)
@@ -576,11 +576,13 @@ def filter1(question: QuestionIn, service: bool) -> SearchResult:
         else:
             hits += found
         if repo is not None and run == "igor":
-            # igor lore-search covers two questions branches: that of the
-            # repository the run works on, taken to be the checkout's
-            # origin, and that of the Igor's lore repository, which the
-            # script cannot know. So repo's branch is named as not searched
-            # when the search failed, or when repo is not that origin.
+            # igor lore-search covers two questions branches: the one of the
+            # repository the run works on, which search.py assumes is the
+            # checkout's origin, and the one of the Igor's lore repository.
+            # search.py cannot know which repository that second one is. So
+            # it names repo's branch as not searched when repo is not the
+            # origin, even though it may have been searched. A failed search
+            # covered neither branch, so then it names repo's branch too.
             if found is None:
                 not_searched.append(f"questions branch of {repo}: igor lore-search failed")
             elif not same_repository(repo, work_repo):
@@ -602,9 +604,6 @@ def filter1(question: QuestionIn, service: bool) -> SearchResult:
             else:
                 found_entries = lore_hits(entries, wanted, lore.repository, scopes)
                 hits += _stamp(found_entries, clone, ref) if service else found_entries
-            if service and repo is None and team is not None and lore.repository == team and entries is not None:
-                docs = read_tree(clone, ref, DOC_PREFIXES) if ref else None
-                hits += _stamp(doc_hits(docs or {}, wanted, lore.repository, "decision"), clone, ref)
             if lore.repository is None:
                 not_searched.append(f"questions branch of {name}: its origin is not a GitHub repository")
             else:
