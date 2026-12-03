@@ -1,10 +1,9 @@
 ## Open Questions
 
-In the first two lists below, each bullet's task measures its fact before
-anything resting on it is built, and the bullet says what the software does
-if the fact does not hold.
+The first list below asks one question. It names the task that measures
+the answer, and says what the software does if the answer is no.
 
-### Facts measured before building
+### Facts the agents' rules rely on
 
 - **Can the agent open, and write in, a public repository's private
   security advisory?** (task 0.10) GitHub offers no advisories on a
@@ -17,35 +16,14 @@ if the fact does not hold.
   the question and answer nowhere, uses the answer only in the fix's code,
   and reports only that a vulnerability question is blocking.
 
-### Facts the answer service relies on
-
-- **Can the answer service work on Linear, and on Discord?** (tasks 0.16,
-  0.17) If any part of a surface's task fails, that surface stays off and
-  the README says so. Task 0.16 also measures whether the relay's token can
-  read the time a Linear issue was assigned. If it can, that time dates the
-  assignment; if not, the time a poll first finds it does.
-- **Does a prompt the person submits while a judging turn runs join that
-  turn?** (task 0.45) A verdict must answer the judging prompt, which the
-  mod starts for the model to judge one message. So if the person's prompt
-  joins, the mod refuses every `record_verdict` call made after that
-  prompt until the turn ends, and the refused call's message awaits judgement again.
-- **How does each surface report a post refused for lack of
-  permission?** (task 0.25) A refusal
-  the answer service cannot tell is for lack of permission counts as
-  refused for its text, so the
-  answer waits for the person.
-
 ### Answer-service cases not yet decided
 
 The answer service's spec leaves each of these to the owner.
 
-- Does a mention in a Linear issue's description make the issue a
-  question?
+
 - What happens to a Discord thread with more than 100 messages since the
   last poll? One option: the poll reads the newest 100 and tells the
   person the older ones were not read.
-- Does an answer on a questions branch need its `answered_by` to have
-  write access, as a log file's does?
 - Which status wins when an answer's questions-branch file arrives for a
   question already `ignored`?
 - Does a reply without Discord's reply link, paired with a relay post only
@@ -81,8 +59,6 @@ The answer service's spec leaves each of these to the owner.
   question's options from its numbered list. When the asker later posts a
   reply holding a new numbered list, does the service offer the new
   options in place of the old?
-- discord-bot's `check` prints no bot id, so a mention of the relay as
-  `<@id>` cannot be matched to it: should `check` print it?
 - The answer-service decision record's *Rationale: The poll reads every
   GitHub question source* budgets the poll at 5,000 GitHub requests an
   hour, enough for about 27 repositories. It omits the questions-branch reads made

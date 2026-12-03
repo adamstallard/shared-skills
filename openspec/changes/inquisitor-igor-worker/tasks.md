@@ -36,9 +36,8 @@ repository's owner.
       other way #216 gives the command to take it (inquisitor spec: *In an
       Igor's run, filter 1 searches through igor*)
 - [x] 0.7 Whether an Igor's worker can run this skill, with a lore clone
-      and `inquisitor.json` in reach. It can't, and by the specs of igor
-      PRs #174 and #175 it still can't once they land, though neither is built to
-      check. So the open tasks below wait on the igor changes that igor
+      and `inquisitor.json` in reach. It can't. By the specs of igor PRs #174 and #175 it still can't once they
+      land; neither is built yet, so this can't be tried. So the open tasks below wait on the igor changes that igor
       issue #247 lists
 
 ## 1. Igor-worker mode
@@ -50,6 +49,13 @@ repository's owner.
       tells an Igor's run by IGOR_RUN*; *In an Igor's run, filter 1 searches
       through igor*; *An Igor worker's search covers only its working tree
       beyond lore*)
+- [x] 1.1b `branch-search --item`, which leaves out each file more private
+      than the item and shows a file about another repository as input, and
+      `file-answer`, which prints only one questions-branch file's answer,
+      or `null` (inquisitor spec: *A branch search takes the item it is
+      for*; *The script prints one questions-branch file's answer*). Both
+      are under the test that compares each command's JSON with its stored
+      copy
 - [ ] 1.2 The `log` command in Igor-worker mode, which writes no answer and
       no `asked_in` (inquisitor spec: *The log command in Igor-worker mode
       writes no answer*)
@@ -70,8 +76,8 @@ skill in real work.
 
 - [ ] 1.6 The script sends a question with a category (vulnerability, secret
       or personal) to `igor lore-search` in full and does not say it has a
-      category, so that command may read GitHub for it. For such a question
-      the script itself makes no GitHub call
+      category, so that command may read GitHub for it, though the script itself
+      makes no GitHub call for such a question
 - [ ] 1.7 The script ignores `landed: false` in what `igor lore-search`
       returns, so it treats a decision on an unmerged branch as an answer
 - [ ] 1.8 The script crashes when `igor lore-search` returns invalid UTF-8,

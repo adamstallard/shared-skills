@@ -127,6 +127,18 @@ class Turns(unittest.TestCase):
         self.assertEqual(w.posts, [])
 
 
+    def test_an_untagged_item_with_no_place_reaches_no_one(self) -> None:
+        # @scenario answer-service: A bot's untagged item with no place reaches no one
+        # "o/api" is the contrast: an item with a place is judged on.
+        for place, status in (("other", "ignored"), ("none", "ignored"), ("o/api", "judging")):
+            with self.subTest(place=place):
+                w = World(self)
+                judging(w, surface="linear", thread={"surface": "linear", "issue": "ENG-1", "message": "11"},
+                        channel_key="linear:ENG", reach_writers=True)
+                verdict(QID, 1, question="yes", category="none", place=place, place_sure="yes")
+                end(QID, 1)
+                self.assertEqual(w.rec().get("status"), status)
+
 class FixedReplies(unittest.TestCase):
     def test_fixed_replies_are_posted_by_themselves(self) -> None:
         # @scenario answer-service: A verdict call sets what the code does

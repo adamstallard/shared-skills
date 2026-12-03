@@ -7,6 +7,7 @@ Standard library only.
 """
 
 import datetime
+import fcntl
 import re
 import secrets
 from typing import Any, Literal, cast
@@ -16,7 +17,7 @@ import github
 from common import VERSION
 from credentials import matches_credentials
 from service import record, setup, state, surfaces, threads
-from service.protocol import (DoneResponse, ErrorResponse, PendingDropRequest, Reply, PostedItem, PostRequest,
+from service.protocol import (DoneResponse, ErrorResponse, Notice, PendingDropRequest, Reply, PostedItem, PostRequest,
                               PostResponse, PreviewRecord, PreviewRequest, PreviewResponse)
 
 RESERVED_PREFIXES = ("User says: ", "User asks: ", "Recorded answer: ", "Inquisitor: ")
@@ -132,6 +133,10 @@ def keep_pending(store: state.Store, rec: state.QRec, text: str, why: str,
     state.settle(store, rec["id"], "pending")
 
 
+# Statuses of a question settled in some way other than posting its kept answer.
+ELSEWHERE = ("answered", "handled", "closed", "ignored")
+
+
 def return_pending(store: state.Store, why: Literal["check", "poll"], polled: str | None = None) -> None:
     """Return to the queue, text kept, each pending answer whose channel
     works again (answer-service spec: *A pending answer returns to the queue
@@ -142,7 +147,7 @@ def return_pending(store: state.Store, why: Literal["check", "poll"], polled: st
         if p["returns"] != why:
             continue
         rec = state.questions(store).get(qid)
-        if rec is None:
+        if rec is None or rec.get("status") in ELSEWHERE:
             continue
         surface = rec["surface"]
         channel = rec.get("channel_key", ":").split(":", 1)[1]
@@ -212,12 +217,33 @@ def _forget_kept(store: state.Store, rec: state.QRec) -> None:
         rec["handled_for"] = [*done, *(k for k in kept.get("named", []) if k not in done)]
 
 
+def _told(rec: state.QRec, p: state.Pending) -> str:
+    said = ("An answer you had kept was dropped, because its question was already settled: "
+            f"{rec.get('url', '')}")
+    return said if rec.get("has_category") else f"{said}\nYour answer: {p['text']}"
+
+
+def drop_settled(store: state.Store) -> list[Notice]:
+    """Drop each kept answer whose question is settled, whatever settled it,
+    and return a notice for each, which shows the answer's text unless the
+    question has a category (answer-service spec: *A settled
+    question's kept answer is dropped at an opening*)."""
+    told: list[Notice] = []
+    for qid, p in list(store.get("pending", {}).items()):
+        rec = state.questions(store).get(qid)
+        if rec is not None and rec.get("status") in ELSEWHERE:
+            _forget_kept(store, rec)
+            told.append({"kind": "kept-dropped", "text": _told(rec, p)})
+    return told
+
+
 def drop_pending(request: PendingDropRequest) -> DoneResponse | ErrorResponse:
     """Drop a pending answer, which the person may do while it waits
-    (answer-service spec: *A pending answer that no check returns waits
-    for the person*): post nothing, close the question in this answer
-    service for good, and push a handled file for each questions-branch
-    file holding the question that no answer file names."""
+    (answer-service spec: *A person edits, posts or drops a pending answer
+    from its question view*): post nothing, and, when
+    the question's record exists, close the question on this machine for
+    good and push a handled file for each unanswered questions-branch file
+    holding it."""
     if not state.check_lock(request["session_id"]):
         return state.lost()
     store = state.load()
@@ -861,6 +887,12 @@ def _owe_all(store: state.Store, rec: state.QRec, plans: list[tuple[dict[str, An
 
 def post(request: PostRequest) -> PostResponse | ErrorResponse:
     """Send what a preview showed, unchanged."""
+    # Shared with other posts; an opening's cleanup takes it alone.
+    with state.holding("post.mutex", fcntl.LOCK_SH):
+        return _post(request)
+
+
+def _post(request: PostRequest) -> PostResponse | ErrorResponse:
     if not state.check_lock(request["session_id"]):
         return state.lost()
     store = state.load()
@@ -962,9 +994,14 @@ def post(request: PostRequest) -> PostResponse | ErrorResponse:
     if status != "ok":
         if action == "answer":
             if status == "settled":
-                # Settled elsewhere: a pending answer it held is not relayed.
-                store.get("pending", {}).pop(rec["id"], None)
-                return done("held", why)
+                # The question was settled without this post: post nothing
+                # and delete any kept answer. Return its text to show once
+                # only if the question has no category.
+                _forget_kept(store, rec)
+                response = done("held", why)
+                if kept is not None and not rec.get("has_category"):
+                    response["dropped"] = _told(rec, kept)
+                return response
             keep_pending(store, rec, text, why, "poll" if status == "failed" else "never", prior, revision, same)
         return done("held" if status == "reply" else "failed", why)
     owed: list[state.Owed] = []

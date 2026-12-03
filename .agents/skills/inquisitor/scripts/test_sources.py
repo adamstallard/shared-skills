@@ -4,6 +4,7 @@ GitHub and the branches faked."""
 
 import datetime
 import unittest
+from unittest import mock
 from typing import Any, cast
 
 import branches
@@ -506,6 +507,384 @@ class Credentials(unittest.TestCase):
         with mock.patch("service.host.linear", linear):
             poll()
         self.assertEqual(relays, ["lbot"])
+
+
+class LinearDescription(unittest.TestCase):
+    def test_an_assigned_issue_whose_description_lists_a_question_is_one_item_question(self) -> None:
+        # @scenario answer-service: A question in a Linear issue's description is not shown
+        # @scenario answer-service: An assigned issue or a review request is a question
+        w = World(self)
+        w.lock()
+        url = "https://linear.app/o/issue/ENG-1"
+        desc = msg("desc", "app", "Open questions:\n\n- Should we cache?\n  @adam\n", bot=True, surface="linear",
+                   kind="description", url=url)
+        item = surfaces.Item("linear:ENG-1", url, [desc], ["lin-adam"])
+        with mock.patch.object(surfaces, "linear_items", return_value=[item]):
+            out = poll()
+        self.assertEqual(out["judge"], [])
+        self.assertEqual([q["id"] for q in out["questions"]], ["linear:ENG-1:request:first"])
+        self.assertEqual(w.rec("linear:ENG-1:request:first").get("re_url"), url)
+
+
+class ItemAskedBack(unittest.TestCase):
+    """A `User asks: ` post about a review request or an assigned issue."""
+
+    def poll_item(self, w: World, item: surfaces.Item) -> None:
+        if item.key.startswith("linear:"):
+            with mock.patch.object(surfaces, "linear_items", return_value=[item]):
+                poll()
+            return
+        assert item.number is not None
+        w.items[item.number] = item
+        w.gh_answers["issues?state=all"] = surfaces.GhAnswer(200, None, [
+            {"url": f"https://api.github.com/repos/o/api/issues/{item.number}", "updated_at": item.msgs[-1]["at"]}])
+        poll()
+
+    def cases(self) -> list[tuple[str, str, Any, Any]]:
+        """Each surface: the question's id, the issue's or pull request's
+        URL, what makes an item of its messages, and what makes a message
+        there from its id, author, text and time."""
+        pr, issue = "https://github.com/o/api/pull/8", "https://linear.app/o/issue/ENG-1"
+
+        def gh_item(msgs: list[Any]) -> surfaces.Item:
+            return surfaces.Item("github:o/api#8", pr, msgs, [], ["adam"],
+                                 {"adam": "2026-10-20T08:30:00Z"}, "o/api", 8)
+
+        def gh_msg(mid: str, author: str, text: str, at: str) -> Any:
+            relay = author == "relay"
+            return msg(mid, "answers[bot]" if relay else author, text, at, bot=relay, url=f"{pr}#issuecomment-{mid}")
+
+        def lin_item(msgs: list[Any]) -> surfaces.Item:
+            return surfaces.Item("linear:ENG-1", issue, msgs, ["lin-adam"])
+
+        def lin_msg(mid: str, author: str, text: str, at: str) -> Any:
+            relay = author == "relay"
+            return msg(mid, "lin-relay" if relay else author, text, at, bot=relay, surface="linear",
+                       reply_to=None if relay else "30")
+        return [("github:o/api#8:request:2026-10-20T08:30:00Z", pr, gh_item, gh_msg),
+                ("linear:ENG-1:request:first", issue, lin_item, lin_msg)]
+
+    def test_asking_back_waits_and_the_askers_reply_returns_it(self) -> None:
+        # @scenario answer-service: Asking back about an item question waits for the asker's reply
+        for qid, url, make, say in self.cases():
+            with self.subTest(qid=qid):
+                w = World(self)
+                w.lock()
+                surface = qid.split(":")[0]
+                desc = msg("desc", "maya", "Adds caching.", "2026-10-20T08:00:00Z", surface=surface,  # type: ignore[arg-type]
+                           kind="description", url=url)
+                asks = say("30", "relay", f"User asks: @maya which cache?\n\nRe: {url}", "2026-10-20T09:00:00Z")
+                reply = say("31", "maya", "Redis, the shared one.", "2026-10-20T09:10:00Z")
+                says = say("32", "relay", f"User says: Yes\n\nRe: {url}", "2026-10-20T09:20:00Z")
+                self.poll_item(w, make([desc]))
+                self.assertEqual(w.rec(qid).get("status"), "open")
+                self.poll_item(w, make([desc, asks]))
+                self.assertEqual(w.rec(qid).get("status"), "waiting")
+                self.poll_item(w, make([desc, asks, reply]))
+                self.assertEqual(w.rec(qid).get("status"), "open")
+                self.assertEqual([r["text"] for r in w.rec(qid).get("replies", [])], ["Redis, the shared one."])
+                # The reply goes with the item and is no question of its own.
+                self.assertEqual([q for q in state.questions(state.load()) if q != qid], [])
+                self.poll_item(w, make([desc, asks, reply, says]))
+                self.assertEqual(w.rec(qid).get("status"), "answered")
+
+    def test_a_reply_that_asks_goes_with_the_item_alone(self) -> None:
+        # @scenario answer-service: Asking back about an item question waits for the asker's reply
+        for qid, url, make, say in self.cases():
+            with self.subTest(qid=qid):
+                w = World(self)
+                w.lock()
+                surface = qid.split(":")[0]
+                desc = msg("desc", "maya", "Adds caching.", "2026-10-20T08:00:00Z", surface=surface,  # type: ignore[arg-type]
+                           kind="description", url=url)
+                asks = say("30", "relay", f"User asks: @maya which cache?\n\nRe: {url}", "2026-10-20T09:00:00Z")
+                reply = say("31", "maya", "Do you mean Redis?", "2026-10-20T09:10:00Z")
+                self.poll_item(w, make([desc, asks, reply]))
+                self.assertEqual(list(state.questions(state.load())), [qid])
+                self.assertEqual(w.rec(qid).get("status"), "open")
+
+    def test_asking_back_about_a_later_request_leaves_the_descriptions_answered_question(self) -> None:
+        # @scenario answer-service: Asking back about an item question waits for the asker's reply
+        w = World(self)
+        w.lock()
+        qid, url, make, say = self.cases()[0]
+        desc = msg("desc", "maya", "@adam should the cache expire hourly?", "2026-10-20T08:00:00Z",
+                   kind="description", url=url)
+        says = say("29", "relay", f"User says: Yes\n\nRe: {url}", "2026-10-20T08:10:00Z")
+        asks = say("30", "relay", f"User asks: @maya which cache?\n\nRe: {url}", "2026-10-20T09:00:00Z")
+        reply = say("31", "maya", "Redis, the shared one.", "2026-10-20T09:10:00Z")
+        self.poll_item(w, make([desc, says, asks, reply]))
+        self.assertEqual(w.rec(qid).get("status"), "open")
+        self.assertEqual([r["text"] for r in w.rec(qid).get("replies", [])], ["Redis, the shared one."])
+        self.assertEqual(w.rec("github:o/api#8:desc").get("replies", []), [])
+
+
+    def description(self, qid: str, url: str, text: str = "Adds caching.") -> Any:
+        return msg("desc", "maya", text, "2026-10-20T08:00:00Z", kind="description", url=url,
+                   surface=cast(Any, qid.split(":")[0]))
+
+    def asks(self, say: Any, url: str, mid: str = "30", at: str = "09:00") -> Any:
+        return say(mid, "relay", f"User asks: @maya which cache?\n\nRe: {url}", f"2026-10-20T{at}:00Z")
+
+    def test_asking_back_again_waits_again(self) -> None:
+        # @scenario answer-service: Asking back about an item question waits for the asker's reply
+        for qid, url, make, say in self.cases():
+            with self.subTest(qid=qid):
+                w = World(self)
+                w.lock()
+                msgs = [self.description(qid, url), self.asks(say, url),
+                        say("31", "maya", "Redis.", "2026-10-20T09:10:00Z"), self.asks(say, url, "33", "09:20")]
+                self.poll_item(w, make(msgs[:3]))
+                self.poll_item(w, make(msgs))
+                self.assertEqual(w.rec(qid).get("status"), "waiting")
+                self.assertEqual([r["text"] for r in w.rec(qid).get("replies", [])], ["Redis."])
+
+    def test_a_later_request_leaves_the_reply_with_the_question_asked_back(self) -> None:
+        # @scenario answer-service: Asking back about an item question waits for the asker's reply
+        for text in ("Redis.", "Do you mean Redis?"):
+            with self.subTest(text=text):
+                w = World(self)
+                w.lock()
+                qid, url, make, say = self.cases()[0]
+                msgs = [self.description(qid, url), self.asks(say, url),
+                        say("31", "maya", text, "2026-10-20T09:10:00Z")]
+                self.poll_item(w, make(msgs[:2]))
+                later = make(msgs)
+                later.request_at = {"adam": "2026-10-20T09:15:00Z"}
+                self.poll_item(w, later)
+                new = "github:o/api#8:request:2026-10-20T09:15:00Z"
+                self.assertEqual(sorted(state.questions(state.load())), sorted([qid, new]))
+                self.assertEqual((w.rec(qid).get("status"), w.rec(new).get("status")), ("open", "open"))
+                self.assertEqual([r["text"] for r in w.rec(qid).get("replies", [])], [text])
+                # One answer on the item answers every request made before it.
+                msgs.append(say("32", "relay", f"User says: Yes\n\nRe: {url}", "2026-10-20T09:20:00Z"))
+                later = make(msgs)
+                later.request_at = {"adam": "2026-10-20T09:15:00Z"}
+                self.poll_item(w, later)
+                self.assertEqual((w.rec(qid).get("status"), w.rec(new).get("status")), ("answered", "answered"))
+
+    def test_a_reply_after_the_request_is_withdrawn_returns_the_question(self) -> None:
+        # @scenario answer-service: Asking back about an item question waits for the asker's reply
+        for text in ("Redis.", "Do you mean Redis?"):
+            with self.subTest(text=text):
+                w = World(self)
+                w.lock()
+                qid, url, make, say = self.cases()[0]
+                msgs = [self.description(qid, url), self.asks(say, url),
+                        say("31", "maya", text, "2026-10-20T09:10:00Z")]
+                self.poll_item(w, make(msgs[:2]))
+                withdrawn = make(msgs)
+                withdrawn.requested = []
+                self.poll_item(w, withdrawn)
+                self.poll_item(w, withdrawn)
+                self.assertEqual(list(state.questions(state.load())), [qid])
+                self.assertEqual(w.rec(qid).get("status"), "open")
+                self.assertEqual([r["text"] for r in w.rec(qid).get("replies", [])], [text])
+
+    def test_a_question_added_to_the_description_later_is_answered_by_its_own_answer(self) -> None:
+        w = World(self)
+        w.lock()
+        qid, url, make, say = self.cases()[0]
+        self.poll_item(w, make([self.description(qid, url)]))
+        edited = self.description(qid, url, "@adam should the cache expire hourly?")
+        says = say("32", "relay", f"User says: Yes\n\nRe: {url}", "2026-10-20T09:20:00Z")
+        self.poll_item(w, make([edited, says]))
+        self.assertEqual(w.rec("github:o/api#8:desc").get("status"), "answered")
+
+    def test_a_description_question_asked_back_keeps_a_new_request_unshown(self) -> None:
+        w = World(self)
+        w.lock()
+        qid, url, make, say = self.cases()[0]
+        desc = self.description(qid, url, "@adam\n\nOpen questions:\n\n- Cache?\n")
+        says = say("29", "relay", f"User says: question 1: Yes\n\nRe: {url}", "2026-10-20T08:10:00Z")
+        asks = say("30", "relay", f"User asks: question 1: which?\n\nRe: {url}", "2026-10-20T09:00:00Z")
+        self.poll_item(w, make([desc, says, asks]))
+        self.assertNotIn(qid, state.questions(state.load()))
+        self.assertEqual(w.rec("github:o/api#8:desc#1").get("status"), "waiting")
+
+    def test_a_closed_or_pending_item_keeps_its_status(self) -> None:
+        for status in ("closed", "pending"):
+            with self.subTest(status=status):
+                w = World(self)
+                w.lock()
+                qid, url, make, say = self.cases()[0]
+                self.poll_item(w, make([self.description(qid, url)]))
+                store = state.load()
+                state.questions(store)[qid]["status"] = cast(Any, status)
+                state.save(store)
+                self.poll_item(w, make([self.description(qid, url), self.asks(say, url)]))
+                self.assertEqual(w.rec(qid).get("status"), status)
+
+    def test_a_post_at_the_moment_of_the_request_is_not_about_it(self) -> None:
+        w = World(self)
+        w.lock()
+        qid, url, make, say = self.cases()[0]
+        self.poll_item(w, make([self.description(qid, url), self.asks(say, url, at="08:30")]))
+        self.assertEqual(w.rec(qid).get("status"), "open")
+
+    def test_an_item_with_no_post_about_it_keeps_the_status_it_has(self) -> None:
+        w = World(self)
+        w.lock()
+        qid, url, make, _ = self.cases()[0]
+        self.poll_item(w, make([self.description(qid, url)]))
+        store = state.load()
+        state.questions(store)[qid]["status"] = "answered"
+        state.save(store)
+        self.poll_item(w, make([self.description(qid, url)]))
+        self.assertEqual(w.rec(qid).get("status"), "answered")
+
+    def test_a_reply_the_person_saw_is_kept_once(self) -> None:
+        w = World(self)
+        w.lock()
+        qid, url, make, say = self.cases()[0]
+        reply = say("31", "maya", "Redis.", "2026-10-20T09:10:00Z")
+        item = make([self.description(qid, url), self.asks(say, url), reply])
+        self.poll_item(w, item)
+        store = state.load()
+        state.questions(store)[qid]["seen_urls"] = [reply["url"]]
+        state.save(store)
+        self.poll_item(w, item)
+        self.assertEqual([r["text"] for r in w.rec(qid).get("replies", [])], ["Redis."])
+
+
+    def test_asking_back_about_both_the_item_and_a_later_description_question(self) -> None:
+        # @scenario answer-service: Asking back about an item question waits for the asker's reply
+        w = World(self)
+        w.lock()
+        qid, url, make, say = self.cases()[0]
+        self.poll_item(w, make([self.description(qid, url)]))
+        edited = self.description(qid, url, "@adam should the cache expire hourly?")
+        own = "github:o/api#8:desc"
+        self.poll_item(w, make([edited]))
+        store = state.load()
+        state.questions(store)[own]["status"] = "open"
+        state.save(store)
+        self.poll_item(w, make([edited, self.asks(say, url)]))
+        self.assertEqual((w.rec(qid).get("status"), w.rec(own).get("status")), ("waiting", "waiting"))
+        self.poll_item(w, make([edited, self.asks(say, url), say("31", "maya", "Redis.", "2026-10-20T09:10:00Z")]))
+        for q in (qid, own):
+            self.assertEqual((w.rec(q).get("status"), [r["text"] for r in w.rec(q).get("replies", [])]),
+                             ("open", ["Redis."]))
+
+    def test_a_closed_item_takes_no_reply(self) -> None:
+        w = World(self)
+        w.lock()
+        qid, url, make, say = self.cases()[0]
+        msgs = [self.description(qid, url), self.asks(say, url),
+                say("31", "maya", "@adam do you mean Redis?", "2026-10-20T09:10:00Z")]
+        self.poll_item(w, make(msgs[:2]))
+        store = state.load()
+        state.questions(store)[qid]["status"] = "closed"
+        state.save(store)
+        self.poll_item(w, make(msgs))
+        self.assertEqual(sorted(state.questions(state.load())), sorted([qid, "github:o/api#8:31"]))
+        self.assertEqual((w.rec(qid).get("status"), w.rec(qid).get("replies")), ("closed", []))
+
+    def test_asking_back_about_a_newer_request_leaves_an_answered_one(self) -> None:
+        # @scenario answer-service: Asking back about an item question waits for the asker's reply
+        w = World(self)
+        w.lock()
+        qid, url, make, say = self.cases()[0]
+        says = say("29", "relay", f"User says: Yes\n\nRe: {url}", "2026-10-20T08:40:00Z")
+        msgs = [self.description(qid, url), says, self.asks(say, url),
+                say("31", "maya", "Redis.", "2026-10-20T09:10:00Z")]
+        new = "github:o/api#8:request:2026-10-20T08:50:00Z"
+        self.poll_item(w, make(msgs[:2]))
+        for n, status in ((3, "waiting"), (4, "open")):
+            later = make(msgs[:n])
+            later.request_at = {"adam": "2026-10-20T08:50:00Z"}
+            self.poll_item(w, later)
+            self.assertEqual((w.rec(qid).get("status"), w.rec(new).get("status")), ("answered", status))
+
+    def test_closing_the_newest_request_leaves_an_answered_one(self) -> None:
+        # @scenario answer-service: Asking back about an item question waits for the asker's reply
+        for text, own in (("Please review.", ""), ("@adam should the cache expire hourly?", "github:o/api#8:desc")):
+            with self.subTest(text=text):
+                w = World(self)
+                w.lock()
+                qid, url, make, say = self.cases()[0]
+                says = say("29", "relay", f"User says: Yes\n\nRe: {url}", "2026-10-20T08:40:00Z")
+                msgs = [self.description(qid, url, text), says, self.asks(say, url),
+                        say("31", "maya", "@adam do you mean Redis?", "2026-10-20T09:10:00Z")]
+                new = "github:o/api#8:request:2026-10-20T08:50:00Z"
+                answered = own or qid
+                self.poll_item(w, make(msgs[:1]))
+                if own:
+                    store = state.load()
+                    state.questions(store)[own]["status"] = "open"
+                    state.save(store)
+                for n, close in ((2, False), (3, True), (3, False), (4, False)):
+                    item = make(msgs[:n])
+                    item.request_at = {"adam": "2026-10-20T08:50:00Z"}
+                    self.poll_item(w, item)
+                    if close:
+                        store = state.load()
+                        state.questions(store)[new]["status"] = "closed"
+                        state.save(store)
+                    self.assertEqual(w.rec(answered).get("status"), "answered")
+                self.assertIn("github:o/api#8:31", state.questions(state.load()))
+
+    def test_a_handed_back_item_is_shown_only_through_its_newest_handback(self) -> None:
+        # @scenario answer-service: A handed-back pull request is not also a review request
+        w = World(self)
+        w.lock()
+        qid, url, make, _ = self.cases()[0]
+        back = msg("29", "igor[bot]", sources.threads.HANDBACK_MARKER + "\nOpen questions:\n\n- Cap retries?\n",
+                   "2026-10-20T08:20:00Z", bot=True, url=f"{url}#issuecomment-29")
+        with mock.patch.object(sources, "IGOR_ACCOUNTS", {"igor[bot]"}):
+            item = make([self.description(qid, url), back])
+            item.assignees.append("adam")
+            self.poll_item(w, item)
+        self.assertEqual(list(state.questions(state.load())), ["github:o/api#8:29#1"])
+
+    def test_a_handback_that_replies_still_asks_its_questions(self) -> None:
+        # @scenario answer-service: A newer handback passes over an older unanswered one
+        qid, url, make, say = self.cases()[0]
+        body = sources.threads.HANDBACK_MARKER + "\nOpen questions:\n\n- {}?\n"
+        old = msg("29", "igor[bot]", body.format("Old"), "2026-10-20T08:20:00Z", bot=True,
+                  url=f"{url}#issuecomment-29")
+        new = msg("33", "igor[bot]", body.format("New"), "2026-10-20T09:30:00Z", bot=True,
+                  url=f"{url}#issuecomment-33")
+        desc = msg("desc", "igor[bot]", "Adds caching.", "2026-10-20T08:00:00Z", bot=True, kind="description", url=url)
+        for before, re in (([], url), ([old], old["url"])):
+            with self.subTest(re=re), mock.patch.object(sources, "IGOR_ACCOUNTS", {"igor[bot]"}):
+                w = World(self)
+                w.lock()
+                asks = say("30", "relay", f"User asks: {'question 1: ' if before else ''}why?\n\nRe: {re}",
+                           "2026-10-20T09:00:00Z")
+                for msgs in ([desc, *before], [desc, *before, asks], [desc, *before, asks, new]):
+                    item = make(msgs)
+                    item.assignees.append("adam")
+                    self.poll_item(w, item)
+                self.assertIn("github:o/api#8:33#1", state.questions(state.load()))
+                # The relay reads a thread without knowing the Igors' accounts.
+                self.assertIn("github:o/api#8:33#1", [f.id for f in sources.threads.read_thread(
+                    "github:o/api#8", [desc, *before, asks, new], ME, set(), False, url)])
+                if not before:
+                    self.assertEqual((w.rec(qid).get("status"), len(w.rec(qid).get("replies", []))), ("open", 1))
+
+    def test_a_numbered_post_is_not_about_the_item(self) -> None:
+        w = World(self)
+        w.lock()
+        qid, url, make, say = self.cases()[0]
+        self.poll_item(w, make([self.description(qid, url)]))
+        asks = say("30", "relay", f"User asks: question 1: which?\n\nRe: {url}", "2026-10-20T09:00:00Z")
+        other = say("31", "relay", f"User asks: which?\n\nRe: {url}#issuecomment-5", "2026-10-20T09:00:00Z")
+        bare = say("32", "relay", "User asks: which?", "2026-10-20T09:00:00Z")
+        self.poll_item(w, make([self.description(qid, url), asks, other, bare]))
+        self.assertEqual(w.rec(qid).get("status"), "open")
+
+    def test_an_answer_at_the_moment_of_a_request_answers_the_description(self) -> None:
+        w = World(self)
+        w.lock()
+        qid, url, make, say = self.cases()[0]
+        self.poll_item(w, make([self.description(qid, url)]))
+        edited = self.description(qid, url, "@adam should the cache expire hourly?")
+        says = say("29", "relay", f"User says: Yes\n\nRe: {url}", "2026-10-20T08:30:00Z")
+        asks = self.asks(say, url)
+        self.poll_item(w, make([edited, says, asks]))
+        # The answer was not before the request, so the later post is about the description too.
+        self.assertEqual(w.rec("github:o/api#8:desc").get("status"), "waiting")
 
 
 class LinearMembership(unittest.TestCase):
@@ -1488,7 +1867,7 @@ class DiscordThreads(unittest.TestCase):
         self.w = w
         w.lock()
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         state.save(store)
         threaded = {"on": False}
         d = surfaces._discord_msg  # pyright: ignore[reportPrivateUsage]
@@ -1639,7 +2018,7 @@ class StarterThreads(unittest.TestCase):
         w = World(self)
         w.lock()
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         state.save(store)
         d = surfaces._discord_msg  # pyright: ignore[reportPrivateUsage]
         q_ch = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")
@@ -1702,7 +2081,7 @@ class Found6(unittest.TestCase):
         q_ch = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")
         q_th = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "55", thread="55")
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         state.save(store)
 
         def read(relay_: str, cid: str, where: str | None = None) -> list[Any] | str:
@@ -1773,7 +2152,7 @@ class Found6(unittest.TestCase):
         w = World(self)
         self.starter(w, status="waiting", asker_id="501")
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         store["discord_posts"] = {"20": {"question": "discord:12", "prefix": "User asks: ",
                                          "at": "2026-10-20T09:05:00.000000+00:00", "place": "55",
                                          "url": "discord:55/20", "text": "User asks: which branch?"}}
@@ -2051,7 +2430,7 @@ class Found8(unittest.TestCase):
                    thread={"surface": "discord", "channel": "55", "starter_channel": "111", "message": "12"},
                    channel_key="discord:111", also_read=["111"])
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         state.save(store)
         q_ch = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")
         q_th = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "55", thread="55")
@@ -2079,7 +2458,7 @@ class Found8(unittest.TestCase):
                    thread={"surface": "discord", "channel": "55", "starter_channel": "111", "message": "12"},
                    channel_key="discord:111", also_read=["111"])
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         state.save(store)
         q_ch = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")
         d = surfaces._discord_msg  # pyright: ignore[reportPrivateUsage]
@@ -2108,7 +2487,7 @@ class RecordModel(unittest.TestCase):
                    thread={"surface": "discord", "channel": "55", "starter_channel": "111", "message": "12"},
                    channel_key="discord:111", also_read=["111"], **extra)
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         state.save(store)
 
     def polls(self, channel: list[Any], thread: list[Any], page: list[Any] | None = None) -> list[str]:
@@ -2237,7 +2616,7 @@ class Found9(unittest.TestCase):
                    thread={"surface": "discord", "channel": "111", "message": "12"},
                    channel_key="discord:111", **extra)
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         store["discord_seen"] = {"111": "12"}
         state.save(store)
 
@@ -2372,7 +2751,7 @@ class RelayGaps(unittest.TestCase):
                    thread={"surface": "discord", "channel": "111", "message": "12"},
                    channel_key="discord:111", **extra)
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         store["discord_seen"] = {"111": "12"}
         state.save(store)
 
@@ -2441,7 +2820,7 @@ class SourceGaps(unittest.TestCase):
                    thread={"surface": "discord", "channel": "111", "message": "12"},
                    channel_key="discord:111", **extra)
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         store["discord_seen"] = {"111": "12"}
         state.save(store)
 
@@ -2494,6 +2873,18 @@ class SourceGaps(unittest.TestCase):
         self.channel_question(w, status="open")
         self.poll_channel([self.d("300", "dbot", "800", "User says: yes", reply_to="12", bot=True)])
         self.assertEqual(w.rec("discord:12").get("status"), "answered")
+
+    def test_another_account_with_the_relays_name_is_not_the_relay(self) -> None:
+        # @scenario answer-service: A Discord account with the relay's name is not the relay
+        for bot in (True, False):
+            with self.subTest(bot=bot):
+                w = World(self)
+                self.channel_question(w, status="open")
+                store = state.load()
+                store.setdefault("relay_accounts", {})["discord"] = "dbot"
+                state.save(store)
+                self.poll_channel([self.d("300", "dbot", "555", "User says: yes", reply_to="12", bot=bot)])
+                self.assertEqual(w.rec("discord:12").get("status"), "open")
 
     def test_the_askers_answer_reopens_a_waiting_question(self) -> None:
         w = World(self)
@@ -2611,7 +3002,7 @@ class Found11(unittest.TestCase):
         w = World(self)
         self.channel_question(w, status="answered")
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         store["discord_posts"] = {"290": self.other("290", "Inquisitor: ", "2026-10-20T09:58:00.000000+00:00"),
                                   "295": self.other("295", "User says: ", "2026-10-20T09:59:00.000000+00:00")}
         rec = state.questions(store)["discord:12"]
@@ -2696,7 +3087,7 @@ class Found12(SourceGaps):
         w = World(self)
         w.lock()
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         store["discord_seen"] = {"111": "11"}
         state.save(store)
         self.poll_channel([self.d("12", "maya", "501", "<@900> ship it?"),
@@ -2732,7 +3123,7 @@ class Found12(SourceGaps):
                    thread={"surface": "discord", "channel": "55", "starter_channel": "111", "message": "12"},
                    channel_key="discord:111", also_read=["111"])
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         store["discord_seen"] = {"111": "12", "55": "12"}
         state.save(store)
         a = _dm("13", "bob", "use v2?", "2026-10-20T10:13:00.000000+00:00", "55")
@@ -2899,7 +3290,7 @@ class OneAsksRule(MutationGaps6):
         w = World(self)
         w.lock()
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         store["discord_seen"] = {"111": "11"}
         state.save(store)
 
@@ -3065,7 +3456,7 @@ class PairedInThread(MutationGaps6):
         w = World(self)
         w.lock()
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         store["discord_seen"] = {"111": "11"}
         state.save(store)
         dm = self.place_msg
@@ -3083,7 +3474,7 @@ class PairedInThread(MutationGaps6):
         w = World(self)
         w.lock()
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         store["discord_seen"] = {"111": "11"}
         state.save(store)
         dm = self.place_msg
@@ -3096,7 +3487,7 @@ class PairedInThread(MutationGaps6):
         w = World(self)
         w.lock()
         store = state.load()
-        store.setdefault("relay_accounts", {})["discord"] = "800"
+        store.setdefault("relay_accounts", {})["discord-id"] = "800"
         store["discord_seen"] = {"111": "11"}
         state.save(store)
 

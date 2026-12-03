@@ -5,8 +5,10 @@ one changes it here, and its copy under fixtures/json/, in the same commit.
 A test checks the outputs of branch-search, miss-check and file-answer,
 which igor reads, field for field against their copies.
 
-An Igor's run is the work of an agent igor runs. Terms such as filter,
-miss, category, place, relay and the two calls are the inquisitor and answer-service specs' terms
+An Igor is an agent that igor, separate software, runs; an Igor's run is
+its work on one issue or pull request. Terms such as filter,
+miss, category, place, relay, and the inquisitor's first and second calls,
+are the inquisitor and answer-service specs' terms
 (openspec/changes/inquisitor/specs/, or openspec/specs/ once archived).
 
 Standard library only.
@@ -281,12 +283,18 @@ class AnswerIn(TypedDict):
 
 
 class MissName(TypedDict):
-    """What names a miss file: a reply's surface and id (service option
-    only), else `file` and the log file's path, else `message` and the
-    asking message's URL."""
+    """What names a miss file, as kind and value. For a reply the answer
+    service posted: the surface and the reply's id, only when `log` is
+    given --service. Else, for a question asked in no message, or one the
+    answer service shows from its log file alone: `file` and the path of
+    the question's log file. Else: `message` and the
+    asking message's URL. The item
+    field, only with `message`, is the question's number, when the message
+    lists its questions."""
 
     kind: Literal["github", "linear", "discord", "file", "message"]
     value: str
+    item: NotRequired[int]
 
 
 class MissIn(TypedDict):

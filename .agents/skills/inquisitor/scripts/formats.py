@@ -152,7 +152,8 @@ def miss_hash(kind: Literal["github", "linear", "discord", "file", "message"], v
     value the reply's id (on GitHub, its node_id). For any other miss whose
     question has a log file on the branch, kind is `file` and value that
     file's path; with no log file, kind is `message` and value the URL of
-    the message that asked it."""
+    the message that asked it, then, when that message lists its
+    questions, an LF and the question's number."""
     return hashlib.sha256(f"{kind}\n{value}".encode("utf-8")).hexdigest()
 
 
@@ -183,7 +184,6 @@ _GITHUB_ISSUE = re.compile(rf"https://github\.com/({_LOGIN})/({_REPO_NAME})/issu
 _DISCORD = re.compile(r"https://discord\.com/channels/[0-9]+/[0-9]+/[0-9]+")
 _LINEAR_ISSUE = r"https://linear\.app/[a-z0-9](?:[a-z0-9-]*[a-z0-9])?/issue/[A-Z][A-Z0-9]*-[0-9]+"
 _LINEAR_COMMENT = re.compile(_LINEAR_ISSUE + r"#comment-[0-9a-f]{8}")
-_LINEAR_BODY = re.compile(_LINEAR_ISSUE)
 _PINNED = re.compile(r"(.+)@[0-9a-f]{40}")
 
 
@@ -223,11 +223,9 @@ def is_answer_link(value: str) -> bool:
 
 def is_asked_in(value: str) -> bool:
     """An `asked_in` in the forms *Where an asked_in may be written* gives:
-    an answer_link form; or, for a question in an item's own body, the URL
-    of that GitHub issue or pull request, or that Linear issue's slugless
-    URL."""
-    return (is_answer_link(value) or _github_ok(_GITHUB_BODY, value)
-            or _LINEAR_BODY.fullmatch(value) is not None)
+    an answer_link form; or, for a question in an issue's or pull
+    request's own body, that item's GitHub URL."""
+    return is_answer_link(value) or _github_ok(_GITHUB_BODY, value)
 
 
 def is_recorded_in(value: str) -> bool:

@@ -98,6 +98,9 @@ def relay_on(store: state.Store, surface: Surface, channel: str) -> bool:
     posting = checks.get(channel_key(surface, channel))
     if identity is None or identity["ok"] is not True:
         return False
+    if surface == "discord" and "discord-id" not in store.get("relay_accounts", {}):
+        # No post of the relay's can be recognized until its user id is saved.
+        return False
     return posting is None or posting["ok"] is not False
 
 
@@ -228,6 +231,9 @@ def _identity_check(surface: Surface, relay: str) -> tuple[state.Check, dict[str
                        f"{result.get('messageContentError', 'no reason given')}")
             else:
                 fix = "turn on the bot's Message Content intent in the Discord developer portal"
+        elif result is not None and not isinstance(result.get("userId"), str):
+            # A Discord relay post is recognized only by the bot's user id.
+            ok, fix = False, "update the discord-bot skill: its check gave no user id for the bot"
     check: state.Check = {"surface": surface, "name": f"{surface} relay {relay} passes its check", "ok": ok}
     if fix:
         check["fix"] = fix
@@ -396,10 +402,9 @@ def _run_identity(store: state.Store, surface: Surface, relay: str) -> tuple[sta
     account = relay_account(surface, result)
     if account is not None:
         store.setdefault("relay_accounts", {})[surface] = account
-    # Under its question, a bot puts a tag line with the people it asks,
-    # which names the Discord relay as `<@id>`. Me.names_relay matches that
-    # id against relay_accounts["discord-id"]; without it, such a tag
-    # line reaches no one.
+    # threads.is_relay and Me.names_relay match a Discord relay only by its
+    # user id. Its name, in relay_accounts["discord"], is only shown beside
+    # questions.
     user_id = result.get("userId") if surface == "discord" and result else None
     if isinstance(user_id, str):
         store.setdefault("relay_accounts", {})["discord-id"] = user_id

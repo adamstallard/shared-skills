@@ -242,7 +242,8 @@ so the reader needs nothing else.
    ```
 
    `fixed` means you changed the item: the one the finding is in, or the one
-   the understood line describes. A finding also counts as fixed when the
+   the understood line describes. For a doc passage, a change to any line
+   the brief copies with it counts. A finding also counts as fixed when the
    words it quotes are nowhere in the item's file any more, even if you
    edited them on a line beside its item. `matches`
    means the understood line says what you meant on all three points above.

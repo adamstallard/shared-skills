@@ -495,6 +495,25 @@ test("a notice in the core's open reply shows over the open queue", async ($, on
   expect(await shown(ui, /Answer service open/)).toBeUndefined()
 })
 
+test('a dropped answer is told in the transcript, in full', async ($, on) => {
+  // @scenario answer-service: An answer kept for a question answered elsewhere is dropped
+  const logged: string[] = []
+  on('ui.log', (_, e, next) => {
+    if (e.to !== 'debug') logged.push(e.text)
+    return next(e)
+  })
+  const told = ['One: yes.', 'Two: no.']
+  const s = session(on, {
+    core: { open: () => ({ ...OPENED, notices: [{ kind: 'check-failed', text: 'Posting in o/api is off' }, ...told.map(text => ({ kind: 'kept-dropped' as const, text }))] }) },
+  })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /Posting in o\/api is off/)).toBeDefined()
+  expect(await shown(ui, /Two: no/)).toBeUndefined()
+  expect(logged).toEqual(told)
+  for (const text of told) expect(s.toasts).not.toContain(text)
+})
+
 test('a core error saying the lock is lost closes the answer service too', async ($, on) => {
   // @scenario answer-service: Taking over stops the old session
   const s = session(on, { core: { poll: () => ({ version: 1, ok: false, error: 'another session holds the lock', lock_lost: true }) } })

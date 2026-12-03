@@ -51,9 +51,10 @@ them, and never shows them again, even once the newest is answered.
 
 A handback's question with no tag line, with the Igor's log file that
 follows the handback (*An Igor's log file follows its own handback
-comment*), SHALL reach the item's assignee as the third source (*A
-question asked of the person comes from one of four sources*), counting an
-assigned pull request as an assigned issue.
+comment*), SHALL reach the item's
+assignee, as a review request or assigned issue does (*A question asked of
+the person comes from one of four sources*), an assigned pull request
+included.
 
 #### Scenario: A handback that mentions no one reaches the assignee
 
@@ -77,9 +78,9 @@ assigned pull request as an assigned issue.
 
 ### Requirement: An Igor's log file follows its own handback comment
 
-When this machine reads the item of the handback comment an Igor's log
-file's `asked_in` links, the file SHALL follow the copy of that comment
-read in the thread, so that the file is passed over (*Only an item's newest handback
+The `asked_in` of an Igor's log file links a handback comment on an item.
+When this machine reads that item, the file SHALL follow the copy of the
+comment read there, so that the file is passed over (*Only an item's newest handback
 is shown*) when the comment is. Only a Linear issue, whatever the file's
 `asked_from`, or a GitHub issue or pull request in the repository its
 `asked_from` names, counts as that item. When this machine reads no such
@@ -125,8 +126,8 @@ item, the file is judged on its own.
 
 ### Requirement: The preview says when an answer also reaches a more visible item's run
 
-When the person is about to confirm an answer to a log file that has no
-`asked_in`, and whose `asked_from` names a repository more visible than
+When the person is about to confirm an answer to a log file an Igor pushed,
+which has no `asked_in`, and whose `asked_from` names a repository more visible than
 the one whose questions branch holds the file, the preview SHALL add one
 line: the answer is also passed to an Igor's run on an item in the
 repository `asked_from` names, and that run must not quote it in the
@@ -148,7 +149,9 @@ item.
 The answer service SHALL ignore a message of sources 1 or 2 (*A question
 asked of the person comes from one of four sources*), or a handback, that
 its model judges clearly not a question: it shows it nowhere, posts
-nothing on it and closes nothing. An unclear one SHALL be shown. The
+nothing on it and closes nothing. One it
+judges `unclear` SHALL be shown if it is of source 2, a person's message
+to the relay, or reaches the person. The
 asker's reply to a `User asks: ` post SHALL never be ignored: whatever it
 says, it puts the question that post asked about back in the queue.
 
@@ -171,13 +174,13 @@ says, it puts the question that post asked about back in the queue.
 
 ### Requirement: Whom a message reaches is set by its mentions
 
-An item of a bot account's message (*An agent's question comes from a
-bot account or a log file*) with no tag line SHALL reach each subscriber
-with write access to what it concerns, and no one when the answer service
-places it `other` (*A question is placed by what it concerns*), except as *A bot's message to a relay reaches the relay's person* and *A
-handback's untagged question goes to the item's assignee* say. A
-person's message, or a relayed question, SHALL reach each person it
-mentions.
+Unless *A bot's message to a relay reaches the relay's person* or *A
+handback's untagged question goes to the item's assignee* applies, an item
+of a bot account's message (*An agent's question comes from a bot account
+or a log file*) with no tag line that mentions anyone SHALL reach each
+subscriber with write access to what the item concerns, or no one when the
+item has no place (*A question is placed by what it concerns*). A person's
+message, or a relayed question, SHALL reach each person it mentions.
 
 #### Scenario: A bot's message that mentions no one reaches whoever can decide it
 
@@ -185,8 +188,13 @@ mentions.
   about `o/web` that mentions no one, and the person and Maya subscribe
   to `o/web`, the person with write access there and Maya without
 - **THEN** the person's answer service shows it, and Maya's does not
-- **AND** one in a Linear team mapped to no repository, which the
-  service's model places `other`, reaches no answer service
+
+#### Scenario: A bot's untagged item with no place reaches no one
+
+- **WHEN** an agent's bot account asks a question that mentions no one in a
+  Linear team mapped to no repository, and the service's model places the
+  question `other`, or `none` because the model cannot tell
+- **THEN** the question reaches no answer service
 
 #### Scenario: A person's message reaches everyone it mentions
 
@@ -198,7 +206,7 @@ mentions.
 In a bot account's message (*Whom a message reaches is set by its
 mentions*), an item of an open-questions section with a tag line (the
 inquisitor's *A tag line names the person a posted question tags*)
-SHALL reach only the person that line mentions.
+that mentions someone SHALL reach only the person it mentions.
 
 #### Scenario: Each item of a bot's post reaches the person its tag line names
 
@@ -207,23 +215,23 @@ SHALL reach only the person that line mentions.
   with the tag line naming the person
 - **THEN** the person's answer service shows item 2 and not item 1, and
   Maya's shows item 1, if she subscribes to that repository
-- **AND** an untagged third item reaches each subscriber with write
-  access to what it concerns, or, in a handback, the assignee of the
-  handed-back issue or pull request
+- **AND** a third item, with no tag line or only the fixed line that says no
+  one could be tagged, reaches each subscriber with write access to what it
+  concerns, or, in a handback, the assignee of the handed-back issue or pull
+  request
 - **AND** on Discord an item with the tag line `<@222>` reaches only the
-  person whose Discord user id is `222`, and in a Linear comment one with
-  the tag line `@maya`, Maya's Linear display name, or her profile link,
+  person whose Discord user id is `222`, and in a Linear comment one whose
+  tag line is Maya's profile link or `@maya`, for her Linear display name,
   reaches only Maya
 
 ### Requirement: An item that asks the person something is shown once
 
-An issue or pull request shown through a question in its description
-or newest handback SHALL not also be shown for its review request or
-assignment. A request or assignment made after those questions were
-answered or closed SHALL be shown as an item question, answered only by
+An issue or pull request shown through questions in its newest handback
+or, on GitHub, its description SHALL not also be shown for its review
+request or assignment. A request or assignment made after those questions
+were answered or closed SHALL be shown as an item question, answered only by
 a later relay post that names the item and answers no numbered question.
-A request or assignment is dated on GitHub
-by its newest `review_requested` or `assigned` event, on Linear by the
+Any request or assignment is dated on GitHub by its newest `review_requested` or `assigned` event, on Linear by the
 first poll that finds it.
 
 #### Scenario: A handed-back pull request is not also a review request
@@ -298,9 +306,10 @@ service SHALL NOT pair a file with a message by text similarity.
 ### Requirement: An item question is recorded only by its comment on the item
 
 A review request or an assigned issue shown as a question in its own
-right, not through a handback or a question in its description, is an **item question**. The answer service SHALL record
-an answer to one only by the comment it posts on the item, and SHALL
-write no log file or miss for it and run no filter 1 on it, since the
+right, not through a handback or a question in its description, is an
+**item question**, whose asker is the item's author. The answer service
+SHALL record an answer to one only by the comment it posts on the item, and
+SHALL write no log file or miss for it and run no filter 1 on it, since the
 item has no question text to hash or search.
 
 #### Scenario: An answer to a review request is recorded only on the item

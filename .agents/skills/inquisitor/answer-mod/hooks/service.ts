@@ -4,7 +4,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, ToolInfo } from 'claude-code'
 
 import type { Answer } from '../types'
-import { arrive, closePickingOffScreen, placesFixed, sending, sends } from './actions'
+import { arrive, closePickingOffScreen, dropStale, placesFixed, sending, sends } from './actions'
 import type { JudgeRequest, Notice, QuestionView, VerdictFields } from './core-protocol'
 import { PROPOSE_TOOL, SURFACE_NAME, VERDICT_TOOL, ageOf, cut, sourceOf, whereOf } from './questions'
 import { ask, holdsLock, lost, stopTimers, timers } from './service-core'
@@ -193,10 +193,14 @@ async function refresh($: EngineInterface): Promise<void> {
 
 const NOTICE_WARNS: Notice['kind'][] = ['check-failed', 'channel-off', 'rate-limit', 'relay-warning', 'push-failed', 'login', 'lock-lost']
 
-/** The core's notices: each a toast, the last one in the band. */
+/**
+ * The core's notices. Each is a toast, and the last is also in the band, but
+ * a dropped answer's is a transcript line instead: it may be the text's only
+ * copy, and the line stays.
+ */
 async function showNotices($: EngineInterface, notices: readonly Notice[]): Promise<void> {
-  for (const n of notices) $.ui.toast(n.text)
-  const last = notices[notices.length - 1]
+  for (const n of notices) n.kind === 'kept-dropped' ? $.ui.log(n.text) : $.ui.toast(n.text)
+  const last = notices.filter(n => n.kind !== 'kept-dropped').at(-1)
   if (last) await update($, flashAtom, () => (NOTICE_WARNS.includes(last.kind) ? `Notice: ${last.text}` : last.text))
 }
 
@@ -291,6 +295,7 @@ async function merge($: EngineInterface, views: readonly QuestionView[], first: 
   await placesFixed($, views.filter(v => v.place_fixed).map(v => v.id))
   // Another question on screen: the next Enter only shows it.
   if (ids[at] !== atId) await update($, arrivedAtom, () => ids[at] ?? null)
+  await dropStale($)
   const arrived = views.filter(v => !before[v.id] && v.state !== 'set-aside')
   if (!first && arrived.length) await alert($, arrived)
 }

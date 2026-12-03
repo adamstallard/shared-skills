@@ -111,8 +111,8 @@ person, and ask only if none stops it. Filter 1, already answered, SHALL
 stop a question an earlier answer settles; the agent cites and acts on that
 answer. Filter 2, deferrable, SHALL stop one whose answer the current
 work does not need; the agent lists it as not done, and if it outlives the
-work files an issue listing it under a deferral label, unless
-*Questions in posts pass the same filters* says otherwise.
+work files an issue listing it under a deferral label, unless another
+requirement says otherwise about that issue.
 
 #### Scenario: An answered question is not asked
 
@@ -130,6 +130,8 @@ work files an issue listing it under a deferral label, unless
   nobody
 - **AND** if the current work ends with the question still unanswered, the
   agent files an issue listing it under a deferral label
+- **AND** if that issue is a Linear issue, the agent lists the question in a
+  comment on the issue, not in its description
 
 ### Requirement: Filters 3 and 4 have the agent decide the question itself
 
@@ -138,12 +140,6 @@ its options have merit, and the agent takes the one it recommends, or when
 it is rhetorical, and the agent rewrites it as a statement. Filter 4, cheap
 to reverse, SHALL stop one when two or more options have merit but switching
 between them later is cheap; the agent chooses one.
-
-#### Scenario: A rhetorical question is rewritten
-
-- **WHEN** the agent finds a rhetorical question in a post's body
-- **THEN** the agent rewrites it there as a statement, or puts a
-  `(not a question)` line below it, and records nothing
 
 #### Scenario: A question with one option of merit is decided by filter 3
 
@@ -174,6 +170,12 @@ refuses a question left without a verdict.
   is rhetorical
 - **THEN** it states it as a statement instead, with no verdict, log file or
   picker for it
+
+#### Scenario: A rhetorical question is rewritten
+
+- **WHEN** the agent finds a rhetorical question in a post's body
+- **THEN** the agent rewrites it there as a statement, or puts a
+  `(not a question)` line below it, and records nothing
 
 ### Requirement: An agent's own choice goes in the work's decision document or its report
 
@@ -443,7 +445,7 @@ count as no more visible than itself.
 - **WHEN** the answer service logs an answer asked and answered in an
   issue of `o/api`, with `asked_from` `o/api`, to `o/api`'s questions
   branch, and the visibility of `o/api` cannot be read
-- **THEN** the `log` command pushes it with no `--confirm-visible`,
+- **THEN** the `log` command, run without its confirmation option, pushes it,
   keeping its `asked_in` and `answer_link`
 
 #### Scenario: A well-formed asked_from whose visibility can't be read is private
@@ -458,15 +460,6 @@ count as no more visible than itself.
 - **WHEN** a questions-branch file's `asked_in` links a comment in
   `o/api`, and the visibility of `o/api` cannot be read
 - **THEN** the file counts as private
-
-#### Scenario: A search for an item sees its own repository's questions branch
-
-- **WHEN** `branch-search` runs with `--item o/api` on `o/api`'s questions
-  branch, the visibility of `o/api` cannot be read, and a log file there is
-  about `o/api` and asked from `O/api`, the same repository in other letter
-  case
-- **THEN** the file is shown, though a file more private than the item
-  would be hidden
 
 #### Scenario: A record line names no repository as wider than itself
 
@@ -793,10 +786,7 @@ The script's `branch-search` command SHALL search one repository's
 questions branch for the question on standard input and print one JSON
 object whose `hits` each hold the file's `path`,
 `question`, any `answer`, a `label` of `decision` or `input`, an input's
-`reason`, and `landed`. **The item** is the issue or pull request
-searched for. When `--item` names its repository (`--linear`: a Linear
-issue), *Given an item, a file about another repository is input* SHALL
-apply.
+`reason`, and `landed`.
 
 #### Scenario: The branch search prints each hit with the script's labels
 
@@ -822,17 +812,6 @@ apply.
   `false` when it has not landed or the script cannot check, the two
   counting alike, and `null` for a
   file whose `recorded_in` pins no commit
-
-#### Scenario: Given an item, the branch search hides and labels files for it
-
-- **WHEN** `branch-search` is run with `--item o/web`, `o/web` being
-  public, on a public lore repository's questions branch, and two files
-  match: a `decision` file that would count, about the public `o/doc`, and a file
-  about a private repository
-- **THEN** the first is an `input` hit whose `reason` is `unconfirmed`, as
-  for any file about another repository, and the second is in no hit
-- **AND** with `--linear` added, the item counts as private, so the
-  second is shown too, as an `input` hit whose `reason` is `unconfirmed`
 
 #### Scenario: A branch the command cannot read is reported, not empty
 
@@ -1077,24 +1056,6 @@ labelled as superseded.
 - **THEN** filter 1 treats the second as the answer, and shows the first as
   input, labelled as superseded
 
-### Requirement: A file the item's visibility hides still supersedes
-
-A file more private than the item SHALL still count and supersede
-as any other file does, and the search SHALL show nothing of it. A file that the hidden file answers SHALL show as unanswered, because the hidden answer
-can't be used on the item, while asking again on that item gets
-one that can. An older visible file in its hash group SHALL be shown as
-input, labelled as superseded; the label alone shows that a newer answer
-exists.
-
-#### Scenario: A hidden newer answer supersedes a visible older one
-
-- **WHEN** a branch search for the public item `o/web` finds two
-  `decision` files with the same question that would each count, the
-  older asked from `o/web` and the newer from the private `o/priv`, and
-  the newer names in `answers` an unanswered file asked from `o/web`
-- **THEN** it shows the older as input, labelled as superseded, shows
-  nothing of the newer, and shows the named file as unanswered
-
 ### Requirement: A file is as new as the commit that added it, and supersedes only if it would count
 
 A file's newness SHALL be the place, in its branch's commit order, of the
@@ -1165,24 +1126,6 @@ answer it replaced does not count again.
 - **AND** the search shows the second as its own hash group's answer
 - **AND** the first still supersedes the older files in its hash group, so
   they show as input, labelled as superseded
-
-### Requirement: Given an item, a file about another repository is input
-
-Given an item, the branch search SHALL show a questions-branch file whose
-`repository` key names a repository other than the item's only as input,
-labelled unconfirmed, whoever its `answered_by` names, because an agent
-steered by text in its item could name any repository in a file it logs.
-It SHALL leave out each file more private than **the item's visibility**,
-its repository's or, for a Linear issue, private.
-
-#### Scenario: A file about a repository other than the item's is input
-
-- **WHEN** given an item in `o/web`, a questions-branch
-  `decision` file whose `repository` key names `o/api` matches the question,
-  and its `answered_by` has write access to `o/api`
-- **THEN** the search shows the file as input, labelled unconfirmed
-- **AND** a file about the organization, holding no `repository`, is not
-  about another repository, so this rule leaves it to the other checks
 
 ### Requirement: A hit that is not an answer is shown as labelled, quoted input
 
@@ -1324,6 +1267,9 @@ pick no one, the question SHALL carry no tag line.
   script finds `alice`, and the agent knows that her Discord user id is
   `222`
 - **THEN** the question's tag line is `<@222>`
+- **AND** when the agent does not know her account there, and the thread
+  shows that the user `333` answered similar questions, the tag line is
+  `<@333>`
 - **AND** a question for which the agent can pick no one carries no tag
   line, not even the fixed line, and reaches whom a bot's untagged message
   reaches
@@ -2199,34 +2145,37 @@ failure SHALL block the call.
 ### Requirement: A title holding a question is refused
 
 The post hook SHALL block a call any of whose titles, as the shared post
-reader returns them, holds a `?` outside a URL (*An agent's post
-declares its questions in three regions*), telling the agent to ask the question in a post's body
-instead, or, for a Linear call, in an issue's description or a comment,
-because only a post is vetted, and read by the answer service. It SHALL
-let any other title through.
+reader returns them, holds a `?` outside a URL (*An agent's post declares
+its questions in three regions*), since the answer
+service, which shows people the questions agents ask them, reads no title.
+It SHALL tell the agent to ask in the body instead, or, for a Linear call,
+in a comment on a Linear issue. A title with no
+such `?` SHALL block nothing under this requirement.
 
-#### Scenario: A question in a title is refused on every surface
+#### Scenario: A question in a title is refused on GitHub, Linear and Discord
 
 - **WHEN** an agent runs `gh pr create --title 'Retry with backoff?'
   --body-file body.md`, where `body.md` holds no question, calls
   `mcp__linear__save_project` with `name` `Retries?`, or runs discord-bot
   `thread` with `--name 'Ship it?'`
 - **THEN** the post hook blocks each call and tells the agent to ask the
-  question in a post's body, or for the Linear call in an issue's
-  description or a comment, even when the inquisitor's second call
-  recorded the question as `ask`
+  question in the body, or for the Linear call in a comment on an issue,
+  even when the inquisitor's second call recorded the question as `ask`
 - **AND** it lets `gh pr create --title 'Retry with backoff' --body-file
   body.md` through
 
 ### Requirement: A question in Linear summary text is refused
 
-The post hook SHALL block a call whose Linear summary text (gh-post
-spec: *A Linear write tool's titles and descriptions are read*) holds a
-`?` outside a URL and outside text a `(not a question)` line covers, whatever verdict the
-inquisitor's second call recorded for it, telling the agent to ask it in
-an issue's description or a comment, since the answer service reads no
-other Linear text. It SHALL apply no other rule to Linear summary text
-but the reserved-prefix block.
+The post hook SHALL block a call whose Linear summary text (gh-post spec: *A
+Linear write tool's titles and descriptions are read*) holds either of
+these, whatever verdict was recorded:
+
+- an item under a question or deferral label, with or without a `?`
+- a `?` outside a URL and outside text a `(not a question)` line covers
+
+It SHALL tell the agent to ask in a comment on a Linear issue. For a deferred
+item it SHALL instead tell it to list the item, under a deferral label, in
+such a comment.
 
 #### Scenario: A question in a Linear project's summary is refused
 
@@ -2234,11 +2183,26 @@ but the reserved-prefix block.
   `Should retries back off?`, even after the inquisitor's second call
   recorded that question as `ask`
 - **THEN** the post hook blocks the call and tells the agent to ask it
-  in an issue's description or a comment
+  in a comment on an issue
 - **AND** it lets the call through when the summary's only `?` is in a
   fenced code block a `(not a question)` line follows
 - **AND** of the other post-hook rules, only the reserved-prefix block
   applies to a summary: one starting `User says: ` is blocked
+
+#### Scenario: A question in a Linear issue's description is refused
+
+- **WHEN** an agent calls `mcp__linear__save_issue` with a `description`,
+  which is Linear summary text, holding an item under "Open questions",
+  ending in `?` or not, even after the inquisitor's second call recorded
+  its question as `ask`
+- **THEN** the post hook blocks the call and tells the agent to ask it in
+  a comment on an issue
+- **AND** for an item under the deferral label "Not in this change", it
+  blocks the call and tells the agent to list it in a comment on an
+  issue, under a deferral label, and never to ask it
+- **AND** it lets the call through when the description's only `?` is in
+  a URL, or in a fenced code block a `(not a question)` line follows
+
 
 ### Requirement: The post hook vets a Discord or Linear message as a post
 
@@ -2254,12 +2218,12 @@ text is refused*).
   and again where `m.md` starts `User says: `
 - **THEN** the post hook blocks each, naming the question in the first
 
-#### Scenario: A Linear comment or description through the Linear MCP is vetted
+#### Scenario: A Linear comment through the Linear MCP is vetted
 
 - **WHEN** an agent calls `mcp__linear__save_comment` with a `body`
-  starting `User says: `, and `mcp__linear__save_issue` with a
-  `description` asking the question whether to adopt spec-trace, whose
-  `ask` names spec-trace, without spec-trace's person-required line
+  starting `User says: `, and again with one asking whether to adopt
+  spec-trace, whose recorded `ask` verdict names spec-trace, without
+  spec-trace's person-required line
 - **THEN** the post hook blocks each call
 - **AND** it blocks the same question without its line in a Discord
   message too
@@ -2579,7 +2543,7 @@ decision only from a person with write access* still applies.
 Any answer that is not a `decision` under *An answer is a decision only
 from a person with write access*, such as one read in a file, an issue,
 or a chat or tracker message, SHALL be `input`, recorded only in an
-answer file (a log file recording an answer) on the questions branch and
+answer file on the questions branch and
 never in a decision document. An `input` answer, such as one in a post
 by a person without write access, leaves its question unanswered.
 
@@ -2968,27 +2932,6 @@ a repository goes somewhere more visible* notwithstanding.
 - **WHEN** filter 1 stops a question with the category `personal` because a
   lore entry answers it
 - **THEN** no citation file is pushed
-
-### Requirement: The script prints one questions-branch file's answer
-
-The script's `file-answer` command SHALL take a repository and the date
-and 6-hex-digit suffix of a file name on its questions branch, and print
-one JSON object holding only that file's answer, as *A named file's answer
-is the newest answer file naming it* decides it, or `null` when it has
-none. When not exactly one file on the branch has that date and suffix, it
-SHALL exit with an error and print no `answer`.
-
-#### Scenario: The file answer prints the named file's answer and nothing else
-
-- **WHEN** `file-answer` is run for `o/api` and the date and suffix of a
-  question file tagging `alice`, and two answer files name that file in
-  `answers`, both passing every other check: the older answered by
-  `alice`, the newer by `bob`, whom the file does not tag
-- **THEN** it prints `{"version": 1, "answer": "<alice's answer>"}`, since
-  only the tagged person's file can be its answer, and no other field: no
-  answer file's name, path or author
-- **AND** when it cannot read the branch, or no single file has that date
-  and suffix, it exits with an error and prints no `answer`
 
 ### Requirement: Only an answer service writes a handled file
 
@@ -3392,8 +3335,7 @@ one, SHALL hold `asked_from`.
   thread is the parent channel's; and a Linear comment's as
   `https://linear.app/<workspace>/issue/<TEAM>-<n>#comment-<first 8 hex
   digits of the comment's id>`, with no title slug, which changes when the
-  issue is renamed; a question in a Linear issue's description takes that
-  form without the `#comment-` part; a GitHub comment's or review's URL
+  issue is renamed; a GitHub comment's or review's URL
   takes the form *The forms a repository key and an answer_link must take*
   gives an `answer_link`, and a question in an issue's or pull request's
   own body takes that form without its `#` fragment
@@ -3512,12 +3454,12 @@ one, SHALL hold `asked_from`.
 ### Requirement: Every miss file is named by one hash
 
 Every miss file SHALL be `misses/<hash>.md`, `<hash>` being the lowercase
-hex SHA-256 of two parts as UTF-8, joined by one LF with none after:
-for a reply the answer service posted, the surface (`github`, `linear` or `discord`) and the reply's id,
-on GitHub its `node_id`; else `file` and the path of the question's log
-file on the questions branch the miss goes to, the first in byte order if
-several; else `message` and the asking message's URL. A writer finding
-the name taken SHALL push nothing.
+hex SHA-256 of these parts as UTF-8, joined by LFs with none after: for a
+reply the answer service posted, its surface (`github`, `linear` or
+`discord`) and id, on GitHub its `node_id`; else, for a question
+asked in no message or with no thread, `file` and its log file's path on
+the questions branch the miss goes to; else `message` and the
+message's URL. A writer finding the name taken SHALL push nothing.
 
 #### Scenario: A retried push of a miss already on the branch pushes nothing
 
@@ -3527,8 +3469,8 @@ the name taken SHALL push nothing.
 
 #### Scenario: A miss file is named by its reply's id
 
-- **WHEN** an answer service posts on Discord a reply starting
-  `Inquisitor: filter 4`, and Discord returns the new message's `id`
+- **WHEN** an answer service posts on Discord a reply starting `Inquisitor:
+  question 1: filter 4`, and Discord returns the new message's `id`
 - **THEN** the service then pushes `misses/<hash>.md`, where `<hash>` is
   the SHA-256 of `discord`, an LF and that `id`
 - **AND** on Linear the id is the comment's `id`, and on GitHub the reply
@@ -3544,14 +3486,32 @@ the name taken SHALL push nothing.
 - **THEN** the hash takes `file`, an LF and that path
 - **AND** were the question in two log files on that branch, as when
   two items asked it, the hash would take the path first in byte order
-- **AND** for a declined Linear message with no log file, the hash takes
-  `message`, an LF and the message's URL
+- **AND** for a question in a Linear comment, declined with no reply posted, the
+  hash takes
+  `message`, an LF and the comment's URL, even when the question has a log
+  file, unless the answer service shows the question from that file alone
 
 #### Scenario: A miss with no reply, log file or message URL gets no file
 
 - **WHEN** a person says that a picker question, never logged and asked
   in no message, did not need asking
 - **THEN** no miss file is written
+
+### Requirement: A miss named by its message also holds the question's number
+
+When a miss is named by the asking message's URL, and its question is an
+item of that message's open-questions section (answer-service spec: *Each
+item of an open-questions section is its own question*), the hash SHALL take
+the item's number as a third part, after one more LF. So each item declined
+gets its own miss file.
+
+#### Scenario: Two questions of one message get two miss files
+
+- **WHEN** one agent's message lists two questions under `Open questions:`,
+  and the person declines each with "the agent
+  shouldn't have asked"
+- **THEN** two miss files are pushed: one hash takes `message`, the message's
+  URL and `1`, joined by LFs, and the other takes `2` in place of `1`
 
 ### Requirement: Only the answer service's log call names a miss by a reply's id
 
@@ -4133,8 +4093,7 @@ propose nothing for one a rejected candidate holds.
   or `../x`, which igor's rule refuses: a kebab-case slug derived from the
   entry's claim, as igor's lore-store requirement *Ids are derived from the
   claim and then immutable* says, matching `^[a-z0-9][a-z0-9-]*$`
-  (`ID_PATTERN` in igor's `src/entry.ts` at commit 7d969cd, the commit
-  task 2.8's test pins)
+  (`ID_PATTERN` in igor's `src/entry.ts` at commit 7d969cd)
 - **THEN** the script refuses, and no pull request is opened
 
 #### Scenario: An id an entry already holds is not reused
@@ -4195,31 +4154,32 @@ question. Otherwise it is input.
 
 #### Scenario: An Inquisitor reply with no miss file is input
 
-- **WHEN** an agent's question, followed by `Concerns: o/web`, gets a
-  reply starting `Inquisitor: filter 4`, and the questions branch of
-  `o/web` holds no miss file for that reply, or only a readable one naming
-  no `said_by`
+- **WHEN** an agent's question, followed by `Concerns: o/web`, gets a reply
+  starting `Inquisitor: question 1: filter 4`, and the questions branch of
+  `o/web` holds no miss file for that reply, or only one that is not hash-only
+  and names no `said_by`
 - **THEN** the reply is input, and the question stands
 
 #### Scenario: An Inquisitor reply does not settle a question another skill requires a person to decide
 
 - **WHEN** an agent's question about a cold-read finding, which prose
-  requires a person to decide, gets a reply starting `Inquisitor: filter 4`
-  with a maintainer's miss file
+  requires a person to decide, gets a reply starting `Inquisitor: question
+  1: filter 4` whose miss file's `said_by` names a maintainer
 - **THEN** the reply is input, and the question stands
 
 #### Scenario: An Inquisitor reply is acted on as its filter
 
-- **WHEN** an agent's question, followed by `Concerns: o/web`, gets a
-  reply starting `Inquisitor: filter 2`, and the miss file for that reply
-  on the questions branch of `o/web` holds `filter: "2"` and a `said_by`
+- **WHEN** an agent's question, followed by `Concerns: o/web`, gets a reply
+  starting `Inquisitor: question 1: filter 2`, and the miss file for that
+  reply on the questions branch of `o/web` holds `filter: "2"` and a
+  `said_by`
 - **THEN** the agent carries on without an answer, and lists the question as
   not done, as filter 2 says
 
 #### Scenario: An automatic filter 4 reply is acted on
 
 - **WHEN** an agent's question, followed by `Concerns: o/web`, gets a
-  reply starting `Inquisitor: filter 4`, and the miss file on the
+  reply starting `Inquisitor: question 1: filter 4`, and the miss file on the
   questions branch of `o/web` has `said` `answer service: clearly filter
   4` and a `said_by`
 - **THEN** the agent chooses one option, and records what it chose and why,
@@ -4229,8 +4189,8 @@ question. Otherwise it is input.
 
 - **WHEN** an agent's question about the public `o/web`, asked in a Linear
   thread and followed by `Concerns: o/web`, gets a reply starting
-  `Inquisitor: filter 3`, and the questions
-  branch of `o/web` holds the hash-only miss file that reply's id names
+  `Inquisitor: question 1: filter 3`, and the questions branch of `o/web`
+  holds the hash-only miss file named by the hash of that reply's id
 - **THEN** the agent takes the option that has merit, as filter 3 says
 
 ### Requirement: A reply's miss file is looked for on the branch its question's concerns line names
@@ -4246,26 +4206,27 @@ taking the reply as input.
 
 - **WHEN** an agent asks on Discord a question about the organization,
   followed by `Concerns: lore o/team-lore`, and the reply `Inquisitor:
-  filter 4` it gets is backed by a hash-only miss file on the questions
-  branch of `o/team-lore`
+  question 1: filter 4` it gets is backed by a hash-only miss file on the
+  questions branch of `o/team-lore`
 - **THEN** the agent acts on the reply, as filter 4 says
 
 #### Scenario: A miss file on the thread's repository backs nothing
 
-- **WHEN** an agent working in `o/web` asks, in an `o/api` issue, a
-  question followed by `Concerns: o/web`, and the only miss file for its
-  reply `Inquisitor: filter 3` is on the questions branch of `o/api`
+- **WHEN** an agent working in `o/web` asks, in an `o/api` issue, a question
+  followed by `Concerns: o/web`, and the question gets the reply
+  `Inquisitor: question 1: filter 3`, whose only miss file is on the
+  questions branch of `o/api`
 - **THEN** the reply is input, and the question stands
 
 #### Scenario: A reply to a question without a concerns line is input
 
 - **WHEN** an agent's question in a post carries no concerns line, and
-  gets a reply starting `Inquisitor: filter 4`
+  gets a reply starting `Inquisitor: question 1: filter 4`
 - **THEN** the reply is input, whatever miss file any branch holds
 
 #### Scenario: A reply is input until its miss file is pushed
 
-- **WHEN** an agent reads an `Inquisitor: ` reply before the answer
+- **WHEN** an agent reads a numbered `Inquisitor: ` reply before the answer
   service's push of its miss file has landed
 - **THEN** the agent looks again a minute later, and acts on the reply
   once the file is there

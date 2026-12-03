@@ -60,6 +60,27 @@ class Askers(unittest.TestCase):
         self.assertFalse(f.agent)
         self.assertEqual(f.asked.msg["name"], "maya-relay[bot]")
 
+    def test_a_message_with_no_question_sentence_asks_nothing(self) -> None:
+        # @scenario answer-service: A person's message with no question sentence asks nothing
+        self.assertEqual(read([msg("1", "maya", "@adam please approve the release")]), [])
+        self.assertEqual(len(read([msg("1", "maya", "@adam please approve the release, ok?")])), 1)
+
+    def test_a_linear_description_asks_nothing(self) -> None:
+        # @scenario answer-service: A question in a Linear issue's description is not shown
+        issue = "https://linear.app/o/issue/ENG-1"
+        texts: list[tuple[str, bool, list[str]]] = [
+                 (listed("Should we cache it?"), True, []), (listed("Should we cache it?", "@adam"), True, []),
+                 (listed("Should we cache it?", "@adam"), False, []), ("@adam-l should we cache it?", False, ["lin-adam"])]
+        for text, bot, names in texts:
+            with self.subTest(text=text, bot=bot):
+                desc = msg("desc", "maya", text, surface="linear", bot=bot, mentions=names, kind="description", url=issue)
+                self.assertEqual(threads.read_thread("linear:ENG-1", [desc], ME, set(), False, issue), [])
+        # The same text asks in a Linear comment, and in a GitHub description.
+        asked = listed("Should we cache it?", "@adam")
+        self.assertEqual(len(threads.read_thread(
+            "linear:ENG-1", [msg("1", "app", asked, surface="linear", bot=True)], ME, set(), False, issue)), 1)
+        self.assertEqual(len(read([msg("desc", "b[bot]", asked, bot=True, kind="description")])), 1)
+
     def test_crossposts_linear_apps_and_person_logins(self) -> None:
         # @scenario answer-service: A Discord crosspost is a person's question
         # @scenario answer-service: A Linear app user's question is an agent's
@@ -166,10 +187,8 @@ class Reach(unittest.TestCase):
         # @scenario answer-service: A tag line naming the relay reaches the relay's person
         # On GitHub `@<slug>` names the App `<slug>[bot]`; on Discord `<@id>`
         # names the relay bot by the user id that setup recorded.
-        me = threads.Me(login="adam", relays={"github": "relay-app[bot]", "discord": "relay-bot",
-                                              "discord-id": "555"})
-        maya = threads.Me(login="maya", relays={"github": "maya-app[bot]", "discord": "maya-bot",
-                                                "discord-id": "556"})
+        me = threads.Me(login="adam", relays={"github": "relay-app[bot]", "discord": "555"})
+        maya = threads.Me(login="maya", relays={"github": "maya-app[bot]", "discord": "556"})
         cases: list[tuple[Surface, str, str]] = [("github", "@relay-app", "relay-app"), ("discord", "<@555>", "555")]
         for surface, tag, mention in cases:
             with self.subTest(surface=surface):
@@ -373,6 +392,14 @@ class State(unittest.TestCase):
         found = threads.read_thread("k", [q1, root, in_review, flat, new], ME, set(), False, pr)
         self.assertEqual([(f.asked.msg["id"], f.state, [x["id"] for x in f.replies]) for f in found],
                          [("1", "waiting", []), ("2", "answered", []), ("5", "open", [])])
+
+    def test_asking_back_again_waits_again(self) -> None:
+        # @scenario answer-service: A clarifying question waits for the asker's reply
+        q = msg("1", "maya", "@adam ship soon?", "2026-10-20T08:00:00Z")
+        asks = relay("2", "User asks: @maya how soon?\n\nRe: " + q["url"], "2026-10-20T08:10:00Z")
+        r = msg("3", "maya", "This week, or is that late?", "2026-10-20T08:20:00Z")
+        again = relay("4", "User asks: @maya which day?\n\nRe: " + q["url"], "2026-10-20T08:30:00Z")
+        self.assertEqual([(f.asked.msg["id"], f.state) for f in read([q, asks, r, again])], [("1", "waiting")])
 
     def test_anyone_elses_message_after_a_relay_post_in_its_thread_replies_to_it(self) -> None:
         # On Linear, a message from someone other than the question's asker takes the

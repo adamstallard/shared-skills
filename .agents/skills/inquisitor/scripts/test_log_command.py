@@ -673,7 +673,7 @@ class Misses(Fakes):
         # @scenario inquisitor: A question asked in a private thread stays off a public questions branch
         # @scenario inquisitor: A miss file's keys
         self.here = "o/web"
-        linear = "https://linear.app/o/issue/ENG-1"
+        linear = "https://linear.app/o/issue/ENG-1#comment-0a1b2c3d"
         for url in (linear, POST):
             self.refused({"kind": "miss", "branch": {"repository": "o/web"}, "question": "Q?",
                           "miss": {"filter": "3", "said": "obvious", "said_by": "alice",
@@ -731,6 +731,27 @@ class Misses(Fakes):
                                                       "name": {"kind": "message", "value": POST}}})
         self.assertEqual(result["status"], "taken")
         self.assertEqual(self.pushed, [])
+
+    def test_each_question_of_a_message_has_its_own_miss_name(self) -> None:
+        # @scenario inquisitor: Two questions of one message get two miss files
+        paths: list[Any] = []
+        for item in (1, 2):
+            name: dict[str, Any] = {"kind": "message", "value": POST, "item": item}
+            result = self.log({"kind": "miss", "branch": {"repository": "o/api"}, "question": "Q?",
+                               "miss": {"filter": "3", "said": "x", "name": name}})
+            self.assertEqual(result["status"], "pushed")
+            paths.append(result["path"])
+        self.assertEqual(paths, [f"misses/{miss_hash('message', f'{POST}{chr(10)}{n}')}.md" for n in (1, 2)])
+
+    def test_a_miss_names_an_item_only_of_a_message_and_only_as_a_number(self) -> None:
+        # @scenario inquisitor: Two questions of one message get two miss files
+        for item in (0, -1, True, "1", 1.0):
+            self.refused({"kind": "miss", "branch": {"repository": "o/api"}, "question": "Q?",
+                          "miss": {"filter": "3", "said": "x",
+                                   "name": {"kind": "message", "value": POST, "item": item}}}, "item")
+        self.refused({"kind": "miss", "branch": {"repository": "o/api"}, "question": "Q?",
+                      "miss": {"filter": "3", "said": "x",
+                               "name": {"kind": "file", "value": "questions/x.md", "item": 1}}}, "item")
 
     def test_hash_only_miss(self) -> None:
         # @scenario inquisitor: A hash-only miss file holds nothing

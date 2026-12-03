@@ -111,6 +111,7 @@ scenario counts as covering it, and one that names none fails `check`.
 | `no test tags scenario 'cap: Name'` | Tag the test that checks it: `@scenario` followed by the printed `cap: Name` line. If no test checks it, write one. Never add the scenario to the baseline. |
 | `tag ... names no scenario` | The scenario was renamed: change the tag to the new name (the message suggests the closest). It was removed: delete the tag. |
 | `tag ... names no scenario` or `names no capability`, and the message says `openspec show` reads no requirement, or no scenario under a requirement, in a change's delta spec | If the tag names a scenario in that file, run the `openspec validate` command the message names and fix the delta spec. Otherwise, fix the tag: change it to the scenario's current capability and name, or delete it. |
+| `tag ... names no scenario`, but an open change has that scenario, and another open change holds the same requirement without it | `check` applied the other change last, and that copy of the requirement won. If the change with the scenario extends the other, add a `Builds on:` line naming the other to the extending change's `proposal.md`, and `check` applies the extending change last. If the other change drops the scenario on purpose, delete the tag. When two changes don't build on each other, `check` applies them alphabetically, even if a third change's `Builds on:` lines list both. spec-check follows the listed order there, so it can keep a different copy than `check` does. |
 | `tag ... names no scenario` or `names no capability`, in a file that is not a test (a vendored file, a doc that is not `.md`, `.mdx`, `.rst`, `.adoc` or `.txt`) | Add a pattern for that path to `openspec/spec-trace-ignore.txt`, such as `vendor/**`, and commit it. |
 | `git grep failed` | Fix or remove the pattern git names in `openspec/spec-trace-ignore.txt`. |
 | `not inside a git work tree`, or `git could not be run` | Run it from a git clone, or pass `--root` inside one. |
@@ -152,8 +153,10 @@ without requiring it. So tag the tests in the pull request that writes them.
 change's scenarios still lack a test, because they reach `openspec/specs/`
 only at the archive. The command prints the table for the specs as they will
 be once every open change is archived; it applies the changes in memory and
-writes no file. Rows marked `(change: <name>)` are that change's scenarios:
-every scenario of a requirement it adds, modifies or renames, unchanged ones
+writes no file. A change is applied after each open change named in its
+`proposal.md` by a line such as `Builds on: seat-files (adamstallard/igor#171)`;
+changes that no such line relates are applied in alphabetical order. Rows
+marked `(change: <name>)` are that change's scenarios: every scenario of a requirement it adds, modifies or renames, unchanged ones
 included. `none` in the Tests column means no test tags that row's scenario
 yet.
 

@@ -197,10 +197,10 @@ class Forms(unittest.TestCase):
         for ok in ("https://github.com/o/api/pull/12#issuecomment-1001",
                    "https://github.com/o/api/issues/12", "https://github.com/o/api/pull/12",
                    "https://discord.com/channels/1/2/3",
-                   "https://linear.app/acme/issue/ENG-12#comment-0a1b2c3d",
-                   "https://linear.app/acme/issue/ENG-12"):
+                   "https://linear.app/acme/issue/ENG-12#comment-0a1b2c3d"):
             self.assertTrue(is_asked_in(ok), ok)
         for bad in ("https://github.com/o/r/pull/3?x=../", "https://linear.app/acme/issue/ENG-12/slug",
+                    "https://linear.app/acme/issue/ENG-12",
                     "https://discord.com/channels/1/2"):
             self.assertFalse(is_asked_in(bad), bad)
 

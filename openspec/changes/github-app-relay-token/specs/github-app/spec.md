@@ -12,9 +12,8 @@ github-app SHALL treat as a relay identity the identity that
 `answer_service.github.relay` names in `inquisitor.json`, and every
 other identity with the same App ID, since each posts as the relay's bot
 (answer-service spec: *The person runs the service, and a relay identity
-posts for them*). Where the relay and its App ID can be
-read, *relay identity* means exactly those identities; the requirements
-below say when it widens.
+posts for them*). The requirements below say which other
+identities are relay identities.
 
 #### Scenario: The identity the configuration names is a relay identity
 
@@ -40,10 +39,10 @@ below say when it widens.
 ### Requirement: Identity names match ignoring case
 
 When github-app decides which identity is the GitHub relay, which are
-sharers, and which identity `GITHUB_APP_IDENTITY` gives the environment's
-credentials to, it SHALL match identity names ignoring case, as a
-case-insensitive file system does, so the answers are the same on any
-file system.
+sharers (*A sharer is an identity that uses the relay's App ID*), and which
+identity `GITHUB_APP_IDENTITY` gives the environment's credentials to, it
+SHALL match identity names ignoring case, as a case-insensitive file system
+does, so the answers are the same on any file system.
 
 #### Scenario: A relay named in another letter case is the relay
 
@@ -165,11 +164,12 @@ lookup, or a file that can't be written, SHALL store nothing.
 ### Requirement: A sharer is an identity that uses the relay's App ID
 
 A **sharer** SHALL be an identity, other than the GitHub relay, whose App
-ID is the relay's stored `appId`. Its App ID is `GITHUB_APP_ID` when the
-environment holds credentials and `GITHUB_APP_IDENTITY` names it, else its
-stored `appId`; a client ID counts as the App ID stored for it after a
-lookup (*A client ID's App ID is stored after its first lookup*), and one
-with none stored makes no sharer, since finding sharers makes no request.
+ID is the relay's stored `appId`. Its App ID is its stored `appId`, unless the
+environment holds credentials and `GITHUB_APP_IDENTITY` (`default` when
+unset) names the identity; then it is `GITHUB_APP_ID`. A client ID
+counts as the App ID stored for it (*A client ID's App ID is stored after
+its first lookup*), and an identity whose client ID has none stored is no
+sharer.
 A sharer is a relay identity.
 
 #### Scenario: A sharer is judged by the App ID its credentials hold
@@ -185,6 +185,9 @@ A sharer is a relay identity.
   which has no stored config, with `GITHUB_APP_ID=123` and a key, `check` for
   `maya-relay` warns that `envbot` uses the relay's App, and that `acme`,
   judged again by its stored `123`, does too
+- **AND** `worker`, whose credentials come from the environment with a
+  client ID in `GITHUB_APP_ID`, is a sharer when `worker.json` stores
+  the App ID `123` for that client ID, and no sharer when it stores none
 
 ### Requirement: store-credentials and check warn of each sharer
 
@@ -221,9 +224,8 @@ While `inquisitor.json` exists but holds no JSON object,
 `answer_service.github.relay` or a key on the way to it has the wrong
 type, or that relay is not an identity name, github-app SHALL treat
 every identity as a relay identity under every rule of this spec,
-because it cannot trust the setting. So every command that refuses a
-relay identity refuses for every identity until the setting is fixed.
-Its refusals and `check`'s warnings SHALL say why, and how to fix it.
+because it cannot trust the setting. Its refusals and `check`'s warnings
+SHALL say why, and how to fix it.
 
 #### Scenario: An unreadable configuration refuses token commands for every identity
 
@@ -349,8 +351,10 @@ working.
 
 ### Requirement: A relay identity's token is cached only in the keychain
 
-github-app SHALL cache a relay identity's token in the system keychain
-under the service `github-app` and the account `<identity>:token`,
+github-app SHALL cache a relay identity's token, where it caches one, in
+the system keychain, in the entry whose service field is `github-app` and
+account field `<identity>:token`, with
+`<identity>` in lower case,
 reusing the token until it is halfway through its life. It SHALL never
 cache that token in github-app's state folder, nor put it in the
 arguments of any program it starts. Whenever any command runs for the
@@ -364,6 +368,7 @@ identity, github-app SHALL delete any token that folder holds for it.
   the service `github-app` and the account `<identity>:token`, the second
   command reuses it without minting, and no file in github-app's state
   folder holds it
+- **AND** once the token is halfway through its life, `api` mints a new one
 
 #### Scenario: A relay identity's token is on no command line
 
@@ -377,19 +382,47 @@ identity, github-app SHALL delete any token that folder holds for it.
   runs for it
 - **THEN** that folder holds no token for the identity
 
+### Requirement: A cached relay token is used only while the identity's credentials are unchanged
+
+github-app SHALL use a relay identity's cached token only while the
+identity's App ID, private key, installation ID and owner, each set or unset,
+are all as they were when the token was minted. Otherwise it SHALL mint a new
+token and cache that instead.
+
+#### Scenario: A token cached before the identity's credentials changed is not used
+
+- **WHEN** the keychain holds a relay identity's token, and the identity's
+  App ID, private key, installation ID or owner then changes
+- **THEN** the next command that needs a token mints a new one and caches it
+  in place of the old one
+
 ### Requirement: forget deletes any identity's token from the keychain
 
-github-app's `forget` SHALL delete the token cached in the keychain
-under the account `<identity>:token` for any identity, relay identity or
-not. A token cached while the identity was a relay identity stays in the
-keychain after `inquisitor.json` stops naming it, so deleting only a
-current relay identity's token would leave that one behind.
+github-app's `forget` SHALL delete the token cached in the keychain under
+the account `<identity>:token` for any identity, relay identity or not,
+whatever the letter case of the name `forget` is given. A token cached while
+the identity was a relay identity stays in the keychain after the identity
+stops being one, so `forget` covers every identity. When the keychain tool
+fails to delete a token the keychain holds, `forget` SHALL warn.
 
 #### Scenario: forget deletes any identity's cached token
 
 - **WHEN** `forget` runs for an identity, relay identity or not, whose
   token the keychain holds
 - **THEN** the keychain holds no cached token for it
+
+#### Scenario: forget deletes a token whatever letter case its identity is given in
+
+- **WHEN** `api` caches a token for `Maya-Relay`, and then `forget` runs for
+  `maya-relay`, or `api` runs for `maya-relay` and `forget` for `Maya-Relay`
+- **THEN** the keychain holds no cached token for that identity
+
+#### Scenario: forget warns when the keychain tool fails to delete the token
+
+- **WHEN** `forget` runs, and the keychain tool fails to delete the token
+  it holds for the identity
+- **THEN** `forget` still exits 0, and its output warns that the token could
+  not be deleted
 
 ### Requirement: A host with no keychain tool mints a relay identity's token for each command
 
@@ -464,7 +497,7 @@ which may hold a token. On either it SHALL exit non-zero.
   input, then `api -X PATCH repos/o/r/issues/comments/9 -F body=@-`, then
   `api -X DELETE repos/o/r/issues/comments/9`
 - **THEN** the comment is posted, edited and deleted as the App's bot,
-  each response body is printed, and no program is started but the
+  each response body is printed, and github-app gives the token to no program it starts but the
   keychain tool
 
 #### Scenario: api follows no redirect
@@ -497,8 +530,8 @@ it means to gh.
 
 - **WHEN** an agent runs `api` with `-X`/`--method`, `-f`/`--raw-field`,
   `-F`/`--field` or `--input`, in any form gh accepts
-- **THEN** `api` sends the request gh api would send, with `@-` and
-  `--input -` reading standard input
+- **THEN** `api` sends a request that means what gh api's would, with
+  `@-` and `--input -` reading standard input
 - **AND** for the raw field `-f body={owner}`, and for `-F body=@c.md` where `c.md`
   holds `{owner}`, it sends `{owner}` unfilled, as gh does
 
@@ -518,8 +551,7 @@ it means to gh.
 github-app SHALL read every option, its own and `api`'s, only by its
 whole name, refusing a prefix such as `--iden` for `--identity` or
 `--inp` for `--input`, since a prefix such as `--iden` between the
-script and `api` would hide an `api` post from the inquisitor's post
-hooks.
+script and `api` would hide an `api` post from the post hooks.
 
 #### Scenario: An abbreviated option is refused
 

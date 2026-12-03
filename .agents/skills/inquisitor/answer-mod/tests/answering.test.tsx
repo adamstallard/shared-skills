@@ -258,6 +258,28 @@ test('a post the core holds for a reply the person has not seen shows the reply,
   expect(await shown(ui, /only on 429s/)).toBeDefined()
 })
 
+test('a kept answer that a post removed is told in the transcript', async ($, on) => {
+  // @scenario answer-service: A post that finds its question answered tells the kept answer
+  const logged: string[] = []
+  on('ui.log', (_, e, next) => {
+    if (e.to !== 'debug') logged.push(e.text)
+    return next(e)
+  })
+  const s = session(on, {
+    core: {
+      poll: () => polled([question('q1', { text: AGENT_Q })]),
+      preview: () => previewOf('User says: Yes.'),
+      post: () => ({ version: 1, ok: true, status: 'held', warnings: [], why: 'answered', dropped: 'Your answer: Yes, hourly.' }),
+    },
+  })
+  await s.start($)
+  await s.enter($, 'Yes.')
+  expect(logged).toEqual([])
+  await s.enter($, 'Yes.')
+  expect(logged).toEqual(['Your answer: Yes, hourly.'])
+  expect(s.toasts).not.toContain('Your answer: Yes, hourly.')
+})
+
 for (const replies of [[], [{ author: 'api-bot[bot]', text: 'Only on 429s.', at: '2026-10-20T10:04:00Z', url: 'https://github.com/o/api/pull/12#issuecomment-1002' }]])
   test(`a held answer the core kept says to press e, which puts it in the box to post, after ${replies.length ? 'a reply' : 'no reply shown'}`, async ($, on) => {
     let held = false
@@ -271,13 +293,23 @@ for (const replies of [[], [{ author: 'api-bot[bot]', text: 'Only on 429s.', at:
     await s.start($)
     await s.enter($, 'Yes, back off.')
     const note = await s.enter($, 'Yes, back off.')
-    expect(note).toContain('Read it, then press e to change or post it.')
+    expect(note).toContain('Read it, then clear the box and press e to change or post it.')
     expect(note).not.toContain('⏎')
     expect(noticeForms(note ?? '').slice(1)).toEqual(
       replies.length
-        ? ['Not posted: api-bot[bot] replied. Read it, then press e to change or post it.', 'Not posted: api-bot[bot] replied. Press e to post it.', 'Not posted: api-bot[bot] replied', 'Not posted: a new reply']
-        : ['Not posted: read the thread, then press e to change or post it.'],
+        ? ['Not posted: api-bot[bot] replied. Read it, then clear the box and press e to change or post it.', 'Not posted: api-bot[bot] replied. Clear the box and press e.', 'Not posted: api-bot[bot] replied', 'Not posted: a new reply']
+        : ['Not posted: read the thread, then clear the box and press e to change or post it.'],
     )
+    const empty = noticeForms(note ?? '', true)
+    expect(empty.join()).not.toMatch(/clear the box/i)
+    expect(empty[1]).toContain('then press e to change or post it.')
+    if (replies.length) expect(empty[2]).toBe('Not posted: api-bot[bot] replied. Press e to post it.')
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal', viewport: { columns: 200, rows: 40 } })
+    await typeInBox($, 'Yes, back off.')
+    expect(await shown(ui, /clear the box, then \(e\)dit it/)).toBeDefined()
+    await typeInBox($, '')
+    expect(await shown(ui, /press e/i)).toBeDefined()
+    expect(await shown(ui, /clear the box/i)).toBeUndefined()
     await s.enter($, 'e')
     expect(s.filled).toContain('Yes, back off.')
     await s.enter($, 'Yes, back off.')
@@ -385,7 +417,7 @@ for (const why of ['GitHub answered 502', 'GitHub answered 502.', 'Really?'])
     await s.enter($, 'Yes.')
     const note = await s.enter($, 'Yes.')
     const said = why.endsWith('2') ? `${why}.` : why
-    expect(note).toBe(`Not posted: ${said} If it shows as kept, press e to change or post it.`)
+    expect(note).toBe(`Not posted: ${said} If it shows as kept, clear the box and press e to change or post it.`)
     expect(noticeForms(note ?? '')).toEqual([note, `Not posted: ${said}`])
     await s.clock.advance(61_000)
     await s.enter($, 'e')
@@ -597,6 +629,109 @@ test('typing on after a poll takes the question away still stops the first Enter
   await s.clock.advance(500)
   expect(await s.enter($, 'Answer meant for the first.')).toContain('check the preview first')
   expect(s.of('post')).toEqual([])
+})
+
+for (const left of [['q1', 'q2'], ['q2'], []]) {
+  test(`a poll that leaves ${left.join(' and ') || 'no question'} ${left[0] === 'q1' ? 'keeps' : 'removes'} the notice that an answer to q1 was not posted`, async ($, on) => {
+    const all = [question('q1', { text: 'First question?', asked_at: '2026-10-20T09:00:00Z' }), question('q2', { text: 'Second question?', asked_at: '2026-10-20T09:30:00Z' })]
+    let polls = 0
+    const s = open(on, {
+      poll: () => polled(++polls === 1 ? all : all.filter(q => left.includes(String(q['id'])))),
+      post: () => ({ version: 1, ok: true, status: 'failed', warnings: [], why: 'GitHub answered 502.' }),
+    })
+    await s.start($)
+    await typeInBox($, 'Answer.')
+    await s.clock.advance(500)
+    await s.enter($, 'Answer.')
+    expect(await s.enter($, 'Answer.')).toContain('GitHub answered 502.')
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    expect(await shown(ui, /GitHub answered 502/)).toBeDefined()
+    await s.clock.advance(70_000)
+    if (left[0] === 'q1') expect(await shown(ui, /GitHub answered 502/)).toBeDefined()
+    else expect(await shown(ui, /GitHub answered 502/)).toBeUndefined()
+  })
+}
+
+for (const when of ['its post is held', 'its preview is made'])
+  test(`a question a poll takes away while ${when} leaves no notice on the next one`, async ($, on) => {
+    const all = [question('q1', { text: 'First question?', asked_at: '2026-10-20T09:00:00Z' }), question('q2', { text: 'Second question?', asked_at: '2026-10-20T09:30:00Z' })]
+    let gone = false
+    let wait: Promise<unknown> | undefined
+    const held = when === 'its post is held'
+    const s = open(on, {
+      poll: () => polled(gone ? all.slice(1) : all),
+      preview: async () => {
+        await wait
+        return previewOf('User says: Answer.')
+      },
+      post: () => ((gone = true), { version: 1, ok: true, status: 'held', warnings: [], why: 'a reply arrived' }),
+    })
+    await s.start($)
+    if (held) {
+      await s.enter($, 'Answer.')
+      expect(await s.enter($, 'Answer.')).toContain('Not posted: ')
+    } else {
+      let release = () => {}
+      wait = new Promise<void>(done => (release = done))
+      const entered = s.enter($, 'Answer.')
+      await s.clock.settle()
+      gone = true
+      await s.clock.advance(70_000)
+      release()
+      expect(await entered).toContain('Not posted: ')
+    }
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    expect(await shown(ui, /Second question/)).toBeDefined()
+    expect(await shown(ui, /Not posted/)).toBeUndefined()
+  })
+
+test("a stop that ends after a poll took its question away keeps the next question's notice", async ($, on) => {
+  const all = [question('q1', { text: 'First question?', asked_at: '2026-10-20T09:00:00Z' }), question('q2', { text: 'Second question?', asked_at: '2026-10-20T09:30:00Z' })]
+  let gone = false
+  let release = () => {}
+  const slow = new Promise<void>(done => (release = done))
+  const s = open(on, {
+    poll: () => polled(gone ? all.slice(1) : all),
+    preview: async req => {
+      if (req['question'] === 'q1') await slow
+      return previewOf('User says: Answer.')
+    },
+  })
+  await s.start($)
+  const first = s.enter($, 'Answer.')
+  await s.clock.settle()
+  gone = true
+  await s.clock.advance(70_000)
+  expect(await s.enter($, 'Second.')).toContain('Not posted: ')
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /Not posted/)).toBeDefined()
+  release()
+  await first
+  expect(await shown(ui, /Not posted/)).toBeDefined()
+})
+
+test('a notice about a question still in the queue stays when a poll takes the question now on screen away', async ($, on) => {
+  const all = [question('q1', { text: 'First question?', asked_at: '2026-10-20T09:00:00Z' }), question('q2', { text: 'Second question?', asked_at: '2026-10-20T09:30:00Z' })]
+  let polls = 0
+  let release = () => {}
+  const posting = new Promise<void>(done => (release = done))
+  const s = open(on, {
+    poll: () => polled(++polls === 1 ? all : all.slice(0, 1)),
+    post: async () => {
+      await posting
+      return { version: 1, ok: true, status: 'failed', warnings: [], why: 'GitHub answered 502.' }
+    },
+  })
+  await s.start($)
+  await s.enter($, 'Answer.')
+  const entered = s.enter($, 'Answer.')
+  await s.clock.settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.press({ key: 'dot:1' })
+  release()
+  expect(await entered).toContain('GitHub answered 502.')
+  await s.clock.advance(70_000)
+  expect(await shown(ui, /GitHub answered 502/)).toBeDefined()
 })
 
 test('after discussing the question that took the place of one a poll took away, the draft posts once its preview is shown', async ($, on) => {

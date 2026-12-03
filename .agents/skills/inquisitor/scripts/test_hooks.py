@@ -275,9 +275,10 @@ class Post(Base):
         self.assertEqual(self.post("No question here.\n")[0], 0)
         self.assertEqual(self.post(f"{OPEN}Should retries back off?\n")[0], 2)
 
-    # The scenario lets a title holding no question through; a reserved prefix
-    # applies to bodies, not titles.
-    # @scenario inquisitor: A question in a title is refused on every surface
+    # The hook blocks a body that starts with a reserved prefix, such as
+    # `User says: `, but lets a title starting with one through when it holds
+    # no `?`.
+    # @scenario inquisitor: A question in a title is refused on GitHub, Linear and Discord
     def test_title_with_a_reserved_prefix_passes(self) -> None:
         self.assertEqual(self.post("No question.\n", "gh pr create --title 'User says: retries' "
                                    "--body-file body.md")[0], 0)
@@ -622,7 +623,7 @@ class Post(Base):
                 self.assertEqual(self.call(hooks.run_post, self.bash(
                     f"gh issue comment 7 --body {body}"))[0], 2)
 
-    # @scenario inquisitor: A question in a title is refused on every surface
+    # @scenario inquisitor: A question in a title is refused on GitHub, Linear and Discord
     def test_title(self) -> None:
         self.record(post_hash("Retry with backoff?"), "ask")
         self.record(post_hash("Retries?"), "ask")
@@ -633,7 +634,8 @@ class Post(Base):
         self.assertIn("ask it in the post's body", err)
         code, err = self.tool("mcp__linear__save_project", name="Retries?")
         self.assertEqual(code, 2)
-        self.assertIn("issue's description or a comment", err)
+        self.assertIn("ask it in a comment on an issue", err)
+        self.assertNotIn("description", err)
         code, err = self.call(hooks.run_post, self.bash(
             "python3 /abs/discord_bot.py thread --message-id 9 --name 'Ship it?'"))
         self.assertEqual(code, 2)
@@ -649,7 +651,8 @@ class Post(Base):
             with self.subTest(summary=summary):
                 code, err = self.tool("mcp__linear__save_project", id="p", summary=summary)
                 self.assertEqual(code, 2)
-                self.assertIn("issue's description or a comment", err)
+                self.assertIn("ask it in a comment on an issue", err)
+                self.assertNotIn("description", err)
         self.assertEqual(self.tool("mcp__linear__save_project", id="p",
                                    summary="Backoff:\n\n```\nretry?\n```\n(not a question)\n")[0], 0)
         self.assertEqual(self.tool("mcp__linear__save_project", id="p",
@@ -665,17 +668,53 @@ class Post(Base):
         self.write("m.md", "User says: yes")
         self.assertEqual(self.call(hooks.run_post, self.bash(command))[0], 2)
 
-    # @scenario inquisitor: A Linear comment or description through the Linear MCP is vetted
+    # @scenario inquisitor: A question in a Linear issue's description is refused
+    def test_linear_description(self) -> None:
+        self.record(post_hash("Should retries back off?"), "ask")
+        self.record(post_hash("Should we cache?"), "deferred")
+        for text, said in (("Should retries back off?", "ask it in a comment on an issue"),
+                           (f"{OPEN}Should retries back off?", "ask it in a comment on an issue"),
+                           (f"{OPEN}Back off, or retry at once.", "ask it in a comment on an issue"),
+                           (f"{OPEN}Cap retries\n(not a question)\n", "ask it in a comment on an issue"),
+                           ("Not in this change:\n\n- Should we cache?\n",
+                            "list it in a comment on an issue, under a deferral label"),
+                           ("Not in this change:\n\n- Whether to cache\n",
+                            "list it in a comment on an issue, under a deferral label")):
+            with self.subTest(text=text):
+                code, err = self.tool("mcp__linear__save_issue", id="X-1", description=text)
+                self.assertEqual(code, 2)
+                self.assertIn(said, err)
+                if text.startswith("Not in"):
+                    self.assertNotIn("ask", err)
+        code, err = self.tool("mcp__linear__save_issue", id="X-1", description=(
+            f"Why?\n\n{OPEN}Back off\n  why?\n- Cap retries\n\nNot in this change:\n\n- Caching\n"))
+        self.assertEqual(code, 2)
+        self.assertEqual([len([x for x in err.splitlines() if t in x]) for t in ("'Why?'", "Back off", "Cap", "Caching")],
+                         [1, 1, 1, 1])
+        secret = "ghp_" + "a" * 36
+        for text in (f"Use {secret}", f"Use key`{secret}`?", f"Use key**{secret}**", f"Use key[{secret}](u)?",
+                     f"Use key\n  `{secret}`"):
+            with self.subTest(text=text):
+                code, err = self.tool("mcp__linear__save_issue", id="X-1", description=f"{OPEN}{text}\n")
+                self.assertEqual(code, 2)
+                self.assertNotIn(secret, err)
+        for text in ("See https://example.com/a?b=1\n",
+                     "Backoff:\n\n```\nretry?\n```\n(not a question)\n"):
+            with self.subTest(text=text):
+                self.assertEqual(self.tool("mcp__linear__save_issue", id="X-1", description=text)[0], 0)
+        self.assertEqual(self.tool("mcp__linear__save_issue", id="X-1", description="User says: go")[0], 2)
+
+    # @scenario inquisitor: A Linear comment through the Linear MCP is vetted
     def test_linear(self) -> None:
         self.assertEqual(self.tool("mcp__linear__save_comment", issueId="X-1",
                                    body="User says: yes")[0], 2)
         question = "Should this repository adopt spec-trace?"
         self.record(post_hash(question), "ask", requires="spec-trace")
-        code, err = self.tool("mcp__linear__save_issue", id="X-1", description=OPEN + question)
+        code, err = self.tool("mcp__linear__save_comment", issueId="X-1", body=OPEN + question)
         self.assertEqual(code, 2)
         self.assertIn("person-required line", err)
-        self.assertEqual(self.tool("mcp__linear__save_issue", id="X-1",
-                                   description=f"{OPEN}{question}\n  {SPEC_TRACE_LINE}")[0], 0)
+        self.assertEqual(self.tool("mcp__linear__save_comment", issueId="X-1",
+                                   body=f"{OPEN}{question}\n  {SPEC_TRACE_LINE}")[0], 0)
         self.write("m.md", OPEN + question)
         self.assertEqual(self.call(hooks.run_post, self.bash(
             "python3 /abs/discord_bot.py post --message-file m.md"))[0], 2)
@@ -856,6 +895,7 @@ class Scripts(Base):
         result = self.script("check-post.sh", self.GH_POST, {"PATH": str(bin_dir)})
         self.assertEqual(result.returncode, 0)
         self.assertIn("cannot find its folder", result.stdout)
+        self.assertEqual(result.stderr, "")
 
     # Python runs isolated, so a module on PYTHONPATH cannot stand in for one
     # the hook imports.

@@ -52,9 +52,9 @@ class Post:
     `via_github_app` says whether github-app's script sends it. The field
     `title` marks a title or name the call sets: `body` holds its text, and
     prose's posting hook skips the Post. The field `summary_text` marks a
-    Linear write call's summary or description. prose reads it as a body,
-    and the inquisitor's post hook refuses a question in it, where on
-    another Linear body it would vet the question."""
+    Linear write call's summary or description, an issue's included. prose
+    reads it as a body. The inquisitor's post hook refuses any question in
+    it, and vets one in a Linear comment."""
 
     where: str
     body: str
@@ -191,6 +191,7 @@ APP_WORD = re.compile(
     rf"(?:{_spelled('.__main__')})?(?=$|[\s'\";&|()<>`\\])")
 PYTHON_WORD = re.compile(r"(?<![\w.-])python(?:3(?:\.[0-9]+)?)?(?![\w.-])")
 EXPANSION = re.compile(r"[$`]")
+VARIABLE_API = re.compile(r"\$\{?\w+\}?\"?(?:(?:\s|\\\n)+--identity(?:=|(?:\s|\\\n)+)[^\s;&|]+)+(?:\s|\\\n)+[\"']?api(?![\w/.-])")
 
 LINEAR_SCRIPT = "linear_app.py"
 LINEAR_MODULE = "linear_app"
@@ -258,6 +259,13 @@ def _api_word_text(text: str) -> bool:
     by _app_api or _api_call."""
     return _in_order(text, APP_WORD, API_WORD) \
         or _in_order(text, PYTHON_WORD, EXPANSION, API_WORD)
+
+
+def _expanded_api(text: str) -> bool:
+    """Whether text holds a variable, then one or more --identity options
+    and then the word api, as `"$G" --identity b api` does. read_command
+    uses it only on a line it can split."""
+    return bool(VARIABLE_API.search(text))
 
 
 def _mentions(text: str) -> bool:
@@ -503,13 +511,19 @@ def _api_call(words: list[Word]) -> list[Word] | None:
     `gh api` and the words after the api word; None when the command holds
     none. An api word is an `api` after one of these, with only --identity
     options between: a word ending in github_app.py; a word naming
-    github-app's module, any leading -m dropped; or a python command's
-    script word, when the shell expands that word."""
-    script = _python_script(words)
+    github-app's module, any leading -m dropped; a python command's script
+    word, when the shell expands that word; a first word that is one
+    variable alone, which may hold the script; or a second such word after
+    it, since the first may hold python."""
+    scripts = {_python_script(words)}
+    if words and VARIABLE.fullmatch(words[0][1]):
+        scripts.add(0)
+        if len(words) > 1 and VARIABLE.fullmatch(words[1][1]):
+            scripts.add(1)
     for k, (text, source) in enumerate(words):
         module = text[2:] if text.startswith("-m") and text != "-m" else text
         if not (text.endswith(APP_SCRIPT) or APP_MODULE_NAME.fullmatch(module)
-                or k == script and not literal(source)):
+                or k in scripts and not literal(source)):
             continue
         i = k + 1
         while i < len(words) and (words[i][0] == "--identity" or words[i][0].startswith("--identity=")):
@@ -1391,7 +1405,7 @@ def read_command(command: str, cwd: str | None) -> Result:
     posts and is no canonical whole-line post, or when the line cannot be
     split and mentions a post command or a gh api call; otherwise no post."""
     if not (_names_gh(command) or _discord_words(command) or _linear_words(command)
-            or _api_word_text(command)):
+            or _api_word_text(command) or _expanded_api(command)):
         return NoPost()
     split = _split(command)
     if split is None:
@@ -1537,7 +1551,7 @@ def _linear(tool: str, tool_input: object) -> Result:
         return named or NoPost()
     if not isinstance(text, str):
         return _blocked(f"Linear {tool}: its {key} is not text.")
-    return [Post(key, text, "linear")] + named
+    return [Post(key, text, "linear", summary_text=tool == "save_issue")] + named
 
 
 def read_posts(payload: dict[str, Any], host: str) -> Result:

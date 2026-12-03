@@ -381,6 +381,9 @@ class _Log:
             raise Refused("miss has no name")
         kind = req_str(name, "kind", "miss's name")
         value = req_str(name, "value", "miss's name")
+        item = name.get("item")
+        if item is not None and (kind != "message" or type(item) is not int or item < 1):
+            raise Refused("a miss name's item is a question's number from 1, only with kind message")
         if kind in ("github", "linear", "discord"):
             if not self.args.service:
                 raise Refused("a miss file is named by a reply's id only through the answer "
@@ -395,7 +398,8 @@ class _Log:
         else:
             raise Refused(f"miss name kind {kind!r} is none of github, linear, discord, file "
                           "and message")
-        return f"misses/{miss_hash(cast(Any, kind), value)}.md", value
+        hashed = value if item is None else f"{value}\n{item}"
+        return f"misses/{miss_hash(cast(Any, kind), hashed)}.md", value
 
     def hash_only(self, plan: _Plan) -> _Plan:
         miss = opt_obj(self.data, "miss", "the input")

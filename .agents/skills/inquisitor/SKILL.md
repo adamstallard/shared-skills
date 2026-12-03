@@ -24,8 +24,12 @@ TypedDicts of the same names in `scripts/contracts.py`; write each file
 outside the repository, readable only by you.
 
 Terms used below:
-- **A post**: a GitHub issue, pull request, comment or review, a Linear
-  or Discord message, or an Igor's handback comment.
+- **A post**: a GitHub issue, pull request, comment or review, a Discord
+  message, a Linear comment, or an Igor's handback comment. On Linear, ask and defer only in a
+  comment: the answer service, which shows the person the questions asked
+  of them, reads no Linear issue's description, and the post hook blocks a description
+  holding an item under a question or deferral label, or any other `?`
+  outside URLs and text a `(not a question)` line covers.
 - **An Igor**: an agent teammate that igor, separate software, runs. Its
   worker, a second agent, does one issue or pull request and reports its
   questions to the Igor, which posts them in its handback comment.
@@ -83,7 +87,8 @@ if none stops it:
    someone with write access. Cite it and act on it. Verdict `answered`.
 2. **Deferrable**: the work does not need the answer now. List it
    under a deferral label, such as `Not in this change:` above; if the
-   work ends with it unanswered, file an issue that lists it under one.
+   work ends with it unanswered, file an issue and list it there under
+   such a label: on Linear, in a comment on the new issue.
    Verdict `deferred`.
 3. **Not a real question**: fewer than two options have merit. Take your
    recommendation. Verdict `decided`.

@@ -185,7 +185,7 @@ class MergeListing(unittest.TestCase):
         token = pass_token(first.stdout)
         brief = self.repo.prose("check", "-F", "-", "--pass", token, stdin="Merge\n")
         self.assertEqual(brief.returncode, prose.COLD_READ_NEEDED, brief.stderr)
-        self.assertIn("1. A doc passage: README.md, the changed lines 3, each read", brief.stdout)
+        self.assertIn("1. A doc passage: README.md, line 3, read", brief.stdout)
         signed = cold_read(lambda *cold: self.repo.prose("check", "-F", "-", "--pass", token,
                                                          *cold, stdin="Merge\n"))
         self.assertEqual(signed.returncode, 0, signed.stderr)

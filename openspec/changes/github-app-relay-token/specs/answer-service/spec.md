@@ -49,8 +49,7 @@ shapes* lists.
   relay post came first*)
 - **THEN** the answer service posts, edits and deletes through
   github-app's `api` as the relay identity, passing the post's and the
-  edit's text on standard input, and the relay's token reaches no
-  program but github-app and its keychain tool
+  edit's text on standard input, and never holds the relay's token itself
 
 #### Scenario: A Linear relay post goes through linear-app
 

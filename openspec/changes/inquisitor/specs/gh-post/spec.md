@@ -30,9 +30,10 @@ through it.
 For a line it splits that is no canonical form, the reader SHALL report
 the line as unreadable only when one of its simple commands clearly
 posts (*A command clearly posts only in a closed list of forms*), and
-otherwise that it sends no post. A line holding neither `gh` nor a skill
-script's post word (*A command mentions a gh post verb by one of a
-closed list of word sequences*) SHALL send no post.
+otherwise that it sends no post. A line holding neither `gh` nor a
+skill script's post word, which counts only where *A command mentions a gh
+post verb by one of a closed list of word sequences* or a requirement of
+this spec says, SHALL send no post.
 
 #### Scenario: A gh command off the list passes unread
 
@@ -308,12 +309,12 @@ The reader SHALL count a word as a **literal word** only when it holds no
 ### Requirement: The canonical gh pr and gh issue posts are a closed list
 
 A canonical `gh pr` or `gh issue` post SHALL be `comment <number>`,
-`create`, `edit <number>`, `review <number>` with one mode
-(`--approve`, `--request-changes` or a valueless `--comment`), `close
-<number>` or `reopen <number>`; its body, if any, given once, by `--body-file <file>` naming a regular file or `--body
-<word>`, or for `close` and `reopen` by `--comment <word>`; and no
-other option but `--title`, the mode and those *A canonical gh post is
-read* lists, each long, never `--opt=value`.
+`create`, `edit <number>`, `review <number>` with one mode (`--approve`,
+`--request-changes` or a valueless `--comment`), `close <number>` or `reopen
+<number>`; its body, given once, by `--body-file <file>` naming a regular
+file or `--body <word>`, or for `close` and `reopen` by `--comment <word>`;
+and no other option but `--title`, the mode and those in *A canonical gh
+post is read*. All are long, never `--opt=value`.
 
 #### Scenario: A canonical gh post is read
 
@@ -399,9 +400,10 @@ SHALL be unreadable.
 
 ### Requirement: The reader reads a Linear MCP comment or issue description
 
-For a Linear MCP tool named `save_comment` or `save_issue`, the reader SHALL return, as a Linear
-message, `save_comment`'s `body` or `save_issue`'s `description`, and
-`save_issue`'s `title` as a title. A
+For a Linear MCP tool named `save_comment` or `save_issue`, the reader
+SHALL return `save_comment`'s `body` as a Linear message, `save_issue`'s
+`description` as Linear summary text (*A Linear write tool's titles and
+descriptions are read*), and `save_issue`'s `title` as a title. A
 `save_issue` call holding `patch`, or holding `template` but no
 `description`, SHALL be unreadable, since its text depends on what
 Linear already holds.
@@ -411,8 +413,9 @@ Linear already holds.
 - **WHEN** a hook asks about `mcp__linear__save_comment` with `body` `User
   says: yes`, and about `mcp__linear__save_issue` with `title` `Retries?`
   and `description` `Should retries back off?`
-- **THEN** the reader returns `User says: yes` and `Should retries back
-  off?` as Linear messages, and `Retries?` as a title
+- **THEN** the reader returns `User says: yes` as a Linear message,
+  `Should retries back off?` as Linear summary text, and `Retries?` as a
+  title
 - **AND** it reports as unreadable a `save_issue` call holding `patch`, or
   `template` with no `description`
 - **AND** `mcp__claude_ai_Linear__save_comment` is read as
@@ -479,8 +482,7 @@ post only when it holds no text*, which leaves these four keys to this
 requirement, the reader SHALL return each string under `title` or
 `name` as a title, and each under `summary` or `description` as
 **Linear summary text**: a Linear message marked as such, which prose's
-posting hook reads as a body; `save_issue`'s `description` is never
-Linear summary text.
+posting hook reads as a body.
 
 #### Scenario: A Linear write call's titles, names, summary and description are read
 

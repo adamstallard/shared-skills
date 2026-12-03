@@ -1,6 +1,7 @@
 """Tests for service/relay.py: previews, posts, declines, pending answers
 and the records each post pushes, with surfaces and `log` faked."""
 
+import fcntl
 import unittest
 from unittest import mock
 from typing import Any, Literal, cast
@@ -443,6 +444,41 @@ class Pending(unittest.TestCase):
         self.assertEqual(out["status"], "held")
         self.assertEqual(w.posts, [])
         self.assertEqual(w.rec().get("status"), "answered")
+
+    def settled_at_the_post(self, **rec: Any) -> Any:
+        w = World(self)
+        ready(w, **rec)
+        store = state.load()
+        store["pending"] = {QID: {"question": QID, "text": "Yes, hourly.", "why": "r", "returns": "never",
+                                  "named": ["o/api:questions/a.md"]}}
+        state.save(store)
+        w.thread.append(msg("13", "answers[bot]", f"User says: yes\n\nRe: {URL}", "2026-10-20T09:40:00Z", bot=True))
+        out: Any = post(preview(text="Yes, daily."))
+        self.assertEqual(out["status"], "held")
+        self.assertNotIn(QID, state.load().get("pending", {}))
+        return w, out
+
+    def test_a_kept_answer_dropped_by_a_post_is_told_once(self) -> None:
+        # @scenario answer-service: A post that finds its question answered tells the kept answer
+        w, out = self.settled_at_the_post()
+        self.assertIn("already settled: " + w.rec().get("url", "-"), out["dropped"])
+        self.assertIn("Your answer: Yes, hourly.", out["dropped"])
+        self.assertEqual(w.rec().get("handled_for"), ["o/api:questions/a.md"])
+        res: Any = state.open_service({"command": "open", "session_id": "s1", "session_name": "s", "takeover": True})
+        self.assertEqual([n for n in res["notices"] if n["kind"] == "kept-dropped"], [])
+
+    def test_a_post_with_no_kept_answer_tells_none(self) -> None:
+        # @scenario answer-service: A post that finds its question answered may have no text to tell
+        w = World(self)
+        ready(w)
+        w.thread.append(msg("13", "answers[bot]", f"User says: yes\n\nRe: {URL}", "2026-10-20T09:40:00Z", bot=True))
+        self.assertNotIn("dropped", post(preview(text="Yes")))
+
+    def test_a_category_questions_answer_is_not_told(self) -> None:
+        # @scenario answer-service: A post that finds its question answered may have no text to tell
+        _, out = self.settled_at_the_post(has_category=True)
+        self.assertNotIn("dropped", out)
+        self.assertNotIn("hourly", str(out))
 
 
 class Records(unittest.TestCase):
@@ -917,6 +953,19 @@ class Declines(unittest.TestCase):
         self.assertEqual(w.posts, [])
         self.assertTrue(logged(w, "handled"))
         self.assertEqual(logged(w, "miss")[-1][1]["miss"]["filter"], "1")
+
+    def test_two_questions_of_one_message_log_two_misses(self) -> None:
+        # @scenario inquisitor: Two questions of one message get two miss files
+        w = World(self)
+        w.lock()
+        names: list[Any] = []
+        for n in (1, 2):
+            qid = f"{QID}#{n}"
+            w.question(qid, item=n, concerns="o/api", settled=True)
+            post(preview("decline", qid, reason=2, filter=3, unasked=True))
+            names.append(logged(w, "miss")[-1][1]["miss"]["name"])
+        self.assertEqual(names, [{"kind": "message", "value": URL, "item": n} for n in (1, 2)])
+        self.assertEqual(w.posts, [])
 
     def test_agreeing_to_a_record_newer_than_vetting_logs_no_miss(self) -> None:
         # @scenario answer-service: Agreeing on a question with no thread is a filter 1 decline
@@ -1634,6 +1683,110 @@ class Found3(unittest.TestCase):
         ready(w, has_category=True)
         post(preview(text="Yes.", revision={"text": "Is the vault password rotated?", "summary": "s"}))
         self.assertNotIn("vault", (state.folder() / "state.json").read_text())
+
+
+class SettledKept(unittest.TestCase):
+    def kept(self, status: state.Status, returns: Any = "never") -> World:
+        w = World(self)
+        w.question(QID, status=status)
+        store = state.load()
+        store["pending"] = {QID: {"question": QID, "text": "Yes, hourly.", "why": "r", "returns": returns,
+                                  "named": ["o/api:questions/a.md"]}}
+        state.save(store)
+        return w
+
+    def told(self) -> Any:
+        res: Any = state.open_service({"command": "open", "session_id": "s1", "session_name": "s", "takeover": True})
+        return [n for n in res["notices"] if n["kind"] == "kept-dropped"]
+
+    def test_a_settled_questions_kept_answer_is_dropped_at_opening(self) -> None:
+        # @scenario answer-service: An answer kept for a question answered elsewhere is dropped
+        statuses: list[state.Status] = ["answered", "handled", "closed", "ignored"]
+        for status in statuses:
+            with self.subTest(status=status):
+                w = self.kept(status)
+                [notice] = self.told()
+                store = state.load()
+                self.assertNotIn(QID, store.get("pending", {}))
+                self.assertEqual(w.rec().get("handled_for"), ["o/api:questions/a.md"])
+                self.assertEqual(w.rec().get("status"), status)
+                self.assertIn("already settled: " + w.rec().get("url", "-"), notice["text"])
+                self.assertIn("Your answer: Yes, hourly.", notice["text"])
+                self.assertEqual(self.told(), [])
+
+    def test_a_dropped_answer_to_a_question_with_a_category_shows_no_text(self) -> None:
+        # @scenario answer-service: An answer kept for a question answered elsewhere is dropped
+        w = self.kept("answered")
+        store = state.load()
+        state.questions(store)[QID]["has_category"] = True
+        state.save(store)
+        [notice] = self.told()
+        self.assertIn("already settled: " + w.rec().get("url", "-"), notice["text"])
+        self.assertNotIn("Your answer", notice["text"])
+        self.assertNotIn("Yes, hourly.", notice["text"])
+        self.assertNotIn(QID, state.load().get("pending", {}))
+
+    def test_a_kept_answer_whose_question_is_not_settled_stays(self) -> None:
+        # @scenario answer-service: An answer kept for a question answered elsewhere is dropped
+        statuses: list[state.Status] = ["pending", "open", "waiting", "judging"]
+        for status in statuses:
+            with self.subTest(status=status):
+                self.kept(status)
+                self.assertEqual(self.told(), [])
+                self.assertIn(QID, state.load().get("pending", {}))
+
+    def test_a_settled_questions_answer_does_not_return_to_the_queue(self) -> None:
+        # @scenario answer-service: An answer kept for a question answered elsewhere is dropped
+        ways: list[Literal["check", "poll"]] = ["check", "poll"]
+        for why in ways:
+            with self.subTest(returns=why):
+                w = self.kept("answered", why)
+                ready(w, status="answered")
+                store = state.load()
+                store["last_poll"] = {"github:o/api": state.iso(w.now)}
+                relay.return_pending(store, why)
+                state.save(store)
+                self.assertEqual(w.rec().get("status"), "answered")
+                self.assertEqual(len(self.told()), 1)
+                self.assertEqual(w.rec().get("status"), "answered")
+
+    def test_no_kept_answer_is_dropped_while_a_post_runs(self) -> None:
+        # @scenario answer-service: No kept answer is dropped while a post runs
+        self.kept("answered")
+        with state.holding("post.mutex", fcntl.LOCK_SH), state.holding("post.mutex", fcntl.LOCK_SH):
+            self.assertEqual(self.told(), [])
+            self.assertIn(QID, state.load().get("pending", {}))
+        self.assertEqual(len(self.told()), 1)
+        self.assertNotIn(QID, state.load().get("pending", {}))
+
+    def test_an_answer_a_post_removed_just_before_the_lock_was_taken_is_not_told(self) -> None:
+        # @scenario answer-service: An answer kept for a question answered elsewhere is dropped
+        self.kept("answered")
+        real = state.holding
+
+        def holding(name: str, how: int = fcntl.LOCK_EX) -> Any:
+            if name == "post.mutex":
+                store = state.load()
+                store.get("pending", {}).pop(QID)
+                state.save(store)
+            return real(name, how)
+        with mock.patch.object(state, "holding", holding):
+            self.assertEqual(self.told(), [])
+
+    def test_a_post_holds_the_lock_while_it_runs(self) -> None:
+        # @scenario answer-service: No kept answer is dropped while a post runs
+        self.kept("open")
+        alone = fcntl.LOCK_EX | fcntl.LOCK_NB
+
+        def run(request: Any) -> Any:
+            with self.assertRaises(BlockingIOError), state.holding("post.mutex", alone):
+                pass
+            with state.holding("post.mutex", fcntl.LOCK_SH | fcntl.LOCK_NB):
+                return {"version": 1, "ok": True}
+        with mock.patch.object(relay, "_post", run):
+            self.assertTrue(relay.post({"command": "post", "session_id": "s1", "preview": "p"})["ok"])
+        with state.holding("post.mutex", alone):
+            pass
 
 
 if __name__ == "__main__":

@@ -63,8 +63,8 @@ configuration or running Igor.
 - **WHEN** filter 1 runs with `IGOR_RUN=igor` in its environment, the
   plain marker igor sets (igor PR #216's `task-execution` spec)
 - **THEN** the search reads no lore clone, searches lore through `igor
-  lore-search`, the script pushes nothing to a questions branch, and its
-  output says it runs as in an Igor's run because `IGOR_RUN` is set
+  lore-search`, the script pushes nothing to a questions branch, and the
+  script's output says it runs as in an Igor's run because `IGOR_RUN` is set
 
 #### Scenario: Only the exact name and value of IGOR_RUN mark a run
 
@@ -85,7 +85,7 @@ configuration or running Igor.
 During an Igor's run, filter 1 SHALL search lore and the questions branch
 only through `igor lore-search` (igor PR #216's decision 49), the
 read-only command igor's lore-firing *An Igor runs its worker's lore
-searches* defines, passing the question as *The question reaches igor lore-search on standard input* gives, and show the labelled results it
+searches* defines, passing the question as the scenario below gives, and show the labelled results it
 returns. If the command fails, the search SHALL search no lore and say so.
 
 #### Scenario: The question reaches igor lore-search on standard input
@@ -160,6 +160,68 @@ SHALL be reported as a source not searched.
 - **THEN** the worker's search output says the item's repository's
   questions branch was not searched
 
+### Requirement: A branch search takes the item it is for
+
+The `branch-search` command SHALL take the item's repository as `--item`,
+with `--linear` for a Linear issue, and then apply *Given an item, a file
+about another repository is input*.
+
+#### Scenario: Given an item, the branch search hides and labels files for it
+
+- **WHEN** `branch-search` is run with `--item o/web`, `o/web` being
+  public, on a public lore repository's questions branch, and two files
+  match: a `decision` file that would count, about the public `o/doc`, and a file
+  about a private repository
+- **THEN** the first is an `input` hit whose `reason` is `unconfirmed`, as
+  for any file about another repository, and the second is in no hit
+- **AND** with `--linear` added, the item counts as private, so the
+  second is shown too, as an `input` hit whose `reason` is `unconfirmed`
+
+#### Scenario: A search for an item sees its own repository's questions branch
+
+- **WHEN** `branch-search` runs with `--item o/api` on `o/api`'s questions
+  branch, the visibility of `o/api` cannot be read, and a log file there is
+  about `o/api` and asked from `O/api`, the same repository in other letter
+  case
+- **THEN** the file is shown, though a file more private than the item
+  would be hidden
+
+### Requirement: Given an item, a file about another repository is input
+
+Given an item, the branch search SHALL show a questions-branch file whose
+`repository` key names a repository other than the item's only as input,
+labelled unconfirmed, whoever its `answered_by` names, because an agent
+steered by text in its item could name any repository in a file it logs.
+It SHALL leave out each file more private than the item's visibility.
+
+#### Scenario: A file about a repository other than the item's is input
+
+- **WHEN** given an item in `o/web`, a questions-branch
+  `decision` file whose `repository` key names `o/api` matches the question,
+  and its `answered_by` has write access to `o/api`
+- **THEN** the search shows the file as input, labelled unconfirmed
+- **AND** a file about the organization, holding no `repository`, is not
+  about another repository, so this rule leaves it to the other checks
+
+### Requirement: A file the item's visibility hides still supersedes
+
+A file more private than the item SHALL still count and supersede
+as any other file does, and the search SHALL show nothing of it.
+A visible file that the hidden file answers SHALL show as unanswered, because
+the hidden answer can't be used on the item, while asking again on that item gets
+one that can. An older visible file in its hash group SHALL be shown as
+input, labelled as superseded; the label alone shows that a newer answer
+exists.
+
+#### Scenario: A hidden newer answer supersedes a visible older one
+
+- **WHEN** a branch search for the public item `o/web` finds two
+  `decision` files with the same question that would each count, the
+  older asked from `o/web` and the newer from the private `o/priv`, and
+  the newer names in `answers` an unanswered file asked from `o/web`
+- **THEN** it shows the older as input, labelled as superseded, shows
+  nothing of the newer, and shows the named file as unanswered
+
 ### Requirement: The Igor checks a reply's miss file for its worker
 
 The Igor SHALL run `miss-check`, in the script version its worker runs and
@@ -171,7 +233,7 @@ leave the reply input.
 #### Scenario: A worker acts on a reply its Igor found backed
 
 - **WHEN** an Igor worker's question about `o/api` has a reply starting
-  `Inquisitor: filter 4`, and the Igor's `miss-check` for `o/api` prints
+  `Inquisitor: question 1: filter 4`, and the Igor's `miss-check` for `o/api` prints
   `backed` as `true`
 - **THEN** the worker chooses one option and records what it chose and
   why, as filter 4 says, having fetched nothing itself
@@ -233,7 +295,8 @@ repository serves.
 An Igor's handback comment SHALL keep every `?` inside one of the regions
 of *An agent's post declares its questions in three regions*: an item
 under a question or deferral label, or text a `(not a question)` line
-covers. No hook checks it, since the answer service reads it by those regions alone.
+covers. The answer service reads it by those regions, and no hook checks
+it, since no hook sees it sent.
 
 #### Scenario: An Igor's handback lists its question and labels a quote
 
@@ -268,7 +331,8 @@ A **flagged run** SHALL be an Igor's run that igor PR #216 counts as
 flagged: one whose worker met a question with a category, whether or not
 that question stopped it, or that ended without the worker's completed
 report. Its Igor's handback comment SHALL
-ask no question; what the Igor does with the question is igor PR #216's.
+ask no question; igor PR #216 sets what the Igor does
+with the question that flagged or stopped the run.
 
 #### Scenario: A run that ends without its worker's report is flagged
 
@@ -279,9 +343,8 @@ ask no question; what the Igor does with the question is igor PR #216's.
 
 ### Requirement: No worker or Igor-started run pushes to a questions branch
 
-During an Igor's run the agent SHALL push no citation itself, and no Igor
-worker, nor inquisitor run the Igor starts itself, SHALL push to a
-questions branch. igor PR #216's [lore-firing
+No Igor worker, and no inquisitor run an Igor starts itself, SHALL push
+anything to a questions branch, a citation included. igor PR #216's [lore-firing
 spec](https://github.com/adamstallard/igor/blob/59e75617ad5c650986717b4603fb549ef62d5c05/openspec/changes/lore-search/specs/lore-firing/spec.md)
 sets every rule for a run's citations in *An Igor publishes the citations
 its worker reports*.
@@ -356,6 +419,27 @@ question no candidate can decide turns to the session's login*.
   reviewer, nor the last committer to the files it concerns can write to
   `o/api`, the question tags no one, with the fixed untagged tag line
 
+### Requirement: The script prints one questions-branch file's answer
+
+The script's `file-answer` command SHALL take a repository and the date
+and 6-hex-digit suffix of a file name on its questions branch, and print
+one JSON object holding only that file's answer, as *A named file's answer
+is the newest answer file naming it* decides it, or `null` when it has
+none. When not exactly one file on the branch has that date and suffix, it
+SHALL exit with an error and print no `answer`.
+
+#### Scenario: The file answer prints the named file's answer and nothing else
+
+- **WHEN** `file-answer` is run for `o/api` and the date and suffix of a
+  question file tagging `alice`, and two answer files name that file in
+  `answers`, both passing every other check: the older answered by
+  `alice`, the newer by `bob`, whom the file does not tag
+- **THEN** it prints `{"version": 1, "answer": "<alice's answer>"}`, since
+  only the tagged person's file can be its answer, and no other field: no
+  answer file's name, path or author
+- **AND** when it cannot read the branch, or no single file has that date
+  and suffix, it exits with an error and prints no `answer`
+
 ### Requirement: A later run gets only the answer to its Igor's question on a more private repository
 
 On each later run on an item, for each question file the Igor pushed for
@@ -389,12 +473,11 @@ readers may not read that repository.
 
 A worker on an item whose handback question a person answered in a
 GitHub comment SHALL report to its Igor a new questions-branch log
-file whose `answer_link` names that comment. The Igor writes the
-answer from the comment, deciding its `authority` by *An answer is a
-decision only from a person with write access*, its `answered_by` as the
-`log` command would, and its `recorded_in` as the comment's URL, withheld
-as that command withholds it; its `answers` names the handback
-question's log file.
+file whose `answer_link` names that comment. The Igor
+writes the answer from the comment. It sets that file's `authority` by *An
+answer is a decision only from a person with write access*, its `answered_by`
+and `recorded_in` (the comment's URL) as the `log` command would, and its
+`answers` to the handback question's log file.
 
 #### Scenario: A worker re-working an answered handback reports the answer
 
@@ -412,7 +495,7 @@ question's log file.
 ### Requirement: No log file records a flagged run's question
 
 No log file SHALL record the question that stopped a flagged run, from that
-run or a later one.
+run or a later one, since the run's handback asks no question to log.
 
 #### Scenario: A flagged run's question is logged nowhere
 
@@ -437,8 +520,8 @@ pushes names where it was asked from*); its Igor writes those it needs.
 
 ### Requirement: A later Igor run names the answered file only from the Igor's record
 
-A later Igor run SHALL know the answered file only from the Igor's
-handback record. That record SHALL hold, for each
+A later Igor run SHALL learn which file an answer answers only from the
+Igor's handback record. That record SHALL hold, for each
 posted question, its number as *A numbered Inquisitor reply is about the
 item at that number* counts, its hash, its concerns line or that it
 had none, the repository its file went to, and any pushed file's date
@@ -507,11 +590,11 @@ keep each handback comment's id and time (igor PR #216's decision 59).
 
 ### Requirement: An Igor's worker writes a miss file only for a question a hit holds
 
-An Igor's worker SHALL name the miss file for a question that
-has a log file by the `path` of
-the Igor's `branch-search` hit whose `question` is that question, taking
-only hits on the questions branch the miss goes to, and the first in byte
-order if several; and SHALL write no miss file when no hit has it.
+An Igor's worker SHALL write a miss file only for a question that a hit of
+the Igor's `branch-search`, on the questions branch the miss goes to, holds
+as its `question`. It SHALL name the file as *Every miss file is named by
+one hash* says. Where that rule hashes the log file's path, the path is that
+hit's `path`, the first in byte order if several hits hold the question.
 
 #### Scenario: A worker writes no miss file for a question no hit holds
 
@@ -716,7 +799,8 @@ serving what the question concerns.
 ### Requirement: Filter 1 hides every lore entry outside the question's scope
 
 Filter 1 SHALL never show, count or mention a lore entry outside the
-question's scope. Outside an Igor, that scope is `global` and `project:`
+question's scope. During an Igor's run, *A run's lore search keeps
+to the Igor's lore repository and scope* sets that scope. Otherwise it is `global` and `project:`
 plus the short name of the repository the question concerns, the part of
 its name after its `/`, and for a collective's question only `global`.
 
@@ -1128,8 +1212,7 @@ one, SHALL hold `asked_from`; in an Igor's run the Igor sets it.
   thread is the parent channel's; and a Linear comment's as
   `https://linear.app/<workspace>/issue/<TEAM>-<n>#comment-<first 8 hex
   digits of the comment's id>`, with no title slug, which changes when the
-  issue is renamed; a question in a Linear issue's description takes that
-  form without the `#comment-` part; a GitHub comment's or review's URL
+  issue is renamed; a GitHub comment's or review's URL
   takes the form *The forms a repository key and an answer_link must take*
   gives an `answer_link`, and a question in an issue's or pull request's
   own body takes that form without its `#` fragment
@@ -1168,12 +1251,12 @@ one, SHALL hold `asked_from`; in an Igor's run the Igor sets it.
 - **THEN** its frontmatter also holds `asked_from: "o/web"`, though the
   script, run in the worker, wrote none
 - **AND** the Igor sets `asked_from`, the item's repository as `owner/repo`,
-  on every log and miss file it pushes, except on a log file into which it
-  writes an answer: that file's `asked_from` names the most private
-  repository among the `asked_from` of the files it answers, or the item's
-  repository when that file has no `answers` key, as this
-  spec's requirement *An answer file names every unanswered file it
-  answers* sets; and a citation file never holds `asked_from`
+  on every log and miss file it pushes that holds no answer it wrote
+- **AND** on a log file into which the Igor writes an answer, `asked_from`
+  names the most private repository among the `asked_from` of the files the
+  answer file's `answers` key names, or, when it has no such key, the item's
+  repository, as this spec's requirement *An answer file names every
+  unanswered file it answers* sets; and a citation file never holds `asked_from`
 - **AND** of the files that the Igor's worker or the Igor's own inquisitor
   run reports, the Igor pushes none holding a key such a run may not write
   (`asked_from`, `asked_in`, an `## Answer` section, `authority`,
@@ -1339,14 +1422,14 @@ category met once, marked if a question of it stopped the worker.
 
 #### Scenario: The flag lists each category once and marks the stopped questions' categories
 
-- **WHEN** an Igor worker is stopped by two `personal` questions and one
-  question with no category, and earlier in the same worker run decided a
-  `secret` question and a `personal` question under filter 4
+- **WHEN** three questions stop an Igor worker, two `personal` and one with
+  no category, after it decided a `secret` question and a `personal`
+  question under filter 4 in the same run
 - **THEN** its report holds igor's flag listing `personal`, marked, and
   `secret`, unmarked, each once as one word, and no question, answer or
   count of questions
-- **AND** the flag does not say which stopped question had which category,
-  and a stopped question with no category adds nothing to it
+- **AND** the flag does not say which question had which category,
+  and a question with no category that stopped the worker adds nothing to it
 
 #### Scenario: An Igor worker's vulnerability or personal question is asked nowhere
 
@@ -1453,8 +1536,7 @@ SHALL say so.
   or `../x`, which igor's rule refuses: a kebab-case slug derived from the
   entry's claim, as igor's lore-store requirement *Ids are derived from the
   claim and then immutable* says, matching `^[a-z0-9][a-z0-9-]*$`
-  (`ID_PATTERN` in igor's `src/entry.ts` at commit 7d969cd, the commit a test
-  in `test_lore.py` pins)
+  (`ID_PATTERN` in igor's `src/entry.ts` at commit 7d969cd)
 - **THEN** the script refuses, and no pull request is opened
 
 #### Scenario: An id an entry already holds is not reused

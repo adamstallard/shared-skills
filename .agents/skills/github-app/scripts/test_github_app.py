@@ -1341,10 +1341,21 @@ class SharerRegressions(RelayFixture):
         self.assertEqual(self.status("w")[:2], (False, None))
         self.assertFalse(any(w.startswith("w uses") for w in ga.sharer_warnings("maya-relay")))
 
+    # @scenario github-app: A sharer is judged by the App ID its credentials hold
     def test_a_client_id_whose_stored_app_is_the_relays_is_a_sharer(self):
         self.store_identity("worker", "Iv23liAbCdEf", clientIdAppIds={"Iv23liAbCdEf": "123"})
         self.assertEqual(self.status("worker")[:2], (True, "client-id"))
         self.assertTrue(any(w.startswith("worker uses") for w in ga.sharer_warnings("maya-relay")))
+
+    # Credentials that hold a client ID count as holding the App ID stored for it.
+    # @scenario github-app: A sharer is judged by the App ID its credentials hold
+    def test_a_client_id_in_the_environment_is_judged_by_the_app_id_stored_for_it(self):
+        os.environ.update({"GITHUB_APP_IDENTITY": "worker", "GITHUB_APP_ID": "Iv23liAbCdEf",
+                           "GITHUB_APP_PRIVATE_KEY_FILE": ga.default_key_path("worker")})
+        for stored, sharer in (({"Iv23liAbCdEf": "123"}, True), ({}, False)):
+            with self.subTest(stored=stored):
+                self.store_identity("worker", "456", clientIdAppIds=stored)
+                self.assertEqual(any(w.startswith("worker uses") for w in ga.sharer_warnings("maya-relay")), sharer)
 
 
 class MalformedRelaySetting(RelayFixture):
@@ -1556,7 +1567,7 @@ class RelayRegressions(RelayFixture):
         self.assertEqual((code, out), (1, ""))
         self.assertIn("'worker' is a relay identity", err)
 
-    @unittest.skipUnless(os.path.exists(__file__.upper()) or os.path.exists(__file__.lower()),
+    @unittest.skipUnless(os.path.exists(__file__.swapcase()),
                          "needs a case-insensitive file system")
     def test_a_relay_named_in_another_case_is_no_sharer_of_itself(self):
         self.inquisitor({"answer_service": {"github": {"relay": "Maya-Relay"}}})
@@ -2036,6 +2047,19 @@ class Keychain(KeychainFixture):
                 self.assertEqual(code, 0, out)
                 self.assertNotIn(("github-app", "maya-relay:token"), fake.entries)
 
+    # @scenario github-app: forget deletes a token whatever letter case its identity is given in
+    def test_forget_ignores_letter_case(self):
+        for tool in ("security", "secret-tool"):
+            for used, forgotten in (("Maya-Relay", "maya-relay"), ("maya-relay", "Maya-Relay")):
+                with self.subTest(tool=tool, used=used):
+                    self.setUp()
+                    self.store_identity("Maya-Relay", "123")
+                    fake = self.keychain(tool)
+                    self.api_token(used)
+                    self.assertEqual(list(fake.entries), [("github-app", "maya-relay:token")])
+                    code, out, _ = self.main("--identity", forgotten, "forget")
+                    self.assertEqual((code, fake.entries), (0, {}), out)
+
     def test_forget_with_no_cached_token_warns_of_nothing(self):
         for tool in ("security", "secret-tool"):
             with self.subTest(tool=tool):
@@ -2141,6 +2165,7 @@ class KeychainGaps(KeychainFixture):
         with mock.patch.object(ga.shutil, "which", lambda t: None):
             self.assertIsNone(REAL_KEYCHAIN_TOOL())
 
+    # @scenario github-app: forget warns when the keychain tool fails to delete the token
     def test_forget_warns_when_the_keychain_cannot_delete(self):
         # Only exit 1 with nothing on standard error means nothing matched.
         for failure in ((1, "secret-tool: Cannot remove the item: the collection is locked"), (2, "")):
@@ -2153,6 +2178,20 @@ class KeychainGaps(KeychainFixture):
                 self.assertEqual(code, 0)
                 self.assertIn("could not delete the token cached in the keychain",
                               " ".join(json.loads(out)["warnings"]))
+
+    # @scenario github-app: A token cached before the identity's credentials changed is not used
+    def test_a_cached_token_is_used_only_with_the_same_credentials(self):
+        self.keychain("security")
+        self.assertEqual(self.api_token()[0], "ghs_1")
+        with mock.patch.object(ga, "app_credentials", lambda *a: ("999", b"KEY")):
+            self.assertEqual(self.api_token()[0], "ghs_2")
+        with mock.patch.object(ga, "app_credentials", lambda *a: ("999", b"OTHER")):
+            self.assertEqual(self.api_token()[0], "ghs_3")
+            self.assertEqual(self.api_token()[0], "ghs_3")
+            ga.write_config("maya-relay", {"appId": "999", "installationId": "7"})
+            self.assertEqual(self.api_token()[0], "ghs_4")
+            ga.write_config("maya-relay", {"appId": "999", "owner": "acme"})
+            self.assertEqual(self.api_token()[0], "ghs_5")
 
     def test_a_cached_installation_is_reused_only_with_the_same_credentials(self):
         self.keychain("security")

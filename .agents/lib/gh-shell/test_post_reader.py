@@ -101,7 +101,7 @@ class Linear(Reader):
         self.assertEqual(
             self.payload("mcp__linear__save_issue",
                          {"title": "Retries?", "description": "Should retries back off?"}),
-            [Post("description", "Should retries back off?", "linear"),
+            [Post("description", "Should retries back off?", "linear", summary_text=True),
              Post("title", "Retries?", "linear", title=True)])
         for given in ({"id": "A-1", "patch": [{"op": "append", "text": "x"}]},
                       {"id": "A-1", "patch": [], "description": "x"},
@@ -113,7 +113,7 @@ class Linear(Reader):
         self.assertEqual(
             self.payload("mcp__linear__save_issue",
                          {"team": "T", "template": "Bug", "description": "mine"}),
-            [Post("description", "mine", "linear")])
+            [Post("description", "mine", "linear", summary_text=True)])
         cursor = {"tool_name": "save_comment", "mcp_server_name": "linear",
                   "tool_input": json.dumps({"body": "x"})}
         self.assertEqual(post_reader.read_posts(cursor, "cursor"),
@@ -492,6 +492,49 @@ class GithubAppApi(Reader):
             "python3 -m github_app --identity=a --identity=maya-relay api repos/o/r/issues/5/comments "
             "-X POST --input c.json")
 
+    # @scenario gh-post: A github-app api call run by a variable clearly posts
+    def test_an_api_call_run_by_a_variable(self):
+        write = "--identity b api repos/o/r/issues/5/comments -X POST --input c.json"
+        self.assert_unreadable(f'G=/abs/github_app.py; "$G" {write}', f'"$G" {write}',
+                               f'cd x && G=/abs/github_app.py && "$G" {write}',
+                               '"$G" --identity=b api repos/o/r/issues/5/comments -f body=x')
+        self.assert_no_post('G=/abs/github_app.py; "$G" --identity b api repos/o/r/pulls/5',
+                            '"$G" --identity b api repos/o/r/pulls/5',
+                            'echo "$G" --identity b api repos/o/r/issues/5/comments -f body=x')
+
+    # @scenario gh-post: A github-app api call run by a variable clearly posts
+    def test_an_api_call_run_by_a_python_variable(self):
+        write = "api repos/o/r/issues/5/comments -X POST --input c.json"
+        self.assert_unreadable(f'PY=python3; G=/abs/github_app.py; "$PY" "$G" {write}',
+                               f'PY=python3; G=/abs/github_app.py; "$PY" "$G" --identity b {write}')
+        self.assert_no_post('PY=python3; G=/abs/github_app.py; "$PY" "$G" api repos/o/r/pulls/5')
+
+    # @scenario gh-post: A command run by a variable with no sign of github-app holds no api word
+    def test_another_program_run_by_a_variable(self):
+        self.assert_no_post('"$JIRA" issue create --title "Fix the api"', '"$TEA" pr comment 5 --body "the api"',
+                            '"$ROOT/dev.sh" api -f compose.yml', '"$HOME/bin/glab" api projects/1/issues -f title=x',
+                            'G=/x/glab; "$G" api p -f a=b', 'X=$Y; ~/bin/glab api p -f a=b',
+                            'echo $(date) "$D" api -f x=1')
+        self.assert_no_post('"$ROOT/dev.sh" --identity b api -f compose.yml',
+                            'echo $X; codesign --identity me a; "$DEV" api -f compose.yml',
+                            'K=$H/k; age -d --identity "$K" s.age; "$TEA" pr comment 5 --body "the api"',
+                            'gh auth status; "$NODE" "$ROOT/cli.js" api --input x',
+                            'gh auth status; "$PY" -R "$R" api projects/1/issues -f title=x')
+
+    def test_a_command_that_ends_before_its_subcommand(self):
+        self.assert_no_post('"$G"; echo api', "python3 /abs/github_app.py | gh pr list",
+                            '"$G" --identity b; echo api')
+
+    # @scenario gh-post: A github-app api write that another command runs is unreadable
+    def test_an_api_call_run_through_another_command(self):
+        call = "python3 /abs/github_app.py api repos/o/r/issues/5/comments -f body=x"
+        self.assert_unreadable(f"env {call}", f"xargs {call}", f"echo {call}")
+        self.assert_no_post(f"bash -c '{call}'")
+
+    # @scenario gh-post: Four commands each hold an api word
+    def test_a_module_joined_to_its_option(self):
+        self.assert_unreadable("python3 -mgithub_app api repos/o/r/issues/5/comments -f body=x")
+
     # @scenario gh-post: The gh post verbs are a closed list
     # @scenario gh-post: A line the reader can't split is judged by what it mentions
     # The closed list includes a github-app api call's words (gh-post spec: *A
@@ -509,6 +552,7 @@ class GithubAppApi(Reader):
         self.assert_unreadable("python3 /abs/github_app.py api repos/o/r/pulls/`x`")
         self.assert_unreadable("echo `date`; python3 /abs/github_app.py api repos/o/r/issues/5/comments "
                                "-X POST --input c.json")
+        self.assert_unreadable('echo `date`; python3 "$G" api repos/o/r/issues/5/comments -X POST --input c.json')
 
 
 class ClearlyPosts(Reader):
@@ -774,7 +818,7 @@ class Discord(Reader):
                             "python3 -m pkg.discord_bot read --channel x")
 
 
-class Linear(Reader):
+class LinearApp(Reader):
     # @scenario gh-post: A Linear post or edit is read from its file
     def test_post_and_edit(self):
         for verb in ("post --issue ENG-5", "edit --comment 9"):
@@ -1362,17 +1406,17 @@ class Titles(Reader):
         # A blank name or summary holds no text, so it is left out.
         self.assertEqual(self.payload("mcp__linear__save_project", {"name": "  "}), NoPost())
         # A save_issue whose only text is its title gives that title; its
-        # description is a message, never summary text.
+        # description is summary text.
         self.assertEqual(self.payload("mcp__linear__save_issue", {"id": "X-1", "title": "New"}),
                          [Post("title", "New", "linear", title=True)])
         found = self.payload("mcp__linear__save_issue", {"description": "x"})
-        self.assertEqual(found, [Post("description", "x", "linear")])
+        self.assertEqual(found, [Post("description", "x", "linear", summary_text=True)])
 
 if __name__ == "__main__":
     unittest.main()
 
 
-class ClearlyPosts(Reader):
+class ClearlyPostsAnyForm(Reader):
     # A command that clearly posts but is none of the canonical whole-line
     # forms is unreadable, however it is written.
     # @scenario gh-post: A gh post in any other form is unreadable

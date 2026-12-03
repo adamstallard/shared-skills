@@ -4,9 +4,7 @@ its stored copy in fixtures/json/.
 
 The labelling of a questions branch's files lives here too, and filter 1,
 the search that looks for an earlier answer to a question (search.py),
-imports it, so both label a file the same way (inquisitor spec: *A
-questions-branch decision counts only unchanged and by write access*
-through *Given an item, a file about another repository is input*).
+imports it, so that search and `branch-search` label a file the same way.
 
 Owned by build part P4 of the implementation plan. Standard library only.
 """
@@ -103,9 +101,9 @@ _RANK = {"private": 0, "internal": 1, "public": 2}
 
 @dataclass
 class Checks:
-    """What labelling asks GitHub, cached for one command. offline is set
-    for a question with a category: nothing is then asked, so every
-    permission and visibility reads as unknown, and an unknown permission
+    """GitHub's answers to what labelling asks, cached for one command.
+    offline is set for a question with a category: nothing is then asked,
+    so a permission GitHub would have been asked for reads as unknown, which
     counts as no write access."""
 
     offline: bool = False

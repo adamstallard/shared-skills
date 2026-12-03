@@ -131,11 +131,103 @@ class ColdRead(unittest.TestCase):
         token = self.first(message)
         brief = self.brief(self.signing(token, message).stdout)
         self.assertIn("A code comment: a.py, line 2,", brief)
-        self.assertIn("A doc passage: docs/guide.md, the changed lines 1-3, each read in its "
+        self.assertIn("A doc passage: docs/guide.md, lines 1-3, read in its "
                       "section.", brief)
         self.assertIn("   - read it", brief)
         self.assertNotIn("Why one.", brief)
         self.assertNotIn("commit message", brief)
+
+    def test_each_separate_changed_passage_of_a_doc_is_its_own_item(self):
+        lines = [f"Line {n}." for n in range(1, 11)]
+        self.repo.write("guide.md", "\n".join(lines) + "\n")
+        self.repo.commit("base 2\n")
+        lines[2], lines[6] = "Line three, changed.", "Line seven, changed."
+        self.repo.write("guide.md", "\n".join(lines) + "\n")
+        token = self.first("DOCS(x): guide\n")
+        needed = self.signing(token, "DOCS(x): guide\n")
+        brief = self.brief(needed.stdout)
+        goals = "   Its reader's goals, most probable first:\n   - read it\n"
+        self.assertIn("1. A doc passage: guide.md, line 3, read in its section.\n" + goals, brief)
+        self.assertIn("2. A doc passage: guide.md, line 7, read in its section.\n" + goals, brief)
+        # prose check signs with a report that answers items 1 and 2. It refuses a
+        # report that answers an item the brief does not list, so if the brief
+        # listed both passages as one item, this report would be refused.
+        signed = self.signing(token, "DOCS(x): guide\n", *cold_flags(token, 2))
+        self.assertEqual(signed.returncode, 0, signed.stdout + signed.stderr)
+        self.assertIn("understood: 2 items, 0 fixed, 0 kept", signed.stdout)
+
+    def understood_fixed(self, base, staged, edited):
+        """Commits base, stages staged, whose two separate changed passages
+        are items 1 and 2, and prints its brief; then stages edited. Returns
+        the signing call's result for a report whose dispositions answer item
+        1's understood line fixed and item 2's matches."""
+        self.repo.write("guide.md", base)
+        self.repo.commit("base 2\n")
+        self.repo.write("guide.md", staged)
+        token = self.first("DOCS(x): guide\n")
+        brief = self.brief(self.signing(token, "DOCS(x): guide\n").stdout)
+        self.assertIn("2. A doc passage: guide.md,", brief)
+        self.repo.write("guide.md", edited)
+        report = cold_report(token, "Item 1: read straight through.\n"
+                             "Item 2: read straight through.\n", understood=2)
+        dispositions = REPORTS / f"{token}-split.txt"
+        dispositions.write_text(f"dispositions {token}\nItem 1: fixed\nItem 2: matches\n",
+                                encoding="utf-8")
+        return self.signing(token, "DOCS(x): guide\n", "--cold-read", report,
+                            "--dispositions", str(dispositions))
+
+    def test_a_doc_item_counts_as_fixed_by_an_edit_in_its_section(self):
+        # One sentence over lines 3-6 whose lines 3 and 5 changed: two items.
+        # Rewording line 5 is how the reader's misreading of line 3 gets fixed.
+        base = "# Guide\n\nThe tool reads\nthe config at start\nand writes\nthe state at exit.\n"
+        staged = base.replace("reads", "loads").replace("writes", "saves")
+        signed = self.understood_fixed(base, staged, staged.replace("and saves", "and then saves"))
+        self.assertEqual(signed.returncode, 0, signed.stdout + signed.stderr)
+
+    def test_a_doc_item_is_not_fixed_by_an_edit_outside_its_section(self):
+        filler = "".join(f"Filler {n}.\n" for n in range(60))
+        base = f"# One\n\nFirst.\n\n{filler}\n# Two\n\nSecond.\n\n{filler}Last.\n"
+        staged = base.replace("First.", "First, changed.").replace("Second.", "Second, changed.")
+        signed = self.understood_fixed(base, staged, staged.replace("Last.", "Last, edited."))
+        self.assertEqual(signed.returncode, 2, signed.stdout + signed.stderr)
+        self.assertIn("the understood line of item 1 is marked fixed", signed.stderr)
+
+    def test_a_line_added_just_above_a_doc_item_s_section_does_not_fix_it(self):
+        def filler(tag):
+            return "".join(f"{tag} filler {n}.\n" for n in range(60))
+        # A section takes in at least 40 lines above its passage, across
+        # headings; Target. sits more than 40 below "# Two", so its section
+        # starts at that heading.
+        base = (f"# One\n\n{filler('a')}\n# Two\n\n{filler('b')}Target.\n\n{filler('c')}"
+                f"\n# Three\n\n{filler('d')}{filler('e')}Far.\n")
+        staged = base.replace("Target.", "Target, changed.").replace("Far.", "Far, changed.")
+        edited = staged.replace("\n# Two", "\nAdded to One.\n# Two")
+        signed = self.understood_fixed(base, staged, edited)
+        self.assertEqual(signed.returncode, 2, signed.stdout + signed.stderr)
+        self.assertIn("the understood line of item 1 is marked fixed", signed.stderr)
+
+    def test_a_line_added_above_a_doc_item_s_section_with_no_heading_fixes_it(self):
+        def filler(count):
+            return "".join(f"Filler {n}.\n" for n in range(count))
+        # No heading: the section starts at line 1, and a line added at the
+        # top joins it.
+        base = f"{filler(9)}Target.\n{filler(100)}Far.\n"
+        staged = base.replace("Target.", "Target, changed.").replace("Far.", "Far, changed.")
+        signed = self.understood_fixed(base, staged, "Added at top.\n" + staged)
+        self.assertEqual(signed.returncode, 0, signed.stdout + signed.stderr)
+
+    def test_an_edit_to_the_last_line_of_a_doc_with_no_final_newline_fixes_its_item(self):
+        self.repo.write("guide.md", "# Guide\n\nTarget.\nTail.")
+        self.repo.commit("base 2\n")
+        self.repo.write("guide.md", "# Guide\n\nTarget, changed.\nTail.")
+        token = self.first("DOCS(x): guide\n")
+        self.signing(token, "DOCS(x): guide\n")
+        self.repo.write("guide.md", "# Guide\n\nTarget, changed.\nTail, edited.")
+        dispositions = REPORTS / f"{token}-tail.txt"
+        dispositions.write_text(f"dispositions {token}\nItem 1: fixed\n", encoding="utf-8")
+        signed = self.signing(token, "DOCS(x): guide\n", "--cold-read", cold_report(token),
+                              "--dispositions", str(dispositions))
+        self.assertEqual(signed.returncode, 0, signed.stdout + signed.stderr)
 
     def test_a_doc_git_diffs_as_binary_is_skipped(self):
         self.repo.write(".gitattributes", "*.md -diff\n")
@@ -830,6 +922,11 @@ class ColdReadFindings(unittest.TestCase):
         self.assertEqual(signed.stdout, prose.sign(post))
 
 
+# 45 lines: more than the 40 lines on each side that a doc passage's section
+# always takes in, across headings too.
+FILLER = "".join(f"Filler {n}.\n" for n in range(45))
+
+
 class FixedItemChanged(unittest.TestCase):
     """A finding marked fixed counts only when the item it is in changed
     since the brief: not another item in the same file, and not the item's
@@ -907,8 +1004,13 @@ class FixedItemChanged(unittest.TestCase):
         for after in (before + "Its reason.\n", before.replace("\nNew", "\nFirst.\nNew")):
             result = self.signed_after_fix({"guide.md": before}, {"guide.md": after})
             self.assertEqual(result.returncode, 0, result.stderr)
+        # An edit outside the passage's section, more than 40 lines above it
+        # under another heading, does not count.
+        far = "# Before\n\nOld text.\n" + FILLER + "\n# Guide\n\nNew passage.\n"
+        self.repo.write("guide.md", far.replace("\nNew passage.\n", ""))
+        self.repo.commit("base 3\n")
         self.assert_refused(self.signed_after_fix(
-            {"guide.md": before}, {"guide.md": before.replace("Old text.", "Old.")}), 1)
+            {"guide.md": far}, {"guide.md": far.replace("Old text.", "Old.")}), 1)
 
     def test_quoted_words_beside_the_passage_edited_away_count(self):
         # The passage is only the changed line 3. The reader quotes lines 4
@@ -936,7 +1038,10 @@ class FixedItemChanged(unittest.TestCase):
             self.assertEqual(result.returncode, 0, f"«{quote}»: {result.stderr}")
 
     def test_quoted_words_still_in_the_file_or_never_in_it_do_not_count(self):
-        doc = "# Guide\n\nThe passage.\nIts neighbour runs there.\n\nIt runs there too.\n"
+        # The edit is in another section, so the finding counts as fixed only
+        # if its quoted words are gone.
+        doc = ("# Guide\n\nThe passage.\n" + FILLER
+               + "\n# Other\n\nIts neighbour runs there.\n\nIt runs there too.\n")
         self.repo.write("guide.md", doc)
         self.repo.commit("base 2\n")
         before = doc.replace("The passage.", "The passage, changed.")

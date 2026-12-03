@@ -8,7 +8,7 @@
 Gate two: the tasks below follow on this branch once the repository's owner approves the
 spec.
 
-## 0. Measure before building
+## 0. Measure the facts the design relies on
 
 design.md's Open Questions say what the software does if each task's fact
 does not hold. Record each result on its task's line below, and as
@@ -17,7 +17,7 @@ same commit, write the requirements the result supports, and drop the
 task's Open Question unless the result leaves a choice to the repository's
 owner. No task, in this section or another, has the number 0.6, 0.12,
 0.13, 0.14, 0.22, 0.24, 0.26, 0.27, 0.29, 0.32, 0.36, 0.38, 0.40, 0.42,
-0.44, 4.3, 5.9 or 8.0: each is left unused so that the other tasks keep
+0.44, 2.3d, 4.3, 5.9 or 8.0: each is left unused so that the other tasks keep
 their numbers.
 
 - [x] 0.1 A `PreToolUse` hook with matcher `AskUserQuestion` fires before the
@@ -157,7 +157,7 @@ their numbers.
       `x-ratelimit-used` unchanged, as `GET rate_limit` confirmed after,
       and the next request without it answered `200` and raised
       `x-ratelimit-used` by 1
-- [ ] 0.16 How the answer service finds, with the Linear relay's token,
+- [x] 0.16 How the answer service finds, with the Linear relay's token,
       mentions of the person and of the relay in a subscribed Linear team,
       and replies to a relay comment there. For each mention, it also finds
       the line it is on, which tells whether it is a tag line. The task
@@ -166,10 +166,7 @@ their numbers.
       that the identity can edit its own comment; and that Linear marks a
       comment's author as an app user in a form no person's account can
       take on. The task also finds whether the
-      relay's token can read an issue assignment's time, which *An item
-      that asks the person something is shown once* compares with when
-      the item's questions were answered, and whether the token reads the
-      workspace users' emails and the person's membership of a team. Measured 2026-11-19 as an app
+      relay's token reads the workspace users' emails and the person's membership of a team. Measured 2026-11-19 as an app
       identity on a test issue: a host command's GraphQL `commentCreate` returns the
       comment's `id` and `url`, while the Linear MCP's tools return only
       the `id`; the identity edits its own comment; a reply holds its
@@ -199,10 +196,20 @@ their numbers.
       `suggestion_userMentions` node whose `attrs.id` was the person's
       Linear user id and whose `attrs.label` was their display name; the
       team's poll of comments created since a time found it; and the token
-      read the workspace users' emails. Not measured: an assignment's
-      time, a read of whether the person is a member of a team, and that
-      no person's account can have `user.app` `true`, which only the
-      schema's description says
+      read the workspace users' emails. Measured 2026-12-02,
+      read-only, in the same test team with the same token: the person's
+      email was among the users read; `user(id: <the person>) { teams }`
+      listed the team; and `teams(filter: {key: {eq: <the team>}}) { nodes
+      { members(first: 100) } }` listed the person. The answer service's
+      own query, `_LINEAR_MEMBER` in `surfaces.py`, puts a filter on the
+      members: `members(filter: {id: {eq: $user}})`. Measured 2026-12-03 UTC,
+      read-only, with the same token: that query, word for word, found the
+      team; with the person's id as `$user` it listed the person, and with an
+      id no user has it listed no one. Not
+      tested: that no person's account can have `user.app` `true`. Linear's
+      GraphQL schema describes `User.app` as "Whether this account represents
+      an installed application rather than a person", and this task takes
+      that as enough
 - [x] 0.17 That a `discord-bot` identity, as merged in shared-skills PR #1,
       can read a subscribed channel's history and threads, see a mention
       of the answer service's person by user id, and a reply to a
@@ -256,26 +263,30 @@ their numbers.
       v0.2-9 (commit a16c60d, `scheduleArrival` in `answer-mod/hooks/register.tsx`): its
       new-question alerts, raised only by `$.clock.after` timers, chimed
       and showed while its session sat idle and the person was away
-- [x] 0.20 How setup checks, on each surface, that a relay identity can
-      post in a given channel: on GitHub, the App installation's access to
-      each subscribed repository; on Linear and Discord, whether the
-      skill's check reads a team's or channel's permission, or setup must
-      read it itself. Done 2026-11-27, reading each skill's `check` at
-      48370e0 and running discord-bot's and linear-app's, read-only:
-      github-app's `check` reports the installation's `permissions`,
-      which cover the whole installation, and its `repositoryNames`,
-      every repository on it when there are 100 or fewer, else only their
-      count, and its `repo_visible` step reads one repository with the App's token;
-      the person's `gh` login cannot list installations (`403`). github-app's
-      `check` was not run, since it mints a token and these measurements wrote nothing. linear-app's `check`
-      reads no team; its app user, which had commented on a test issue,
-      had no team membership and saw two public teams, so posting rests on
-      the `write` scope and seeing the team; a private team is not
-      measured. discord-bot's `check --channel` computes the bot's
-      permissions in the channel and reported `viewChannel`,
-      `sendMessages`, `readMessageHistory`, `createPublicThreads` and
-      `sendMessagesInThreads` `true` on two channels; it takes no thread,
-      which its parent channel's `sendMessagesInThreads` covers
+- [x] 0.20 How setup checks, on each surface, that a relay identity can post
+  in a given channel: on GitHub, the App installation's access to each
+  subscribed repository; on Linear and Discord, whether the skill's check
+  reads a team's or channel's permission, or setup must read it itself. Done
+  2026-11-27, reading each skill's `check` at 48370e0 and running
+  discord-bot's and linear-app's, read-only: github-app's `check` reports
+  the installation's `permissions`, which cover the whole installation, and
+  its `repositoryNames`, every repository on it when there are 100 or fewer,
+  else only their count, and its `repo_visible` step reads one repository
+  with the App's token; the person's `gh` login cannot list installations
+  (`403`). github-app's `check` was not run, since it mints a token and
+  these measurements wrote nothing. linear-app's `check` reads no team; its
+  app user, which had commented on a test issue, had no team membership and
+  saw two public teams, so posting rests on the `write` scope and seeing the
+  team; a private team is not measured. discord-bot's `check --channel`
+  computes the bot's permissions in the channel and reported `viewChannel`,
+  `sendMessages`, `readMessageHistory`, `createPublicThreads` and
+  `sendMessagesInThreads` `true` on two channels; it takes no thread, which
+  its parent channel's `sendMessagesInThreads` covers. Also on 2026-11-27,
+  linear-app's `check` at c73ca3f, for a workspace's agent identity, run
+  right after linear-app had minted that identity's token from a request for
+  `read,write,app:assignable,app:mentionable`, reported `grantedScopes` as
+  `app:assignable`, `app:mentionable`, `read` and `write`, and
+  `visibleTeams` as two team keys
 - [x] 0.21 Whether GitHub's API reports, for a comment, the slug of the
       GitHub App that wrote it, in a form no account can take on, such as
       the author login `<slug>[bot]` with type `Bot`, or
@@ -330,10 +341,11 @@ their numbers.
       `url`. Measured 2026-11-30 on a private repository: `gh pr comment`
       printed `https://github.com/<owner>/<repo>/pull/<n>#issuecomment-<id>`,
       the same string as that comment's REST `html_url` and GraphQL `url`
-- [ ] 0.25 How GitHub, Linear and Discord each report a relay post refused
-      for its text, such as its length, against one refused for lack of
-      permission. This is the mapping the answer-service spec's *A pending
-      answer that no check returns waits for the person* uses. Measured
+- [x] 0.25 How GitHub and Discord report a relay post refused for lack of
+      permission, and how Linear and Discord report one refused for its
+      text, such as its length. Only these refusals were produced. The
+      answer service tells the two kinds apart by them (answer-service spec:
+      *A pending answer that no check returns waits for the person*). Measured
       2026-11-30: Linear refused a comment over 100,000 characters with
       HTTP 200 and a GraphQL error whose `extensions` held code
       `INVALID_INPUT`, `userError` `true` and `userPresentableMessage`
@@ -359,10 +371,7 @@ their numbers.
       repository list: a comment on an issue there got HTTP 403 "Resource
       not accessible by integration", while opening an issue there
       succeeded, `201`, authored by the App's bot with no
-      `performed_via_github_app`. So the App could open an issue there but
-      could not comment.
-      Not measured: GitHub's refusal of a text, and Linear's refusal for
-      lack of permission
+      `performed_via_github_app`
 - [x] 0.28 Post the lines `Inquisitor: a person must decide this
       (required by spec-trace).` and `Concerns: o/web` in a Linear comment
       and a Discord message, read each back as the answer service would,
@@ -516,9 +525,8 @@ their numbers.
       while its message's items are unchanged*). Done 2026-11-27 with
       read-only calls on igor issue #211 and shared-skills pull request
       #64: every revision, the original included, was there
-- [ ] 0.45 Whether the answer mod can tell which turn a `record_verdict`
-      call runs in, and whether a prompt the person submits while a
-      judging turn runs starts a turn of its own (answer-service spec:
+- [x] 0.45 Whether the answer mod can tell which turn a `record_verdict`
+      call runs in (answer-service spec:
       *The answer mod takes record_verdict only in a judging turn it
       started*). Read 2026-11-30 from the mod API's types in Claude Code
       2.1.332 (`claude-code.d.ts`): `tool.call` and `tool.run` carry no
@@ -526,9 +534,8 @@ their numbers.
       a `turnId` that `turn.complete` echoes, so, with one turn running at
       a time, the mod can attribute a main-conversation call to the running
       turn; and `prompt.submit` carries the running turn's `turnId` when the
-      person types over it, the types saying the engine queues every such
-      prompt. Not measured: whether a queued prompt joins the running turn
-      or waits for it to end
+      person types over it, the types saying the engine queues every prompt
+      typed over a running turn
 - [x] 0.46 Whether the answer mod learns that a judging prompt it sent
       was dropped before it reached the model, as when a hook in Claude
       Code's settings refuses it, and how (answer-service spec: *A message
@@ -554,6 +561,14 @@ their numbers.
       starting with the mention put the mention inside the blockquote; and
       a mention in a fenced code block (a `code_block` node) or a code
       span gave no mention node, only text
+- [x] 0.48 How GitHub's Git database API refuses to create or move a branch's
+      ref (inquisitor spec: *A question is pushed to the questions branch of
+      what it concerns*). Measured 2026-11-27 as an App on a test repository,
+      on a scratch branch deleted afterwards: `POST git/refs` for a ref that
+      exists answered `422` "Reference already exists"; `PATCH` of a ref with
+      `force` `false` to a commit that does not descend from its head
+      answered `422` "Update is not a fast forward"; and `PATCH` of a ref
+      that does not exist answered `422` "Reference does not exist"
 
 ## 1. Shared post reader
 
@@ -585,10 +600,10 @@ their numbers.
       `--message-file` alone and reports each as a Discord message
       (gh-post spec: *The reader reads discord-bot's post and edit only
       from a message file*), so prose's posting hook reads them too
-- [x] 1.6 The library reads `save_comment`'s `body` and `save_issue`'s
-      `description` from the Linear MCP as messages, and every other
-      Linear save, create, update or submit call's `summary` and
-      `description` as Linear summary text; reports as unreadable a `save_issue` holding `patch`, one
+- [x] 1.6 The library reads `save_comment`'s `body` from the Linear MCP as a
+      message, and `save_issue`'s `description` and every other Linear
+      save, create, update or submit call's `summary` and `description` as
+      Linear summary text; reports as unreadable a `save_issue` holding `patch`, one
       holding `template` but no `description`, and every Linear save,
       create, update or submit call other than `save_comment` and
       `save_issue` holding a string under a key
@@ -684,11 +699,7 @@ their numbers.
         - an answer whose `recorded_in` pins a commit counted for other
           work only once that commit has landed;
         - only the newest answer counting among a question's files on a
-          questions branch, by the order of the commits that added them;
-        - `branch-search`, given an item, leaving out each file more private than the item (the file's
-          visibility set by *A log or miss file is as private as its
-          more private repository*) and showing a file about a
-          repository other than the item's as input.
+          questions branch, by the order of the commits that added them.
       - It reports each source it did not search, and when a fetch last
         updated each clone's remote-tracking default branch.
 - [x] 2.3b `branch-search`, which searches one repository's `questions`
@@ -701,10 +712,6 @@ their numbers.
       id and says whether that repository's questions branch holds the
       miss file that backs that `Inquisitor: ` reply (inquisitor spec: *The
       script checks whether a miss file backs a reply*). Its JSON is also under task
-      2.3b's test
-- [x] 2.3d `file-answer`, which takes a repository and a questions-branch
-      file name's date and 6-hex-digit suffix and prints only that file's answer, or `null` (inquisitor
-      spec: *The script prints one questions-branch file's answer*). Its JSON is also under task
       2.3b's test
 - [x] 2.3f The `permission unreadable` reason, in filter 1's labels and
       `branch-search`'s JSON, for a file whose `answered_by`'s write
@@ -888,8 +895,9 @@ their numbers.
       outcome, a crash or unreadable verdict records included
 - [x] 3.2 `scripts/check-post.sh`: `PreToolUse` on Bash, the GitHub MCP
       tools and the Linear MCP's tools, through
-      `.agents/lib/gh-shell/`. Every check below applies to a Discord or
-      Linear message the reader returns too. It blocks a post holding a
+      `.agents/lib/gh-shell/`. Every check below applies to a Discord or Linear message the reader
+      returns too, except that Linear summary text gets only the
+      summary-text and reserved-prefix checks. It blocks a post holding a
       question tagged for a github-app identity unless the post goes
       through github-app's script (inquisitor spec: *A tag made for an
       App's post goes out only through github-app*). It blocks a post in which a
@@ -903,9 +911,9 @@ their numbers.
       verdict as task 3.2b says. It blocks a call any of whose titles holds
       a `?` outside a URL, telling the agent where to ask it
       instead (*A title holding a question is refused*), and a call whose
-      Linear summary text holds such a `?` outside text a
-      `(not a question)` line covers (*A question in Linear summary text
-      is refused*)
+      Linear summary text holds a question or deferred item, or a `?` outside
+      a URL and outside text a `(not a question)` line covers (*A question in Linear
+      summary text is refused*)
 - [x] 3.2b The post hook reads a post by the region reader (task 2.5b).
       It blocks each `?` outside the regions, naming the text holding it.
       It blocks an item with no verdict from the last 2 hours; one under a
@@ -967,8 +975,8 @@ their numbers.
       advisory is published, reviewing misses, and lessons by scope
 - [x] 5.2 `README.md`: what the skill is for, `inquisitor.json` and
       `.inquisitor/reviewers`, what to say to the agent, and what to do
-      when the inquisitor's hooks block a picker or post. While task 0.16 is
-      open, the README says Linear is built but not fully measured, and whoever closes it removes that line.
+      when the inquisitor's hooks block a picker or post. The README says it
+      is not known how Linear words a refusal for lack of permission
 - [x] 5.3 A row in the top-level README's skills table, and `inquisitor` in its list of
       skills that turn on a hook
 - [x] 5.4 `manage-skills` installs it and wires its hooks: check with
@@ -1301,8 +1309,9 @@ their numbers.
       folder; and delete the keychain's copy in `forget` (linear-app spec:
       *A relay identity's credentials come only from the keychain*; *A
       relay identity's token is cached only in the keychain*)
-- [x] 7.4 Add `post`, `edit` and `delete`, passing on Linear's refusals
-      (linear-app spec: *post, edit and delete act as an identity without
+- [x] 7.4 Add `post`, `edit`, `delete` and `query`, passing on Linear's
+      refusals (linear-app spec: *query reads as an identity without
+      printing its token*; *post, edit and delete act as an identity without
       printing its token*; *post, edit and delete pass on Linear's
       refusal*; *A comment's text comes from a named file and reaches
       Linear only as a GraphQL variable*)

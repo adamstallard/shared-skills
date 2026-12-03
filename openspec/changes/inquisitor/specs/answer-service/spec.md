@@ -102,6 +102,25 @@ which the skill's instructions reserve for the answer service's posts.
 - **THEN** they say a relay identity may post for other work, but only
   the answer service's posts use the reserved prefixes
 
+### Requirement: The Discord relay is recognized by its user id
+
+The answer service SHALL recognize the Discord relay's account by the
+`userId` that discord-bot's `check` reports, never by its name. When
+`check` reports none, setup's check of the Discord relay SHALL fail.
+
+#### Scenario: A Discord account with the relay's name is not the relay
+
+- **WHEN** a Discord account other than the relay, whose name is the
+  relay's, replies to the person's question with `User says: yes`
+- **THEN** the reply is no relay post, and the question stays unanswered
+
+#### Scenario: A relay whose check gives no user id keeps Discord off
+
+- **WHEN** discord-bot's `check` reports no `userId` for the Discord
+  relay
+- **THEN** setup says to update discord-bot, and every subscribed Discord
+  channel is off, so it is neither read nor posted in
+
 ### Requirement: An automatic post's text is fixed by the answer service
 
 An **automatic post** is a relay post starting `Recorded answer: ` or
@@ -223,13 +242,13 @@ take the App's slug to be that login without `[bot]`.
 
 ### Requirement: The queue is ordered oldest asked first
 
-**The queue** is this machine's list of unanswered questions, other than
-those closed (*A decline with nothing posted closes a thread copy on this
-machine only*) and those whose answer is on the pending list (*An answer
-that cannot reach its thread is kept pending*). The answer service SHALL
-order the questions not set aside by their asked times, oldest first,
-and then, in no order among themselves, those **set aside for later**:
-moved by the person to the queue's end on this machine.
+**The queue** is this machine's list of the questions shown to the person,
+without those answered, handled, waiting for the asker, closed (*A decline
+with nothing posted closes a thread copy on this machine only*) or pending
+(*An answer that cannot reach its thread is kept pending*). The answer
+service SHALL order it by asked time, oldest first, and then, in no order,
+those **set aside for later**: moved by the person to the queue's end on
+this machine.
 
 #### Scenario: The question asked first comes first
 
@@ -246,8 +265,9 @@ moved by the person to the queue's end on this machine.
 ### Requirement: A question stays set aside until answered or declined
 
 A question set aside for later SHALL stay set aside until the person
-confirms an answer to it or a decline of it; nothing else, a reopen
-included, returns it to its place by asked time.
+confirms an answer to it or a decline of it, which takes it out of the
+queue. Nothing returns it to its place by asked time, not even closing the
+service and opening it again.
 
 #### Scenario: A question set aside stays at the queue's end
 
@@ -435,15 +455,22 @@ in `?`.
   in a fenced code block
 - **THEN** the answer service shows no question from it
 
+#### Scenario: A person's message with no question sentence asks nothing
+
+- **WHEN** a person's comment mentions the person and says `please approve
+  the release`, with no sentence ending in `?` and no open-questions item
+- **THEN** the answer service shows no question from it
+
 ### Requirement: Each item of an open-questions section is its own question
 
 The answer service SHALL treat each item of an open-questions section in
 a GitHub issue or pull request description, comment or review, whoever
 wrote it, since an agent may post on GitHub under its person's login, or
-in a bot account's Linear or Discord message, as its own question,
-numbered in order from 1. A relay post about an item SHALL hold
+in a bot account's Linear or Discord message, as its own question, numbered from 1. A relay post about an item SHALL hold
 `question <n>: ` right after its reserved prefix, never the item's words.
-Any other message SHALL be one question, whose relay posts name no item.
+Any other message that asks SHALL be one question, its relay posts unnumbered.
+
+
 
 #### Scenario: Each listed question is shown and answered by itself
 
@@ -470,11 +497,10 @@ Any other message SHALL be one question, whose relay posts name no item.
 #### Scenario: A bot's Linear message is split like a post
 
 - **WHEN** a Linear app user's comment lists two questions under `Open
-  questions:`, each with a tag line mentioning the person and logged in
-  its own file whose `asked_in` links the comment
-- **THEN** the answer service shows them as questions 1 and 2, each
-  question's hash leaving its tag line out, so that its file holds it,
-  and a relay post answering the second holds `question 2: `
+  questions:`, each with a line under it that only mentions the person, its
+  tag line
+- **THEN** the answer service shows them as questions 1 and 2, and a relay
+  post answering the second holds `question 2: `
 
 ### Requirement: A deferred item is numbered but not shown
 
@@ -1071,6 +1097,22 @@ when unanswered:
   log file, with no `asked_in`, whose question tags the person
 - **THEN** it is shown as a question asked of the person
 
+### Requirement: A Linear issue's description asks nothing
+
+The answer service SHALL take no question from a Linear issue's
+description, whoever wrote it and whatever it mentions or lists, since
+people ask on Linear in comments. An
+assignment of the issue to the person SHALL still be a question.
+
+#### Scenario: A question in a Linear issue's description is not shown
+
+- **WHEN** the description of an issue in a subscribed Linear team holds a
+  person's question mentioning the person, or an agent's open-questions
+  item, tagged or not
+- **THEN** the answer service shows no question from it
+- **AND** when the issue is assigned to the person, the assignment alone
+  is shown, as an item question
+
 ### Requirement: A log file named only by input answers shows the newest beside it
 
 A log file named by answer files none of which can be its answer under
@@ -1097,9 +1139,10 @@ than the person's relays posts starting `User says: `.
 
 #### Scenario: Replies to the relay on each surface are questions
 
-- **WHEN** after a relay post, someone replies to it on Discord, comments
-  after it in the same Linear comment thread, or replies to it in a
-  GitHub review thread, or the asker comments next in the GitHub issue or
+- **WHEN** after a relay post, someone asks something in a reply to it on
+  Discord, or in a comment after it in the same
+  Linear comment thread, or in a reply to it in a
+  GitHub review thread, or the asker asks something in their next comment in the GitHub issue or
   pull request conversation
 - **THEN** the answer service shows each as a question asked of the
   person
@@ -1139,7 +1182,8 @@ any other reply SHALL be judged as a new message.
 The answer service SHALL ignore a message of sources 1 or 2 (*A question
 asked of the person comes from one of four sources*) that
 its model judges clearly not a question: it shows it nowhere, posts
-nothing on it and closes nothing. An unclear one SHALL be shown. The
+nothing on it and closes nothing. One it
+judges `unclear` SHALL be shown if it is of source 2 or reaches the person. The
 asker's reply to a `User asks: ` post SHALL never be ignored: whatever it
 says, it puts the question that post asked about back in the queue.
 
@@ -1157,12 +1201,12 @@ says, it puts the question that post asked about back in the queue.
 
 ### Requirement: Whom a message reaches is set by its mentions
 
-An item of a bot account's message (*An agent's question comes from a
-bot account or a log file*) with no tag line SHALL reach each subscriber
-with write access to what it concerns, and no one when placed `other`,
-except as *A bot's message to a relay reaches the relay's person* says. A
-person's message, or a relayed question, SHALL reach each person it
-mentions.
+Unless *A bot's message to a relay reaches the relay's person* applies, an
+item of a bot account's message (*An agent's question comes from a bot account
+or a log file*) with no tag line that mentions anyone SHALL reach each
+subscriber with write access to what the item concerns, or no one when the
+item has no place (*A question is placed by what it concerns*). A person's
+message, or a relayed question, SHALL reach each person it mentions.
 
 #### Scenario: A bot's message that mentions no one reaches whoever can decide it
 
@@ -1170,8 +1214,13 @@ mentions.
   about `o/web` that mentions no one, and the person and Maya subscribe
   to `o/web`, the person with write access there and Maya without
 - **THEN** the person's answer service shows it, and Maya's does not
-- **AND** one in a Linear team mapped to no repository, which the
-  service's model places `other`, reaches no answer service
+
+#### Scenario: A bot's untagged item with no place reaches no one
+
+- **WHEN** an agent's bot account asks a question that mentions no one in a
+  Linear team mapped to no repository, and the service's model places the
+  question `other`, or `none` because the model cannot tell
+- **THEN** the question reaches no answer service
 
 #### Scenario: A person's message reaches everyone it mentions
 
@@ -1183,7 +1232,7 @@ mentions.
 In a bot account's message (*Whom a message reaches is set by its
 mentions*), an item of an open-questions section with a tag line (the
 inquisitor's *A tag line names the person a posted question tags*)
-SHALL reach only the person that line mentions.
+that mentions someone SHALL reach only the person it mentions.
 
 #### Scenario: Each item of a bot's post reaches the person its tag line names
 
@@ -1192,11 +1241,12 @@ SHALL reach only the person that line mentions.
   with the tag line naming the person
 - **THEN** the person's answer service shows item 2 and not item 1, and
   Maya's shows item 1, if she subscribes to that repository
-- **AND** an untagged third item reaches each subscriber with write
-  access to what it concerns
+- **AND** a third item, with no tag line or only the fixed line that says no
+  one could be tagged, reaches each subscriber with write access to what it
+  concerns
 - **AND** on Discord an item with the tag line `<@222>` reaches only the
-  person whose Discord user id is `222`, and in a Linear comment one with
-  the tag line `@maya`, Maya's Linear display name, or her profile link,
+  person whose Discord user id is `222`, and in a Linear comment one whose
+  tag line is Maya's profile link or `@maya`, for her Linear display name,
   reaches only Maya
 
 ### Requirement: A team or role mention reaches its members
@@ -1238,11 +1288,11 @@ theirs to look up.
 
 In a bot account's tag line, a mention of a person's relay identity, the
 bot account that posts for them, SHALL count as a mention of that person:
-on GitHub `@<slug>` for the App whose login is `<slug>[bot]`, and on
-Discord `<@id>` naming the relay bot's user id, which setup reads from
-discord-bot's check. An untagged item of a bot account's message
-replying to a relay post (*A reply to a relay post is read per surface*)
-SHALL reach that relay's person.
+on GitHub `@<slug>` for the App whose login is `<slug>[bot]`, on Linear a
+mention of the relay's account, and on Discord
+`<@id>` with the relay bot's id, which discord-bot's check reports. When a bot
+account's message replies to a relay post (*A reply to a relay post is
+read per surface*), each untagged item of it SHALL reach that relay's person.
 
 #### Scenario: A bot's reply to a relay post that mentions no one reaches that relay's person
 
@@ -1255,9 +1305,10 @@ SHALL reach that relay's person.
 - **WHEN** an agent's bot account asks a question whose tag line names
   the person's relay identity, and Maya also subscribes with write access
 - **THEN** the person's answer service shows it, and Maya's does not
-- **AND** so it does for the tag line `@relay-app` on GitHub, when the
-  person's relay App's login is `relay-app[bot]`, and for `<@555>` on
-  Discord, when the person's relay bot's user id is `555`
+- **AND** the same holds for the tag line `@relay-app` on GitHub, when the
+  person's relay App's login is `relay-app[bot]`, for `@relay` on Linear,
+  when the comment mentions the relay's account by that display name, and for
+  `<@555>` on Discord, when the person's relay bot's user id is `555`
 
 ### Requirement: A mention is read one way by the post hook and the answer service
 
@@ -1353,13 +1404,12 @@ one.
 
 ### Requirement: An item that asks the person something is shown once
 
-An issue or pull request shown through a question in its description
-SHALL not also be shown for its review request or
-assignment. A request or assignment made after those questions were
+On GitHub, an issue or pull request shown through questions in its
+description SHALL not also be shown for its review request or
+assignment. One made after those questions were
 answered or closed SHALL be shown as an item question, answered only by
 a later relay post that names the item and answers no numbered question.
-A request or assignment is dated on GitHub
-by its newest `review_requested` or `assigned` event, on Linear by the
+Any request or assignment is dated on GitHub by its newest `review_requested` or `assigned` event, on Linear by the
 first poll that finds it.
 
 #### Scenario: A review requested after the description's question is answered is a new question
@@ -1435,8 +1485,7 @@ as it was.
 - **WHEN** a question in a GitHub issue is the asker's next comment after
   a relay post there, so it replies to that post; the person answered the
   question, or declined it with a reply posted, such as filter 2's; and
-  then the asker comments again without a mention, or someone
-  mentions the person there
+  then the asker comments again with a question and no mention, or anyone asks something in that issue, mentioning the person
 - **THEN** every machine shows the comment as a new question, the asker's
   as a reply to the relay post and a mention as a mention, and the earlier
   question stays as it was
@@ -1738,9 +1787,8 @@ what a preview made for the question on screen showed, unchanged.
 Another question taking the screen, or an edit to the one shown, SHALL
 void that preview, so at the person's next confirmation the answer
 service posts nothing and shows the question then on screen, with any
-rephrasing, and the preview of the typed text as an answer to it. An
-automatic post, one the answer service makes without the person, needs
-no preview.
+rephrasing, and the preview of the typed text as an answer to it. A
+post the answer service makes by itself needs no preview.
 
 #### Scenario: A preview for another question posts nothing
 
@@ -1762,7 +1810,7 @@ no preview.
 
 A relay post on Linear or GitHub SHALL end with a `Re: ` line holding
 the URL of the comment holding the question it names or, for a question
-in a description, a review request or an assignment, the item's. In a
+in a GitHub description, a review request or an assignment, the item's. In a
 review thread it SHALL add the line only to name a comment other than
 the one starting the thread, which a post without it names. On Discord
 a relay post SHALL name its question by replying to it.
@@ -1774,8 +1822,10 @@ a relay post SHALL name its question by replying to it.
   request
 - **THEN** the relay posts end with `Re: ` and, in turn, that comment's
   URL, the Linear issue's and the pull request's
-- **AND** the Linear URLs take the form the inquisitor's scenario *Where
-  an asked_in may be written* gives, with no title slug
+- **AND** the Linear comment's URL takes the form the inquisitor's
+  scenario *Where an asked_in may be written* gives, and the Linear
+  issue's takes that form without its `#comment-` part, so neither has a
+  title slug
 
 #### Scenario: A question in a description is named by its item
 
@@ -1917,13 +1967,13 @@ relay by hand.
 
 ### Requirement: A pending answer returns to the queue once its channel works again
 
-A pending answer SHALL return to the queue with its text kept, to be
-posted only once the person confirms it again: when setup's posting check
-passes, if a permission refusal turned its channel off; when a later poll
-of its channel succeeds, if the fetch before its post failed. Where the
-channel's posting check could not run, the answer SHALL return, and the
-channel turn on, at the next opening whose run of the relay's own check
-passes, or at the poll where that check passes after failing.
+A pending answer SHALL return to the queue, its text kept, to be posted only
+once confirmed again. One kept because its channel was off, unsubscribed or
+refused the post for lack of permission returns once that channel is
+subscribed and on; one whose fetch before posting failed, once a later poll
+of its channel succeeds. For this, a channel whose posting check could not
+run turns on when the relay's own check passes, at the service's opening or
+at a poll after failing.
 
 #### Scenario: A pending answer returns to the queue once its channel passes its check
 
@@ -1956,13 +2006,10 @@ passes, or at the poll where that check passes after failing.
 
 ### Requirement: A pending answer that no check returns waits for the person
 
-A pending answer SHALL stay pending unless *A pending answer returns to
-the queue once its channel works again* returns it, which happens only
-after a permission refusal or a failed fetch: never after a refusal for
-its text, or for a cause the service cannot tell, shown with the
-surface's error. From its question view, the person SHALL be able to
-edit it and post it after a preview, or drop it, which posts nothing and closes its question in
-their answer service for good.
+A pending answer SHALL stay pending unless *A pending answer returns to the
+queue once its channel works again* returns it: never after a refusal for
+its text, or for a cause the service cannot tell. The answer SHALL be shown
+with the surface's error.
 
 #### Scenario: A text refused for its length stays pending after a recheck
 
@@ -1978,14 +2025,23 @@ their answer service for good.
   cannot place, and the channel's check later passes
 - **THEN** the answer stays pending, shown with Discord's error
 
+### Requirement: A person edits, posts or drops a pending answer from its question view
+
+From a pending answer's question view, the person SHALL be able to edit
+it, drop it, or, only where the service may post in the question's
+channel, post it after a preview. Dropping it SHALL post nothing, close
+its question in the person's answer service on this machine for good, and
+push a handled file for each *unanswered* questions-branch file holding it
+(*A handled file closes a questions-branch question*).
+
 #### Scenario: A dropped pending answer is never posted
 
 - **WHEN** the person drops a pending answer
 - **THEN** it leaves the pending list, nothing is posted for it, and its
-  question is closed in this person's answer service and never shown
-  there again, whatever its thread holds
-- **AND** each unanswered questions-branch file holding the question gets
-  its handled file, as for a decline
+  question is closed on this machine and never shown there again,
+  whatever its thread holds
+- **AND** the service pushes a handled file for each *unanswered*
+  questions-branch file holding the question
 
 #### Scenario: An edited pending answer is posted as edited
 
@@ -1998,6 +2054,50 @@ their answer service for good.
   shown with the new reason
 - **AND** while its channel is off, the answer service offers no post,
   and the person may relay the text by hand and then drop the answer
+
+### Requirement: A settled question's kept answer is dropped at an opening
+
+Each opening of the answer service SHALL drop each kept (pending) answer, its
+question back in the queue or not, whose question is answered, handled, closed or
+ignored, whatever settled it, and tell the person once, in the transcript,
+showing the answer's text unless the question has a category. It SHALL drop none while a post is running, since
+that post may keep its answer again; the next opening drops them.
+
+#### Scenario: An answer kept for a question answered elsewhere is dropped
+
+- **WHEN** the question of a kept answer is back in the queue, and then the person's
+  other machine answers its question
+- **THEN** the next opening drops the kept answer and tells the person
+  once, in the transcript, with its text
+- **AND** when that question has a category, the message leaves out the
+  answer's text
+- **AND** a kept answer whose question is not settled stays
+
+#### Scenario: No kept answer is dropped while a post runs
+
+- **WHEN** the answer service opens while a post is running
+- **THEN** it drops no kept answer
+
+### Requirement: An answer's post that finds its question answered or handled drops the kept answer
+
+When the post of an answer finds its question already answered or handled,
+the answer service SHALL drop the question's kept answer, if it has one, and
+show that answer's text once, in the transcript. For a question with a
+category it SHALL show no text.
+
+#### Scenario: A post that finds its question answered tells the kept answer
+
+- **WHEN** the person posts an edit of a kept answer, and the thread holds
+  another machine's relay post answering the question
+- **THEN** nothing is posted, the kept answer is dropped, and the kept
+  answer's text, not the edit's, is shown in the transcript, and not again
+  at the next opening
+
+#### Scenario: A post that finds its question answered may have no text to tell
+
+- **WHEN** the post of an answer finds its question answered, and the
+  question has no kept answer, or has a category
+- **THEN** no answer's text is shown
 
 ### Requirement: A questions-branch answer's file is pushed after its post
 
@@ -2197,6 +2297,24 @@ rebuilding a known state from a page.
   replies, whether or not with a question, and then the reply is shown
   with the question it answers
 
+#### Scenario: Asking back about an item question waits for the asker's reply
+
+- **WHEN** the person asks back about a review request, or about an issue
+  assigned to them on GitHub or Linear
+- **THEN** the item question shows as waiting for the item's author, who
+  asked it, and the author's reply brings it back to the queue, shown with
+  that reply
+- **AND** asking back again leaves it waiting again
+- **AND** the same holds after the review request or assignment is
+  withdrawn
+- **AND** the same holds after a newer review request or assignment is
+  made, and the newer one's item question is shown too
+- **AND** an earlier request's item question, or a question in a GitHub
+  item's description, that was answered before the newest request stays
+  answered
+- **AND** once the person declines the item question and nothing is
+  posted, the author's reply is judged as a new message
+
 ### Requirement: A questions-branch question's state is read from its branch
 
 A questions-branch file SHALL count as answered once it stops being *unanswered*, as the inquisitor's Purpose defines that word. Only a handled file naming it SHALL close it, on every machine and for good; closing takes it off the queue but does not make it answered. Its thread copy is a question of its own: answering
@@ -2264,10 +2382,10 @@ count as a reply that holds back a relay post.
 
 ### Requirement: An automatic post is deleted when another relay post came first
 
-After each automatic post, the answer service SHALL fetch the thread once
-more. It SHALL delete its own post when another of the person's relay
-posts naming the question was posted before it, or at the same time, as
-the surface reports times, with an id that sorts before its own byte by
+After each post it makes by itself, the answer service SHALL fetch the
+thread again. It SHALL delete that post when another of the person's relay
+posts naming the question came first: at an earlier time, as the surface
+reports times, or at the same time with the id that sorts first byte by
 byte. It then shows the question as the earlier post leaves it.
 Deleting takes back no push made or owed for the deleted post, such as
 its miss file. If the fetch or the delete fails, both posts stay.
@@ -2317,16 +2435,16 @@ closed; a pending answer outlives it.
 ### Requirement: Reopening shows the question last on screen
 
 On opening, the answer service SHALL show the question last on screen,
-even after Claude Code restarted, unless it has since been answered or has
-a category; then it SHALL show the next in the queue.
+even after Claude Code restarted, unless it has since left the queue or has
+a category; then it SHALL show the first in the queue.
 
 #### Scenario: Reopening lands on the same question unless it was answered or has a category
 
 - **WHEN** the person closes Claude Code with a question on screen, starts
   it again, and opens the answer service
-- **THEN** the answer service shows that question, or the next in the
-  queue if it was since answered from another machine, or has a category
-  and so was kept only in memory
+- **THEN** the answer service shows that question, or the first in the
+  queue if it was since answered or handled from another machine, or has a
+  category
 
 ### Requirement: A question with a category keeps no file of its own
 
@@ -2349,21 +2467,23 @@ pushed.
 
 ### Requirement: A relay post's file is deleted once its command returns
 
-The answer service SHALL delete the private file it passes a relay
-post's command once that command returns. For a question with a
-category, it SHALL write that file when the preview is made, so the post
-sends exactly the text previewed, and SHALL delete the file when the
-preview is voided, and at an opening when it finds one an earlier
-session left. Such a file SHALL be exempt from *A question with a
-category keeps no file of its own*'s ban on files holding the
-text.
+Where a relay post's command takes its text in a private file, the answer
+service SHALL delete that file once the command returns. A question with a
+category's previewed text SHALL be kept in a private file of the service's
+own, so the post sends exactly that text, until the post is done or the
+preview is voided. An opening SHALL delete any of these files an earlier
+session left. *A question with a category keeps no file of its own*'s ban on
+files holding the text does not cover them.
 
 #### Scenario: A secret question's previewed answer is on disk only until posted
 
 - **WHEN** the person previews an answer to a question with the category
   `secret`, and confirms it
 - **THEN** the answer's text is in a private file from the preview until
-  the relay's command returns, and in no file after
+  the post is done, and in no file after
+- **AND** on GitHub the relay's command gets the text on standard input; on
+  Linear and Discord it gets a second private file, deleted once the command
+  returns
 - **AND** such a file that an earlier session left is deleted when the
   answer service next opens
 
@@ -2600,10 +2720,10 @@ from choosing what the code does beyond a closed set.
 
 #### Scenario: A message with no accepted verdict goes to the person
 
-- **WHEN** the model makes no accepted `record_verdict` call for a Discord
-  message
-- **THEN** the code searches for it on the machine only, as for a
-  question with a category, posts nothing by itself, and shows it to the
+- **WHEN** the model makes no accepted `record_verdict` call for a
+  Discord message that mentions the person
+- **THEN** the code searches for an answer to it on the machine only, as
+  for a question with a category other than `none`, posts nothing by itself, and shows it to the
   person as unclear
 
 ### Requirement: The model judges a message in two turns
@@ -2847,7 +2967,8 @@ none (*An item question is recorded only by its comment on the item*).
 ### Requirement: An item question is recorded only by its comment on the item
 
 A review request or an assigned issue shown as a question in its own
-right, not through a question in its description, is an **item question**.
+right, not through a question in its description, is an **item question**,
+whose asker is the item's author.
 The answer service SHALL record an answer to one only by the comment it
 posts on the item, and SHALL write no log file or miss for it and run no
 filter 1 on it, since the item has no question text to hash or search.
@@ -3365,9 +3486,9 @@ The service SHALL fetch a subscribed repository's default branch only
 just before filter 1 checks a question placed in it. A question placed
 `other` SHALL go unsearched, and the service SHALL say so, because a
 `global` lore entry shown as an answer may contradict an unread
-repository's rules. A question with no place because its `place` is `none` (*A question is
-placed by what it concerns*), naming no repository whose rules could
-go unread, SHALL be searched in `global` lore alone.
+repository's rules. A question whose `place` is `none`,
+and which so has no place (*A question is placed by what it concerns*),
+SHALL be searched in `global` lore alone.
 
 #### Scenario: A question about an unsubscribed repository is not searched
 
@@ -3702,20 +3823,21 @@ with a miss file* bars it.
 
 - **WHEN** an agent's question in a subscribed repository, followed by
   its concerns line, clearly can wait until its pull request is reviewed
-- **THEN** the answer service posts through the relay, naming the
-  question, `Inquisitor: filter 2, deferrable. Carry on without an
-  answer, list this question as not done in the current work, and file
-  an issue for it if it outlives the work.`, logs a miss against filter
-  2, and lists the question as handled for the person
+- **THEN** the answer service posts through the relay
+  `Inquisitor: question 1: filter 2, deferrable. Carry on without an answer,
+  list this question as not done in the current work, and file an issue for
+  it if it outlives the work.`, logs a miss against filter 2, and lists the
+  question as handled for the person
 
 #### Scenario: Filters 3 and 4 post their fixed texts
 
-- **WHEN** one agent's question in a thread clearly fails filter 3, and
-  another filter 4, each followed by a concerns line that settles it
-- **THEN** the relay posts `Inquisitor: filter 3, not a real question.
-  Take the option that has merit, and record what you chose and why.` on
-  the first, and `Inquisitor: filter 4, cheap to reverse. Pick one, and
-  record what you chose and why.` on the second
+- **WHEN** an agent's comment lists two questions, the first clearly failing
+  filter 3 and the second filter 4, each followed by a concerns line that
+  settles its place
+- **THEN** the relay posts `Inquisitor: question 1: filter 3, not a real
+  question. Take the option that has merit, and record what you chose and
+  why.` on the first, and `Inquisitor: question 2: filter 4, cheap to
+  reverse. Pick one, and record what you chose and why.` on the second
 
 #### Scenario: A thread's text cannot choose the words posted
 
