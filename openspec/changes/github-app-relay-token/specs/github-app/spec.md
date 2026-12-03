@@ -40,10 +40,10 @@ below say when it widens.
 ### Requirement: Identity names match ignoring case
 
 When github-app decides which identity is the GitHub relay, which are
-sharers, and which identity `GITHUB_APP_IDENTITY` gives the environment's
-credentials to, it SHALL match identity names ignoring case, as a
-case-insensitive file system does, so the answers are the same on any
-file system.
+sharers (*A sharer is an identity that uses the relay's App ID*), and which
+identity `GITHUB_APP_IDENTITY` gives the environment's credentials to, it
+SHALL match identity names ignoring case, as a case-insensitive file system
+does, so the answers are the same on any file system.
 
 #### Scenario: A relay named in another letter case is the relay
 
@@ -165,11 +165,12 @@ lookup, or a file that can't be written, SHALL store nothing.
 ### Requirement: A sharer is an identity that uses the relay's App ID
 
 A **sharer** SHALL be an identity, other than the GitHub relay, whose App
-ID is the relay's stored `appId`. Its App ID is `GITHUB_APP_ID` when the
-environment holds credentials and `GITHUB_APP_IDENTITY` names it, else its
-stored `appId`; a client ID counts as the App ID stored for it after a
-lookup (*A client ID's App ID is stored after its first lookup*), and one
-with none stored makes no sharer, since finding sharers makes no request.
+ID is the relay's stored `appId`. Its App ID is its stored `appId`, unless the
+environment holds credentials and `GITHUB_APP_IDENTITY` (`default` when
+unset) names the identity; then it is `GITHUB_APP_ID`. A client ID
+counts as the App ID stored for it (*A client ID's App ID is stored after
+its first lookup*), and an identity whose client ID has none stored is no
+sharer.
 A sharer is a relay identity.
 
 #### Scenario: A sharer is judged by the App ID its credentials hold
@@ -185,6 +186,8 @@ A sharer is a relay identity.
   which has no stored config, with `GITHUB_APP_ID=123` and a key, `check` for
   `maya-relay` warns that `envbot` uses the relay's App, and that `acme`,
   judged again by its stored `123`, does too
+- **AND** `worker`, which stores a client ID, is a sharer when the App ID
+  stored for that client ID is `123`
 
 ### Requirement: store-credentials and check warn of each sharer
 
@@ -364,6 +367,7 @@ identity, github-app SHALL delete any token that folder holds for it.
   the service `github-app` and the account `<identity>:token`, the second
   command reuses it without minting, and no file in github-app's state
   folder holds it
+- **AND** once the token is halfway through its life, `api` mints a new one
 
 #### Scenario: A relay identity's token is on no command line
 

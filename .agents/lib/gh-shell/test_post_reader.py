@@ -509,6 +509,7 @@ class GithubAppApi(Reader):
         self.assert_unreadable("python3 /abs/github_app.py api repos/o/r/pulls/`x`")
         self.assert_unreadable("echo `date`; python3 /abs/github_app.py api repos/o/r/issues/5/comments "
                                "-X POST --input c.json")
+        self.assert_unreadable('echo `date`; python3 "$G" api repos/o/r/issues/5/comments -X POST --input c.json')
 
 
 class ClearlyPosts(Reader):

@@ -101,3 +101,9 @@
 
 - [x] 4.1 Each test names the scenario it checks with an
       `@scenario <capability>: <Scenario name>` tag (spec-trace skill)
+
+## 5. Archive
+
+- [ ] 5.1 Archive with `openspec archive` and no flags. Point the github-app
+      record's links to this change's tasks.md and gh-post delta at the
+      archived files

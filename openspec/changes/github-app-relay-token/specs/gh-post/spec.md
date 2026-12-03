@@ -126,8 +126,10 @@ each word anywhere after the one before it:
 
 - `gh`, then `pr` or `issue`, then a post verb listed for that word;
 - `gh`, then `api`;
-- a word naming github-app's script or module, or a word starting
-  `python` and then a word the shell expands, then `api`;
+- a word naming github-app's script or module, then `api`, github-app's
+  post word;
+- a word starting `python`, then a word the shell expands (*A literal word
+  is one the shell does not expand*), then `api`;
 - a word naming discord-bot's script or module, then a discord-bot post
   word;
 - a word naming linear-app's script or module, then `post` or `edit`;
@@ -168,4 +170,5 @@ and otherwise the reader SHALL report that it sends no post.
 - **AND** it reports that `git commit -F msg.txt`, ``echo `date`; gh pr
   view 5`` and `gh pr merge 5 --body "$(cat c)"` send no post
 - **AND** it reports ``echo `date`; python3 /abs/github_app.py api
-  repos/o/r/issues/5/comments -X POST --input c.json`` as unreadable
+  repos/o/r/issues/5/comments -X POST --input c.json``, and the same line
+  with `"$G"` as the script, as unreadable

@@ -1341,6 +1341,7 @@ class SharerRegressions(RelayFixture):
         self.assertEqual(self.status("w")[:2], (False, None))
         self.assertFalse(any(w.startswith("w uses") for w in ga.sharer_warnings("maya-relay")))
 
+    # @scenario github-app: A sharer is judged by the App ID its credentials hold
     def test_a_client_id_whose_stored_app_is_the_relays_is_a_sharer(self):
         self.store_identity("worker", "Iv23liAbCdEf", clientIdAppIds={"Iv23liAbCdEf": "123"})
         self.assertEqual(self.status("worker")[:2], (True, "client-id"))
