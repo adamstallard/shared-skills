@@ -106,13 +106,11 @@ outlives the skill's folder.
   Linear, type `user` and your Linear email in setup, as in
   `user you@example.com`. The service then shows a team's questions, and
   posts there, only while you are a member of that team.
-- **Linear is built but not fully measured.** Two things have not been
-  tried against Linear itself: the exact query that checks whether you are
-  a member of a team (a close variant worked), and how Linear words a
-  refusal for lack of permission. If that query
-  gets an error, every team it was asked about stays off. If a refusal is worded unexpectedly, the
-  team stays on, and an answer Linear refuses waits in your pending list
-  for you to relay by hand or drop.
+- **Linear support is built, but not all of it is tested against Linear.**
+  A refusal for lack of permission turns that team off, but how Linear words
+  one is not known. If the service does not recognize the wording, it goes on
+  reading and posting in the team, and the refused answer waits in your
+  pending list for you to relay by hand or drop.
 - **When a relay check fails**, setup shows why and how to fix it, and the
   repositories, teams or channels it covers stay off, neither read nor
   posted in. Fix it with the relay's own skill; every opening reruns the

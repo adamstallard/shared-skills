@@ -201,9 +201,12 @@ their numbers.
       email was among the users read; `user(id: <the person>) { teams }`
       listed the team; and `teams(filter: {key: {eq: <the team>}}) { nodes
       { members(first: 100) } }` listed the person. The answer service's
-      own query differs from the last only in its filter on the members:
-      `members(filter: {id: {eq: <the person>}})`. Not measured: that
-      filter, and that no person's account can have
+      own query, `_LINEAR_MEMBER` in `surfaces.py`, puts a filter on the
+      members: `members(filter: {id: {eq: $user}})`. Measured 2026-12-03 UTC,
+      read-only, with the same token: that query, word for word, found the
+      team; with the person's id as `$user` it listed the person, and with an
+      id no user has it listed no one. Not
+      measured: that no person's account can have
       `user.app` `true`: the only support for that is a description in
       Linear's GraphQL schema
 - [x] 0.17 That a `discord-bot` identity, as merged in shared-skills PR #1,
