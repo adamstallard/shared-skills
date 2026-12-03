@@ -663,7 +663,23 @@ def keychain_tool():
 
 
 def token_account(identity):
-    return identity + ":token"
+    # Lower case, since identity names match ignoring case (same_identity).
+    return identity.lower() + ":token"
+
+
+def capital_accounts(identity):
+    """Keychain accounts whose names have capitals, under which an earlier
+    version of github-app may have saved an identity's token: its name as
+    spelled by the caller, GITHUB_APP_IDENTITY, inquisitor.json's relay and
+    the config files' names."""
+    names = {identity, env_identity(os.environ)}
+    relay, _ = configured_relay(inquisitor_config_path())
+    if relay:
+        names.add(relay)
+    with contextlib.suppress(OSError):
+        names.update(n[:-len(".json")] for n in os.listdir(xdg_dir("config")) if n.endswith(".json"))
+    return sorted(n + ":token" for n in names
+                  if same_identity(n, identity) and IDENTITY_RE.fullmatch(n) and n != n.lower())
 
 
 def run_keychain(cmd, stdin=None):
@@ -715,8 +731,7 @@ def keychain_write(tool, identity, value):
                              f"({result.stderr.strip() or 'no message'})")
 
 
-def keychain_delete(tool, identity):
-    account = token_account(identity)
+def keychain_delete(tool, account):
     if tool == "security":
         result = run_keychain(["security", "delete-generic-password", "-s", KEYCHAIN_SERVICE, "-a", account])
         gone = result.returncode in (0, 44)  # 44: no such entry
@@ -1293,10 +1308,11 @@ def cmd_forget(args, config):
     # inquisitor.json stops naming it, and today's relay check would miss it.
     tool = keychain_tool()
     if tool:
-        try:
-            keychain_delete(tool, args.identity)
-        except KeychainFailed as e:
-            warnings.append(f"could not delete the token cached in the keychain: {e}")
+        for account in (token_account(args.identity), *capital_accounts(args.identity)):
+            try:
+                keychain_delete(tool, account)
+            except KeychainFailed as e:
+                warnings.append(f"could not delete the token cached in the keychain: {e}")
     env = os.environ
     present = env_credentials_set(env)
     if present and same_identity(args.identity, env_identity(env)):

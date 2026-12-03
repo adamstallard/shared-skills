@@ -353,7 +353,8 @@ working.
 ### Requirement: A relay identity's token is cached only in the keychain
 
 github-app SHALL cache a relay identity's token in the system keychain
-under the service `github-app` and the account `<identity>:token`,
+under the service `github-app` and the account `<identity>:token`, with
+`<identity>` in lower case,
 reusing the token until it is halfway through its life. It SHALL never
 cache that token in github-app's state folder, nor put it in the
 arguments of any program it starts. Whenever any command runs for the
@@ -383,17 +384,30 @@ identity, github-app SHALL delete any token that folder holds for it.
 
 ### Requirement: forget deletes any identity's token from the keychain
 
-github-app's `forget` SHALL delete the token cached in the keychain
-under the account `<identity>:token` for any identity, relay identity or
-not. A token cached while the identity was a relay identity stays in the
-keychain after `inquisitor.json` stops naming it, so deleting only a
-current relay identity's token would leave that one behind.
+github-app's `forget` SHALL delete the token cached in the keychain under
+the account `<identity>:token` for any identity, relay identity or not,
+however the command spells its letter case. A token cached while the
+identity was a relay identity stays in the keychain after `inquisitor.json`
+stops naming it, so deleting only a current relay identity's token would
+leave that one behind.
 
 #### Scenario: forget deletes any identity's cached token
 
 - **WHEN** `forget` runs for an identity, relay identity or not, whose
   token the keychain holds
 - **THEN** the keychain holds no cached token for it
+
+#### Scenario: forget deletes a token whatever letter case its identity is given in
+
+- **WHEN** `api` caches a token for `Maya-Relay`, and then `forget` runs for
+  `maya-relay`, or `api` runs for `maya-relay` and `forget` for `Maya-Relay`
+- **THEN** the keychain holds no cached token for that identity
+- **AND** `forget` deletes as well each token an earlier version saved
+  under the identity's name with capitals, where the command,
+  `GITHUB_APP_IDENTITY`, the relay in `inquisitor.json` or a config file's
+  name spells it so
+- **AND** when it cannot delete one token, `forget` still tries the others,
+  and warns
 
 ### Requirement: A host with no keychain tool mints a relay identity's token for each command
 
