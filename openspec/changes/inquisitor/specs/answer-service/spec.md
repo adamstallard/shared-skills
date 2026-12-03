@@ -760,7 +760,8 @@ The answer service SHALL run setup in place of the queue while `login` or
 `answer_service` is missing or no surface in it has both a `relay` and a
 subscription, and when the person asks for it. Setup SHALL not complete without
 the person's GitHub login, and SHALL offer the channels the person can
-read and save every channel the person chose, whatever its checks found.
+read, say why when it could not list Linear's teams, and save every channel
+the person chose, whatever its checks found.
 
 #### Scenario: Setup offers the person's channels
 
@@ -783,6 +784,19 @@ read and save every channel the person chose, whatever its checks found.
 - **THEN** setup does not complete, and says the login is needed because
   every answer file, and every miss file but a hash-only one, names the
   person by it
+
+#### Scenario: Setup offers the person's teams past the first page
+
+- **WHEN** the Linear relay sees more teams than one page holds, and the
+  person is a member of one on the second page
+- **THEN** setup offers that team
+
+#### Scenario: Setup says when the Linear teams could not be read
+
+- **WHEN** setup reads the teams the Linear relay sees, and Linear refuses
+  one of their pages
+- **THEN** setup offers no Linear team beyond the subscribed ones, and says
+  that the teams could not be read, and why
 
 #### Scenario: Setup runs again on request
 
@@ -1500,7 +1514,8 @@ The answer service SHALL poll only while it is open, and nothing SHALL
 poll while none is open. It SHALL poll each channel that is on, at
 opening and about 60 seconds after each poll ends, for everything since
 its **poll position**, the time of the newest message its last poll
-read, or, with none saved, the last 14 days, saving each poll position
+read (on Linear, the time *The poll reads every page of a Linear team's
+changes* gives), or, with none saved, the last 14 days, saving each poll position
 in the state folder.
 
 #### Scenario: Opening catches up
@@ -1576,6 +1591,56 @@ person once.
   comment on an issue opened a month earlier
 - **THEN** the answer service shows all three as questions asked of the
   person
+
+### Requirement: The poll reads every page of a Linear team's changes
+
+At each Linear poll the answer service SHALL read every page of the team's
+issues updated at or after its poll position, and of all their comments. The
+new position SHALL be the newest update time Linear reports before the first
+page is read, or the old position when it reports none. When Linear fails
+any of these requests, as for its rate limit, the service SHALL show no
+question the poll found in the team, move neither the position nor the
+last-poll time, and tell the person.
+
+#### Scenario: A question past the first page is shown
+
+- **WHEN** since the last poll more issues changed in a Linear team than
+  one page holds, and one of them has more comments than one page holds
+- **THEN** the answer service shows the questions in all the issues and
+  comments
+
+#### Scenario: A Linear page that fails is read again at the next poll
+
+- **WHEN** Linear answers the second page of a team's issues with HTTP 429
+- **THEN** the person is told that the team could not be read, and why, and
+  the next poll reads the team again from the same position
+- **AND** no question of the first page is shown, and the team's last-poll
+  time stays as it was
+
+#### Scenario: A change made while Linear's pages are read is not lost
+
+- **WHEN** while a poll reads a later page, someone asks the person a
+  question in an issue of a page it has already read
+- **THEN** the next poll reads that issue again and shows the question
+
+#### Scenario: A Linear team with no change keeps its position
+
+- **WHEN** Linear reports no issue of a team updated at or after its poll
+  position
+- **THEN** the poll reads no page and keeps that position
+
+### Requirement: A Linear poll asks for pages no larger than what changed
+
+A Linear poll SHALL ask for a page of no more issues than have changed
+since its poll position, up to 50, since Linear charges for the size of the
+page asked for and limits an app's charges each hour.
+
+#### Scenario: An unchanged Linear team costs few points
+
+- **WHEN** 20 teams, in none of which anything changes, are polled every
+  minute for an hour
+- **THEN** the polls cost less than the 2,000,000 points Linear allows an
+  app an hour
 
 ### Requirement: The answer service reads GitHub as the person, and Linear and Discord as their relays
 
@@ -1711,11 +1776,11 @@ waiting ones included, and stuck threads due a retry.
 
 ### Requirement: An item that fails three polls in a row is retried hourly
 
-When reading an item, such as a GitHub issue or a Discord thread, fails
-in three polls in a row, the answer service SHALL tell the person, move
-the poll position of the item's repository or channel past it, and try
-it again about every hour, as a stuck item, until a read succeeds; from
-then on, every poll reads it again.
+When reading an item outside Linear, such as a GitHub issue or a Discord
+thread, fails in three polls in a row, the answer service SHALL tell the
+person, move the poll position of the item's repository or channel past
+it, and try it again about every hour, as a stuck item, until a read
+succeeds; from then on, every poll reads it again.
 
 #### Scenario: A thread the relay cannot read is retried hourly
 
@@ -2046,7 +2111,8 @@ Linear could not be reached, it SHALL take the post as failed, not refused.
 #### Scenario: A failed or rate-limited token request is not a refusal
 
 - **WHEN** Linear answers linear-app's request for a new token with HTTP
-  429 or 503, so a relay post in the team `ENG` fails
+  408, 429 or 503, or can't be reached, so a relay post in the team `ENG`
+  fails
 - **THEN** the answer is kept pending and `ENG` stays on
 
 ### Requirement: A person edits, posts or drops a pending answer from its question view
@@ -2388,6 +2454,12 @@ question unanswered.
 - **WHEN** the fetch of a thread just before a relay post fails
 - **THEN** nothing is posted, the person is told, and an answer the
   person confirmed is kept pending
+
+#### Scenario: A thread read that fails on a later page stops the post
+
+- **WHEN** the fetch just before a relay post reads the first page of a
+  Linear issue's comments, and Linear refuses the second
+- **THEN** it counts as a failed fetch, and nothing is posted
 
 ### Requirement: In a Discord channel only a linked or mentioning message holds a post
 

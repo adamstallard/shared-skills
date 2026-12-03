@@ -414,13 +414,14 @@ def poll_linear(store: state.Store, cfg: config.Config, person: threads.Me, noti
             continue
         channel = f"linear:{team}"
         since = positions.get(channel) or state.iso(now - datetime.timedelta(days=FIRST_POLL_DAYS))
-        items = surfaces.linear_items(team, since, relay)
-        if isinstance(items, str):
-            notices.append({"kind": "check-failed", "text": f"Linear team {team} could not be read: {items}"})
+        read = surfaces.linear_items(team, since, relay)
+        if isinstance(read, str):
+            notices.append({"kind": "check-failed", "text": f"Linear team {team} could not be read: {read}"})
             continue
+        items, until = read
         for item in items:
             take_item(store, cfg, person, item, channel, state.iso(now))
-        positions[channel] = state.iso(now)
+        positions[channel] = until
         store.setdefault("last_poll", {})[channel] = state.iso(now)
 
 

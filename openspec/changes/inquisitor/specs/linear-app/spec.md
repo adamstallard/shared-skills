@@ -291,6 +291,8 @@ or could not be reached, the JSON SHALL also hold `"tokenRequest": true`.
   400 and `"tokenRequest": true`
 - **AND** when Linear gives a token but refuses the comment with HTTP 400,
   the printed JSON holds no `tokenRequest`
+- **AND** when Linear answers the request for a token with HTTP 503, or
+  can't be reached for it, the JSON holds `"tokenRequest": true`
 
 ### Requirement: check reports the identity's user id, scopes and teams
 

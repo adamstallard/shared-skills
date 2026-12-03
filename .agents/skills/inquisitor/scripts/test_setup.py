@@ -216,7 +216,7 @@ class RetryRelays(unittest.TestCase):
     def poll(self) -> tuple[dict[str, Any], list[str]]:
         """A poll's reply and the checks it ran."""
         self.calls.clear()
-        with mock.patch.object(surfaces, "linear_items", return_value=[]) as self.linear, \
+        with mock.patch.object(surfaces, "linear_items", return_value=([], "2026-10-20T09:00:00Z")) as self.linear, \
                 mock.patch.object(sources, "read_new", return_value="no") as self.discord:
             out = cast(dict[str, Any], sources.poll({"command": "poll", "session_id": "s1"}))
         return out, list(self.calls)
@@ -889,6 +889,36 @@ class Found(unittest.TestCase):
         self.assertTrue(setup.is_on(store, "linear", "ENG"))
         self.assertEqual(state.questions(store)["github:o/api#7:11"].get("status"), "open")
         self.assertEqual(store.get("pending", {})["github:o/api#7:11"]["text"], "Yes")
+
+    def test_setup_offers_the_teams_past_the_first_page(self) -> None:
+        # @scenario answer-service: Setup offers the person's teams past the first page
+        world(self)
+
+        def linear(query: str, variables: dict[str, Any], relay: str | None) -> tuple[dict[str, Any] | None, str]:
+            def team(key: str) -> dict[str, Any]:
+                return {"key": key, "name": key, "members": {"nodes": [{"id": "lin-adam"}]}}
+            if variables.get("after") == "c1":
+                return {"teams": {"nodes": [team("ZED")], "pageInfo": {"hasNextPage": False, "endCursor": "c2"}}}, ""
+            return {"teams": {"nodes": [team("ABC")], "pageInfo": {"hasNextPage": True, "endCursor": "c1"}}}, ""
+        with mock.patch.object(host, "linear", linear):
+            offered = [c["id"] for c in setup.candidates(config.load()) if c["surface"] == "linear"]
+        self.assertEqual([t for t in offered if t in ("ABC", "ZED")], ["ABC", "ZED"])
+
+    def test_setup_says_when_a_page_of_teams_could_not_be_read(self) -> None:
+        # @scenario answer-service: Setup says when the Linear teams could not be read
+        world(self)
+
+        def linear(query: str, variables: dict[str, Any], relay: str | None) -> tuple[dict[str, Any] | None, str]:
+            if variables.get("after") == "c1":
+                return None, "Linear answered 429: Rate limit exceeded"
+            return {"teams": {"nodes": [], "pageInfo": {"hasNextPage": True, "endCursor": "c1"}}}, ""
+        with mock.patch.object(host, "linear", linear):
+            out = cast(dict[str, Any], setup.status({"command": "setup.status", "session_id": "s1"}))
+        shown = [c for c in out["checks"] if c["name"] == "Linear's teams can be listed"]
+        self.assertEqual([(c["surface"], c["ok"], c["fix"]) for c in shown],
+                         [("linear", False, "Linear's teams could not be read: Linear answered 429: "
+                                            "Rate limit exceeded")])
+        self.assertTrue(any(c["id"] == "ENG" for c in out["candidates"]))
 
     def test_an_unsubscribed_channels_check_is_dropped(self) -> None:
         cfg: dict[str, Any] = {"login": "adam", "lore": [],

@@ -1,6 +1,6 @@
 ## Open Questions
 
-The first list below asks one question. It names the task that measures
+The first list below asks two questions. Each names the task that measures
 the answer, and says what the software does if the answer is no.
 
 ### Facts the agents' rules rely on
@@ -15,6 +15,11 @@ the answer, and says what the software does if the answer is no.
   vulnerability question only of the person, through the picker, records
   the question and answer nowhere, uses the answer only in the fix's code,
   and reports only that a vulnerability question is blocking.
+
+- **Does a new comment, an edit of a comment, or an assignment move a Linear
+  issue's `updatedAt`?** (task 0.50) If a kind of change does not, polls
+  miss changes of that kind with no notice; reading the team's comments by
+  when each was created or edited, or its assigned issues, would find them.
 
 ### Answer-service cases not yet decided
 

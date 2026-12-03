@@ -203,10 +203,10 @@ their numbers.
       { members(first: 100) } }` listed the person. The answer service's
       own query, `_LINEAR_MEMBER` in `surfaces.py`, puts a filter on the
       members: `members(filter: {id: {eq: $user}})`. Measured 2026-12-03 UTC,
-      read-only, with the same token: that query, word for word, found the
-      team; with the person's id as `$user` it listed the person, and with an
-      id no user has it listed no one. Not
-      tested: that no person's account can have `user.app` `true`. Linear's
+      read-only, with the same token: that query, run without its
+      `first: 1` arguments, found the team. With the person's id as `$user`,
+      the same run listed the person, and a run with an id no user has
+      listed no one. Not tested: that no person's account can have `user.app` `true`. Linear's
       GraphQL schema describes `User.app` as "Whether this account represents
       an installed application rather than a person", and this task takes
       that as enough
@@ -592,6 +592,10 @@ their numbers.
       issues, an approximate count, in two teams. Questions that mention
       someone appeared in comments, and the survey found none in a
       description
+- [ ] 0.50 Whether a new comment on a Linear issue, an edit of a comment
+      and an assignment each move the issue's `updatedAt`, by which the
+      poll finds changed issues (answer-service spec: *The poll reads every
+      page of a Linear team's changes*)
 
 ## 1. Shared post reader
 

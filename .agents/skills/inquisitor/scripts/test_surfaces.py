@@ -271,6 +271,7 @@ class LinearReads(unittest.TestCase):
         def issues(query: str, variables: dict[str, Any], key: str) -> tuple[Any, str]:
             return {"issues": {"nodes": [{"id": "i1", "identifier": "ENG-1", "url": "https://linear.app/o/issue/ENG-1",
                                           "description": "d", "createdAt": "2026-11-29T08:00:00Z",
+                                          "updatedAt": "2026-11-29T09:00:00Z",
                                           "creator": {"id": "u-h", "name": "Hana", "app": False},
                                           "assignee": None, "comments": {"nodes": nodes}}]}}, ""
         with mock.patch.object(host, "linear", thread):
@@ -278,8 +279,8 @@ class LinearReads(unittest.TestCase):
         assert isinstance(msgs, list)
         with mock.patch.object(host, "linear", issues):
             items = surfaces.linear_items("ENG", "2026-11-29T00:00:00Z", "key")
-        assert isinstance(items, list)
-        polled = items[0].msgs
+        assert isinstance(items, tuple)
+        polled = items[0][0].msgs
         self.assertEqual([m["kind"] for m in polled], ["description", "comment", "comment", "comment"])
         for got in (msgs, polled[1:]):
             self.assertEqual([(m["author"], m["name"], m["bot"], m["reply_to"]) for m in got], want)

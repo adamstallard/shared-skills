@@ -512,8 +512,9 @@ def recheck(store: state.Store) -> list[Notice]:
 
 # -- candidates -------------------------------------------------------------------------
 
-def candidates(cfg: config.Config) -> list[Candidate]:
-    """The channels the person or the relay can read."""
+def candidates(cfg: config.Config, failed: list[SetupCheck] | None = None) -> list[Candidate]:
+    """The channels setup offers, the subscribed ones included. A failed read of the
+    Linear teams adds a check saying why to `failed`."""
     subscribed: set[tuple[Surface, str]] = set(channels(cfg))
     out: list[Candidate] = []
     code, text, _ = github.run_gh(["api", "user/repos?per_page=100&affiliation=owner,collaborator,"
@@ -529,11 +530,16 @@ def candidates(cfg: config.Config) -> list[Candidate]:
     user = linear.get("user")
     if isinstance(user, str) and user and linear.get("relay"):
         # Only the teams the person is a member of, as the relay reads them.
-        data, _ = host.linear("query($user: ID!) { teams(first: 100) { nodes { key name "
-                              "members(filter: {id: {eq: $user}}) { nodes { id } } } } }",
-                              {"user": user}, linear.get("relay"))
-        for team in cast(list[Any], cast(dict[str, Any], (data or {}).get("teams") or {}).get("nodes") or []):
-            t = cast(dict[str, Any], team)
+        teams = relay_calls.linear_pages(
+            "query($user: ID!, $after: String) { teams(first: 100, after: $after) { pageInfo { hasNextPage endCursor } "
+            "nodes { key name members(first: 1, filter: {id: {eq: $user}}) { nodes { id } } } } }",
+            {"user": user}, ("teams",), linear.get("relay"))
+        if isinstance(teams, str):
+            if failed is not None:
+                failed.append({"surface": "linear", "name": "Linear's teams can be listed", "ok": False,
+                               "fix": f"Linear's teams could not be read: {teams}"})
+            teams = []
+        for t in teams:
             members = cast(list[Any], cast(dict[str, Any], t.get("members") or {}).get("nodes") or [])
             if isinstance(t.get("key"), str) and members:
                 out.append({"surface": "linear", "id": t["key"], "name": str(t.get("name", t["key"])),
@@ -557,7 +563,7 @@ def _status(cfg: config.Config, store: state.Store) -> SetupStatusResponse:
     checks = run_checks(cfg, store)
     response: SetupStatusResponse = {"version": VERSION, "ok": True, "complete": complete(cfg),
                                      "config": cast(dict[str, object], dict(cfg.answer_service)),
-                                     "checks": checks, "candidates": candidates(cfg)}
+                                     "checks": checks, "candidates": candidates(cfg, checks)}
     if cfg.login is None:
         checks.insert(0, {"surface": "login", "name": "your GitHub login", "ok": False,
                           "fix": "setup needs your GitHub login: every answer file, and every miss "

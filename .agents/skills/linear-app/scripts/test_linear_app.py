@@ -1206,6 +1206,13 @@ class PostEditDelete(RelayEnv):
         result = json.loads(out)
         self.assertEqual((code, result["ok"], result["status"], result.get("tokenRequest")), (1, False, 400, True))
         self.assertEqual(result["error"], "Linear answered 400: Invalid client: client is invalid")
+        # A token request Linear fails, or that never reaches it.
+        self.linear.mint_refusal = (503, {})
+        result = json.loads(self.post()[1])
+        self.assertEqual((result["status"], result.get("tokenRequest")), (503, True))
+        with mock.patch.object(la, "post", side_effect=la.Failure("cannot reach Linear: timed out")):
+            result = json.loads(self.post()[1])
+        self.assertEqual((result.get("status"), result.get("tokenRequest")), (None, True))
         # Linear no longer takes the cached token, and refuses the request
         # for a new one.
         self.linear.mint_refusal = None
