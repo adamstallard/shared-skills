@@ -400,11 +400,11 @@ token and cache that instead.
 
 github-app's `forget` SHALL delete the token cached in the keychain under
 the account `<identity>:token` for any identity, relay identity or not,
-however the command spells its letter case. A token cached while the
-identity was a relay identity stays in the keychain after `inquisitor.json`
-stops naming it, so deleting only a current relay identity's token would
-leave that one behind. When `forget` cannot delete one spelling's
-token, it SHALL warn and still try the other spellings.
+whatever the letter case of the name `forget` is given. A token
+cached while the identity was the GitHub relay stays in the keychain after
+`inquisitor.json` no longer names the identity as the relay, so deleting only
+a current relay identity's token would leave that one behind. When the keychain
+holds the token and fails to delete it, `forget` SHALL warn.
 
 #### Scenario: forget deletes any identity's cached token
 
@@ -417,12 +417,13 @@ token, it SHALL warn and still try the other spellings.
 - **WHEN** `api` caches a token for `Maya-Relay`, and then `forget` runs for
   `maya-relay`, or `api` runs for `maya-relay` and `forget` for `Maya-Relay`
 - **THEN** the keychain holds no cached token for that identity
-- **AND** `forget` deletes as well each token an earlier version saved
-  under the identity's name with capitals, where the command,
-  `GITHUB_APP_IDENTITY`, the relay in `inquisitor.json` or a config file's
-  name spells it so
-- **AND** when it cannot delete one token, `forget` still tries the others,
-  and warns
+
+#### Scenario: forget warns when the keychain tool fails to delete the token
+
+- **WHEN** `forget` runs, and the keychain tool fails to delete the token
+  it holds for the identity
+- **THEN** `forget` still exits 0, and its output warns that the token could
+  not be deleted
 
 ### Requirement: A host with no keychain tool mints a relay identity's token for each command
 

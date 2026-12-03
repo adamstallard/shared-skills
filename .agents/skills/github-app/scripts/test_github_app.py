@@ -2050,61 +2050,6 @@ class Keychain(KeychainFixture):
                     code, out, _ = self.main("--identity", forgotten, "forget")
                     self.assertEqual((code, fake.entries), (0, {}), out)
 
-    # @scenario github-app: forget deletes a token whatever letter case its identity is given in
-    def test_forget_deletes_a_token_saved_with_capitals(self):
-        for tool in ("security", "secret-tool"):
-            with self.subTest(tool=tool):
-                self.setUp()
-                fake = self.keychain(tool)
-                self.inquisitor({"answer_service": {"github": {"relay": "Maya-Relay"}}})
-                fake.entries[("github-app", "Maya-Relay:token")] = '{"token": "ghs_old"}'
-                fake.entries[("github-app", "MAYA-relay:token")] = '{"token": "ghs_older"}'
-                os.environ["GITHUB_APP_IDENTITY"] = "maya-RELAY"
-                fake.entries[("github-app", "maya-RELAY:token")] = '{"token": "ghs_env"}'
-                fake.entries[("github-app", "Other:token")] = '{"token": "ghs_other"}'
-                code, out, _ = self.main("--identity", "MAYA-relay", "forget")
-                self.assertEqual(code, 0, out)
-                self.assertEqual(list(fake.entries), [("github-app", "Other:token")])
-                self.assertNotIn("warnings", json.loads(out))
-
-    # @scenario github-app: forget deletes a token whatever letter case its identity is given in
-    def test_forget_finds_the_spelling_of_a_config_file(self):
-        self.inquisitor({})
-        for name in ("Worker-Two", "Other"):
-            self.store_identity(name, "456")
-        fake = self.keychain("security")
-        for account in ("Worker-Two:token", "Other:token"):
-            fake.entries[("github-app", account)] = '{"token": "ghs_old"}'
-        self.assertEqual(self.main("--identity", "worker-two", "forget")[0], 0)
-        self.assertEqual(list(fake.entries), [("github-app", "Other:token")])
-
-    def test_forget_works_with_no_config_folder(self):
-        self.keychain("security")
-        with mock.patch.object(ga.os, "listdir", side_effect=FileNotFoundError):
-            code, out, _ = self.main("--identity", "maya-relay", "forget")
-        self.assertEqual(code, 0, out)
-
-    def test_forget_passes_the_keychain_only_valid_names(self):
-        fake = self.keychain("security")
-        kelvin = "\u212a"  # lower-cases to "k"
-        with mock.patch.object(ga.os, "listdir", return_value=[kelvin + "-bot.json"]):
-            self.assertEqual(self.main("--identity", "k-bot", "forget")[0], 0)
-        self.assertFalse(any(kelvin in word for cmd, _, _ in fake.calls for word in cmd))
-
-    def test_forget_tries_every_account_after_one_fails(self):
-        deleted = []
-
-        def delete(_, account):
-            deleted.append(account)
-            if account == "maya-relay:token":
-                raise ga.KeychainFailed("'security' failed")
-
-        self.keychain("security")
-        with mock.patch.object(ga, "keychain_delete", delete):
-            code, out, _ = self.main("--identity", "Maya-Relay", "forget")
-        self.assertEqual((code, deleted), (0, ["maya-relay:token", "Maya-Relay:token"]), out)
-        self.assertEqual(len(json.loads(out)["warnings"]), 1)
-
     def test_forget_with_no_cached_token_warns_of_nothing(self):
         for tool in ("security", "secret-tool"):
             with self.subTest(tool=tool):
@@ -2210,6 +2155,7 @@ class KeychainGaps(KeychainFixture):
         with mock.patch.object(ga.shutil, "which", lambda t: None):
             self.assertIsNone(REAL_KEYCHAIN_TOOL())
 
+    # @scenario github-app: forget warns when the keychain tool fails to delete the token
     def test_forget_warns_when_the_keychain_cannot_delete(self):
         # Only exit 1 with nothing on standard error means nothing matched.
         for failure in ((1, "secret-tool: Cannot remove the item: the collection is locked"), (2, "")):
