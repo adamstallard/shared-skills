@@ -382,6 +382,20 @@ identity, github-app SHALL delete any token that folder holds for it.
   runs for it
 - **THEN** that folder holds no token for the identity
 
+### Requirement: A cached relay token is used only while the identity's credentials are unchanged
+
+github-app SHALL use a relay identity's cached token only while the
+identity's App ID, private key, installation ID and owner, each set or unset,
+are all as they were when the token was minted. Otherwise it SHALL mint a new
+token and cache that instead.
+
+#### Scenario: A token cached before the identity's credentials changed is not used
+
+- **WHEN** the keychain holds a relay identity's token, and the identity's
+  App ID, private key, installation ID or owner then changes
+- **THEN** the next command that needs a token mints a new one and caches it
+  in place of the old one
+
 ### Requirement: forget deletes any identity's token from the keychain
 
 github-app's `forget` SHALL delete the token cached in the keychain under

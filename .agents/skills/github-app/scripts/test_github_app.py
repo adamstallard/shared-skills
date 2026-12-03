@@ -2223,6 +2223,20 @@ class KeychainGaps(KeychainFixture):
                 self.assertIn("could not delete the token cached in the keychain",
                               " ".join(json.loads(out)["warnings"]))
 
+    # @scenario github-app: A token cached before the identity's credentials changed is not used
+    def test_a_cached_token_is_used_only_with_the_same_credentials(self):
+        self.keychain("security")
+        self.assertEqual(self.api_token()[0], "ghs_1")
+        with mock.patch.object(ga, "app_credentials", lambda *a: ("999", b"KEY")):
+            self.assertEqual(self.api_token()[0], "ghs_2")
+        with mock.patch.object(ga, "app_credentials", lambda *a: ("999", b"OTHER")):
+            self.assertEqual(self.api_token()[0], "ghs_3")
+            self.assertEqual(self.api_token()[0], "ghs_3")
+            ga.write_config("maya-relay", {"appId": "999", "installationId": "7"})
+            self.assertEqual(self.api_token()[0], "ghs_4")
+            ga.write_config("maya-relay", {"appId": "999", "owner": "acme"})
+            self.assertEqual(self.api_token()[0], "ghs_5")
+
     def test_a_cached_installation_is_reused_only_with_the_same_credentials(self):
         self.keychain("security")
         self.api_token()
