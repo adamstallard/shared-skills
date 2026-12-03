@@ -393,9 +393,15 @@ def check_thread(store: state.Store, rec: state.QRec, cfg: config.Config, edit: 
     # so it never stops the post (answer-service spec: *Another person's
     # automatic answer deletes nothing*).
     after = _after_question(msgs, rec, asked_at)
+    # A reply in a Linear comment thread or a GitHub review thread links to
+    # the thread's first message, whichever message it answers. The root is
+    # the question's own message when that starts the thread. A message that
+    # links to nothing may answer the question too, so it also counts.
+    t = rec.get("thread", {})
+    root = str(t.get("parent") or t.get("review_root") or t.get("message", ""))
     unseen = [m for m in after if m["url"] not in seen and not threads.is_relay(m, person)
               and not (m["bot"] and m["text"].startswith(threads.AUTOMATIC))
-              and m["url"] != rec.get("url") and (m["reply_to"] or "") in ("", rec.get("thread", {}).get("message", ""))]
+              and m["url"] != rec.get("url") and (m["reply_to"] or "") in ("", root)]
     if unseen:
         rec.setdefault("replies", []).extend(
             {"author": m["name"], "text": "" if rec.get("has_category") else m["text"], "at": m["at"],

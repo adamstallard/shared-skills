@@ -2671,6 +2671,25 @@ post so held back leaves its question unanswered.
   Linear issue's comments, and Linear refuses the second
 - **THEN** it counts as a failed fetch, and nothing is posted
 
+### Requirement: Every later message in a question's comment thread holds its post
+
+Linear and GitHub link each reply in a comment thread or review thread to
+the thread's first message, so no link says which message it answers. When
+a question is in such a thread, the answer service SHALL therefore count
+every reply there after it as a reply to it that can hold back a post (*The
+thread is read again before a post*). It SHALL count no reply in another
+comment thread or review thread of the same issue or pull request.
+
+#### Scenario: A later message in the question's comment thread stops a post
+
+- **WHEN** a question is itself a reply in a Linear comment thread or a
+  GitHub review thread; after the question was shown, Maya replied in that
+  thread and Sam replied in another; and the person relays an answer
+- **THEN** Maya's reply stops the post and is shown with the question, and
+  Sam's does not stop it
+- **AND** when the person relays the answer again, Maya's reply does not
+  stop it
+
 ### Requirement: In a Discord channel only a linked or mentioning message holds a post
 
 In a Discord channel, outside its threads, only a message that is a
