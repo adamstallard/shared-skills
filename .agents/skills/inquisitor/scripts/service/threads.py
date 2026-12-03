@@ -33,12 +33,14 @@ def when(at: str) -> datetime.datetime:
         return datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
 
 
-def asks_answer(asked_at: str, naming: Iterable[tuple[str, str]]) -> bool:
-    """Whether the asker's reply to a `User asks: ` post made at asked_at
-    goes with its question. It does unless a later relay post naming the
-    question answers or handles it; then the reply is a new message.
+def asks_answer(asked_at: str, replied_at: str, naming: Iterable[tuple[str, str]]) -> bool:
+    """Whether the asker's reply, made at replied_at, to a `User asks: ` post
+    made at asked_at goes with its question. It does unless the question
+    was answered or handled by a relay post between the two; then the reply
+    is a new message. A post made at the same time as the reply counts
+    as between them.
     naming: each relay post naming the question, as its prefix and time."""
-    return not any(prefix in ANSWERING and when(at) > when(asked_at) for prefix, at in naming)
+    return not any(prefix in ANSWERING and when(asked_at) < when(at) <= when(replied_at) for prefix, at in naming)
 PERSON_REQUIRED = "Inquisitor: a person must decide this (required by "
 CHOSEN_LINE = "The person chose this filter."
 
@@ -569,7 +571,7 @@ def read_thread(key: str, msgs: list[Msg], me: Me, item_url: str, in_thread: boo
         if not any(f.id in request_at for f in about):
             about = about[:1]
         if replies_to is not None and about and me.same(m["author"], about[0].asked.msg["author"]):
-            took = [f for f in about if asks_answer(replies_to.msg["at"], [
+            took = [f for f in about if asks_answer(replies_to.msg["at"], m["at"], [
                 (p.prefix, p.msg["at"]) for p in [*posts.values(), *others] if names(p, f)])]
             for f in took:
                 f.replies.append(m)

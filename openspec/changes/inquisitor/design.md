@@ -29,8 +29,6 @@ The answer service's spec leaves each of these to the owner.
   with a notice, or stay.
 - Which status wins when an answer's questions-branch file arrives for a
   question already `ignored`?
-- A reply comes after a relay post starting `User asks: ` but before an
-  answer the person has not yet seen: is it a new question?
 - Should a thread stuck on a transient error hold back posts in its
   channel?
 - A `secret`, `personal` or `vulnerability` question is otherwise kept

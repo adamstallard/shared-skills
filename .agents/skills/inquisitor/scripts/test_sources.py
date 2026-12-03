@@ -3822,6 +3822,21 @@ class Found12(SourceGaps):
         self.poll_channel([self.d("40", "maya", "501", "<@900> also, does staging need it?", reply_to="20")])
         self.assertIn("discord:40", state.questions(state.load()))
 
+    def test_a_reply_answered_later_is_no_new_question(self) -> None:
+        # @scenario answer-service: An answer after the asker's reply leaves the reply with its question
+        w = World(self)
+        self.channel_question(w, status="waiting")
+        store = state.load()
+        store["discord_posts"] = {
+            "20": {"question": "discord:12", "prefix": "User asks: ", "at": "2026-10-20T10:00:00.000000+00:00",
+                   "place": "111", "url": "discord:111/20", "text": "User asks: which branch?"}}
+        state.save(store)
+        # The poll reads the reply and the answer posted after it together.
+        self.poll_channel([self.d("40", "maya", "501", "the v2 one?", reply_to="20"),
+                           self.d("50", "relay", "800", "User says: yes", reply_to="12", bot=True)])
+        self.assertNotIn("discord:40", state.questions(state.load()))
+        self.assertEqual(w.rec("discord:12").get("status"), "answered")
+
     def test_in_a_thread_every_later_message_holds_the_post(self) -> None:
         # @scenario answer-service: In a Discord channel only a linked or mentioning message stops a post
         # The contrast the scenario draws: in a thread, unlike in a channel,
@@ -3994,9 +4009,9 @@ class Found13(MutationGaps6):
 
 
 class OneAsksRule(MutationGaps6):
-    # Owner decision: one rule, on every path: a reply to a `User asks: `
-    # post goes with its question unless a later relay post naming it
-    # answers or handles it.
+    # One rule, on every path: a reply to a `User asks: ` post goes with the
+    # asker's question unless a relay post between the two answers or handles
+    # that question.
     def fresh(self) -> None:
         w = World(self)
         w.lock()
@@ -4015,13 +4030,15 @@ class OneAsksRule(MutationGaps6):
         self.assertIn("discord:40", qs)
         self.assertEqual((qs["discord:12"].get("replies"), qs["discord:12"].get("answered_at")), ([], None))
 
-    def test_a_new_questions_reply_before_the_answer_is_a_new_question(self) -> None:
+    def test_a_new_questions_reply_before_the_answer_is_no_new_question(self) -> None:
+        # @scenario answer-service: An answer after the asker's reply leaves the reply with its question
         self.fresh()
         self.poll_channel([self.d("12", "maya", "501", "<@900> ship it?"),
                            self.d("20", "dbot", "800", "User asks: which branch?", reply_to="12", bot=True),
                            self.d("21", "maya", "501", "<@900> main, but does staging need it?", reply_to="20"),
                            self.d("30", "dbot", "800", "User says: yes", reply_to="12", bot=True)])
-        self.assertIn("discord:21", state.questions(state.load()))
+        self.assertEqual([(k, r.get("status")) for k, r in state.questions(state.load()).items()],
+                         [("discord:12", "answered")])
 
     def test_an_asker_recorded_without_an_id_is_found_by_name(self) -> None:
         # A question recorded with no asker id finds its asker by name.
@@ -4049,9 +4066,9 @@ class OneAsksRule(MutationGaps6):
     def test_an_answer_read_in_the_same_poll_counts_before_it_is_recorded(self) -> None:
         w = World(self)
         self.asks(w)
-        self.poll_channel([self.d("21", "maya", "501", "<@900> main, but does staging need it?", reply_to="20"),
-                           self.d("30", "dbot", "800", "User says: yes", reply_to="12", bot=True)])
-        self.assertIn("discord:21", state.questions(state.load()))
+        self.poll_channel([self.d("30", "maya", "501", "<@900> main, but does staging need it?", reply_to="20"),
+                           self.d("21", "dbot", "800", "User says: yes", reply_to="12", bot=True)])
+        self.assertIn("discord:30", state.questions(state.load()))
         self.assertIsNone(w.rec("discord:12").get("answered_at"))
 
 
@@ -4175,10 +4192,10 @@ class PairedInThread(MutationGaps6):
                           dm("20", "800", "User asks: which branch?", "111", reply_to="12")], [])
         self.poll_places([dm("12", "501", "<@900> ship it?", "111", thread="55"),
                           dm("20", "800", "User asks: which branch?", "111", reply_to="12"),
-                          dm("21", "501", "main, but does staging need it?", "111", reply_to="20")],
+                          dm("31", "501", "main, but does staging need it?", "111", reply_to="20")],
                          [dm("12", "501", "<@900> ship it?", "55", thread="55"), dm("30", "800", "User says: yes", "55")])
         qs = state.questions(state.load())
-        self.assertIn("discord:21", qs)
+        self.assertIn("discord:31", qs)
         self.assertEqual((qs["discord:12"].get("replies"), qs["discord:12"].get("answered_at")), ([], None))
 
     def test_a_thread_started_between_the_channel_read_and_the_thread_list_is_its_home(self) -> None:
@@ -4205,10 +4222,10 @@ class PairedInThread(MutationGaps6):
         dm = self.place_msg
         self.poll_places([dm("12", "501", "<@900> ship it?", "111", thread="55"),
                           dm("20", "800", "User asks: which branch?", "111", reply_to="12"),
-                          dm("21", "501", "main, but does staging need it?", "111", reply_to="20")],
+                          dm("31", "501", "main, but does staging need it?", "111", reply_to="20")],
                          [dm("12", "501", "<@900> ship it?", "55", thread="55"), dm("30", "800", "User says: yes", "55")])
         qs = state.questions(state.load())
-        self.assertIn("discord:21", qs)
+        self.assertIn("discord:31", qs)
         self.assertEqual((qs["discord:12"].get("replies"), qs["discord:12"].get("answered_at")), ([], None))
 
     def test_a_new_starters_thread_pairs_the_askers_reply(self) -> None:

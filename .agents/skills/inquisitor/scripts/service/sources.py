@@ -711,7 +711,7 @@ def _take_discord(store: state.Store, cfg: config.Config, person: threads.Me, ci
         if (asked is not None and rec is not None and asked["prefix"] == "User asks: " and (
                 person.same(m["author"], rec.get("asker_id")) or (not rec.get("asker_id")
                                                                  and m["name"] == rec.get("asked_by")))
-                and threads.asks_answer(asked["at"], [
+                and threads.asks_answer(asked["at"], m["at"], [
                     *((p["prefix"], p["at"]) for p in posts.values() if p["question"] == rec["id"]),
                     *batch(rec["id"])])):
             # The asker's answer to a `User asks: ` post goes with its question.

@@ -1193,6 +1193,14 @@ any other reply SHALL be judged as a new message.
 - **AND** had a `User says: ` post naming the question come between
   them, `Large.` would be judged as a new message
 
+#### Scenario: An answer after the asker's reply leaves the reply with its question
+
+- **WHEN** the asker replies to a `User asks: ` post, the person then
+  answers the asker's question, and a poll reads the reply and the answer
+  together
+- **THEN** the asker's question shows as answered, and the reply is no new
+  question
+
 ### Requirement: Messages judged clearly not questions are ignored
 
 The answer service SHALL ignore a message of sources 1 or 2 (*A question
