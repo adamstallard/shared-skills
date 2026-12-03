@@ -142,12 +142,10 @@ def _clone(repo: str) -> None:
 
 def run_search(rec: state.QRec, cfg: config.Config) -> list[dict[str, Any]]:
     """Filter 1's hits for a question (answer-service spec: *Filter 1 runs
-    on every incoming question not placed `other`*). A question placed
-    `other`, and an item question, are searched for nothing; one with no
-    place is searched in `global` lore alone. One whose turn-1 category is
-    anything but `none` is searched as `secret`, which `search` keeps to
-    this machine's sources, and no clone is fetched for it."""
-    if rec.get("kind") == "item" or rec.get("place") == "other":
+    before a question is shown*). Nothing is searched for a question placed
+    `other`, an item question or a question with a category. Any other
+    question with no place is searched in `global` lore alone."""
+    if rec.get("kind") == "item" or rec.get("place") == "other" or rec.get("has_category"):
         return []
     concerns: Concerns = {}
     where = record.place(rec)
@@ -157,12 +155,9 @@ def run_search(rec: state.QRec, cfg: config.Config) -> list[dict[str, Any]]:
             concerns["lore"] = repo
         else:
             concerns["repository"] = repo
-            if not rec.get("has_category"):
-                _clone(repo)
+            _clone(repo)
         concerns["asked_from"] = record.asked_from(rec, repo, False)
     question: QuestionIn = {"kind": "text", "question": rec.get("text", ""), "concerns": concerns}
-    if rec.get("has_category"):
-        question["category"] = "secret"
     result = search.filter1(question, service=True)
     return [cast(dict[str, Any], dict(h)) for h in result["hits"]]
 
@@ -294,7 +289,6 @@ def turn_end(request: TurnEndRequest) -> TurnEndResponse | ErrorResponse:
     if rec is not None and request["turn"] == 1:
         if _field(store, rec["id"], "category") != "none":
             rec["has_category"] = True
-            rec.pop("text", None)
             state.drop_discussion(rec["id"])
         if _field(store, rec["id"], "question") == "no":
             state.settle(store, rec["id"], "ignored")

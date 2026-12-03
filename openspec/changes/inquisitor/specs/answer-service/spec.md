@@ -3045,8 +3045,8 @@ from choosing what the code does beyond a closed set.
 
 - **WHEN** the model makes no accepted `record_verdict` call for a
   Discord message that mentions the person
-- **THEN** the code searches for an answer to it on the machine only, as
-  for a question with a category other than `none`, posts nothing by itself, and shows it to the
+- **THEN** the code searches nothing for it, as for a question with a
+  category other than `none`, posts nothing by itself, and shows it to the
   person as unclear
 
 ### Requirement: The model judges a message in two turns
@@ -3064,9 +3064,9 @@ accepted call in its turn set counting as its cautious value.
 - **THEN** in the first turn it sets `question`, `category` and whichever
   of `place` and `place_sure` apply to the question (*record_verdict's
   fields are a closed list*); the code then runs
-  `search` with those, unless `place` is `other`, and puts `search`'s
-  `hits`, if any, before the model; in the second, which follows even
-  with no search or no hits, unless the first set `question` to `no`, the
+  `search` with those, unless `place` is `other` or `category`
+  is not `none`, and puts `search`'s `hits`, if any, before the model; in
+  the second, which follows even with no search or no hits, unless the first set `question` to `no`, the
   model, after considering any hits, sets
   `filter`, and also `hit` when `filter` is `1`
 - **AND** a field that no accepted call in its turn set counts as the
@@ -3787,15 +3787,15 @@ editing that post.
 - **THEN** a handled file is pushed for it, and no way to reopen it is
   offered
 
-### Requirement: Filter 1 runs on every incoming question not placed `other`
+### Requirement: Filter 1 runs before a question is shown
 
 Before the answer service shows a question, whoever asked it, it SHALL
-run filter 1 on it, unless it is an item question or placed `other`,
-through the inquisitor script's `search` command, which reads issues
-with the person's credentials, as the inquisitor's *Filter 1 searches
-every place an answer is recorded* and *Only an answer with authority stops a question* say. The service's
-model judges whether a hit with authority answers the question; a hit
-that is only input stops nothing.
+run filter 1 on it, unless it is an item question, has a category or is
+placed `other`. It SHALL run the inquisitor script's `search` with the
+person's credentials, as the inquisitor's *Filter 1 searches every place an answer is
+recorded* and *Only an answer with authority stops a question* say. The
+service's model judges whether a hit with authority answers the question; a
+hit that is only input stops nothing.
 
 #### Scenario: Input does not answer by itself
 
@@ -3830,23 +3830,22 @@ SHALL be searched in `global` lore alone.
   model cannot tell, which so has no place, has only `global` lore
   searched
 
-### Requirement: A question with a category reaches filter 1 on standard input
+### Requirement: A question with a category is searched for nowhere
 
 The service's model SHALL first judge whether the question has a
 category, as the inquisitor's *Some questions are recorded by hash only*
-defines one. The answer service SHALL pass a question with a category to
-the `search` command on standard input, which keeps its search on the
-machine under the inquisitor's *The search command takes its question as
-the first call does*, and SHALL post nothing by itself on it; it SHALL
-pass any other question in a private file.
+defines one. For a question with a category, whose text it has removed (*A
+message judged to have a category leaves the service's files*), the answer
+service SHALL search nothing and post nothing by itself. Any other question
+that filter 1 runs on SHALL reach the `search` command in a private file.
 
-#### Scenario: A question with a category is searched on the machine only
+#### Scenario: A question with a category is searched for nowhere
 
 - **WHEN** a Discord message that holds a password reaches the answer
   service
-- **THEN** it is passed to the script on standard input, the search
-  reaches no source off the machine, and nothing is posted by itself
-- **AND** a message with no category is passed in a private file
+- **THEN** nothing is searched for it, on the machine or off it, and nothing
+  is posted by itself
+- **AND** a question filter 1 runs on reaches `search` in a private file
 
 ### Requirement: Filter 1 posts a recorded answer by itself in the question's thread
 
