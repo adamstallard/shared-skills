@@ -3334,6 +3334,16 @@ class SourceGaps(unittest.TestCase):
             return []
         self.assertEqual(self.poll_channel(page, nothing), [])
 
+    def test_an_edit_or_deletion_of_a_message_already_read_changes_nothing(self) -> None:
+        # @scenario answer-service: Editing or deleting a Discord message leaves its question alone
+        w = World(self)
+        self.channel_question(w, status="open")
+        before = w.rec("discord:12")
+        self.poll_channel([self.d("12", "maya", "501", "<@900> never mind, ship Friday?")])
+        self.assertEqual(w.rec("discord:12"), before)
+        self.poll_channel([])
+        self.assertEqual(w.rec("discord:12"), before)
+
     def test_the_last_message_seen_is_not_taken_again(self) -> None:
         w = World(self)
         self.channel_question(w, status="open")
@@ -3509,6 +3519,10 @@ class ChannelReplies(SourceGaps):
 
     def test_a_channel_message_mentioning_the_asker_holds_the_post(self) -> None:
         self.assertEqual(self.held(self.d("13", "sam", "sam", "<@501> wait")), ["discord:111/13"])
+
+    def test_the_persons_own_channel_message_replying_to_it_holds_the_post(self) -> None:
+        # @scenario answer-service: A new reply stops the post
+        self.assertEqual(self.held(self.d("13", "adam", "900", "let me check", reply_to="12")), ["discord:111/13"])
 
     def test_a_reply_to_a_relay_post_about_it_holds_the_post(self) -> None:
         self.assertEqual(self.held(self.d("13", "sam", "sam", "not quite", reply_to="20")), ["discord:111/13"])

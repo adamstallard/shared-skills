@@ -435,6 +435,14 @@ class Pending(unittest.TestCase):
         self.assertEqual(w.rec().get("replies", [])[0]["text"], "Actually, also caching?")
         self.assertEqual(w.rec().get("status"), "pending")
 
+    def test_the_persons_own_message_stops_the_post(self) -> None:
+        # @scenario answer-service: A new reply stops the post
+        w = World(self)
+        ready(w)
+        w.thread.append(msg("12", "adam", "Let me check first.", "2026-10-20T09:30:00Z"))
+        self.assertEqual(post(preview(text="Yes"))["status"], "held")
+        self.assertEqual(w.posts, [])
+
     def test_an_answer_relayed_elsewhere_is_not_posted_twice(self) -> None:
         # @scenario answer-service: An answer relayed elsewhere is not posted twice
         w = World(self)

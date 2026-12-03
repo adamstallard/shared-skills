@@ -405,6 +405,22 @@ class State(unittest.TestCase):
         found = threads.read_thread("linear:ENG-1", [q, p, b], ME, "https://linear.app/o/issue/ENG-1")
         self.assertEqual([(f.asked.msg["id"], f.reach) for f in found], [("1", "me"), ("3", "me")])
 
+    def test_a_reply_with_no_link_reaches_the_person_though_it_mentions_someone_else(self) -> None:
+        # @scenario answer-service: Replies to the relay on each surface are questions
+        q = msg("1", "lin-maya", "@adam ship soon?", "2026-10-20T08:00:00Z", surface="linear", mentions=["lin-adam"])
+        p = relay("2", "User says: yes\n\nRe: " + q["url"], "2026-10-20T08:10:00Z", "linear", "1")
+        b = msg("3", "lin-bob", "@maya should we also ship docs?", "2026-10-20T08:20:00Z", surface="linear",
+                reply_to="1", mentions=["lin-maya"])
+        found = threads.read_thread("linear:ENG-1", [q, p, b], ME, "https://linear.app/o/issue/ENG-1")
+        self.assertEqual([(f.asked.msg["id"], f.reach) for f in found], [("1", "me"), ("3", "me")])
+        dq = msg("1", "maya", "<@900> ship soon?", "2026-10-20T08:00:00Z", surface="discord")
+        dp = relay("2", "User says: yes", "2026-10-20T08:10:00Z", "discord", "1")
+        db = msg("3", "maya", "<@777> should we also ship docs?", "2026-10-20T08:20:00Z", surface="discord")
+        for m in (dq, dp, db):
+            m["place"] = "66"
+        found = threads.read_thread("discord:66", [dq, dp, db], ME, "", True)
+        self.assertEqual([(f.asked.msg["id"], f.reach) for f in found], [("1", "me"), ("3", "me")])
+
     def test_a_relay_post_takes_one_relayed_post_on_flat_comments(self) -> None:
         # On flat comments, each relay post takes one relayed `User says: ` post.
         q = msg("1", "maya", "@adam ship soon?", "2026-10-20T08:00:00Z")

@@ -1160,6 +1160,8 @@ than the person's relays posts starting `User says: `.
   pull request conversation
 - **THEN** the answer service shows each as a question asked of the
   person
+- **AND** a reply by anyone but a bot is shown even when it mentions only
+  someone else, on Linear and in a Discord thread with no reply link too
 
 #### Scenario: Only the asker's next comment replies in a GitHub conversation
 
@@ -2427,6 +2429,12 @@ rebuilding a known state from a page.
   handled or answered on this machine stays so whatever a fetched page
   shows
 
+#### Scenario: Editing or deleting a Discord message leaves its question alone
+
+- **WHEN** someone edits or deletes a Discord message after a poll read it
+- **THEN** no later poll changes its question, or finds a new question
+  in the edited text
+
 #### Scenario: An answer to one question leaves another in the thread open
 
 - **WHEN** a GitHub issue's conversation holds two comments that each tag
@@ -2485,9 +2493,9 @@ When a question comes on screen and its channel's last poll is over
 about a minute old, the answer service SHALL fetch and show every reply in
 its thread since the question. Before each relay post it SHALL fetch
 the thread again and post nothing if the fetch fails, a relay post there
-answers or handles the question, or a reply the person has not seen is
-there, telling the person why. An automatic post so held back leaves its
-question unanswered.
+answers or handles the question, or a reply the service has not shown the
+person is there, even their own, telling the person why. An automatic
+post so held back leaves its question unanswered.
 
 #### Scenario: Replies since the question are shown
 
@@ -2510,6 +2518,8 @@ question unanswered.
   is kept pending
 - **AND** had the service been about to post an automatic reply, nothing
   is posted, and the question is shown as unanswered with that reply
+- **AND** a reply the person themselves wrote there since the question
+  was shown has the same effects as the asker's
 
 #### Scenario: A failed fetch stops the post
 
