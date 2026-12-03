@@ -56,6 +56,38 @@ spec-only pull request.
 implementation pull request could then not tag its tests, and the tags would
 have to go into the archive commit.
 
+## A change is applied after the changes it builds on
+
+**Decision.** `check` and `report --include-changes` apply a change after
+every open change it builds on, directly or through others. Otherwise
+changes are applied in alphabetical order: the next one applied is always
+the first, alphabetically, that is not waiting for another.
+
+- What a change builds on is read from the `Builds on:` lines of its
+  `proposal.md`, in spec-check's one form,
+  `Builds on: <change> (<owner>/<repo>#<number>)`, outside code fences. A
+  line in any other form is ignored; spec-check reports it.
+- The change is found by its directory name in `openspec/changes/`. The pull
+  request is not looked up, so `check` needs no network.
+- A line naming no open change in the tree is ignored. That change may have
+  been archived, or may be open only on another branch; either way there is
+  nothing here to apply first.
+- Changes that build on each other in a cycle do not wait for one another,
+  so they stay in alphabetical order among themselves. A change outside the
+  cycle that builds on one of them waits for all of them.
+
+**Why.** When two open changes hold the same requirement, the one applied
+last replaces the other's copy. In alphabetical order, `github-app-relay-token`
+was applied before `inquisitor`, which it builds on. `inquisitor`'s older
+copies of three requirements then replaced the newer ones, and four correct
+tags failed as naming no scenario.
+
+The pattern for the line is copied from spec-check, because CI downloads
+`spec_trace.py` alone.
+
+**Rejected: failing `check` on a cycle or an unknown name.** Judging
+`Builds on:` lines is spec-check's work.
+
 ## A missing `openspec/specs/` holds no scenarios; a missing `openspec/` is an error
 
 **Decision.** When `openspec/` exists and `openspec/specs/` does not, the

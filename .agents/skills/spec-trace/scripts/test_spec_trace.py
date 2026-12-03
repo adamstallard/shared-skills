@@ -1176,6 +1176,107 @@ class ReadByOpenSpec(Repo):
             self.assertEqual(shown.call_count, 2)  # same content, so read from the cache
 
 
+class BuildsOn(Repo):
+    """A change is applied after each open change its proposal.md says it builds on."""
+
+    def change(self, name, *scenarios, proposal=None, cap="work-claiming"):
+        """Write an open change that restates requirement N with these scenarios. With no
+        scenarios given, it has no delta spec."""
+        if scenarios:
+            self.write(f"openspec/changes/{name}/specs/{cap}/spec.md",
+                       "## MODIFIED Requirements\n### Requirement: N\nN SHALL hold.\n"
+                       + "".join(f"#### Scenario: {s}\n- THEN it holds\n" for s in scenarios))
+        if proposal is not None:
+            self.write(f"openspec/changes/{name}/proposal.md", proposal)
+
+    def builds_on(self, *names):
+        return "# Change\n\n" + "".join(f"Builds on: {n} (me/repo#1)\n" for n in names) + "\n## Why\n"
+
+    def order(self):
+        return [change for change, *_ in self.found().changes]
+
+    def found(self):
+        skip_without_openspec(self, ("check",))
+        st._read.pop(self.root, None)
+        return st.read_openspec(self.root)
+
+    def test_a_change_s_scenarios_survive_the_change_it_builds_on(self):
+        # Alphabetical order would apply "base" last, and its older copy of N would win.
+        self.tag_both()
+        self.change("base", "Old")
+        self.change("added-later", "Old", "Newer", proposal=self.builds_on("base"))
+        self.write("test/n.test.ts", f"// {AT} work-claiming: Old\n// {AT} work-claiming: Newer\n")
+        code, out = self.run_cmd("check")
+        self.assertEqual(code, 0, out)
+        out = self.run_cmd("report", "--include-changes")[1]
+        self.assertIn("| Newer (change: added-later) | test/n.test.ts:2 |", out)
+        self.assertNotIn("### Problems", out)
+
+    def test_changes_that_build_on_nothing_keep_alphabetical_order(self):
+        for name in ("c", "a", "b"):
+            self.change(name, "S", proposal="# Change\n")
+        self.change("d", "S")  # no proposal.md
+        self.assertEqual(self.order(), ["a", "b", "c", "d"])
+
+    def test_a_change_moves_to_just_after_the_last_change_it_builds_on(self):
+        self.change("a", "S", proposal=self.builds_on("b", "d"))
+        for name in ("b", "c", "d", "e"):
+            self.change(name, "S")
+        self.assertEqual(self.order(), ["b", "c", "d", "a", "e"])
+
+    def test_a_chain_is_followed(self):
+        self.change("a", "S", proposal=self.builds_on("b"))
+        self.change("b", "S", proposal=self.builds_on("c"))
+        self.change("c", "S")
+        self.assertEqual(self.order(), ["c", "b", "a"])
+
+    def test_a_chain_is_followed_through_a_change_with_no_delta_spec(self):
+        self.change("a", "S", proposal=self.builds_on("b"))
+        self.change("b", proposal=self.builds_on("c"))
+        self.change("c", "S")
+        self.assertEqual(self.order(), ["c", "a"])
+
+    def test_a_line_naming_no_open_change_is_ignored(self):
+        self.change("a", "S", proposal=self.builds_on("gone", "archive", "notes.md"))
+        self.write("openspec/changes/notes.md", "")  # a file, not a change
+        self.change("archive", proposal=self.builds_on("b"))
+        self.change("b", "S")
+        self.assertEqual(self.order(), ["a", "b"])
+
+    def test_changes_in_a_cycle_keep_alphabetical_order_among_themselves(self):
+        self.change("a", "S", proposal=self.builds_on("c"))
+        self.change("b", "S", proposal=self.builds_on("c", "b"))
+        self.change("c", "S", proposal=self.builds_on("d"))
+        self.change("d", "S", proposal=self.builds_on("c"))
+        self.assertEqual(self.order(), ["c", "d", "a", "b"])
+
+    def test_only_spec_check_s_form_of_the_line_counts(self):
+        for line in ("Builds on: b", "**Builds on:** b (me/repo#1)", "- Builds on: b (me/repo#1)",
+                     "builds on: b (me/repo#1)", "Builds on: b (#1)", "Builds on: b (me/repo#1) and more",
+                     "```\nBuilds on: b (me/repo#1)\n```"):
+            with self.subTest(line=line):
+                self.change("a", "S", proposal=f"# Change\n\n{line}\n")
+                self.change("b", "S")
+                self.assertEqual(self.order(), ["a", "b"])
+
+    def test_the_line_is_read_with_any_line_ending_a_byte_order_mark_or_spaces_around(self):
+        for text in ("# A\r\n\r\nBuilds on: b (me/repo#1)\r\n", "# A\r\rBuilds on: b (me/repo#1)\r",
+                     "\ufeffBuilds on: b (me/repo#1)\n", "Builds on:\t b  (me/re-po.x#12) \t"):
+            with self.subTest(text=text):
+                self.change("b", "S")
+                self.change("a", "S")
+                with open(os.path.join(self.root, "openspec/changes/a/proposal.md"), "w",
+                          encoding="utf-8", newline="") as f:
+                    f.write(text)
+                self.assertEqual(self.order(), ["b", "a"])
+
+    def test_the_change_s_name_is_matched_whole(self):
+        self.change("a", "S", proposal=self.builds_on("b.c-2"))
+        for name in ("b", "b.c-2", "b.c-3"):
+            self.change(name, "S")
+        self.assertEqual(self.order(), ["b", "b.c-2", "a", "b.c-3"])
+
+
 class WithoutOpenSpec(unittest.TestCase):
     """Below OpenSpec 1.15.0, or without its CLI, the commands that read specs refuse;
     state and decline still work."""

@@ -72,6 +72,12 @@ NOT_AN_END = "\uE000"
 # Joins a requirement and a scenario name in a qualified tag, `<Requirement> / <Scenario>`.
 # A scenario whose name repeats within its capability can be tagged only this way.
 QUALIFIER = " / "
+# A line of a change's proposal.md naming an open change this one builds on:
+# `Builds on: <change> (<owner>/<repo>#<number>)`. The same pattern as spec-check's
+# BUILDS_ON, copied because CI downloads this file alone.
+BUILDS_ON = re.compile(
+    r"^Builds on:[ \t]+([A-Za-z0-9][A-Za-z0-9._-]*)[ \t]+"
+    r"\([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+\)[ \t]*$")
 
 
 def norm(text):
@@ -304,6 +310,38 @@ def read_requirement(data, lines):
     return Req(name, scenarios)
 
 
+def builds_on(text):
+    """The change names on the `Builds on:` lines of one proposal.md. A line in a code
+    fence is skipped. So is a miswritten `Builds on:` line, which spec-check reports."""
+    text = re.sub(r"\r\n?", "\n", text).removeprefix("\ufeff")
+    return {m.group(1) for _, raw in Lines(text).lines if (m := BUILDS_ON.match(raw))}
+
+
+def apply_order(builds):
+    """The open changes, in the order to apply them. builds maps each one to the names on
+    its `Builds on:` lines.
+
+    Each step takes the first change, alphabetically, that has no change left to wait for.
+    A change waits for every open change it builds on, directly or through others. A name
+    that is no open change is ignored. Changes that build on each other in a cycle do not
+    wait for one another."""
+    reach = {}  # change -> every open change it builds on, directly or through others
+    for change in builds:
+        seen, todo = set(), [change]
+        while todo:
+            new = (builds[todo.pop()] & builds.keys()) - seen
+            seen |= new
+            todo += new
+        reach[change] = seen
+    order, left = [], sorted(builds)
+    while left:
+        change = next(c for c in left
+                      if not any(d in left and c not in reach[d] for d in reach[c]))
+        order.append(change)
+        left.remove(change)
+    return order
+
+
 class Delta:
     """What one change does to one capability, as `openspec show --deltas-only` reads it:
     the requirement names it removes, renames (old name to new) and restates (adds or
@@ -317,14 +355,14 @@ class OpenSpec:
     """Everything spec-trace reads under openspec/ at root, through `openspec show`.
 
     specs: [(capability, rel path, [Req])], one per openspec/specs/<capability>/spec.md.
-    changes: [(change, capability, rel path, Delta)], one per delta spec of an open change.
+    changes: [(change, capability, rel path, Delta)], one per delta spec of an open change,
+    in the order to apply them (apply_order).
     main_caps: the capability of each openspec/specs/<capability>/spec.md.
     change_caps: the capability of each delta spec of an open change.
-    Both hold every such file, whether or not `show` can read it. capabilities() builds
-    from them the set of capabilities a tag may name. Never build that set from the
-    scenarios left after applying deltas, which `report --include-changes` judges tags
-    against: a capability can keep its spec file and have no scenario left, as when a
-    change removes its only requirement.
+    Both sets count every such file, whether or not `show` can read it. capabilities()
+    builds from them the set of capabilities a tag may name. Never build that set from the
+    scenarios left after applying deltas: a capability can keep its spec file and have no
+    scenario left, as when a change removes its only requirement.
     unread_specs, unread_changes: a message for each spec or change `show` cannot read.
     unread_caps: the capabilities whose spec `show` cannot read. Tags and baseline lines
     naming one are not judged: without its scenarios, nothing can be said about them.
@@ -357,9 +395,14 @@ class OpenSpec:
                 specs.append((cap, rel, {rel: text_of(rel)}))
         changes = []
         changes_dir = os.path.join(base, "changes")
-        for change in sorted(os.listdir(changes_dir)) if os.path.isdir(changes_dir) else []:
+        builds = {}
+        for change in os.listdir(changes_dir) if os.path.isdir(changes_dir) else []:
+            if change != "archive" and os.path.isdir(os.path.join(changes_dir, change)):
+                rel = f"openspec/changes/{change}/proposal.md"
+                builds[change] = builds_on(text_of(rel)) if os.path.isfile(os.path.join(root, rel)) else set()
+        for change in apply_order(builds):
             cdir = os.path.join(changes_dir, change, "specs")
-            if change == "archive" or not os.path.isdir(cdir):
+            if not os.path.isdir(cdir):
                 continue
             rels = {cap: f"openspec/changes/{change}/specs/{cap}/spec.md" for cap in sorted(os.listdir(cdir))}
             rels = {cap: rel for cap, rel in rels.items() if os.path.isfile(os.path.join(root, rel))}
