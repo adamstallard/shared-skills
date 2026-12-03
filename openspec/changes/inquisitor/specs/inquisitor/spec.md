@@ -3555,6 +3555,22 @@ the name taken SHALL push nothing.
   in no message, did not need asking
 - **THEN** no miss file is written
 
+### Requirement: A miss named by its message also holds the question's number
+
+When a miss is named by the asking message's URL, and its question is an item
+of that message's open-questions section (answer-service spec: *Each item of
+an open-questions section is its own question*), the hashed text SHALL go on
+with one LF and the item's number. So each item declined gets its own miss
+file.
+
+#### Scenario: Two questions of one message get two miss files
+
+- **WHEN** one agent's message lists two questions under `Open questions:`,
+  neither in a log file, and the person declines each with "the agent
+  shouldn't have asked"
+- **THEN** two miss files are pushed: one hash takes `message`, the message's
+  URL and `1`, joined by LFs, and the other takes `2` in place of `1`
+
 ### Requirement: Only the answer service's log call names a miss by a reply's id
 
 The `log` command SHALL name a miss file by a reply's id only when called

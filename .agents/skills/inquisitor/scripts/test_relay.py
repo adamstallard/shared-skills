@@ -940,6 +940,19 @@ class Declines(unittest.TestCase):
         self.assertTrue(logged(w, "handled"))
         self.assertEqual(logged(w, "miss")[-1][1]["miss"]["filter"], "1")
 
+    def test_two_questions_of_one_message_log_two_misses(self) -> None:
+        # @scenario inquisitor: Two questions of one message get two miss files
+        w = World(self)
+        w.lock()
+        names: list[Any] = []
+        for n in (1, 2):
+            qid = f"{QID}#{n}"
+            w.question(qid, item=n, concerns="o/api", settled=True)
+            post(preview("decline", qid, reason=2, filter=3, unasked=True))
+            names.append(logged(w, "miss")[-1][1]["miss"]["name"])
+        self.assertEqual(names, [{"kind": "message", "value": URL, "item": n} for n in (1, 2)])
+        self.assertEqual(w.posts, [])
+
     def test_agreeing_to_a_record_newer_than_vetting_logs_no_miss(self) -> None:
         # @scenario answer-service: Agreeing on a question with no thread is a filter 1 decline
         # The scenario's last case: a record 1 hour older, or newer, logs no miss.

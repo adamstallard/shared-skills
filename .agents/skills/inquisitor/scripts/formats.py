@@ -148,7 +148,8 @@ def miss_hash(kind: Literal["github", "linear", "discord", "file", "message"], v
     value the reply's id (on GitHub, its node_id). For any other miss whose
     question has a log file on the branch, kind is `file` and value that
     file's path; with no log file, kind is `message` and value the URL of
-    the message that asked it."""
+    the message that asked it, then, when that message lists its
+    questions, an LF and the question's number."""
     return hashlib.sha256(f"{kind}\n{value}".encode("utf-8")).hexdigest()
 
 

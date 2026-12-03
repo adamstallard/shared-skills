@@ -305,8 +305,9 @@ def miss_plan(rec: state.QRec, login: str | None, filter_: str, said: str, confi
     (answer-service spec: *The answer service writes no miss it cannot place
     privately*; *A miss holds the repository its question concerns*; *A miss
     more visible than its thread is pushed as a hash-only file*). A miss
-    is named here by its message's URL, or, for a question with files and
-    no thread, by its first file's path. For a miss that justifies a posted
+    on a question with files and no thread is named here by the first file's
+    path. Any other is named by its message's URL and, when the message lists
+    its questions, the question's number. For a miss that justifies a posted
     reply, attach_url later replaces that name with the reply's id."""
     if rec.get("has_category"):
         return "the question has a category, so no miss file is written"
@@ -343,7 +344,8 @@ def miss_plan(rec: state.QRec, login: str | None, filter_: str, said: str, confi
     if files and rec.get("no_thread"):
         miss["name"] = {"kind": "file", "value": files[0]["path"]}
     else:
-        miss["name"] = {"kind": "message", "value": rec.get("url", "")}
+        miss["name"] = {"kind": "message", "value": rec.get("url", ""),
+                        **({"item": rec["item"]} if "item" in rec else {})}
     payload["miss"] = miss
     flags += ["--asked-from", asked_from(rec, repo, confirmed)]
     if confirmed and wider:
