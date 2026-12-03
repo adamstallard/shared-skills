@@ -70,10 +70,10 @@ between the two. The script or module's word SHALL fit one of these:
 An `api` SHALL be an api word too after a simple command's first word, when
 that word is a variable alone, or after its second, when both are, since
 the first may be python, with only `--identity` options between. This holds
-on a line that names `gh` or github-app's script or module and, after the
-first word, also where such an option stands between. Such a line holds
-github-app's post word, listed below. After a script the shell expands, no
-other `api` counts in such a command.
+on a line that names `gh` or github-app's script or module, or, after the
+first word, where such an option stands between. This `api` is github-app's
+post word, listed below. A command such as `"$PY" -u "$G" api` holds no api
+word.
 
 #### Scenario: A github-app api call run by a variable clearly posts
 
@@ -104,10 +104,10 @@ that is not an option the script takes or its value, as
 when its subcommand is a **discord-bot post word**: `post`, `edit` or
 `thread`, and linear-app's when it is `post` or `edit`. Any other script
 or module, run alone or by python, SHALL clearly post when followed, past
-any `--identity` options, by a `gh` command that posts, alone or after
-`run [--]`. A command holding an api word (*An api word is an api after
-a word that may name github-app*) SHALL clearly post when the api word
-and the words after it, read as a `gh api` call, clearly post.
+any `--identity` options, by a `gh` command that clearly posts, or by `run
+[--]` and any command that does. A command holding an api word, as the two
+requirements above define one, SHALL clearly post when that word and the
+words after it, read as a `gh api` call, clearly post.
 
 #### Scenario: A discord-bot post outside the reader's form is unreadable
 

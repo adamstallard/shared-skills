@@ -1754,7 +1754,7 @@ handled file for those questions, and make no request just to look for a move.
 - **WHEN** an issue is moved to a team that is not subscribed, and the
   person answers one of its questions
 - **THEN** nothing is posted, no answer is kept, every question of that
-  issue is closed, and the person is told that the issue moved
+  issue not answered or handled is closed, and the person is told that the issue moved
 - **AND** if an earlier answer to that question was pending, its text is
   shown once, though never the text for a question with a category
 - **AND** the same holds when the thread read before the post also finds
