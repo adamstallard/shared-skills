@@ -560,11 +560,10 @@ class PreviewResponse(TypedDict):
 class PostResponse(TypedDict):
     """status "posted", "pending" (not posted, and kept as a pending
     answer), "held" (not posted, because a reply arrived since the
-    preview or the question was already settled) or "failed".
-    dropped: set when the question was already settled and the core
-    removed the question's kept answer, unless the question has a
-    category: the message to show the person once, which holds that
-    answer's text.
+    preview, or the question was already settled or left the queue) or "failed".
+    dropped: the message to show the person once, which holds the text of
+    the kept answer the core removed because its question was already
+    settled or left the queue. Not set when the question has a category.
     returns, with "pending": what puts the answer back in the person's
     queue: "check" (its channel's posting check passing), "poll" (a later
     poll reading its channel without error) or "never" (nothing does, so it

@@ -2,6 +2,7 @@
 wait, merging a thread's questions, and the questions branches, with
 GitHub and the branches faked."""
 
+import copy
 import datetime
 import json
 import re
@@ -827,7 +828,8 @@ class PagedLinear:
             return {"viewer": {"id": "lin-relay"}}, ""
         if "issue(id" in query:
             issue = next(i for i in self.issues if variables["id"] in (i["id"], i["identifier"]))
-            return {"issue": {"comments": self.comments(issue, variables.get("after"))}}, ""
+            return {"issue": {"team": {"key": issue["team"]},
+                              "comments": self.comments(issue, variables.get("after"))}}, ""
         if "$ids" in query:
             found = [i for i in self.issues if i["id"] in variables["ids"]
                      and ("team: {key" not in query or i["team"] == variables["team"])]
@@ -1580,6 +1582,142 @@ class ItemAskedBack(unittest.TestCase):
         self.poll_item(w, make([edited, says, asks]))
         # The answer was not before the request, so the later post is about the description too.
         self.assertEqual(w.rec("github:o/api#8:desc").get("status"), "waiting")
+
+
+class LinearMoved(unittest.TestCase):
+    """A Linear issue moved to another team after its questions were found."""
+
+    def moved(self, teams: list[str]) -> tuple[World, PagedLinear, list[str]]:
+        cfg = copy.deepcopy(CONFIG)
+        cfg["answer_service"]["linear"]["subscriptions"] = [{"id": t} for t in teams]
+        w = World(self, cfg)
+        w.lock()
+        linear = PagedLinear(issues=2, comments=2)
+        linear.issues[1]["assignee"] = {"id": "lin-adam"}
+        with mock.patch("service.host.linear", linear):
+            poll()
+        ids = ["linear:ENG-0:c0-0", "linear:ENG-0:c0-1", "linear:ENG-0:request:first"]
+        store = state.load()
+        for qid in ids:
+            self.assertIn(qid, state.questions(store))
+            state.questions(store)[qid]["status"] = "open"
+        state.questions(store)[ids[1]]["status"] = "pending"
+        store.setdefault("pending", {})[ids[1]] = cast(Any, {"question": ids[1], "text": "Yes", "why": "x",
+                                                             "returns": "poll"})
+        store["screen"] = ids[0]
+        state.save(store)
+        issue = linear.issues[1]
+        issue["team"], issue["identifier"], issue["url"] = "NEW", "NEW-5", "https://linear.app/o/issue/NEW-5"
+        return w, linear, ids
+
+    def left(self, w: World, ids: list[str]) -> None:
+        store = state.load()
+        self.assertEqual([state.questions(store)[q].get("status") for q in ids], ["closed"] * 3)
+        self.assertEqual(store.get("pending", {}), {})
+        self.assertFalse(any(j["message"] in ids for j in store.get("judge", [])))
+        self.assertEqual(w.posts, [])
+        # Another issue of the old team keeps its questions.
+        self.assertNotEqual(state.questions(store)["linear:ENG-1:c1-0"].get("status"), "closed")
+
+    def test_the_new_teams_poll_takes_a_moved_issues_questions_out(self) -> None:
+        # @scenario answer-service: A moved Linear issue's questions leave with a notice
+        w, linear, ids = self.moved(["ENG", "NEW"])
+        linear.issues[1]["updatedAt"] = "2026-10-20T10:00:00Z"
+        linear.queries.clear()
+        with mock.patch("service.host.linear", linear):
+            out = poll()
+        self.left(w, ids)
+        told = [n["text"] for n in out["notices"] if "ENG-0" in n["text"]]
+        self.assertEqual(len(told), 1)
+        self.assertIn("moved", told[0])
+        self.assertEqual({q for q in state.questions(state.load()) if q.startswith("linear:NEW-5:")},
+                         {"linear:NEW-5:c0-0", "linear:NEW-5:c0-1", "linear:NEW-5:request:first"})
+        self.assertFalse([q for q, v in linear.queries if "issue(id" in q and v.get("after") is None])
+
+    def test_a_post_to_a_moved_issue_is_not_made(self) -> None:
+        # @scenario answer-service: A post to a moved Linear issue is not made
+        from service import relay as relays
+        w, linear, ids = self.moved(["ENG"])
+        with mock.patch.object(surfaces, "read_thread", REAL_READ_THREAD), mock.patch("service.host.linear", linear):
+            pv = cast(Any, relays.preview(cast(Any, {"command": "preview", "session_id": "s1", "question": ids[0],
+                                                     "action": "answer", "text": "Yes"})))
+            out = cast(Any, relays.post({"command": "post", "session_id": "s1", "preview": pv["id"]}))
+        self.left(w, ids)
+        self.assertEqual(out["status"], "held")
+        self.assertTrue(any("ENG-0" in x and "moved" in x for x in out["warnings"]), out)
+
+    def test_a_kept_answer_posted_to_a_moved_issue_is_told_once(self) -> None:
+        # @scenario answer-service: A post to a moved Linear issue is not made
+        from service import relay as relays
+        w, linear, ids = self.moved(["ENG"])
+        store = state.load()
+        store["screen"] = ids[1]
+        state.save(store)
+        with mock.patch.object(surfaces, "read_thread", REAL_READ_THREAD), mock.patch("service.host.linear", linear):
+            pv = cast(Any, relays.preview(cast(Any, {"command": "preview", "session_id": "s1", "question": ids[1],
+                                                     "action": "answer", "text": "Yes"})))
+            out = cast(Any, relays.post({"command": "post", "session_id": "s1", "preview": pv["id"]}))
+        self.left(w, ids)
+        self.assertIn("issue moved to another team", out["dropped"])
+        self.assertIn("Your answer: Yes", out["dropped"])
+
+    def test_a_move_found_with_an_answer_takes_the_issues_other_questions_out(self) -> None:
+        # @scenario answer-service: A post to a moved Linear issue is not made
+        from service import relay as relays
+        _, linear, ids = self.moved(["ENG"])
+        comment = linear.comment
+
+        def moved_comment(cid: str) -> dict[str, Any]:
+            got = comment(cid)
+            if cid == "c0-1":
+                got |= {"body": "User says: Yes\n\nRe: https://linear.app/o/issue/ENG-0#comment-c0-0", "bodyData": None,
+                        "user": {"id": "lin-relay", "name": "answers", "app": True}}
+            return got
+        relay_me = mock.patch("service.relay._me", return_value=ME)
+        with mock.patch.object(surfaces, "read_thread", REAL_READ_THREAD), relay_me, \
+                mock.patch("service.host.linear", linear), mock.patch.object(linear, "comment", moved_comment):
+            store = state.load()
+            out = relays.check_thread(store, state.questions(store)[ids[0]], config.load())
+        self.assertEqual(out[0], "settled")
+        self.assertEqual([state.questions(store)[q].get("status") for q in ids], ["answered", "closed", "closed"])
+        self.assertTrue(any("ENG-0" in n["text"] for n in store.get("notices", [])))
+
+    def test_an_edit_in_a_moved_issue_posts_only_for_a_question_already_settled(self) -> None:
+        # @scenario answer-service: A post to a moved Linear issue is not made
+        from service import relay as relays
+        for status, out_status in (("waiting", "failed"), ("answered", "posted")):
+            with self.subTest(status=status):
+                w, linear, ids = self.moved(["ENG"])
+                store = state.load()
+                state.questions(store)[ids[0]]["status"] = cast(Any, status)
+                prefix = "User asks: " if status == "waiting" else "User says: "
+                url = "https://linear.app/o/issue/ENG-0#comment-p1"
+                store.setdefault("relay_posts", {})[ids[0]] = cast(Any, {
+                    "question": ids[0], "surface": "linear", "id": "p1", "url": url,
+                    "text": f"{prefix}what?\n\nRe: https://linear.app/o/issue/ENG-0#comment-c0-0"})
+                state.save(store)
+                with mock.patch.object(surfaces, "read_thread", REAL_READ_THREAD), \
+                        mock.patch("service.host.linear", linear):
+                    pv = cast(Any, relays.preview(cast(Any, {"command": "preview", "session_id": "s1",
+                                                             "question": ids[0], "action": "edit", "text": "new"})))
+                    out = cast(Any, relays.post({"command": "post", "session_id": "s1", "preview": pv["id"]}))
+                self.assertEqual((out["status"], len(w.edits)), (out_status, int(out_status == "posted")))
+
+    def test_an_answered_question_of_a_moved_issue_is_left_as_it_is(self) -> None:
+        # @scenario answer-service: A moved Linear issue's questions leave with a notice
+        for status in ("answered", "handled"):
+            with self.subTest(status=status):
+                _, linear, ids = self.moved(["ENG", "NEW"])
+                store = state.load()
+                for qid in ids:
+                    state.questions(store)[qid]["status"] = cast(Any, status)
+                store["pending"] = {}
+                state.save(store)
+                linear.issues[1]["updatedAt"] = "2026-10-20T10:00:00Z"
+                with mock.patch("service.host.linear", linear):
+                    out = poll()
+                self.assertEqual([state.questions(state.load())[q].get("status") for q in ids], [status] * 3)
+                self.assertFalse([n for n in out["notices"] if "moved" in n["text"]])
 
 
 class LinearMembership(unittest.TestCase):

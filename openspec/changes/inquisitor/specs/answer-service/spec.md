@@ -1727,6 +1727,33 @@ the team, because it was moved or deleted, SHALL stop being a stuck item.
 - **WHEN** a stuck issue is deleted
 - **THEN** its next retry makes it no stuck item
 
+### Requirement: A question whose Linear issue moved to another team leaves the queue
+
+When a poll of the new team, or the read before a relay post, finds that a
+question's Linear issue moved to another team, the answer service SHALL close
+on this machine every question of that issue not answered or handled,
+assignments included, and drop its pending answer, even when the read
+finds an unseen reply. It SHALL tell the person which issue moved, post nothing for those
+questions, and make no request only to look for a move.
+
+#### Scenario: A moved Linear issue's questions leave with a notice
+
+- **WHEN** an issue with two open questions, one of them with a pending
+  answer, and the person's assignment is moved to a subscribed team, and the
+  person is then a member of both teams
+- **THEN** at the next poll of the new team all three leave the queue with
+  the pending answer, a notice names the issue and says it moved, and
+  nothing is posted
+- **AND** the poll shows the issue's questions as new ones, and makes no
+  request beyond those for an issue that has not moved
+
+#### Scenario: A post to a moved Linear issue is not made
+
+- **WHEN** an issue is moved to a team that is not subscribed, and the
+  person answers one of its questions
+- **THEN** nothing is posted, no answer is kept, every question of that
+  issue leaves the queue, and the person is told that the issue moved
+
 ### Requirement: A Linear poll's positions miss nothing written while it reads
 
 A Linear team SHALL have a poll position for its issues and one for its
@@ -2274,7 +2301,8 @@ at a poll after failing.
 ### Requirement: A pending answer that no check returns waits for the person
 
 A pending answer SHALL stay pending unless *A pending answer returns to the
-queue once its channel works again* returns it: never after a refusal for
+queue once its channel works again* returns it or its question leaves the
+queue or is settled: never after a refusal for
 its text, or for a cause the service cannot tell. The answer SHALL be shown
 with the surface's error.
 

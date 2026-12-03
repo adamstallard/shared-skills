@@ -1,13 +1,15 @@
 ## Open Questions
 
-### Answer-service cases not yet decided
+Each is about *A question whose Linear issue moved to another team leaves the
+queue* in the answer-service spec.
 
-The answer service's spec leaves each of these to the owner.
-
-- What happens to a Linear question whose issue moves to another team? The
-  poll of its old team no longer reads it, but the question stays in the
-  queue under the old team and the old issue name, even when the person is
-  not a member of the new team. Moving an issue changes its update time, so
-  if the new team is subscribed too, its poll finds the question again as a
-  new one. The question could move to the new team, close
-  with a notice, or stay.
+- **When the new team is subscribed, should a question answered or handled
+  before the move show again?** As the code stands it does: a relay post names its question by
+  a URL with the issue's old identifier, so it does not match the question
+  under the new one. An automatic reply can then be posted again, and a log
+  file naming the old URL stays open when the new question is answered.
+- **What happens when an issue moves away and back?** If Linear gives it its
+  old identifier again, which is not measured, its closed questions are not
+  shown again.
+- **Should the notice show the text of a pending answer a poll drops?** It
+  names only the issue. A post that drops a pending answer shows its text.

@@ -82,6 +82,8 @@ def _thread_of(msg: threads.Msg, item: surfaces.Item | None, channel: str) -> st
         t["review_root"] = int(msg["reply_to"] or msg["id"])
     if msg["surface"] == "linear" and item is not None:
         t["issue"] = item.key.split(":", 1)[1]
+        if item.issue_id is not None:
+            t["issue_id"] = item.issue_id
         if msg["kind"] == "comment":
             t["parent"] = msg["reply_to"] or msg["id"]
     if msg["id"] != "desc":
@@ -457,6 +459,10 @@ def poll_linear(store: state.Store, cfg: config.Config, person: threads.Me, noti
                 whole = False
             stuck[name]["issue"] = issue
         for item in items:
+            for old in {r.get("thread", {}).get("issue", "") for r in state.questions(store).values()
+                        if item.issue_id is not None and r["surface"] == "linear"
+                        and r.get("channel_key") != channel and r.get("thread", {}).get("issue_id") == item.issue_id}:
+                issue_moved(store, old, notices)
             take_item(store, cfg, person, item, channel, state.iso(now))
         if whole:
             positions[channel], positions[f"{channel}:comments"] = changes.positions
@@ -862,12 +868,32 @@ def _thread_deleted(store: state.Store, channel: str, cid: str, thread: str, not
             t["channel"] = cid
             t.pop("starter_channel")
             r["also_read"] = [x for x in r.get("also_read", []) if x != cid]
-        elif r.get("status") not in ("answered", "handled", "closed", "ignored"):
-            store.get("pending", {}).pop(r["id"], None)
-            store["judge"] = [j for j in store.get("judge", []) if j["message"] != r["id"]]
-            state.settle(store, r["id"], "closed")
+        elif r.get("status") not in OUT_OF_PLAY:
+            _leave_queue(store, r)
             notices.append({"kind": "check-failed",
                             "text": f"A question's Discord thread was deleted, so it left the queue: {r.get('url', '')}"})
+
+
+def _leave_queue(store: state.Store, rec: state.QRec) -> None:
+    """Close a question whose thread was deleted or whose issue moved,
+    dropping its pending answer."""
+    store.get("pending", {}).pop(rec["id"], None)
+    store["judge"] = [j for j in store.get("judge", []) if j["message"] != rec["id"]]
+    state.settle(store, rec["id"], "closed")
+
+
+def issue_moved(store: state.Store, issue: str, notices: list[Notice]) -> None:
+    """Take every question of a Linear issue that moved to another team out
+    of the queue, posting nothing, and tell the person once. issue: the
+    identifier the issue had in the team its questions were asked in."""
+    left = [r for r in state.questions(store).values()
+            if r["surface"] == "linear" and r.get("thread", {}).get("issue") == issue
+            and r.get("status") not in OUT_OF_PLAY]
+    for r in left:
+        _leave_queue(store, r)
+    if left:
+        notices.append({"kind": "check-failed", "text": f"Linear issue {issue} moved to another team, so its "
+                                                        f"questions left the queue: {left[0].get('url', '')}"})
 
 
 def _joined(first: tuple[threads.Found, surfaces.Item, str],

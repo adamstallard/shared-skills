@@ -10,12 +10,9 @@ spec.
 
 ## 0. Measure the facts the design relies on
 
-design.md's Open Questions say what the software does if each task's fact
-does not hold. Record each result on its task's line below, and as
+Record each result on its task's line below, and as
 Evidence in the decision record of each capability it bears on. In the
-same commit, write the requirements the result supports, and drop the
-task's Open Question unless the result leaves a choice to the repository's
-owner. No task, in this section or another, has the number 0.6, 0.12,
+same commit, write the requirements the result supports. No task, in this section or another, has the number 0.6, 0.12,
 0.13, 0.14, 0.22, 0.24, 0.26, 0.27, 0.29, 0.32, 0.36, 0.38, 0.40, 0.42,
 0.44, 2.3d, 4.3, 5.9 or 8.0: each is left unused so that the other tasks keep
 their numbers.

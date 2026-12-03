@@ -215,8 +215,8 @@ def _forget_kept(store: state.Store, rec: state.QRec) -> None:
         rec["handled_for"] = [*done, *(k for k in kept.get("named", []) if k not in done)]
 
 
-def _told(rec: state.QRec, p: state.Pending) -> str:
-    said = ("An answer you had kept was dropped, because its question was already settled: "
+def _told(rec: state.QRec, p: state.Pending, because: str = "its question was already settled") -> str:
+    said = (f"An answer you had kept was dropped, because {because}: "
             f"{rec.get('url', '')}")
     return said if rec.get("has_category") else f"{said}\nYour answer: {p['text']}"
 
@@ -374,7 +374,7 @@ def _after_question(msgs: list[threads.Msg], rec: state.QRec, asked_at: str) -> 
 def check_thread(store: state.Store, rec: state.QRec, cfg: config.Config, edit: bool = False) -> tuple[str, str]:
     """Fetch a question's thread just before a post: ("ok", ""), ("failed",
     why), ("settled", why) when a relay post there answers or handles it,
-    or ("reply", why) when a reply the person has not seen is there."""
+    ("moved", why) when its Linear issue is in another team, or ("reply", why) when a reply the person has not seen is there."""
     if rec["surface"] == "discord":
         return _check_discord(store, rec, cfg, edit)
     msgs = surfaces.read_thread(rec.get("thread", {}), _relay(rec, cfg))
@@ -384,10 +384,20 @@ def check_thread(store: state.Store, rec: state.QRec, cfg: config.Config, edit: 
     key = rec["id"].rsplit(":", 1)[0] if rec.get("kind") == "message" else rec["id"]
     found = threads.read_thread(key, msgs, person, rec.get("re_url", ""))
     mine = next((f for f in found if f.id == rec["id"]), None)
-    if mine is not None and mine.state in ("answered", "handled"):
+    settled = mine is not None and mine.state in ("answered", "handled")
+    if mine is not None and settled:
         state.settle(store, rec["id"], mine.state)
+    team = rec.get("channel_key", ":").split(":", 1)[1]
+    moved = isinstance(msgs, surfaces.IssueThread) and msgs.team is not None and msgs.team.lower() != team.lower()
+    if moved:
+        from service import sources
+        # After the settle above, so an answered question stays answered.
+        sources.issue_moved(store, rec.get("thread", {}).get("issue", ""), store.setdefault("notices", []))
+    if settled:
         return "settled", "a relay post in the thread already answers or handles the question"
     seen = {r["url"] for r in rec.get("replies", [])} | set(rec.get("seen_urls", []))
+    if moved:
+        return "moved", "the question's Linear issue moved to another team"
     asked_at = rec.get("asked_at", "")
     # An automatic post, whoever's relay made it, asks this person nothing,
     # so it never stops the post (answer-service spec: *Another person's
@@ -979,19 +989,22 @@ def _post(request: PostRequest) -> PostResponse | ErrorResponse:
     if relay is None:
         return done("failed", "no relay identity is configured for this surface")
     status, why = check_thread(store, rec, cfg, action == "edit")
-    if action == "edit" and status != "failed":
-        # The relay post being edited is the one answering the question.
+    if action == "edit" and status != "failed" and not (status == "moved" and rec.get("status") == "closed"):
+        # An answered question is "settled" by the very post being edited, so
+        # the edit goes out. It is refused when check_thread has just closed
+        # the question because its Linear issue moved, as it does one still
+        # waiting on the edited `User asks: ` post.
         status, why = "ok", ""
     if status != "ok":
         if action == "answer":
-            if status == "settled":
-                # The question was settled without this post: post nothing
-                # and delete any kept answer. Return its text to show once
+            if status in ("settled", "moved"):
+                # The question was settled without this post, or left the
+                # queue: post nothing and delete any kept answer. Return its text to show once
                 # only if the question has no category.
                 _forget_kept(store, rec)
                 response = done("held", why)
                 if kept is not None and not rec.get("has_category"):
-                    response["dropped"] = _told(rec, kept)
+                    response["dropped"] = (_told(rec, kept, why) if status == "moved" else _told(rec, kept))
                 return response
             keep_pending(store, rec, text, why, "poll" if status == "failed" else "never", prior, revision, same)
         return done("held" if status == "reply" else "failed", why)
