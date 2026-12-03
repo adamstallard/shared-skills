@@ -66,13 +66,15 @@ class Failure(Exception):
 
     `status` is Linear's HTTP status, when there was one; `errors` is the
     `errors` list Linear returned, kept unchanged so a caller reads the cause
-    as Linear reports it.
+    as Linear reports it. `token_request` is True when the failed request
+    was the one for a new token.
     """
 
     def __init__(self, message: str, status: int | None = None, errors: object = None):
         super().__init__(message)
         self.status = status
         self.errors = errors
+        self.token_request = False
 
 
 def as_dict(value: Any) -> dict[str, Any]:
@@ -487,7 +489,11 @@ def mint(client_id: str, secret: str, scopes: str,
         "client_secret": secret,
         "scope": scopes,
     }).encode()
-    body = post(TOKEN_URL, data, {"Content-Type": "application/x-www-form-urlencoded"}, opener)
+    try:
+        body = post(TOKEN_URL, data, {"Content-Type": "application/x-www-form-urlencoded"}, opener)
+    except Failure as e:
+        e.token_request = True
+        raise
     token: object = body.get("access_token")
     if not token or not isinstance(token, str):
         raise Failure("Linear returned no access token; check that client credentials are enabled on the application")
@@ -1234,6 +1240,8 @@ def main(argv: list[str] | None = None) -> int:
                 failed["status"] = e.status
             if e.errors is not None:
                 failed["errors"] = e.errors
+            if e.token_request:
+                failed["tokenRequest"] = True
             print(json.dumps(with_relay_warning(args, failed)))
         return 1
     except Exception as e:  # callers parse stdout, so even a bug answers predictably

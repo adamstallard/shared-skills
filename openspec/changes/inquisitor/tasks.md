@@ -341,9 +341,9 @@ their numbers.
       `url`. Measured 2026-11-30 on a private repository: `gh pr comment`
       printed `https://github.com/<owner>/<repo>/pull/<n>#issuecomment-<id>`,
       the same string as that comment's REST `html_url` and GraphQL `url`
-- [x] 0.25 How GitHub and Discord report a relay post refused for lack of
-      permission, and how Linear and Discord report one refused for its
-      text, such as its length. Only these refusals were produced. The
+- [x] 0.25 How GitHub, Linear and Discord report a relay post refused for
+      lack of permission, and one refused for its text, such as its length.
+      Only the refusals below were measured. The
       answer service tells the two kinds apart by them (answer-service spec:
       *A pending answer that no check returns waits for the person*). Measured
       2026-11-30: Linear refused a comment over 100,000 characters with
@@ -371,7 +371,24 @@ their numbers.
       repository list: a comment on an issue there got HTTP 403 "Resource
       not accessible by integration", while opening an issue there
       succeeded, `201`, authored by the App's bot with no
-      `performed_via_github_app`
+      `performed_via_github_app`. GitHub's refusal for the text, measured
+      2026-12-03: a comment of 262,144 ASCII characters was accepted and
+      one of 262,145 refused, and one of 65,536 emoji was accepted and one
+      of 65,537 refused, so the limit looks like 262,144 bytes. Each
+      refusal was HTTP 422 "Body is too long (maximum is 65536
+      characters)", and an empty or blank comment got HTTP 422 "Body
+      cannot be blank". The service reads the too-long message as a
+      refusal for the text. The blank message was not run through the
+      service, nor was anything `gh` or github-app prints for these
+      refusals. Linear's
+      refusals, measured 2026-12-03: `commentCreate` with a made-up token
+      got HTTP 401, code `AUTHENTICATION_ERROR`, which the service reads as
+      lack of permission, and a token request with made-up client
+      credentials got HTTP 400 "Invalid client: client is invalid"
+      (answer-service spec: *A refused token request counts as lack of
+      permission*). Not measured: how Linear refuses a relay that may read
+      but not comment. Before any post, setup's check of the relay's
+      scopes turns off a relay whose token lacks `write`
 - [x] 0.28 Post the lines `Inquisitor: a person must decide this
       (required by spec-trace).` and `Concerns: o/web` in a Linear comment
       and a Discord message, read each back as the answer service would,
@@ -982,7 +999,7 @@ their numbers.
 - [x] 5.2 `README.md`: what the skill is for, `inquisitor.json` and
       `.inquisitor/reviewers`, what to say to the agent, and what to do
       when the inquisitor's hooks block a picker or post. The README says it
-      is not known how Linear words a refusal for lack of permission
+      is not known how Linear refuses a relay that may read but not comment
 - [x] 5.3 A row in the top-level README's skills table, and `inquisitor` in its list of
       skills that turn on a hook
 - [x] 5.4 `manage-skills` installs it and wires its hooks: check with

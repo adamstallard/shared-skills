@@ -78,10 +78,10 @@ Setup SHALL check, showing failures, fixes and warnings: each relay
 identity with its skill; on Discord, that `messageContent` is `true`; and
 posting in each channel. A channel is **on** while its
 identity and posting checks last passed, else **off**, but one whose
-posting check could not run SHALL be on, shown not checked, until a
-post there is refused for lack of permission. An off channel SHALL NOT
-be read or posted in; each opening of the service SHALL rerun every
-check that failed or could not run.
+posting check could not run SHALL be on, shown not checked. A post
+refused for lack of permission fails the posting check. An off channel
+SHALL NOT be read or posted in; each opening SHALL rerun every check that
+failed or could not run.
 
 #### Scenario: Refused member search does not fail setup
 

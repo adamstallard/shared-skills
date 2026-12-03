@@ -160,3 +160,7 @@
 - **Rationale: A message awaits judgement until its turn ends.**
   This entry explains how the answer mod learns that a judging prompt was dropped, so it can put the next listed message before the model: a prompt a settings hook refuses starts no turn, and the mod's `$.prompt.submit` call resolves with `drop`.
   Evidence: the 2026-11-29 measurement in Claude Code 2.1.332 with a `UserPromptSubmit` hook that exits 2, recorded in task 0.46, [tasks.md](../../changes/inquisitor/tasks.md)
+
+- **Rationale: A refused token request counts as lack of permission.**
+  Linear answers a token request from a client it does not know with HTTP 400, a status it also gives some refusals unrelated to permission, so the status alone cannot show that the client is the cause.
+  Evidence: the 2026-12-03 measurement of a token request with made-up credentials, recorded in task 0.25, [tasks.md](../../changes/inquisitor/tasks.md)

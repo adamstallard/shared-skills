@@ -624,10 +624,10 @@ Setup SHALL check, showing failures and fixes: each relay identity with
 its skill; on Discord, that `messageContent` is `true`; and
 posting in each channel. A channel is **on** while its
 identity and posting checks last passed, else **off**, but one whose
-posting check could not run SHALL be on, shown not checked, until a
-post there is refused for lack of permission. An off channel SHALL NOT
-be read or posted in; each opening of the service SHALL rerun every
-check that failed or could not run.
+posting check could not run SHALL be on, shown not checked. A post
+refused for lack of permission fails the posting check. An off channel
+SHALL NOT be read or posted in; each opening SHALL rerun every check that
+failed or could not run.
 
 #### Scenario: Refused member search does not fail setup
 
@@ -2024,6 +2024,30 @@ with the surface's error.
 - **WHEN** Discord refuses a relay post with an error the answer service
   cannot place, and the channel's check later passes
 - **THEN** the answer stays pending, shown with Discord's error
+
+### Requirement: A refused token request counts as lack of permission
+
+When a relay post fails and linear-app says the request that failed was
+the one for a new token, the answer service SHALL take the post as refused
+for lack of permission, never for its text, if Linear answered that request
+with any HTTP 4xx status but 408 and 429. With any other status, or when
+Linear could not be reached, it SHALL take the post as failed, not refused.
+
+#### Scenario: A refused token request is a refusal for lack of permission
+
+- **WHEN** Linear answers linear-app's request for a new token with HTTP
+  400, so a relay post in the team `ENG` fails
+- **THEN** the answer is kept pending and `ENG` is off
+- **AND** when a later opening finds the Linear relay's checks pass, `ENG`
+  is on and the answer returns to the queue, kept
+- **AND** when Linear gives the token but answers the comment with HTTP
+  400, that status alone does not turn `ENG` off
+
+#### Scenario: A failed or rate-limited token request is not a refusal
+
+- **WHEN** Linear answers linear-app's request for a new token with HTTP
+  429 or 503, so a relay post in the team `ENG` fails
+- **THEN** the answer is kept pending and `ENG` stays on
 
 ### Requirement: A person edits, posts or drops a pending answer from its question view
 

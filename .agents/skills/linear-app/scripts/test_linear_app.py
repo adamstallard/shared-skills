@@ -216,10 +216,14 @@ class Http(unittest.TestCase):
         sent = dict(x.split("=", 1) for x in req.data.decode().split("&"))
         self.assertEqual(sent["grant_type"], "client_credentials")
         self.assertEqual(sent["scope"], "read%2Cwrite")
+        self.assertEqual(req.get_header("Content-type"), "application/x-www-form-urlencoded")
 
     def test_mint_without_a_token_is_an_error(self):
         with self.assertRaisesRegex(la.Failure, "no access token"):
             la.mint("c", "s", "read", mock.Mock(return_value=response({})))
+        for token in ("", 123):
+            with self.subTest(token=token), self.assertRaisesRegex(la.Failure, "no access token"):
+                la.mint("c", "s", "read", mock.Mock(return_value=response({"access_token": token})))
 
     def test_oauth_error_is_reported_with_its_description(self):
         opener = mock.Mock(side_effect=http_error(401, {"error": "invalid_client", "error_description": "bad secret"}))
@@ -757,6 +761,7 @@ class FakeLinear:
         self.revoked = set()
         self.revoke_every_token = False
         self.refusal = None  # (status, body) for every mutation
+        self.mint_refusal = None  # (status, body) for every token request
         self.teams = ["ENG"]
         self.team_pages = None  # lists of keys, served one per request
         self.teams_after = []  # the `after` of each teams request
@@ -766,6 +771,8 @@ class FakeLinear:
     def __call__(self, req, timeout=None):
         if req.full_url == la.TOKEN_URL:
             self.mints += 1
+            if self.mint_refusal:
+                raise http_error(*self.mint_refusal)
             return response({"access_token": f"tok{self.mints}", "expires_in": 30 * DAY, "scope": self.scope})
         token = req.get_header("Authorization")[len("Bearer "):]
         payload = json.loads(req.data)
@@ -1190,6 +1197,37 @@ class PostEditDelete(RelayEnv):
         result = json.loads(out)
         self.assertEqual((code, result["ok"], result["status"], result["errors"]), (1, False, 403, errors))
         self.assertNotIn("tok1", out)
+
+    def test_a_refused_token_request_is_told_from_a_refused_post(self):
+        # @scenario linear-app: A refused token request is told from a refused post
+        self.linear.mint_refusal = (400, {"error": "invalid_client",
+                                          "error_description": "Invalid client: client is invalid"})
+        code, out, _ = self.post()
+        result = json.loads(out)
+        self.assertEqual((code, result["ok"], result["status"], result.get("tokenRequest")), (1, False, 400, True))
+        self.assertEqual(result["error"], "Linear answered 400: Invalid client: client is invalid")
+        # Linear no longer takes the cached token, and refuses the request
+        # for a new one.
+        self.linear.mint_refusal = None
+        self.run_main(["--identity", "answers-bot", "check"])
+        self.linear.revoke_every_token = True
+        self.linear.mint_refusal = (400, {"error": "invalid_client"})
+        result = json.loads(self.post()[1])
+        self.assertEqual((result["status"], result.get("tokenRequest")), (400, True))
+        # Linear gives a token but refuses the post with the same status: the JSON holds no tokenRequest.
+        self.linear.revoke_every_token, self.linear.mint_refusal = False, None
+        self.linear.refusal = (400, {"errors": [{"message": "Bad input"}]})
+        result = json.loads(self.post()[1])
+        self.assertEqual((result["ok"], result["status"]), (False, 400))
+        self.assertNotIn("tokenRequest", result)
+
+    def test_an_unexpected_exception_is_reported_as_json(self):
+        # Linear's token response holds a lifetime that is not a number.
+        with mock.patch.object(la, "post", return_value={"access_token": "t", "expires_in": "abc"}):
+            code, out, _ = self.run_main(["--identity", "answers-bot", "check"])
+        result = json.loads(out)
+        self.assertEqual((code, result["ok"]), (1, False))
+        self.assertIn("unexpected error: ValueError", result["error"])
 
     def test_text_on_stdin_or_an_abbreviated_option_is_refused(self):
         # @scenario linear-app: Text on standard input or an abbreviated option is refused

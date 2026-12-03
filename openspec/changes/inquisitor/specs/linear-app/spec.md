@@ -272,7 +272,9 @@ it would write as the identity.
 When Linear refuses a `post`, `edit` or `delete`, the command SHALL exit
 non-zero and print JSON holding `"ok": false`, Linear's HTTP status and
 the errors Linear returned, unchanged, so its caller reads the cause as
-Linear reports it.
+Linear reports it. When the request that failed was the one for a new
+token, not the one for the comment, and whether Linear refused it, failed
+or could not be reached, the JSON SHALL also hold `"tokenRequest": true`.
 
 #### Scenario: A refusal for lack of permission is passed on
 
@@ -280,6 +282,15 @@ Linear reports it.
   in that team
 - **THEN** the command exits non-zero and prints `"ok": false`, the HTTP
   status and Linear's errors as Linear returned them, and no token
+
+#### Scenario: A refused token request is told from a refused post
+
+- **WHEN** a `post` needs a new token, and Linear answers the request for
+  it with HTTP 400
+- **THEN** the command exits non-zero and prints `"ok": false`, the status
+  400 and `"tokenRequest": true`
+- **AND** when Linear gives a token but refuses the comment with HTTP 400,
+  the printed JSON holds no `tokenRequest`
 
 ### Requirement: check reports the identity's user id, scopes and teams
 

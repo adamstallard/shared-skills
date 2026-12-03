@@ -118,6 +118,18 @@ class Files(unittest.TestCase):
         sent, _ = self.run_linear([rejected, rejected, rejected])
         self.assertEqual(sent[0].refusal, "text")
 
+    def test_a_refused_token_request_is_a_refusal_for_lack_of_permission(self) -> None:
+        # @scenario answer-service: A refused token request is a refusal for lack of permission
+        # @scenario answer-service: A failed or rate-limited token request is not a refusal
+        def kind(status: int, token: bool) -> str | None:
+            reply = {"ok": False, "error": f"Linear answered {status}", "status": status,
+                     **({"tokenRequest": True} if token else {})}
+            return self.run_linear([reply, reply, reply])[0][0].refusal
+        self.assertEqual([kind(s, True) for s in (400, 401, 403, 404, 422)], ["permission"] * 5)
+        self.assertEqual([kind(s, True) for s in (302, 408, 429, 500, 503)], ["failed"] * 5)
+        # commentCreate refused with 400, its token accepted.
+        self.assertEqual(kind(400, False), "text")
+
 
     def test_output_that_is_not_json_is_a_failed_command(self) -> None:
         # The scenario below says the person is told why nothing was posted.

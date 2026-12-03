@@ -431,12 +431,17 @@ _LINEAR_DENIED = {"forbidden", "authentication_error", "authentication error", "
 
 def _linear_refusal(answer: dict[str, Any]) -> Literal["permission", "text", "failed"]:
     """The refusal kind of linear-app's failed command, from what it passes
-    on, Linear's HTTP `status` and its `errors`: "failed" when no status came
-    back, so Linear was never reached; "permission" on 401, 403 or a denied
-    error code; "text" for any other refusal."""
+    on: Linear's HTTP `status`, its `errors`, and `tokenRequest` when the
+    failed request was linear-app's for a new token. "failed" when no status
+    came back; "permission" on 401, 403 or a
+    denied error code; "text" for any other status. A token request carries
+    no text, so it is "permission" on any 4xx but 408 and 429, which say try
+    again later, and otherwise "failed"."""
     status = answer.get("status")
     if not isinstance(status, int):
         return "failed"
+    if answer.get("tokenRequest") is True:
+        return "permission" if 400 <= status < 500 and status not in (408, 429) else "failed"
     if status in (401, 403):
         return "permission"
     for error in cast(list[Any], answer.get("errors") if isinstance(answer.get("errors"), list) else []):

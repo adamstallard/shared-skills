@@ -14,6 +14,7 @@ from common import Refused
 from service import host, setup, sources, state, surfaces
 from test_state import CONFIG, World
 
+REAL_POST = surfaces.post  # kept, since World replaces surfaces.post with a fake
 GH_CHECK = {"ok": True, "app": "answers", "permissions": {"issues": "write", "pull_requests": "write"},
             "repositoryNames": ["o/api"]}
 DISCORD_CHECK = {"ok": True, "bot": "dbot", "userId": "800", "messageContent": True, "memberSearch": False,
@@ -861,6 +862,33 @@ class Found(unittest.TestCase):
         posting = find(cast(list[dict[str, Any]], setup.run_checks(config.load(), store)), "discord", "111")
         self.assertIsNone(posting["ok"])
         self.assertIn("not checked", posting.get("fix", ""))
+
+    def test_a_team_off_after_a_refused_token_request_is_on_once_the_relays_check_passes(self) -> None:
+        # @scenario answer-service: A refused token request is a refusal for lack of permission
+        from test_relay import post, preview, ready
+        w = world(self)
+        ready(w, surface="linear", url="https://linear.app/o/issue/ENG-1#comment-11",
+              re_url="https://linear.app/o/issue/ENG-1#comment-11", channel_key="linear:ENG",
+              thread={"surface": "linear", "issue": "ENG-1", "issue_id": "i-1", "parent": "c-0", "message": "11"})
+        answered: dict[str, Any] = {"ok": False, "error": "Linear answered 400: Invalid client: client is invalid",
+                    "status": 400, "tokenRequest": True}
+        with mock.patch.object(host, "skill", return_value=host.Done(1, json.dumps(answered), "")):
+            w.sent = REAL_POST("lbot", {"surface": "linear", "issue": "ENG-1", "issue_id": "i-1"}, "User says: Yes")
+        self.assertEqual(post(preview(text="Yes"))["status"], "pending")
+        store = state.load()
+        self.assertFalse(setup.is_on(store, "linear", "ENG"))
+        # linear-app's own check needs a token too, so it fails while Linear
+        # refuses token requests, and the answer stays pending.
+        w.skill_results["linear-app --identity lbot check"] = (None, answered["error"])
+        setup.recheck(store)
+        self.assertFalse(setup.is_on(store, "linear", "ENG"))
+        self.assertEqual(state.questions(store)["github:o/api#7:11"].get("status"), "pending")
+        w.skill_results["linear-app --identity lbot check"] = (
+            {**LINEAR_CHECK, "grantedScopes": ["read", "write"], "visibleTeams": ["ENG"]}, "")
+        setup.recheck(store)
+        self.assertTrue(setup.is_on(store, "linear", "ENG"))
+        self.assertEqual(state.questions(store)["github:o/api#7:11"].get("status"), "open")
+        self.assertEqual(store.get("pending", {})["github:o/api#7:11"]["text"], "Yes")
 
     def test_an_unsubscribed_channels_check_is_dropped(self) -> None:
         cfg: dict[str, Any] = {"login": "adam", "lore": [],
