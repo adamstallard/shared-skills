@@ -58,6 +58,34 @@ a word that:
 - **THEN** each holds an api word, so the reader judges it as `gh api
   repos/o/r/pulls/5`, a read and no post
 
+### Requirement: A command run by a variable may hold an api word
+
+An `api` SHALL be an api word too after a simple command's first word, when
+that word is a variable alone, or after its second, when both are, since
+the first may be python, with only `--identity` options between. This holds
+on a line that names `gh` or github-app's script or module and, after the
+first word, also where such an option stands between. A line holding such
+an api word holds github-app's post word.
+
+#### Scenario: A github-app api call run by a variable clearly posts
+
+- **WHEN** a hook asks about `"$G" --identity b api
+  repos/o/r/issues/5/comments -X POST --input c.json`, alone or after
+  `G=/abs/github_app.py;`
+- **AND** about `PY=python3; G=/abs/github_app.py; "$PY" "$G" api
+  repos/o/r/issues/5/comments -X POST --input c.json`
+- **THEN** the reader reports each line as unreadable
+- **AND** it reports that `"$G" --identity b api repos/o/r/pulls/5` sends
+  no post
+
+#### Scenario: A command run by a variable with no sign of github-app holds no api word
+
+- **WHEN** a hook asks about `"$ROOT/dev.sh" api -f compose.yml`, whose
+  first word is not a variable alone, and about `G=/x/glab; "$G" api p -f
+  a=b`, on a line with no `--identity` that names neither `gh` nor
+  github-app's script or module
+- **THEN** the reader reports that each sends no post
+
 ## MODIFIED Requirements
 
 ### Requirement: A skill's script clearly posts by its subcommand

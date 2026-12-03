@@ -30,9 +30,10 @@ through it.
 For a line it splits that is no canonical form, the reader SHALL report
 the line as unreadable only when one of its simple commands clearly
 posts (*A command clearly posts only in a closed list of forms*), and
-otherwise that it sends no post. A line holding neither `gh` nor a skill
-script's post word (*A command mentions a gh post verb by one of a
-closed list of word sequences*) SHALL send no post.
+otherwise that it sends no post. A line holding neither `gh` nor a
+skill script's post word, which counts only where *A command mentions a gh
+post verb by one of a closed list of word sequences* or a requirement of
+this spec says, SHALL send no post.
 
 #### Scenario: A gh command off the list passes unread
 

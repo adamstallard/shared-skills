@@ -64,7 +64,8 @@
 
 - [x] 2.1 The shared post reader reads `api` calls (gh-post spec: *The
       reader reads the github-app skill's api command as gh api*; *An
-      api word is an api after a word that may name github-app*; *A
+      api word is an api after a word that may name github-app*; *A command
+      run by a variable may hold an api word*; *A
       skill's script clearly posts by its subcommand*; *A command
       mentions a gh post verb by one of a closed list of word sequences*)
 - [x] 2.2 The answer service makes these GitHub requests as the relay

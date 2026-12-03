@@ -492,6 +492,43 @@ class GithubAppApi(Reader):
             "python3 -m github_app --identity=a --identity=maya-relay api repos/o/r/issues/5/comments "
             "-X POST --input c.json")
 
+    # @scenario gh-post: A github-app api call run by a variable clearly posts
+    def test_an_api_call_run_by_a_variable(self):
+        write = "--identity b api repos/o/r/issues/5/comments -X POST --input c.json"
+        self.assert_unreadable(f'G=/abs/github_app.py; "$G" {write}', f'"$G" {write}',
+                               f'cd x && G=/abs/github_app.py && "$G" {write}',
+                               '"$G" --identity=b api repos/o/r/issues/5/comments -f body=x')
+        self.assert_no_post('G=/abs/github_app.py; "$G" --identity b api repos/o/r/pulls/5',
+                            '"$G" --identity b api repos/o/r/pulls/5',
+                            'echo "$G" --identity b api repos/o/r/issues/5/comments -f body=x')
+
+    # @scenario gh-post: A github-app api call run by a variable clearly posts
+    def test_an_api_call_run_by_a_python_variable(self):
+        write = "api repos/o/r/issues/5/comments -X POST --input c.json"
+        self.assert_unreadable(f'PY=python3; G=/abs/github_app.py; "$PY" "$G" {write}',
+                               f'PY=python3; G=/abs/github_app.py; "$PY" "$G" --identity b {write}')
+        self.assert_no_post('PY=python3; G=/abs/github_app.py; "$PY" "$G" api repos/o/r/pulls/5')
+
+    # @scenario gh-post: A command run by a variable with no sign of github-app holds no api word
+    def test_another_program_run_by_a_variable(self):
+        self.assert_no_post('"$JIRA" issue create --title "Fix the api"', '"$TEA" pr comment 5 --body "the api"',
+                            '"$ROOT/dev.sh" api -f compose.yml', '"$HOME/bin/glab" api projects/1/issues -f title=x',
+                            'G=/x/glab; "$G" api p -f a=b', 'X=$Y; ~/bin/glab api p -f a=b',
+                            'echo $(date) "$D" api -f x=1')
+        self.assert_no_post('"$ROOT/dev.sh" --identity b api -f compose.yml',
+                            'echo $X; codesign --identity me a; "$DEV" api -f compose.yml',
+                            'K=$H/k; age -d --identity "$K" s.age; "$TEA" pr comment 5 --body "the api"',
+                            'gh auth status; "$NODE" "$ROOT/cli.js" api --input x',
+                            'gh auth status; "$PY" -R "$R" api projects/1/issues -f title=x')
+
+    def test_a_command_that_ends_before_its_subcommand(self):
+        self.assert_no_post('"$G"; echo api', "python3 /abs/github_app.py | gh pr list",
+                            '"$G" --identity b; echo api')
+
+    # @scenario gh-post: Four commands each hold an api word
+    def test_a_module_joined_to_its_option(self):
+        self.assert_unreadable("python3 -mgithub_app api repos/o/r/issues/5/comments -f body=x")
+
     # @scenario gh-post: The gh post verbs are a closed list
     # @scenario gh-post: A line the reader can't split is judged by what it mentions
     # The closed list includes a github-app api call's words (gh-post spec: *A
