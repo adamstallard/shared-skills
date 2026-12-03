@@ -1175,12 +1175,12 @@ says, it puts the question that post asked about back in the queue.
 
 ### Requirement: Whom a message reaches is set by its mentions
 
-An item of a bot account's message (*An agent's question comes from a bot
-account or a log file*) with no tag line that mentions anyone SHALL reach
-each subscriber with write access to what it concerns, or no one when it is
-placed `other` (*A question is placed by what it concerns*), unless *A bot's
-message to a relay reaches the relay's person* applies. A person's message,
-or a relayed question, SHALL reach each person it mentions.
+Unless *A bot's message to a relay reaches the relay's person* applies, an
+item of a bot account's message (*An agent's question comes from a bot account
+or a log file*) with no tag line that mentions anyone SHALL reach each
+subscriber with write access to what the item concerns, or no one when the
+item has no place (*A question is placed by what it concerns*). A person's
+message, or a relayed question, SHALL reach each person it mentions.
 
 #### Scenario: A bot's message that mentions no one reaches whoever can decide it
 
@@ -1188,8 +1188,13 @@ or a relayed question, SHALL reach each person it mentions.
   about `o/web` that mentions no one, and the person and Maya subscribe
   to `o/web`, the person with write access there and Maya without
 - **THEN** the person's answer service shows it, and Maya's does not
-- **AND** one in a Linear team mapped to no repository, which the
-  service's model places `other`, reaches no answer service
+
+#### Scenario: A bot's untagged item with no place reaches no one
+
+- **WHEN** an agent's bot account asks a question that mentions no one in a
+  Linear team mapped to no repository, and the service's model places the
+  question `other`, or `none` because the model cannot tell
+- **THEN** the question reaches no answer service
 
 #### Scenario: A person's message reaches everyone it mentions
 
