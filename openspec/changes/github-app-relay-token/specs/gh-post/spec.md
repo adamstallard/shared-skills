@@ -38,16 +38,15 @@ any `--identity` options, each as `--identity <value>` or
 
 ### Requirement: An api word is an api after a word that may name github-app
 
-An **api word** SHALL be an `api` following, with only `--identity`
-options between, as `--identity <value>` or `--identity=<value>`,
-a word that:
+An **api word** SHALL be an `api` after the script or module that a simple
+command runs, itself or with python. Only `--identity` options may stand
+between the two, and the script or module's word:
 
 - ends in `github_app.py`, github-app's script;
-- names github-app's module: with any leading `-m` dropped, is
-  `github_app` or `github_app.__main__`, or ends in `.github_app` or
-  `.github_app.__main__`; or
-- the shell expands, standing as the script in a simple command run by
-  `python`, `python3`, `python3.<n>` or a path ending in one.
+- names github-app's module: without a leading `-m` or a trailing
+  `.__main__`, is `github_app` or ends in `.github_app`; or
+- is a script that the shell expands, run by `python`, `python3`,
+  `python3.<n>` or a path ending in one.
 
 #### Scenario: Four commands each hold an api word
 
@@ -59,24 +58,12 @@ a word that:
   repos/o/r/pulls/5`, which sends no post
 - **AND** with `-X POST -f body=x` added, each is unreadable
 
-### Requirement: An api word counts wherever its command names github-app
+#### Scenario: A github-app api call run through another command passes unread
 
-An api word after a word that names github-app's script or module SHALL count
-wherever in a command the two stand, so it counts even where another command
-runs the script or only prints it.
-
-#### Scenario: A github-app api write that another command runs is unreadable
-
-- **WHEN** a hook asks about `env python3 /abs/github_app.py api
-  repos/o/r/issues/5/comments -f body=x`, about `xargs python3
-  /abs/github_app.py api repos/o/r/issues/5/comments -f body=x`, and about
-  `echo python3 /abs/github_app.py api repos/o/r/issues/5/comments -f
-  body=x`, which only prints the call
-- **THEN** the reader reports each command as unreadable, since each holds an
-  api word whose call writes, and is no canonical form
-- **AND** it reports that `bash -c 'python3 /abs/github_app.py api
-  repos/o/r/issues/5/comments -f body=x'` sends no post: the quotes make one
-  word of the whole call, so no word of it is `api`
+- **WHEN** a hook asks about `python3 /abs/github_app.py api
+  repos/o/r/issues/5/comments -f body=x` after `env`, `xargs`, `echo`,
+  `timeout 9` or `time`, or inside `bash -c '…'`
+- **THEN** the reader reports that each sends no post
 
 ### Requirement: A command run by a variable may hold an api word
 

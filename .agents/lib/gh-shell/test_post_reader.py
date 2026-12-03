@@ -462,22 +462,27 @@ class GithubAppApi(Reader):
                  'python3.12 -u "$G" api repos/o/r/pulls/5']
         for line in lines:
             with self.subTest(line=line):
-                self.assertTrue(post_reader._api_word_text(line))
-                split = post_reader._split(line)
-                assert split is not None
-                self.assertEqual([text for text, _ in post_reader._api_call(split[0][0][0]) or []],
-                                 ["gh", "api", "repos/o/r/pulls/5"])
                 # Each is read as gh api: as written it is a read and no post, and
                 # with a field write it is unreadable.
                 self.assert_no_post(line)
                 self.assert_unreadable(line + " -X POST -f body=x")
         # python's -X takes a value, so "$G" is the script; -c runs code, so the
         # word after it is no script.
-        self.assertEqual([t for t, _ in post_reader._api_call(
-            post_reader._split('python3 -X dev "$G" api repos/o/r/pulls/5')[0][0][0]) or []][:2], ["gh", "api"])
-        self.assertIsNone(post_reader._api_call(post_reader._split('python3 -c "$CODE" api x')[0][0][0]))
-        self.assertIsNone(post_reader._api_call([(w, w) for w in ("python3", "/abs/other.py", "api", "x")]))
-        self.assertIsNone(post_reader._api_call([(w, w) for w in ("python3", "/abs/github_app.py", "--x", "api")]))
+        write = "api repos/o/r/issues/5/comments -f body=x"
+        self.assert_unreadable(f'python3 -X dev "$G" {write}')
+        self.assert_no_post(f'python3 -c "$CODE" {write}', f'python3 -m "$M" {write}', f"python3 -mpkg.$X {write}", f"python3 /abs/other.py {write}",
+                            f"python3 /abs/github_app.py --x {write}", f'python3 -c "$CODE" github_app.py {write}')
+
+    # @scenario gh-post: Four commands each hold an api word
+    def test_an_api_call_is_checked_in_each_plain_form(self):
+        write = "--identity b api repos/o/r/issues/5/comments -f body=x"
+        for run in ("/abs/github_app.py", "python /abs/github_app.py", "/usr/bin/python3.12 -I -W error /abs/github_app.py",
+                    "python3 -m github_app", "python3 -I -mgithub_app", '"$PY" /abs/github_app.py',
+                    '"$PY" -u /abs/github_app.py', '"$PY" -m github_app', '"$D/github_app.py"', 'python3 "$D/github_app.py"',
+                    "GH_REPO=o/r python3 /abs/github_app.py", "if X=1 /abs/github_app.py",
+                    "python3 /abs/github_app.py run -- python3 /abs/github_app.py"):
+            with self.subTest(run=run):
+                self.assert_unreadable(f"{run} {write}")
 
     # @scenario gh-post: An api call outside the github-app skill's form is unreadable
     # The skill's form is python or python3, then the script by its path or by
@@ -507,7 +512,12 @@ class GithubAppApi(Reader):
         write = "api repos/o/r/issues/5/comments -X POST --input c.json"
         self.assert_unreadable(f'PY=python3; G=/abs/github_app.py; "$PY" "$G" {write}',
                                f'PY=python3; G=/abs/github_app.py; "$PY" "$G" --identity b {write}')
-        self.assert_no_post('PY=python3; G=/abs/github_app.py; "$PY" "$G" api repos/o/r/pulls/5')
+        # Reads, with options such as -t that mean a post's text elsewhere in gh.
+        self.assert_no_post('PY=python3; G=/abs/github_app.py; "$PY" "$G" api repos/o/r/pulls/5',
+                            '"$PY" "$D/github_app.py" api repos/o/r/pulls -X GET -f state=open',
+                            '"$PY" "$G" --identity b api repos/o/r/pulls -X GET -f state=open',
+                            '"$PY" "$G" run -- python3 /abs/github_app.py api repos/o/r/pulls -X GET -f state=open',
+                            '"$G" --identity="$B" api repos/o/r/pulls --jq .x -t y')
 
     # @scenario gh-post: A command run by a variable with no sign of github-app holds no api word
     def test_another_program_run_by_a_variable(self):
@@ -525,11 +535,12 @@ class GithubAppApi(Reader):
         self.assert_no_post('"$G"; echo api', "python3 /abs/github_app.py | gh pr list",
                             '"$G" --identity b; echo api')
 
-    # @scenario gh-post: A github-app api write that another command runs is unreadable
+    # @scenario gh-post: A github-app api call run through another command passes unread
     def test_an_api_call_run_through_another_command(self):
         call = "python3 /abs/github_app.py api repos/o/r/issues/5/comments -f body=x"
-        self.assert_unreadable(f"env {call}", f"xargs {call}", f"echo {call}")
-        self.assert_no_post(f"bash -c '{call}'")
+        self.assert_no_post(f"env {call}", f"xargs {call}", f"echo {call}", f"timeout 9 {call}", f"time {call}",
+                            f"bash -c '{call}'", "xargs /abs/github_app.py api repos/o/r/issues/5/comments -f body=x",
+                            "python3 x.py github_app.py api repos/o/r/issues/5/comments -f body=x")
 
     # @scenario gh-post: Four commands each hold an api word
     def test_a_module_joined_to_its_option(self):
