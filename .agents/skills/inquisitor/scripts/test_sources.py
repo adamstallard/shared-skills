@@ -3,6 +3,7 @@ wait, merging a thread's questions, and the questions branches, with
 GitHub and the branches faked."""
 
 import datetime
+import json
 import re
 import unittest
 from collections.abc import Callable
@@ -12,7 +13,7 @@ from typing import Any, cast
 import branches
 import config
 from service import relay as relays
-from service import judge, sources, state, surfaces
+from service import judge, setup, sources, state, surfaces
 from test_state import CONFIG, ME, World, linear_read, msg
 
 # Functions World replaces, as the surfaces module defines them.
@@ -276,6 +277,140 @@ class Merging(unittest.TestCase):
                                        {"adam": "2026-10-20T09:30:00Z"}, "o/api", 8)
             poll()
         self.assertNotIn("github:o/api#8:request:2026-10-20T09:30:00Z", state.questions(state.load()))
+
+def budgets(core: int, graphql: int, hour: int = 10) -> tuple[int, str, str]:
+    """gh's answer for `api rate_limit`, with both resets at 10:20, or 20
+    minutes past another hour."""
+    at = int(datetime.datetime(2026, 10, 20, hour, 20, tzinfo=datetime.timezone.utc).timestamp())
+    return 0, json.dumps({"resources": {"core": {"remaining": core, "reset": at},
+                                        "graphql": {"remaining": graphql, "reset": at}}}), ""
+
+
+class BranchRateLimit(unittest.TestCase):
+    def world(self) -> tuple[World, list[str]]:
+        w = World(self, GH_ONLY)
+        w.lock()
+        asked: list[str] = []
+
+        def list_files(repository: str) -> None:
+            asked.append(repository)
+        p = mock.patch.object(branches, "list_files", list_files)
+        p.start()
+        self.addCleanup(p.stop)
+        return w, asked
+
+    def test_branch_reads_wait_for_the_reset_of_either_budget(self) -> None:
+        # @scenario answer-service: Questions-branch reads wait for the rate limit's reset
+        for core, graphql, text in ((0, 10, "GitHub is not polled"), (10, 0, "the questions branches are not read")):
+            with self.subTest(core=core):
+                w, asked = self.world()
+                w.gh["api rate_limit"] = budgets(core, graphql)
+                notices = poll()["notices"]
+                self.assertEqual([(n["kind"], text in n["text"], "2026-10-20T10:20:00Z" in n["text"])
+                                  for n in notices], [("rate-limit", True, True)])
+                self.assertEqual(len(asked), 1)
+                self.assertEqual(poll()["notices"], [])
+                self.assertEqual(len(asked), 1)
+                # At the reset the branches are read again, and a limit used
+                # up later is told again.
+                w.now = datetime.datetime(2026, 10, 20, 10, 20, tzinfo=datetime.timezone.utc)
+                w.gh["api rate_limit"] = budgets(10, 10)
+                self.assertIsNone(poll()["rate_limited_until"])
+                self.assertGreater(len(asked), 1)
+                w.gh["api rate_limit"] = budgets(core, graphql, hour=11)
+                self.assertEqual([n["kind"] for n in poll()["notices"]], ["rate-limit"])
+
+    def test_a_spent_graphql_budget_stops_no_rest_poll(self) -> None:
+        # @scenario answer-service: Questions-branch reads wait for the rate limit's reset
+        w, _ = self.world()
+        w.gh["api rate_limit"] = budgets(10, 0)
+        self.assertIsNone(poll()["rate_limited_until"])
+        w.gh_asked.clear()
+        poll()
+        self.assertTrue(w.gh_asked)
+
+    def test_a_branch_that_fails_within_the_limit_is_told_as_before(self) -> None:
+        w, asked = self.world()
+        for answer in (budgets(10, 10), (1, "", "no")):
+            w.gh["api rate_limit"] = answer
+            asked.clear()
+            self.assertTrue(all(n["kind"] == "check-failed" for n in poll()["notices"]))
+            self.assertGreater(len(asked), 1)
+
+    def test_owed_files_wait_too(self) -> None:
+        # @scenario answer-service: Owed files wait for the rate limit's reset
+        w, _ = self.world()
+        w.log_code = 1
+        store = state.load()
+        store["owed"] = [{"id": "o1", "kind": "answer", "question": "q", "input": {}, "flags": [], "wait_url": False}]
+        state.save(store)
+        w.gh["api rate_limit"] = budgets(10, 0)
+        poll()
+        self.assertEqual((w.logs, [o["id"] for o in state.load().get("owed", [])]), ([], ["o1"]))
+        w.gh["api rate_limit"] = budgets(10, 10)
+        w.now += datetime.timedelta(minutes=21)
+        poll()
+        self.assertEqual(len(w.logs), 1)
+
+    def test_an_owner_whose_repositories_cannot_be_listed_is_told(self) -> None:
+        cfg = json.loads(json.dumps(GH_ONLY))
+        cfg["answer_service"]["github"]["subscriptions"] = ["o", "p"]
+        for graphql, kinds in ((0, ["rate-limit"]), (10, ["check-failed", "check-failed"])):
+            w = World(self, cfg)
+            w.lock()
+            w.gh["api rate_limit"] = budgets(10, graphql)
+            # Two owners, so two lists fail in one poll.
+            told = poll()["notices"]
+            self.assertEqual([n["kind"] for n in told], kinds)
+            self.assertIn("2026-10-20T10:20:00Z" if graphql == 0 else "of o ", told[0]["text"])
+            self.assertEqual([n["kind"] for n in poll()["notices"]], kinds if graphql else [])
+        w.gh["repo list"] = (0, "o/api\n", "")
+        self.assertEqual(poll()["notices"], [])
+
+    def test_a_missing_login_is_told_during_a_wait(self) -> None:
+        w, _ = self.world()
+        store = state.load()
+        store["rate_limited_until"] = "2026-10-20T10:20:00Z"
+        state.save(store)
+        w.login = None
+        w.gh["api rate_limit"] = budgets(10, 10)
+        self.assertEqual([n["kind"] for n in poll()["notices"]], ["login"])
+
+    def test_the_persons_graphql_budget_stops_no_read_made_with_a_token(self) -> None:
+        w, _ = self.world()
+        w.login = None
+        w.gh["api rate_limit"] = budgets(0, 0)
+        poll()
+        self.assertIsNone(state.load().get("graphql_limited_until"))
+        w.gh["api rate_limit"] = budgets(10, 0)
+        w.now += datetime.timedelta(minutes=21)
+        self.assertEqual([n["kind"] for n in poll()["notices"]], ["login"])
+
+    def test_setup_tells_a_spent_limit_as_the_reason(self) -> None:
+        # @scenario answer-service: A spent rate limit is not told as a missing login
+        w, _ = self.world()
+        w.login = None
+        for core, text in ((0, "2026-10-20T10:20:00Z"), (10, "log gh in")):
+            w.gh["api rate_limit"] = budgets(core, 10)
+            self.assertIn(text, setup.run_checks(config.load(), state.load())[0].get("fix", ""))
+
+    def test_a_login_gh_cannot_tell_for_the_rate_limit_is_told_as_that(self) -> None:
+        # @scenario answer-service: A spent rate limit is not told as a missing login
+        w, _ = self.world()
+        w.login = None
+        w.gh["api rate_limit"] = budgets(0, 10)
+        out = poll()
+        self.assertEqual([n["kind"] for n in out["notices"]], ["rate-limit"])
+        self.assertEqual(out["rate_limited_until"], "2026-10-20T10:20:00Z")
+        self.assertEqual(poll()["notices"], [])
+        # A limit used up again before the next poll is told again.
+        w.gh["api rate_limit"] = budgets(0, 10, hour=11)
+        w.now += datetime.timedelta(minutes=21)
+        self.assertEqual([n["kind"] for n in poll()["notices"]], ["rate-limit"])
+        w.gh["api rate_limit"] = budgets(10, 10)
+        w.now += datetime.timedelta(hours=1)
+        self.assertEqual([n["kind"] for n in poll()["notices"]], ["login"])
+
 
 class QuestionsBranches(unittest.TestCase):
     def test_a_tagging_log_file_is_a_question_of_its_own(self) -> None:

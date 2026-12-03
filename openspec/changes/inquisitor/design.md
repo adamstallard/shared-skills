@@ -29,10 +29,3 @@ The answer service's spec leaves each of these to the owner.
   with a notice, or stay.
 - Which status wins when an answer's questions-branch file arrives for a
   question already `ignored`?
-- The answer-service decision record's *Rationale: The poll reads every
-  GitHub question source* budgets the poll at 5,000 GitHub requests an
-  hour, enough for about 27 repositories. It omits the questions-branch reads made
-  through GitHub's API (*The answer service reads the questions branches
-  about every minute*), which no `ETag` or rate-limit rule covers. Do they get
-  the `ETag` and wait-for-reset rules of *The poll reads every GitHub
-  question source*, and how many repositories does the budget then allow?

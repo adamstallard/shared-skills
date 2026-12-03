@@ -615,6 +615,14 @@ their numbers.
       the same `updatedAt` as its `editedAt`, within 0.03 seconds, and a
       filter by a comment's `updatedAt` found it. An unedited comment's
       `updatedAt` was up to 2.2 seconds before its `createdAt`
+- [x] 0.51 What the questions-branch reads cost against GitHub's GraphQL
+      budget (answer-service decision record, *Rationale: The poll reads
+      every GitHub question source*). Measured 2026-12-03 by adding
+      `rateLimit { cost }` to the queries of `branches.py`: `_HEAD_QUERY`,
+      which finds the branch, cost 1 on each of two repositories, and
+      `_files_query`, which reads its files, cost 1 for 1 file and 1 for 50
+      files. One query listing an owner's 87
+      repositories, each with its `questions` ref, also cost 1
 
 ## 1. Shared post reader
 

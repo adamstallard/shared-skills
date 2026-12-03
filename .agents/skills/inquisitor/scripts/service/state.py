@@ -310,6 +310,8 @@ class Store(TypedDict, total=False):
     etags: dict[str, str]
     rate_limited_until: str | None
     rate_told: bool
+    # When GitHub's GraphQL budget, found used up by a failed read, resets.
+    graphql_limited_until: str | None
     checks: dict[str, Check]
     relay_posts: dict[str, RelayPost]
     pending: dict[str, Pending]
@@ -482,6 +484,13 @@ def _merge(base: Any, mine: dict[str, Any], theirs: Any) -> None:
                                     cast(list[Any], mv), cast(list[Any], tv))
         elif not (key == "status" and mv in _FINAL and tv not in _FINAL):
             mine[key] = copy.deepcopy(cast(object, tv))
+
+
+def github_limited(store: Store) -> bool:
+    """Whether a poll found one of GitHub's hourly budgets used up, and it
+    has not reset yet."""
+    resets = [parse_iso(store.get(k) or "") for k in ("rate_limited_until", "graphql_limited_until")]
+    return any(t is not None and t > now() for t in resets)
 
 
 RESERVED_PREFIXES = ("User says: ", "User asks: ", "Recorded answer: ", "Inquisitor: ")

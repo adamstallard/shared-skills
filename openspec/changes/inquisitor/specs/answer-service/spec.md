@@ -1577,6 +1577,34 @@ fetch every lore repository's default branch.
   repository through GitHub's API about three times, and fetched every
   lore repository's default branch into its configured clone as often
 
+### Requirement: Questions-branch reads wait for a spent rate limit
+
+When a poll finds GitHub's hourly REST or GraphQL limit used up, the answer
+service SHALL read no questions branch, and push no owed file, until that
+limit resets, telling the person once. When `gh` cannot tell its login
+because the REST limit is used up, the service SHALL tell the person that
+reason once, not that `gh` is not logged in.
+
+#### Scenario: Questions-branch reads wait for the rate limit's reset
+
+- **WHEN** a questions-branch read fails while the GraphQL limit is used up
+  for 20 more minutes
+- **THEN** the person is told once that no questions branch is read for
+  those 20 minutes, and no poll reads one in them
+- **AND** the polls of issues and comments, which use the REST limit, go on
+
+#### Scenario: Owed files wait for the rate limit's reset
+
+- **WHEN** a poll finds either limit used up, and a file is still owed to
+  a questions branch
+- **THEN** no push of the file is tried before the reset
+
+#### Scenario: A spent rate limit is not told as a missing login
+
+- **WHEN** `gh` cannot tell its login while the REST limit is used up
+- **THEN** the person is told once that GitHub is not polled until the
+  reset, and not that `gh` is not logged in
+
 ### Requirement: The poll reads every GitHub question source
 
 At each GitHub poll the answer service SHALL read, since its poll

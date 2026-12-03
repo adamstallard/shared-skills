@@ -35,6 +35,28 @@ def fake(answers: dict[str, Any]) -> FakeGh:
     return FakeGh(answers)
 
 
+class RateLimit(unittest.TestCase):
+    def test_each_spent_budgets_reset_is_read(self) -> None:
+        # @scenario answer-service: Questions-branch reads wait for the rate limit's reset
+        answer = {"resources": {"core": {"remaining": 0, "reset": 60}, "graphql": {"remaining": 3, "reset": 90},
+                                "search": {"remaining": 0, "reset": 70}}}
+        cases: list[tuple[Any, dict[str, int]]] = [
+            (answer, {"core": 60}), ({"resources": {"graphql": {"remaining": 0, "reset": 90}}}, {"graphql": 90}),
+            ({"resources": {"core": {"remaining": 0}}}, {}), ([], {}), ((1, "", "no"), {})]
+        for body, want in cases:
+            gh = fake({"api rate_limit": body})
+            with mock.patch.object(github, "run_gh", gh):
+                self.assertEqual(github.spent_budgets(False), want)
+                self.assertIsNone(gh.envs[0])
+
+    def test_the_persons_own_budget_is_read_with_their_own_login(self) -> None:
+        gh = fake({})
+        with mock.patch.object(github, "run_gh", gh), mock.patch.dict(os.environ, {"GH_TOKEN": "x"}):
+            github.spent_budgets(True)
+        self.assertIsNotNone(gh.envs[0])
+        self.assertNotIn("GH_TOKEN", gh.envs[0] or {})
+
+
 class Logins(unittest.TestCase):
     def test_configured_login_counts_when_gh_is_it(self) -> None:
         # @scenario inquisitor: A configured login counts when gh is logged in as it

@@ -17,7 +17,7 @@ import datetime
 from dataclasses import dataclass
 import subprocess
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import branches
 import config
@@ -226,14 +226,7 @@ def poll_github(store: state.Store, cfg: config.Config, person: threads.Me, noti
     list's ETag. A rate-limit refusal stops every GitHub request until the
     reset, keeping every poll position and ETag (answer-service spec: *The
     poll reads every GitHub question source*)."""
-    until = store.get("rate_limited_until")
-    if until is not None:
-        t = state.parse_iso(until)
-        if t is not None and t > now:
-            return
-        store["rate_limited_until"] = None
-        store["rate_told"] = False
-    if person.login is None:
+    if _waiting(store, "rate_limited_until", now) or person.login is None:
         return
     repos: list[str] = []
     for surface, cid in setup.channels(cfg):
@@ -245,6 +238,8 @@ def poll_github(store: state.Store, cfg: config.Config, person: threads.Me, noti
             code, out, _ = github.run_gh(["repo", "list", cid, "--limit", "1000", "--json", "nameWithOwner",
                                           "--jq", ".[].nameWithOwner"])
             repos += [r for r in out.split("\n") if r] if code == 0 else []
+            if code != 0 and not _take_spent(store, notices, False):
+                notices.append({"kind": "check-failed", "text": f"the repositories of {cid} could not be listed"})
     positions = dict(store.get("positions", {}))
     etags = dict(store.get("etags", {}))
     reads: list[tuple[str, surfaces.Item]] = []
@@ -344,6 +339,37 @@ def _failed_again(stuck: dict[str, state.Stuck], name: str, place: str, n: int, 
                                 f"hour"})
     held["retry_at"] = state.iso(now + RETRY_STUCK)
     return True
+
+
+def _waiting(store: state.Store, key: Literal["rate_limited_until", "graphql_limited_until"],
+             now: datetime.datetime) -> bool:
+    """Whether a spent budget of GitHub's has not reset yet. Forgets one that has."""
+    t = state.parse_iso(store.get(key) or "")
+    if t is not None and t > now:
+        return True
+    store[key] = None
+    if key == "rate_limited_until":
+        store["rate_told"] = False
+    return False
+
+
+def _take_spent(store: state.Store, notices: list[Notice], own: bool) -> set[str]:
+    """GitHub's hourly budgets that are used up. For each, store its reset,
+    which the reads using that budget wait for, and tell the person once.
+    own: ask only about the REST budget of the person's own gh login, for a
+    login that could not be read."""
+    resets = {name: state.iso(datetime.datetime.fromtimestamp(at, datetime.timezone.utc))
+              for name, at in github.spent_budgets(own).items() if name == "core" or not own}
+    if "core" in resets:
+        # A wait that is over must not keep this one from being told.
+        _waiting(store, "rate_limited_until", state.now())
+        _rate_limited(store, notices, resets["core"])
+    if "graphql" in resets and store.get("graphql_limited_until") != resets["graphql"]:
+        store["graphql_limited_until"] = resets["graphql"]
+        notices.append({"kind": "rate-limit",
+                        "text": f"GitHub's hourly GraphQL limit is used up: the questions branches are not read, "
+                                f"and a subscribed owner's repositories not polled, until {resets['graphql']}."})
+    return set(resets)
 
 
 def _rate_limited(store: state.Store, notices: list[Notice], reset: str) -> None:
@@ -891,14 +917,19 @@ def poll_branches(store: state.Store, cfg: config.Config, person: threads.Me, no
     names
     (answer-service spec: *A log file follows the thread message its
     asked_in links*; *A log file with no followed link is judged on its
-    own*; *A handled file closes a questions-branch question*)."""
+    own*; *A handled file closes a questions-branch question*). No branch
+    is read before a reset that _waiting still waits for."""
     if person.login is None:
+        return
+    if _waiting(store, "rate_limited_until", now) or _waiting(store, "graphql_limited_until", now):
         return
     repos, lores = _places(cfg)
     qs = state.questions(store)
     for branch in dict.fromkeys(repos + lores):
         files = branches.list_files(branch)
         if files is None:
+            if _take_spent(store, notices, False):
+                return
             notices.append({"kind": "check-failed", "text": f"the questions branch of {branch} could not be read"})
             continue
         lore = branch in lores
@@ -1057,7 +1088,7 @@ def poll(request: SessionRequest) -> PollResponse | state.ErrorResponse:
     # Before me(), which copies the relay accounts this saves.
     notices = setup.retry_relays(store, cfg)
     person = me(cfg, store)
-    if person.login is None:
+    if person.login is None and "core" not in _take_spent(store, notices, True):
         notices.append({"kind": "login", "text": "GitHub is off and nothing is recorded or posted by "
                                                  "itself: gh is not logged in as the configured login"})
     poll_github(store, cfg, person, notices, now)
