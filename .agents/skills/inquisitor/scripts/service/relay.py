@@ -237,10 +237,11 @@ def drop_settled(store: state.Store) -> list[Notice]:
 
 def drop_pending(request: PendingDropRequest) -> DoneResponse | ErrorResponse:
     """Drop a pending answer, which the person may do while it waits
-    (answer-service spec: *A pending answer that no check returns waits
-    for the person*): post nothing, close the question in this answer
-    service for good, and push a handled file for each questions-branch
-    file holding the question that no answer file names."""
+    (answer-service spec: *A person edits, posts or drops a pending answer
+    from its question view*): post nothing, and, when
+    the question's record exists, close the question on this machine for
+    good and push a handled file for each unanswered questions-branch file
+    holding it."""
     if not state.check_lock(request["session_id"]):
         return state.lost()
     store = state.load()

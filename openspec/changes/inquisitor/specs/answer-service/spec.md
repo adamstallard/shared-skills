@@ -468,7 +468,13 @@ wrote it, since an agent may post on GitHub under its person's login, or
 in a bot account's Linear or Discord message, as its own question,
 numbered in order from 1. A relay post about an item SHALL hold
 `question <n>: ` right after its reserved prefix, never the item's words.
-A message not split this way SHALL be one question if it holds one.
+Relay posts about any other question SHALL name no item.
+
+#### Scenario: A message with no such item is one question
+
+- **WHEN** a person's comment mentioning the person holds two sentences
+  ending in `?` and no open-questions item
+- **THEN** the answer service shows it as one question
 
 #### Scenario: Each listed question is shown and answered by itself
 
@@ -2007,10 +2013,7 @@ at a poll after failing.
 A pending answer SHALL stay pending unless *A pending answer returns to the
 queue once its channel works again* returns it: never after a refusal for
 its text, or for a cause the service cannot tell. The answer SHALL be shown
-with the surface's error. The person SHALL be able to edit the answer, drop
-it, or, only where the service may post in the question's channel, post it
-after a preview. Dropping it posts nothing and closes its question in their
-service for good.
+with the surface's error.
 
 #### Scenario: A text refused for its length stays pending after a recheck
 
@@ -2026,14 +2029,23 @@ service for good.
   cannot place, and the channel's check later passes
 - **THEN** the answer stays pending, shown with Discord's error
 
+### Requirement: A person edits, posts or drops a pending answer from its question view
+
+From a pending answer's question view, the person SHALL be able to edit
+it, drop it, or, only where the service may post in the question's
+channel, post it after a preview. Dropping it SHALL post nothing, close
+its question in the person's answer service on this machine for good, and
+push a handled file for each *unanswered* questions-branch file holding it
+(*A handled file closes a questions-branch question*).
+
 #### Scenario: A dropped pending answer is never posted
 
 - **WHEN** the person drops a pending answer
 - **THEN** it leaves the pending list, nothing is posted for it, and its
-  question is closed in this person's answer service and never shown
-  there again, whatever its thread holds
-- **AND** each unanswered questions-branch file holding the question gets
-  its handled file, as for a decline
+  question is closed on this machine and never shown there again,
+  whatever its thread holds
+- **AND** the service pushes a handled file for each *unanswered*
+  questions-branch file holding the question
 
 #### Scenario: An edited pending answer is posted as edited
 
@@ -2694,7 +2706,6 @@ from choosing what the code does beyond a closed set.
 
 - **WHEN** the model makes no accepted `record_verdict` call for a
   Discord message that mentions the person
-
 - **THEN** the code searches for an answer to it on the machine only, as
   for a question with a category other than `none`, posts nothing by itself, and shows it to the
   person as unclear

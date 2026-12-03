@@ -3528,10 +3528,10 @@ one, SHALL hold `asked_from`.
 Every miss file SHALL be `misses/<hash>.md`, `<hash>` being the lowercase
 hex SHA-256 of these parts as UTF-8, joined by LFs with none after: for a
 reply the answer service posted, its surface (`github`, `linear` or
-`discord`) and id, on GitHub its `node_id`; else `file` and the question's
-log file path on the questions branch the miss goes to (several files: the
-first path in byte order); else `message` and the asking message's URL. A
-writer finding the name taken SHALL push nothing.
+`discord`) and id, on GitHub its `node_id`; else, for a question asked in a
+message, whoever replied to it, `message` and that message's URL; else
+`file` and the question's
+log file path on the questions branch the miss goes to. A writer finding the name taken SHALL push nothing.
 
 #### Scenario: A retried push of a miss already on the branch pushes nothing
 
@@ -3558,8 +3558,10 @@ writer finding the name taken SHALL push nothing.
 - **THEN** the hash takes `file`, an LF and that path
 - **AND** were the question in two log files on that branch, as when
   two items asked it, the hash would take the path first in byte order
-- **AND** for a declined Linear message with no log file, the hash takes
-  `message`, an LF and the message's URL
+- **AND** for a question in a Linear comment, declined with no reply posted, the
+  hash takes
+  `message`, an LF and the comment's URL, even when the question has a
+  log file
 
 #### Scenario: A miss with no reply, log file or message URL gets no file
 

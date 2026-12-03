@@ -64,6 +64,11 @@ class Askers(unittest.TestCase):
         self.assertEqual(read([msg("1", "maya", "@adam please approve the release")]), [])
         self.assertEqual(len(read([msg("1", "maya", "@adam please approve the release, ok?")])), 1)
 
+    def test_a_message_with_no_item_is_one_question(self) -> None:
+        # @scenario answer-service: A message with no such item is one question
+        found = read([msg("1", "maya", "@adam ship today? Or wait for Monday?")])
+        self.assertEqual([f.asked.item for f in found], [None])
+
     def test_a_linear_description_asks_nothing(self) -> None:
         # @scenario answer-service: A question in a Linear issue's description is not shown
         issue = "https://linear.app/o/issue/ENG-1"

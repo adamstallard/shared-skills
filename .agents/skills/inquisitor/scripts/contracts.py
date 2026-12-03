@@ -280,10 +280,12 @@ class AnswerIn(TypedDict):
 
 
 class MissName(TypedDict):
-    """What names a miss file: a reply's surface and id (only when `log` is
-    given --service), else `file` and the log file's path, else `message` and
-    the asking message's URL. item, only with `message`: the question's
-    number, when the message lists its questions."""
+    """What names a miss file, as kind and value. For a reply the answer
+    service posted: the surface and the reply's id, only when `log` is
+    given --service. Else, for a question asked in a message: `message` and
+    that message's URL. Else: `file` and the log file's path. The item
+    field, only with `message`, is the question's number, when the message
+    lists its questions."""
 
     kind: Literal["github", "linear", "discord", "file", "message"]
     value: str
