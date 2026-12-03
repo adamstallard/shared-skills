@@ -3514,12 +3514,12 @@ one, SHALL hold `asked_from`.
 ### Requirement: Every miss file is named by one hash
 
 Every miss file SHALL be `misses/<hash>.md`, `<hash>` being the lowercase
-hex SHA-256 of two parts as UTF-8, joined by one LF with none after:
-for a reply the answer service posted, the surface (`github`, `linear` or `discord`) and the reply's id,
-on GitHub its `node_id`; else `file` and the path of the question's log
-file on the questions branch the miss goes to, the first in byte order if
-several; else `message` and the asking message's URL. A writer finding
-the name taken SHALL push nothing.
+hex SHA-256 of these parts as UTF-8, joined by LFs with none after: for a
+reply the answer service posted, its surface (`github`, `linear` or
+`discord`) and id, on GitHub its `node_id`; else `file` and the question's
+log file path on the questions branch the miss goes to (several files: the
+first path in byte order); else `message` and the asking message's URL. A
+writer finding the name taken SHALL push nothing.
 
 #### Scenario: A retried push of a miss already on the branch pushes nothing
 
@@ -3557,11 +3557,11 @@ the name taken SHALL push nothing.
 
 ### Requirement: A miss named by its message also holds the question's number
 
-When a miss is named by the asking message's URL, and its question is an item
-of that message's open-questions section (answer-service spec: *Each item of
-an open-questions section is its own question*), the hashed text SHALL go on
-with one LF and the item's number. So each item declined gets its own miss
-file.
+When a miss is named by the asking message's URL, and its question is an
+item of that message's open-questions section (answer-service spec: *Each
+item of an open-questions section is its own question*), the hash SHALL take
+the item's number as a third part, after one more LF. So each item declined
+gets its own miss file.
 
 #### Scenario: Two questions of one message get two miss files
 

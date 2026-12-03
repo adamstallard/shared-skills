@@ -1983,10 +1983,10 @@ at a poll after failing.
 A pending answer SHALL stay pending unless *A pending answer returns to the
 queue once its channel works again* returns it: never after a refusal for
 its text, or for a cause the service cannot tell. The answer SHALL be shown
-with the surface's error. From the question view, the person SHALL be able
-to edit the answer and, while its channel is on, post it after a preview, or
-drop it, which posts nothing and closes its question in their answer service
-for good.
+with the surface's error. The person SHALL be able to edit the answer, drop
+it, or, only where the service may post in the question's channel, post it
+after a preview. Dropping it posts nothing and closes its question in their
+service for good.
 
 #### Scenario: A text refused for its length stays pending after a recheck
 
