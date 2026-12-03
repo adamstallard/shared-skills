@@ -151,7 +151,7 @@ def run_ask(payload: str) -> int:
 
 # -- the post hook -------------------------------------------------------------
 
-LINEAR_ELSEWHERE = "ask it in an issue's description or a comment"
+LINEAR_ELSEWHERE = "ask it in a comment on an issue"
 
 
 @dataclass(frozen=True)

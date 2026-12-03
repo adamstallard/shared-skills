@@ -275,9 +275,10 @@ class Post(Base):
         self.assertEqual(self.post("No question here.\n")[0], 0)
         self.assertEqual(self.post(f"{OPEN}Should retries back off?\n")[0], 2)
 
-    # The scenario lets a title holding no question through; a reserved prefix
-    # applies to bodies, not titles.
-    # @scenario inquisitor: A question in a title is refused on every surface
+    # The hook blocks a body that starts with a reserved prefix, such as
+    # `User says: `, but lets a title starting with one through when it holds
+    # no `?`.
+    # @scenario inquisitor: A question in a title is refused on GitHub, Linear and Discord
     def test_title_with_a_reserved_prefix_passes(self) -> None:
         self.assertEqual(self.post("No question.\n", "gh pr create --title 'User says: retries' "
                                    "--body-file body.md")[0], 0)
@@ -622,7 +623,7 @@ class Post(Base):
                 self.assertEqual(self.call(hooks.run_post, self.bash(
                     f"gh issue comment 7 --body {body}"))[0], 2)
 
-    # @scenario inquisitor: A question in a title is refused on every surface
+    # @scenario inquisitor: A question in a title is refused on GitHub, Linear and Discord
     def test_title(self) -> None:
         self.record(post_hash("Retry with backoff?"), "ask")
         self.record(post_hash("Retries?"), "ask")
@@ -633,7 +634,8 @@ class Post(Base):
         self.assertIn("ask it in the post's body", err)
         code, err = self.tool("mcp__linear__save_project", name="Retries?")
         self.assertEqual(code, 2)
-        self.assertIn("issue's description or a comment", err)
+        self.assertIn("ask it in a comment on an issue", err)
+        self.assertNotIn("description", err)
         code, err = self.call(hooks.run_post, self.bash(
             "python3 /abs/discord_bot.py thread --message-id 9 --name 'Ship it?'"))
         self.assertEqual(code, 2)
@@ -649,7 +651,8 @@ class Post(Base):
             with self.subTest(summary=summary):
                 code, err = self.tool("mcp__linear__save_project", id="p", summary=summary)
                 self.assertEqual(code, 2)
-                self.assertIn("issue's description or a comment", err)
+                self.assertIn("ask it in a comment on an issue", err)
+                self.assertNotIn("description", err)
         self.assertEqual(self.tool("mcp__linear__save_project", id="p",
                                    summary="Backoff:\n\n```\nretry?\n```\n(not a question)\n")[0], 0)
         self.assertEqual(self.tool("mcp__linear__save_project", id="p",

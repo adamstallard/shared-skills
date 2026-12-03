@@ -2202,34 +2202,33 @@ failure SHALL block the call.
 ### Requirement: A title holding a question is refused
 
 The post hook SHALL block a call any of whose titles, as the shared post
-reader returns them, holds a `?` outside a URL (*An agent's post
-declares its questions in three regions*), telling the agent to ask the question in a post's body
-instead, or, for a Linear call, in an issue's description or a comment,
-because only a post is vetted, and read by the answer service. It SHALL
-let any other title through.
+reader returns them, holds a `?` outside a URL (*An agent's post declares
+its questions in three regions*), since the answer
+service, which shows people the questions agents ask them, reads no title.
+It SHALL tell the agent to ask in the body instead, or, for a Linear call,
+in a comment on a Linear issue. A title with no
+such `?` SHALL block nothing under this requirement.
 
-#### Scenario: A question in a title is refused on every surface
+#### Scenario: A question in a title is refused on GitHub, Linear and Discord
 
 - **WHEN** an agent runs `gh pr create --title 'Retry with backoff?'
   --body-file body.md`, where `body.md` holds no question, calls
   `mcp__linear__save_project` with `name` `Retries?`, or runs discord-bot
   `thread` with `--name 'Ship it?'`
 - **THEN** the post hook blocks each call and tells the agent to ask the
-  question in a post's body, or for the Linear call in an issue's
-  description or a comment, even when the inquisitor's second call
-  recorded the question as `ask`
+  question in the body, or for the Linear call in a comment on an issue,
+  even when the inquisitor's second call recorded the question as `ask`
 - **AND** it lets `gh pr create --title 'Retry with backoff' --body-file
   body.md` through
 
 ### Requirement: A question in Linear summary text is refused
 
-The post hook SHALL block a call whose Linear summary text (gh-post
-spec: *A Linear write tool's titles and descriptions are read*) holds a
-`?` outside a URL and outside text a `(not a question)` line covers, whatever verdict the
-inquisitor's second call recorded for it, telling the agent to ask it in
-an issue's description or a comment, since the answer service reads no
-other Linear text. It SHALL apply no other rule to Linear summary text
-but the reserved-prefix block.
+The post hook SHALL block a call whose Linear summary text (gh-post spec: *A
+Linear write tool's titles and descriptions are read*) holds a `?` outside a
+URL and outside text a `(not a question)` line covers (*A not-a-question
+line covers the text above it*), whatever verdict the script's second
+call recorded, since the answer service reads no such text. It SHALL tell
+the agent to ask in a comment on a Linear issue.
 
 #### Scenario: A question in a Linear project's summary is refused
 
@@ -2237,7 +2236,7 @@ but the reserved-prefix block.
   `Should retries back off?`, even after the inquisitor's second call
   recorded that question as `ask`
 - **THEN** the post hook blocks the call and tells the agent to ask it
-  in an issue's description or a comment
+  in a comment on an issue
 - **AND** it lets the call through when the summary's only `?` is in a
   fenced code block a `(not a question)` line follows
 - **AND** of the other post-hook rules, only the reserved-prefix block

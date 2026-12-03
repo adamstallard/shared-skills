@@ -936,7 +936,7 @@ def strays(body: str, sections: bool = True) -> list[str]:
 
 class Regions(unittest.TestCase):
     def test_a_question_mark_on_any_line_of_a_title_counts(self) -> None:
-        # @scenario inquisitor: A question in a title is refused on every surface
+        # @scenario inquisitor: A question in a title is refused on GitHub, Linear and Discord
         self.assertTrue(holds_question_mark("Retries\nwith backoff?"))
         self.assertFalse(holds_question_mark("Retries\nwith backoff"))
 
