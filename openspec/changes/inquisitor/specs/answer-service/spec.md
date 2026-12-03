@@ -489,11 +489,10 @@ Any other message SHALL be one question, whose relay posts name no item.
 #### Scenario: A bot's Linear message is split like a post
 
 - **WHEN** a Linear app user's comment lists two questions under `Open
-  questions:`, each with a tag line mentioning the person and logged in
-  its own file whose `asked_in` links the comment
-- **THEN** the answer service shows them as questions 1 and 2, each
-  question's hash leaving its tag line out, so that its file holds it,
-  and a relay post answering the second holds `question 2: `
+  questions:`, each with a line under it that only mentions the person, its
+  tag line
+- **THEN** the answer service shows them as questions 1 and 2, and a relay
+  post answering the second holds `question 2: `
 
 ### Requirement: A deferred item is numbered but not shown
 
