@@ -749,7 +749,7 @@ class LinearPages(unittest.TestCase):
         linear.issues[0]["updatedAt"] = linear.issues[1]["updatedAt"]  # changed in one bulk edit
         self.assertEqual(self.read(linear), {"i0", "i1"})
         self.assertEqual(self.read(linear), set())
-        linear.issues[0]["assignee"] = {"id": "lin-adam"}  # its update time stays
+        linear.issues[0].update(assignee={"id": "lin-adam"}, updatedAt="2026-10-20T09:05:00Z")
         self.assertEqual(self.read(linear), {"i1"})
         self.assertIn("linear:ENG-1:request:first", self.ids())
 
@@ -800,6 +800,7 @@ class LinearPages(unittest.TestCase):
         self.assertEqual((state.load().get("stuck", {}), self.ids()), ({}, set()))
 
     def test_a_stuck_issue_that_is_gone_is_forgotten(self) -> None:
+        # @scenario answer-service: A deleted Linear issue stops being stuck
         w = World(self)
         w.lock()
         linear = PagedLinear(issues=2, comments=1)

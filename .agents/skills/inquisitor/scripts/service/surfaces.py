@@ -176,7 +176,7 @@ _LINEAR_LIST = 50  # the lists' page size, and how many issues one query reads
 _LINEAR_CHANGED = """query($team: String!, $since: DateTimeOrDuration!, $after: String) {
   issues(first: 50, after: $after, orderBy: updatedAt,
          filter: {team: {key: {eq: $team}}, updatedAt: {gte: $since}}) { """ + _LINEAR_PAGE + """
-    nodes { id identifier updatedAt assignee { id } } } }"""
+    nodes { id identifier updatedAt } } }"""
 # A comment on the issue's description has no issue of its own.
 _LINEAR_WRITTEN = """query($team: String!, $since: DateTimeOrDuration!, $after: String) {
   comments(first: 50, after: $after, orderBy: updatedAt,
@@ -336,9 +336,10 @@ def linear_pages(query: str, variables: dict[str, Any], path: tuple[str, ...], r
 @dataclass
 class LinearChanges:
     """What a Linear team's poll found changed. ids: the changed issues'
-    identifiers, such as ENG-12, by id. positions: where the next poll's
-    lists of issues and of comments start, less LINEAR_OVERLAP. seen: each issue and comment the
-    next poll's lists repeat, by id, with what it looked like when listed."""
+    identifiers, such as ENG-12, by id. positions: those of its issues and
+    comments. The next poll's lists start LINEAR_OVERLAP before them. seen:
+    the update time of each issue and comment this poll listed that the next
+    poll's lists may repeat, by id."""
 
     ids: dict[str, str]
     positions: tuple[str, str]
@@ -382,19 +383,15 @@ def linear_changes(team: str, since: tuple[str, str], seen: dict[str, str],
             issue: Any = node if name == "issues" else node.get("issue") or holder.get("issue")
             if not isinstance(issue, dict):
                 continue
-            # Linear may leave an issue's update time as it was when the
-            # issue is assigned.
-            look = f"{at} {cast(dict[str, Any], node.get('assignee') or {}).get('id')}"
             key = str(node.get("id"))
-            found[key] = look
-            if seen.get(key) != look:
+            found[key] = at
+            if seen.get(key) != at:
                 i = cast(dict[str, Any], issue)
                 ids[str(i.get("id"))] = str(i.get("identifier"))
         positions.append(position)
     ends = [state.parse_iso(_before(p)) for p in positions]
     floor = min(e for e in ends if e is not None) if all(ends) else None
-    kept = {k: look for k, look in found.items()
-            if floor is None or (state.parse_iso(look.split(" ")[0]) or floor) >= floor}
+    kept = {k: at for k, at in found.items() if floor is None or (state.parse_iso(at) or floor) >= floor}
     return LinearChanges(ids, (positions[0], positions[1]), kept)
 
 

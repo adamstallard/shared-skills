@@ -592,22 +592,29 @@ their numbers.
       issues, an approximate count, in two teams. Questions that mention
       someone appeared in comments, and the survey found none in a
       description
-- [ ] 0.50 Whether a new comment on a Linear issue, an edit of a comment
-      and an assignment each move the issue's `updatedAt`, and whether an
-      edit moves the comment's (answer-service spec: *The poll reads every
-      page of a Linear team's changes*). Measured 2026-12-03 in a test team:
+- [x] 0.50 Whether a new comment on a Linear issue, an edit of a comment,
+      an assignment and a move to another team each move the issue's
+      `updatedAt`, and whether an edit moves the comment's (answer-service
+      spec: *The poll reads every page of a Linear team's changes*, *A Linear
+      poll reads only issues still in its team*). Measured 2026-12-03 in a
+      test team:
       on an issue seconds old, a comment, its edit and a reply each left the
       issue's `updatedAt` as it was for the 15 seconds watched, and an edit
       of the description moved it. On an issue 5 minutes old, the first
-      comment moved it, and that comment's edit, about 20 seconds later, and
-      a reply, about 40 seconds later, did not. How long after a change
-      to an issue its `updatedAt` ignores comments was not measured. Read the same day in two teams:
+      comment moved its `updatedAt`. That comment's edit, about 20 seconds
+      after it, and a reply, about 40 seconds after it, did not. Assigning a
+      person moved the issue's `updatedAt`, both seconds after the issue was
+      created and seconds after a comment. Unassigning them moved it, both
+      seconds and about 3 minutes after the assignment. Changing the issue's
+      team moved it, both seconds and over 2 minutes after the issue was
+      created. A moved issue kept its id and got a new name, such as ENG-12.
+      Read the same day in two teams:
       of their 45 issues with a comment, one issue's newest comment was newer
-      than its `updatedAt`, by 2.2 seconds. Each of 12 edited comments had
+      than its `updatedAt`, by 2.2 seconds, so a list of issues by `updatedAt`
+      can miss a comment. Each of 12 edited comments had
       the same `updatedAt` as its `editedAt`, within 0.03 seconds, and a
       filter by a comment's `updatedAt` found it. An unedited comment's
-      `updatedAt` was up to 2.2 seconds before its `createdAt`. Not measured:
-      whether an assignment moves the issue's `updatedAt`
+      `updatedAt` was up to 2.2 seconds before its `createdAt`
 
 ## 1. Shared post reader
 

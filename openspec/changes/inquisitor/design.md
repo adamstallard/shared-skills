@@ -1,7 +1,7 @@
 ## Open Questions
 
-The first list below asks two questions. Each names the task that measures
-the answer, and says what the software does if the answer is no.
+The first list below asks one question. It names the task that measures the
+answer, and says what the agent does if the answer is no.
 
 ### Facts the agents' rules rely on
 
@@ -16,16 +16,18 @@ the answer, and says what the software does if the answer is no.
   the question and answer nowhere, uses the answer only in the fix's code,
   and reports only that a vulnerability question is blocking.
 
-- **Does an assignment always move a Linear issue's `updatedAt`?** (task
-  0.50) If it sometimes does not, polls miss the assignment until the issue
-  changes again or gets a comment. Listing the issues assigned to the person
-  at each poll would find it.
-
 ### Answer-service cases not yet decided
 
 The answer service's spec leaves each of these to the owner.
 
 
+- What happens to a Linear question whose issue moves to another team? The
+  poll of its old team no longer reads it, but the question stays in the
+  queue under the old team and the old issue name, even when the person is
+  not a member of the new team. Moving an issue changes its update time, so
+  if the new team is subscribed too, its poll finds the question again as a
+  new one. The question could move to the new team, close
+  with a notice, or stay.
 - What happens to a Discord thread with more than 100 messages since the
   last poll? One option: the poll reads the newest 100 and tells the
   person the older ones were not read.

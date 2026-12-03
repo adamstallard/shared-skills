@@ -1597,7 +1597,8 @@ person once.
 At each Linear poll the answer service SHALL list, page after page, the
 team's issues and, apart from them, its comments, each by update time, and
 read whole each issue listed or holding a listed comment, with all its
-comments.
+comments. Its pages SHALL be small enough to stay within the points Linear
+allows a query and an app an hour.
 
 #### Scenario: A question past the first page is shown
 
@@ -1612,12 +1613,21 @@ comments.
   editing one, and the issue's update time does not move
 - **THEN** the next poll reads that issue and shows the question
 
+#### Scenario: An unchanged Linear team costs few points
+
+- **WHEN** 20 teams are polled every minute for an hour, nothing changes in
+  that hour, and each poll of a team lists again 100 issues and 100 comments
+  that changed in the 60 seconds before the team's positions
+- **THEN** the polls of all the teams together cost less than the 2,000,000
+  points Linear allows an app an hour
+
 ### Requirement: A Linear poll that Linear fails shows nothing and moves nothing
 
-When Linear fails a list, refuses an issue's read for its rate limit, or
-fails an issue's read and then a check request that names no issue, the
-answer service SHALL show no question that poll found in the team, move
-neither its positions nor its last-poll time, and tell the person.
+When an issue's read fails for a reason other than Linear's rate limit, the
+answer service SHALL send Linear a request that names no issue. When that
+fails too, a list fails, or the rate limit stops a read, the service SHALL show no question that poll found in the team, move
+neither its positions nor its last-poll time, count no issue's failure, and
+tell the person.
 
 #### Scenario: A Linear page that fails is read again at the next poll
 
@@ -1645,7 +1655,13 @@ the team, because it was moved or deleted, SHALL stop being a stuck item.
 
 - **WHEN** an issue is moved to another team after a poll lists it and
   before the poll reads it, or while it is a stuck item
-- **THEN** no poll of its old team reads it
+- **THEN** no poll of its old team reads it, and a stuck one is no stuck
+  item after its next retry
+
+#### Scenario: A deleted Linear issue stops being stuck
+
+- **WHEN** a stuck issue is deleted
+- **THEN** its next retry makes it no stuck item
 
 ### Requirement: A Linear poll's positions miss nothing written while it reads
 
@@ -1653,8 +1669,8 @@ A Linear team SHALL have a poll position for its issues and one for its
 comments: the newest update time on the first page of each list, or the old
 position when that is newer or the list is empty. Each list SHALL start 60 seconds
 before its position, in case Linear shows a write late. An issue or comment
-SHALL cause no read when the last poll that moved the positions listed it
-with the same update time and, for an issue, the same assignee.
+SHALL cause no read when the last poll to save its positions listed it with
+the same update time.
 
 #### Scenario: A change made while Linear's pages are read is not lost
 
@@ -1672,21 +1688,12 @@ with the same update time and, for an issue, the same assignee.
 
 - **WHEN** a poll has read an issue, and the next one lists it again because
   of the 60 seconds
-- **THEN** the next poll reads it only if it, its assignee or one of its
-  comments changed
+- **THEN** the next poll reads it only if it or one of its comments changed
 
 #### Scenario: A Linear team with no change keeps its position
 
 - **WHEN** Linear lists no issue and no comment of a team
 - **THEN** the poll reads no issue and keeps both positions
-
-#### Scenario: An unchanged Linear team costs few points
-
-- **WHEN** 20 teams, in none of which anything changes, are polled every
-  minute for an hour
-- **THEN** the polls cost less than the 2,000,000 points Linear allows an
-  app an hour, when no more than 100 issues and 100 comments changed in the 60
-  seconds before each team's positions
 
 ### Requirement: The answer service reads GitHub as the person, and Linear and Discord as their relays
 
