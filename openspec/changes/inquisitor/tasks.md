@@ -157,7 +157,7 @@ their numbers.
       `x-ratelimit-used` unchanged, as `GET rate_limit` confirmed after,
       and the next request without it answered `200` and raised
       `x-ratelimit-used` by 1
-- [ ] 0.16 How the answer service finds, with the Linear relay's token,
+- [x] 0.16 How the answer service finds, with the Linear relay's token,
       mentions of the person and of the relay in a subscribed Linear team,
       and replies to a relay comment there. For each mention, it also finds
       the line it is on, which tells whether it is a tag line. The task
@@ -206,9 +206,10 @@ their numbers.
       read-only, with the same token: that query, word for word, found the
       team; with the person's id as `$user` it listed the person, and with an
       id no user has it listed no one. Not
-      measured: that no person's account can have
-      `user.app` `true`: the only support for that is a description in
-      Linear's GraphQL schema
+      tested: that no person's account can have `user.app` `true`. Linear's
+      GraphQL schema describes `User.app` as "Whether this account represents
+      an installed application rather than a person", and this task takes
+      that as enough
 - [x] 0.17 That a `discord-bot` identity, as merged in shared-skills PR #1,
       can read a subscribed channel's history and threads, see a mention
       of the answer service's person by user id, and a reply to a
@@ -981,8 +982,8 @@ their numbers.
       advisory is published, reviewing misses, and lessons by scope
 - [x] 5.2 `README.md`: what the skill is for, `inquisitor.json` and
       `.inquisitor/reviewers`, what to say to the agent, and what to do
-      when the inquisitor's hooks block a picker or post. While task 0.16 is
-      open, the README says Linear is built but not fully measured, and whoever closes it removes that line.
+      when the inquisitor's hooks block a picker or post. The README says it
+      is not known how Linear words a refusal for lack of permission
 - [x] 5.3 A row in the top-level README's skills table, and `inquisitor` in its list of
       skills that turn on a hook
 - [x] 5.4 `manage-skills` installs it and wires its hooks: check with

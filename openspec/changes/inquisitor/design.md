@@ -1,8 +1,7 @@
 ## Open Questions
 
-In the first two lists below, each bullet names the task that measures its
-fact, and says what the software does if the fact does not hold. Some of the
-software was built before its fact was measured.
+The first list below asks one question. It names the task that measures
+the answer, and says what the software does if the answer is no.
 
 ### Facts the agents' rules rely on
 
@@ -16,11 +15,6 @@ software was built before its fact was measured.
   vulnerability question only of the person, through the picker, records
   the question and answer nowhere, uses the answer only in the fix's code,
   and reports only that a vulnerability question is blocking.
-
-### Facts the answer service relies on
-
-- **Can the answer service work on Linear?** (task 0.16) If any fact it measures turns out false, Linear
-  stays off and the README says so.
 
 ### Answer-service cases not yet decided
 
