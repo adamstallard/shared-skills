@@ -266,13 +266,17 @@ def by_agent(msg: Msg) -> bool:
 
 def asked(msg: Msg) -> list[Asked]:
     """The questions a message asks (answer-service spec: *The answer
-    service reads an agent's post by its regions*). An agent's message asks
+    service reads an agent's post by its regions*). A Linear issue's
+    description asks nothing (*A Linear issue's description asks nothing*).
+    An agent's message asks
     only its open-questions items, read by qtext.read_regions, deferred ones
     numbered but marked, and with no item asks nothing. A person's message
     asks nothing when qtext.find_questions finds no question in it. When
-    splits(msg) holds and it has a section, it asks each item, deferred
+    splits(msg) holds and the message has a section, it asks each item, deferred
     ones numbered but marked, then the sentences outside the section as
     one more question. Otherwise the whole message is one question."""
+    if msg["surface"] == "linear" and msg["kind"] == "description":
+        return []
     if by_agent(msg):
         return [Asked(msg, q.item, q.question.question, {_hash(q)}, _tags(q.lines), q.lines, q.deferred)
                 for q in read_regions(msg["text"]).items]

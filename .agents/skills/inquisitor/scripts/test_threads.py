@@ -59,6 +59,22 @@ class Askers(unittest.TestCase):
         self.assertFalse(f.agent)
         self.assertEqual(f.asked.msg["name"], "maya-relay[bot]")
 
+    def test_a_linear_description_asks_nothing(self) -> None:
+        # @scenario answer-service: A question in a Linear issue's description is not shown
+        issue = "https://linear.app/o/issue/ENG-1"
+        texts: list[tuple[str, bool, list[str]]] = [
+                 (listed("Should we cache it?"), True, []), (listed("Should we cache it?", "@adam"), True, []),
+                 (listed("Should we cache it?", "@adam"), False, []), ("@adam-l should we cache it?", False, ["lin-adam"])]
+        for text, bot, names in texts:
+            with self.subTest(text=text, bot=bot):
+                desc = msg("desc", "maya", text, surface="linear", bot=bot, mentions=names, kind="description", url=issue)
+                self.assertEqual(threads.read_thread("linear:ENG-1", [desc], ME, issue), [])
+        # The same text asks in a Linear comment, and in a GitHub description.
+        asked = listed("Should we cache it?", "@adam")
+        self.assertEqual(len(threads.read_thread(
+            "linear:ENG-1", [msg("1", "app", asked, surface="linear", bot=True)], ME, issue)), 1)
+        self.assertEqual(len(read([msg("desc", "b[bot]", asked, bot=True, kind="description")])), 1)
+
     def test_crossposts_linear_apps_and_person_logins(self) -> None:
         # @scenario answer-service: A Discord crosspost is a person's question
         # @scenario answer-service: A Linear app user's question is an agent's

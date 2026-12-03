@@ -188,10 +188,11 @@ def stray_text(text: str) -> str:
 
 
 def _summary_problems(post: post_reader.Post) -> list[str]:
-    """A refusal for each line of Linear summary text holding a `?` outside
-    a URL and outside text a `(not a question)` line covers (inquisitor
-    spec: *A question in Linear summary text is refused*)."""
-    return [f"{post.where}: Linear summary text holds a question in {stray_text(s.text)}, and the "
+    """A refusal for each line of Linear summary text, an issue's
+    description included, holding a `?` outside a URL and outside text a
+    `(not a question)` line covers (inquisitor spec: *A question in Linear
+    summary text is refused*)."""
+    return [f"{post.where}: this Linear text holds a question in {stray_text(s.text)}, and the "
             f"answer service reads no such text: {LINEAR_ELSEWHERE}"
             for s in read_regions(post.body, sections=False).strays]
 

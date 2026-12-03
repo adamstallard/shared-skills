@@ -24,8 +24,10 @@ TypedDicts of the same names in `scripts/contracts.py`; write each file
 outside the repository, readable only by you.
 
 Terms used below:
-- **A post**: a GitHub issue, pull request, comment or review, or a
-  Linear or Discord message.
+- **A post**: a GitHub issue, pull request, comment or review, a Discord
+  message, or a Linear comment. On Linear, ask and defer only in a
+  comment: the answer service takes no question from a Linear
+  issue's description, and the post hook blocks one there.
 - **Lore**: a team's lore repository, a GitHub repository of answers
   that hold beyond one repository.
 - **The relay**: the bot account the answer service posts the person's

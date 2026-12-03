@@ -400,9 +400,10 @@ SHALL be unreadable.
 
 ### Requirement: The reader reads a Linear MCP comment or issue description
 
-For a Linear MCP tool named `save_comment` or `save_issue`, the reader SHALL return, as a Linear
-message, `save_comment`'s `body` or `save_issue`'s `description`, and
-`save_issue`'s `title` as a title. A
+For a Linear MCP tool named `save_comment` or `save_issue`, the reader
+SHALL return `save_comment`'s `body` as a Linear message, `save_issue`'s
+`description` as Linear summary text (*A Linear write tool's titles and
+descriptions are read*), and `save_issue`'s `title` as a title. A
 `save_issue` call holding `patch`, or holding `template` but no
 `description`, SHALL be unreadable, since its text depends on what
 Linear already holds.
@@ -412,8 +413,9 @@ Linear already holds.
 - **WHEN** a hook asks about `mcp__linear__save_comment` with `body` `User
   says: yes`, and about `mcp__linear__save_issue` with `title` `Retries?`
   and `description` `Should retries back off?`
-- **THEN** the reader returns `User says: yes` and `Should retries back
-  off?` as Linear messages, and `Retries?` as a title
+- **THEN** the reader returns `User says: yes` as a Linear message,
+  `Should retries back off?` as Linear summary text, and `Retries?` as a
+  title
 - **AND** it reports as unreadable a `save_issue` call holding `patch`, or
   `template` with no `description`
 - **AND** `mcp__claude_ai_Linear__save_comment` is read as
@@ -480,8 +482,7 @@ post only when it holds no text*, which leaves these four keys to this
 requirement, the reader SHALL return each string under `title` or
 `name` as a title, and each under `summary` or `description` as
 **Linear summary text**: a Linear message marked as such, which prose's
-posting hook reads as a body; `save_issue`'s `description` is never
-Linear summary text.
+posting hook reads as a body.
 
 #### Scenario: A Linear write call's titles, names, summary and description are read
 

@@ -2242,6 +2242,19 @@ the agent to ask in a comment on a Linear issue.
 - **AND** of the other post-hook rules, only the reserved-prefix block
   applies to a summary: one starting `User says: ` is blocked
 
+#### Scenario: A question in a Linear issue's description is refused
+
+- **WHEN** an agent calls `mcp__linear__save_issue` with a `description`
+    holding an item under "Open questions", even after the inquisitor's
+  second call recorded its question as `ask`
+- **THEN** the post hook blocks the call and tells the agent to ask it in
+    a comment on an issue
+- **AND** it blocks an item under the deferral label "Not in this change"
+  too
+- **AND** it lets the call through when the description's only `?` is in
+  a URL, or in a fenced code block a `(not a question)` line follows
+
+
 ### Requirement: The post hook vets a Discord or Linear message as a post
 
 The post hook SHALL vet a Discord or Linear message the shared post
@@ -2256,12 +2269,12 @@ text is refused*).
   and again where `m.md` starts `User says: `
 - **THEN** the post hook blocks each, naming the question in the first
 
-#### Scenario: A Linear comment or description through the Linear MCP is vetted
+#### Scenario: A Linear comment through the Linear MCP is vetted
 
 - **WHEN** an agent calls `mcp__linear__save_comment` with a `body`
-  starting `User says: `, and `mcp__linear__save_issue` with a
-  `description` asking the question whether to adopt spec-trace, whose
-  `ask` names spec-trace, without spec-trace's person-required line
+  starting `User says: `, and again with one asking whether to adopt
+  spec-trace, whose recorded `ask` verdict names spec-trace, without
+  spec-trace's person-required line
 - **THEN** the post hook blocks each call
 - **AND** it blocks the same question without its line in a Discord
   message too
@@ -3394,8 +3407,7 @@ one, SHALL hold `asked_from`.
   thread is the parent channel's; and a Linear comment's as
   `https://linear.app/<workspace>/issue/<TEAM>-<n>#comment-<first 8 hex
   digits of the comment's id>`, with no title slug, which changes when the
-  issue is renamed; a question in a Linear issue's description takes that
-  form without the `#comment-` part; a GitHub comment's or review's URL
+  issue is renamed; a GitHub comment's or review's URL
   takes the form *The forms a repository key and an answer_link must take*
   gives an `answer_link`, and a question in an issue's or pull request's
   own body takes that form without its `#` fragment

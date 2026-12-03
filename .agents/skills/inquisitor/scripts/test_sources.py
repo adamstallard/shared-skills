@@ -4,6 +4,7 @@ GitHub and the branches faked."""
 
 import datetime
 import unittest
+from unittest import mock
 from typing import Any, cast
 
 import branches
@@ -506,6 +507,23 @@ class Credentials(unittest.TestCase):
         with mock.patch("service.host.linear", linear):
             poll()
         self.assertEqual(relays, ["lbot"])
+
+
+class LinearDescription(unittest.TestCase):
+    def test_an_assigned_issue_whose_description_lists_a_question_is_one_item_question(self) -> None:
+        # @scenario answer-service: A question in a Linear issue's description is not shown
+        # @scenario answer-service: An assigned issue or a review request is a question
+        w = World(self)
+        w.lock()
+        url = "https://linear.app/o/issue/ENG-1"
+        desc = msg("desc", "app", "Open questions:\n\n- Should we cache?\n  @adam\n", bot=True, surface="linear",
+                   kind="description", url=url)
+        item = surfaces.Item("linear:ENG-1", url, [desc], ["lin-adam"])
+        with mock.patch.object(surfaces, "linear_items", return_value=[item]):
+            out = poll()
+        self.assertEqual(out["judge"], [])
+        self.assertEqual([q["id"] for q in out["questions"]], ["linear:ENG-1:request:first"])
+        self.assertEqual(w.rec("linear:ENG-1:request:first").get("re_url"), url)
 
 
 class LinearMembership(unittest.TestCase):

@@ -672,7 +672,7 @@ class Misses(Fakes):
         # @scenario inquisitor: A question asked in a private thread stays off a public questions branch
         # @scenario inquisitor: A miss file's keys
         self.here = "o/web"
-        linear = "https://linear.app/o/issue/ENG-1"
+        linear = "https://linear.app/o/issue/ENG-1#comment-0a1b2c3d"
         for url in (linear, POST):
             self.refused({"kind": "miss", "branch": {"repository": "o/web"}, "question": "Q?",
                           "miss": {"filter": "3", "said": "obvious", "said_by": "alice",

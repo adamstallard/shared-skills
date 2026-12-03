@@ -20,8 +20,7 @@ the answer, and says what the software does if the answer is no.
 
 The answer service's spec leaves each of these to the owner.
 
-- Does a mention in a Linear issue's description make the issue a
-  question?
+
 - What happens to a Discord thread with more than 100 messages since the
   last poll? One option: the poll reads the newest 100 and tells the
   person the older ones were not read.

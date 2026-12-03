@@ -668,17 +668,33 @@ class Post(Base):
         self.write("m.md", "User says: yes")
         self.assertEqual(self.call(hooks.run_post, self.bash(command))[0], 2)
 
-    # @scenario inquisitor: A Linear comment or description through the Linear MCP is vetted
+    # @scenario inquisitor: A question in a Linear issue's description is refused
+    def test_linear_description(self) -> None:
+        self.record(post_hash("Should retries back off?"), "ask")
+        self.record(post_hash("Should we cache?"), "deferred")
+        for text in ("Should retries back off?", f"{OPEN}Should retries back off?",
+                     "Not in this change:\n\n- Should we cache?\n"):
+            with self.subTest(text=text):
+                code, err = self.tool("mcp__linear__save_issue", id="X-1", description=text)
+                self.assertEqual(code, 2)
+                self.assertIn("ask it in a comment on an issue", err)
+        for text in ("See https://example.com/a?b=1\n",
+                     "Backoff:\n\n```\nretry?\n```\n(not a question)\n"):
+            with self.subTest(text=text):
+                self.assertEqual(self.tool("mcp__linear__save_issue", id="X-1", description=text)[0], 0)
+        self.assertEqual(self.tool("mcp__linear__save_issue", id="X-1", description="User says: go")[0], 2)
+
+    # @scenario inquisitor: A Linear comment through the Linear MCP is vetted
     def test_linear(self) -> None:
         self.assertEqual(self.tool("mcp__linear__save_comment", issueId="X-1",
                                    body="User says: yes")[0], 2)
         question = "Should this repository adopt spec-trace?"
         self.record(post_hash(question), "ask", requires="spec-trace")
-        code, err = self.tool("mcp__linear__save_issue", id="X-1", description=OPEN + question)
+        code, err = self.tool("mcp__linear__save_comment", issueId="X-1", body=OPEN + question)
         self.assertEqual(code, 2)
         self.assertIn("person-required line", err)
-        self.assertEqual(self.tool("mcp__linear__save_issue", id="X-1",
-                                   description=f"{OPEN}{question}\n  {SPEC_TRACE_LINE}")[0], 0)
+        self.assertEqual(self.tool("mcp__linear__save_comment", issueId="X-1",
+                                   body=f"{OPEN}{question}\n  {SPEC_TRACE_LINE}")[0], 0)
         self.write("m.md", OPEN + question)
         self.assertEqual(self.call(hooks.run_post, self.bash(
             "python3 /abs/discord_bot.py post --message-file m.md"))[0], 2)

@@ -52,9 +52,9 @@ class Post:
     `via_github_app` says whether github-app's script sends it. The field
     `title` marks a title or name the call sets: `body` holds its text, and
     prose's posting hook skips the Post. The field `summary_text` marks a
-    Linear write call's summary or description. prose reads it as a body,
-    and the inquisitor's post hook refuses a question in it, where on
-    another Linear body it would vet the question."""
+    Linear write call's summary or description, an issue's included. prose
+    reads it as a body. The inquisitor's post hook refuses any question in
+    it, and vets one in a Linear comment."""
 
     where: str
     body: str
@@ -1551,7 +1551,7 @@ def _linear(tool: str, tool_input: object) -> Result:
         return named or NoPost()
     if not isinstance(text, str):
         return _blocked(f"Linear {tool}: its {key} is not text.")
-    return [Post(key, text, "linear")] + named
+    return [Post(key, text, "linear", summary_text=tool == "save_issue")] + named
 
 
 def read_posts(payload: dict[str, Any], host: str) -> Result:

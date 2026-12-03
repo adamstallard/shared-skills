@@ -78,6 +78,10 @@
   Evidence: on 2026-11-26, the 174 comments carrying a `performed_via_github_app` among the 300 newest issue comments of three public repositories all had `user.type` `Bot` and a login ending `[bot]`, and none of the 126 without one did, recorded in task 0.21, [tasks.md](../../changes/inquisitor/tasks.md)
   Evidence: GitHub documents that "Usernames for user accounts on GitHub can only contain alphanumeric characters and dashes", https://docs.github.com/en/enterprise-cloud@latest/admin/managing-iam/iam-configuration-reference/username-considerations-for-external-authentication
 
+- **Rationale: A Linear issue's description asks nothing.**
+  A survey found questions with mentions in Linear comments and none in a description, so reading descriptions, a person's or an agent's, would serve a use it did not find.
+  Evidence: in a survey of about 250 issues in two Linear teams, questions with mentions appeared in comments and none in a description
+
 - **Rationale: A Linear mention is a user mention node outside a blockquote.**
   This entry explains reading a Linear mention by user id, and skipping a blockquote. A Linear comment's `body` holds a mention only as `@<displayName>`, and a user can change their display name, so a mention read from `body` stops naming its user after a rename and can name whoever takes the name next. The mentioned user's id is only in `bodyData`, in a node of type `suggestion_userMentions`, whether the posted markdown wrote the mention as `@<displayName>` or as the user's profile URL. A `>` line in markdown posted through the API becomes a node of type `blockquote` holding the line's mention node. The requirement names no exception for code because Linear makes no mention node in a fenced code block or a code span.
   Evidence: the 2026-11-19 measurement recorded in task 0.16, [tasks.md](../../changes/inquisitor/tasks.md)

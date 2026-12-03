@@ -1089,6 +1089,22 @@ when unanswered:
   log file, with no `asked_in`, whose question tags the person
 - **THEN** it is shown as a question asked of the person
 
+### Requirement: A Linear issue's description asks nothing
+
+The answer service SHALL take no question from a Linear issue's
+description, whoever wrote it and whatever it mentions or lists, since
+people ask on Linear in comments. An
+assignment of the issue to the person SHALL still be a question.
+
+#### Scenario: A question in a Linear issue's description is not shown
+
+- **WHEN** the description of an issue in a subscribed Linear team holds a
+  person's question mentioning the person, or an agent's open-questions
+  item, tagged or not
+- **THEN** the answer service shows no question from it
+- **AND** when the issue is assigned to the person, the assignment alone
+  is shown, as an item question
+
 ### Requirement: A log file named only by input answers shows the newest beside it
 
 A log file named by answer files none of which can be its answer under
@@ -1377,13 +1393,12 @@ one.
 
 ### Requirement: An item that asks the person something is shown once
 
-An issue or pull request shown through a question in its description
-SHALL not also be shown for its review request or
-assignment. A request or assignment made after those questions were
+On GitHub, an issue or pull request shown through questions in its
+description SHALL not also be shown for its review request or
+assignment. One made after those questions were
 answered or closed SHALL be shown as an item question, answered only by
 a later relay post that names the item and answers no numbered question.
-A request or assignment is dated on GitHub
-by its newest `review_requested` or `assigned` event, on Linear by the
+Any request or assignment is dated on GitHub by its newest `review_requested` or `assigned` event, on Linear by the
 first poll that finds it.
 
 #### Scenario: A review requested after the description's question is answered is a new question
@@ -1786,7 +1801,7 @@ no preview.
 
 A relay post on Linear or GitHub SHALL end with a `Re: ` line holding
 the URL of the comment holding the question it names or, for a question
-in a description, a review request or an assignment, the item's. In a
+in a GitHub description, a review request or an assignment, the item's. In a
 review thread it SHALL add the line only to name a comment other than
 the one starting the thread, which a post without it names. On Discord
 a relay post SHALL name its question by replying to it.
@@ -1798,8 +1813,10 @@ a relay post SHALL name its question by replying to it.
   request
 - **THEN** the relay posts end with `Re: ` and, in turn, that comment's
   URL, the Linear issue's and the pull request's
-- **AND** the Linear URLs take the form the inquisitor's scenario *Where
-  an asked_in may be written* gives, with no title slug
+- **AND** the Linear comment's URL takes the form the inquisitor's
+  scenario *Where an asked_in may be written* gives, and the Linear
+  issue's takes that form without its `#comment-` part, so neither has a
+  title slug
 
 #### Scenario: A question in a description is named by its item
 

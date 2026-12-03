@@ -600,10 +600,10 @@ their numbers.
       `--message-file` alone and reports each as a Discord message
       (gh-post spec: *The reader reads discord-bot's post and edit only
       from a message file*), so prose's posting hook reads them too
-- [x] 1.6 The library reads `save_comment`'s `body` and `save_issue`'s
-      `description` from the Linear MCP as messages, and every other
-      Linear save, create, update or submit call's `summary` and
-      `description` as Linear summary text; reports as unreadable a `save_issue` holding `patch`, one
+- [x] 1.6 The library reads `save_comment`'s `body` from the Linear MCP as a
+      message, and `save_issue`'s `description` and every other Linear
+      save, create, update or submit call's `summary` and `description` as
+      Linear summary text; reports as unreadable a `save_issue` holding `patch`, one
       holding `template` but no `description`, and every Linear save,
       create, update or submit call other than `save_comment` and
       `save_issue` holding a string under a key

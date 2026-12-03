@@ -101,7 +101,7 @@ class Linear(Reader):
         self.assertEqual(
             self.payload("mcp__linear__save_issue",
                          {"title": "Retries?", "description": "Should retries back off?"}),
-            [Post("description", "Should retries back off?", "linear"),
+            [Post("description", "Should retries back off?", "linear", summary_text=True),
              Post("title", "Retries?", "linear", title=True)])
         for given in ({"id": "A-1", "patch": [{"op": "append", "text": "x"}]},
                       {"id": "A-1", "patch": [], "description": "x"},
@@ -113,7 +113,7 @@ class Linear(Reader):
         self.assertEqual(
             self.payload("mcp__linear__save_issue",
                          {"team": "T", "template": "Bug", "description": "mine"}),
-            [Post("description", "mine", "linear")])
+            [Post("description", "mine", "linear", summary_text=True)])
         cursor = {"tool_name": "save_comment", "mcp_server_name": "linear",
                   "tool_input": json.dumps({"body": "x"})}
         self.assertEqual(post_reader.read_posts(cursor, "cursor"),
@@ -818,7 +818,7 @@ class Discord(Reader):
                             "python3 -m pkg.discord_bot read --channel x")
 
 
-class Linear(Reader):
+class LinearApp(Reader):
     # @scenario gh-post: A Linear post or edit is read from its file
     def test_post_and_edit(self):
         for verb in ("post --issue ENG-5", "edit --comment 9"):
@@ -1406,17 +1406,17 @@ class Titles(Reader):
         # A blank name or summary holds no text, so it is left out.
         self.assertEqual(self.payload("mcp__linear__save_project", {"name": "  "}), NoPost())
         # A save_issue whose only text is its title gives that title; its
-        # description is a message, never summary text.
+        # description is summary text.
         self.assertEqual(self.payload("mcp__linear__save_issue", {"id": "X-1", "title": "New"}),
                          [Post("title", "New", "linear", title=True)])
         found = self.payload("mcp__linear__save_issue", {"description": "x"})
-        self.assertEqual(found, [Post("description", "x", "linear")])
+        self.assertEqual(found, [Post("description", "x", "linear", summary_text=True)])
 
 if __name__ == "__main__":
     unittest.main()
 
 
-class ClearlyPosts(Reader):
+class ClearlyPostsAnyForm(Reader):
     # A command that clearly posts but is none of the canonical whole-line
     # forms is unreadable, however it is written.
     # @scenario gh-post: A gh post in any other form is unreadable
