@@ -31,8 +31,6 @@ The answer service's spec leaves each of these to the owner.
 - What happens to a Discord thread with more than 100 messages since the
   last poll? One option: the poll reads the newest 100 and tells the
   person the older ones were not read.
-- Does an answer on a questions branch need its `answered_by` to have
-  write access, as a log file's does?
 - Which status wins when an answer's questions-branch file arrives for a
   question already `ignored`?
 - Does a reply without Discord's reply link, paired with a relay post only
