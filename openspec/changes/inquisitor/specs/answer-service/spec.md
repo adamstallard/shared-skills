@@ -2624,11 +2624,11 @@ that copy on a machine where it is still open still pushes a log file.
 - **THEN** the answer is relayed, and a log file naming that
   questions-branch file is pushed
 
-### Requirement: The thread is read again before a question is shown and before a post
+### Requirement: The thread is read again before a post
 
-When a question comes on screen and its channel's last poll is over
-about a minute old, the answer service SHALL fetch and show every reply in
-its thread since the question. Before each relay post it SHALL fetch
+The answer service SHALL show with a question each reply that goes with it
+(*A reply pairs with the latest relay post to its asker in its thread*) and
+each one that held back a post to it. Before each relay post it SHALL fetch
 the thread again and post nothing if the fetch fails, a relay post there
 answers or handles the question, or a reply the service has not shown the
 person is there, even their own, telling the person why. An automatic
@@ -2636,9 +2636,9 @@ post so held back leaves its question unanswered.
 
 #### Scenario: Replies since the question are shown
 
-- **WHEN** a question comes on screen, its channel was last polled 3
-  minutes ago, and two people have replied in its thread since the question
-- **THEN** both replies are shown, and the question stays unanswered
+- **WHEN** one reply goes with a question, and another held back a post
+  to it
+- **THEN** both replies are shown with the question, which stays unanswered
 
 #### Scenario: An answer relayed elsewhere is not posted twice
 
