@@ -262,26 +262,30 @@ their numbers.
       v0.2-9 (commit a16c60d, `scheduleArrival` in `answer-mod/hooks/register.tsx`): its
       new-question alerts, raised only by `$.clock.after` timers, chimed
       and showed while its session sat idle and the person was away
-- [x] 0.20 How setup checks, on each surface, that a relay identity can
-      post in a given channel: on GitHub, the App installation's access to
-      each subscribed repository; on Linear and Discord, whether the
-      skill's check reads a team's or channel's permission, or setup must
-      read it itself. Done 2026-11-27, reading each skill's `check` at
-      48370e0 and running discord-bot's and linear-app's, read-only:
-      github-app's `check` reports the installation's `permissions`,
-      which cover the whole installation, and its `repositoryNames`,
-      every repository on it when there are 100 or fewer, else only their
-      count, and its `repo_visible` step reads one repository with the App's token;
-      the person's `gh` login cannot list installations (`403`). github-app's
-      `check` was not run, since it mints a token and these measurements wrote nothing. linear-app's `check`
-      reads no team; its app user, which had commented on a test issue,
-      had no team membership and saw two public teams, so posting rests on
-      the `write` scope and seeing the team; a private team is not
-      measured. discord-bot's `check --channel` computes the bot's
-      permissions in the channel and reported `viewChannel`,
-      `sendMessages`, `readMessageHistory`, `createPublicThreads` and
-      `sendMessagesInThreads` `true` on two channels; it takes no thread,
-      which its parent channel's `sendMessagesInThreads` covers
+- [x] 0.20 How setup checks, on each surface, that a relay identity can post
+  in a given channel: on GitHub, the App installation's access to each
+  subscribed repository; on Linear and Discord, whether the skill's check
+  reads a team's or channel's permission, or setup must read it itself. Done
+  2026-11-27, reading each skill's `check` at 48370e0 and running
+  discord-bot's and linear-app's, read-only: github-app's `check` reports
+  the installation's `permissions`, which cover the whole installation, and
+  its `repositoryNames`, every repository on it when there are 100 or fewer,
+  else only their count, and its `repo_visible` step reads one repository
+  with the App's token; the person's `gh` login cannot list installations
+  (`403`). github-app's `check` was not run, since it mints a token and
+  these measurements wrote nothing. linear-app's `check` reads no team; its
+  app user, which had commented on a test issue, had no team membership and
+  saw two public teams, so posting rests on the `write` scope and seeing the
+  team; a private team is not measured. discord-bot's `check --channel`
+  computes the bot's permissions in the channel and reported `viewChannel`,
+  `sendMessages`, `readMessageHistory`, `createPublicThreads` and
+  `sendMessagesInThreads` `true` on two channels; it takes no thread, which
+  its parent channel's `sendMessagesInThreads` covers. Also on 2026-11-27,
+  linear-app's `check` at c73ca3f, for a workspace's agent identity, run
+  right after linear-app had minted that identity's token from a request for
+  `read,write,app:assignable,app:mentionable`, reported `grantedScopes` as
+  `app:assignable`, `app:mentionable`, `read` and `write`, and
+  `visibleTeams` as two team keys
 - [x] 0.21 Whether GitHub's API reports, for a comment, the slug of the
       GitHub App that wrote it, in a form no account can take on, such as
       the author login `<slug>[bot]` with type `Bot`, or
@@ -560,6 +564,14 @@ their numbers.
       starting with the mention put the mention inside the blockquote; and
       a mention in a fenced code block (a `code_block` node) or a code
       span gave no mention node, only text
+- [x] 0.48 How GitHub's Git database API refuses to create or move a branch's
+      ref (inquisitor spec: *A question is pushed to the questions branch of
+      what it concerns*). Measured 2026-11-27 as an App on a test repository,
+      on a scratch branch deleted afterwards: `POST git/refs` for a ref that
+      exists answered `422` "Reference already exists"; `PATCH` of a ref with
+      `force` `false` to a commit that does not descend from its head
+      answered `422` "Update is not a fast forward"; and `PATCH` of a ref
+      that does not exist answered `422` "Reference does not exist"
 
 ## 1. Shared post reader
 
