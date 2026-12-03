@@ -146,20 +146,21 @@ item.
 
 ### Requirement: Messages judged clearly not questions are ignored
 
-The answer service SHALL ignore a message of sources 1 or 2 (*A question
-asked of the person comes from one of four sources*), or a handback, that
-its model judges clearly not a question: it shows it nowhere, posts
-nothing on it and closes nothing. One it
-judges `unclear` SHALL be shown if it is of source 2, a person's message
-to the relay, or reaches the person. The
-asker's reply to a `User asks: ` post SHALL never be ignored: whatever it
-says, it puts the question that post asked about back in the queue.
+When one of the sources (*A question asked of the person comes from one of
+four sources*) gives the answer service a message or a log file that its
+model judges clearly not a question, the service SHALL ignore that message or
+file: show it nowhere, post nothing on it and close no question for it. One
+the model judges `unclear` SHALL be shown. Unless the service has ignored a
+question, it SHALL never ignore the asker's reply to a `User asks: ` post
+about that question: whatever the reply says, it puts the question back in
+the queue.
 
 #### Scenario: A message that is clearly not a question is ignored
 
 - **WHEN** a comment in a subscribed repository, by a person or an agent,
   mentions the person only to thank them, or asks a rhetorical question
 - **THEN** it is ignored
+- **AND** so is a log file that tags the person and asks nothing
 - **AND** so is an Igor's handback that reaches the person as its issue's
   assignee (*A handback's untagged question goes to the item's
   assignee*) and says only that the work waits on a question recorded
