@@ -28,7 +28,6 @@ SHAPES: dict[str, Any] = {
     "miss-check-unbacked.json": contracts.MissCheckResult,
     "questions-input.json": contracts.QuestionsInput,
     "questions-input-category.json": contracts.QuestionsInput,
-    "search-input.json": contracts.SearchInput,
     "search.json": contracts.SearchResult,
     "second-call-lines.json": list[contracts.SecondCallLine],
     "tag.json": list[contracts.TagResult],

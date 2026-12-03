@@ -1,7 +1,7 @@
 """Reading standard input, or a named file only when it is private, and
 writing files at mode 0600 in a private directory (inquisitor spec: *The two calls' files and
 records stay private*; *The log command takes its input in a private
-file*; *The search command takes its question privately*).
+file*).
 
 Standard library only.
 """

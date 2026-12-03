@@ -1,9 +1,8 @@
-"""Filter 1's search, used by vet's first call and the answer service, and
-the `search` command that runs it alone (inquisitor spec: *Filter 1 searches
-every place an answer is recorded*; *Only an answer with authority stops a
-question*; *The search command runs filter 1 alone*).
+"""Filter 1's search, used by vet's first call and the answer service
+(inquisitor spec: *Filter 1 searches every place an answer is recorded*;
+*Only an answer with authority stops a question*).
 
-Owned by P4 (tasks 2.3, 2.3e). Standard library only.
+Standard library only.
 """
 
 import datetime
@@ -11,7 +10,6 @@ import json
 import re
 import subprocess
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
@@ -20,10 +18,8 @@ import github
 from branches import BRANCH
 from branch_search import (Checks, Labelled, checkout, count_terms, gh_json, label_branch, read_branch,
                            question_terms, rank)
-from common import VERSION, Refused, igor_run, print_json, service_state_dir
-from contracts import CloneFreshness, Concerns, QuestionIn, SearchHit, SearchInput, SearchResult
-from formats import is_repository
-from private_files import read_private
+from common import VERSION, igor_run, service_state_dir
+from contracts import CloneFreshness, Concerns, QuestionIn, SearchHit, SearchResult
 from qtext import Question, question_text
 
 CAP = 20
@@ -31,13 +27,6 @@ ISSUE_LIMIT = 300
 QUOTE_MAX = 600
 LORE_STATUS_WHY = {"provisional": "unreviewed", "deprecated": "retired"}
 IGOR_NOTE = "runs as in an Igor's run because IGOR_RUN is set"
-
-
-@dataclass(frozen=True)
-class SearchArgs:
-    """input: a SearchInput file, or `-` for standard input."""
-
-    input: str
 
 
 # -- git reading -------------------------------------------------------------------
@@ -521,8 +510,6 @@ def filter1(question: QuestionIn, service: bool) -> SearchResult:
                 else:
                     found_docs = doc_hits(files, wanted, repo, "decision")
                     hits += _stamp(found_docs, clone, ref) if service else found_docs
-                if service:
-                    clones.append({"path": str(clone), "repository": repo, "fetched": last_fetch(clone)})
             not_searched.append(f"decision records of {repo}: igor's scribe's record path "
                                 "(igor PR #202) is not set")
             if offline:
@@ -543,10 +530,10 @@ def filter1(question: QuestionIn, service: bool) -> SearchResult:
             # skipped here as well: the lore loop below searches its
             # questions branch, and searching it here too would show each
             # hit twice. In an Igor's run, igor lore-search covers some
-            # questions branches. For a worker, the run == "worker" block
-            # above always names repo's branch in not_searched. For the Igor
-            # itself, the lore section below does, when it cannot know that
-            # igor lore-search covered that branch.
+            # questions branches. In a worker's run, the run == "worker" block
+            # above names repo's branch in not_searched. In the Igor's own run,
+            # the lore section below names it there when this code cannot know
+            # that igor lore-search covered it.
             configured = {lore.repository for lore in cfg.lore}
             served = {lore.repository for lore in serving(cfg.lore, concerns)}
             if run is None and repo not in served and not (service and clone is None):
@@ -658,61 +645,3 @@ def _branch(repository: str, lore_branch: bool, checks: Checks, wanted: set[str]
         return []
     labelled = label_branch(files, repository, lore_branch, checks)
     return branch_hits(labelled, wanted, repository, work)
-
-
-# -- the search command -------------------------------------------------------------
-
-_KINDS = ("picker", "post", "text")
-
-
-def parse_question(raw: Any) -> QuestionIn:
-    """A QuestionIn checked field by field, or Refused."""
-    if not isinstance(raw, dict):
-        raise Refused("question must be a JSON object")
-    q = cast(dict[str, Any], raw)
-    kind, text = q.get("kind"), q.get("question")
-    if kind not in _KINDS or not isinstance(text, str):
-        raise Refused("question needs kind (picker, post or text) and question text")
-    concerns_raw = q.get("concerns")
-    if not isinstance(concerns_raw, dict):
-        raise Refused("question needs concerns, an object")
-    concerns: Concerns = {}
-    for key in ("repository", "lore", "asked_from"):
-        value = cast(dict[str, Any], concerns_raw).get(key)
-        if value is None:
-            continue
-        if not isinstance(value, str) or not is_repository(value):
-            raise Refused(f"concerns.{key} must be owner/repo")
-        concerns[key] = value
-    out: QuestionIn = {"kind": kind, "question": text, "concerns": concerns}
-    options = q.get("options")
-    if options is not None:
-        if not isinstance(options, list) or not all(isinstance(o, str) for o in cast(list[Any], options)):
-            raise Refused("options must be a list of strings")
-        out["options"] = cast(list[str], options)
-    files = q.get("files")
-    if files is not None:
-        if not isinstance(files, list) or not all(isinstance(f, str) for f in cast(list[Any], files)):
-            raise Refused("files must be a list of strings")
-        out["files"] = cast(list[str], files)
-    return out
-
-
-def read_input(path: str) -> SearchInput:
-    """A SearchInput, read by private_files.read_private (inquisitor spec:
-    *The search command takes its question privately*)."""
-    try:
-        parsed: Any = json.loads(read_private(path))
-    except json.JSONDecodeError as e:
-        raise Refused(f"the input is not JSON: {e}") from e
-    if not isinstance(parsed, dict) or cast(dict[str, Any], parsed).get("version") != VERSION:
-        raise Refused(f"the input must be a JSON object with version {VERSION}")
-    return {"version": VERSION, "question": parse_question(cast(dict[str, Any], parsed).get("question"))}
-
-
-def run(args: SearchArgs) -> int:
-    """Print filter1(question, service=True) as JSON. Unlike the first call,
-    it issues no pass token and writes no verdict record; it writes no file
-    and fetches nothing."""
-    print_json(filter1(read_input(args.input)["question"], service=True))
-    return 0

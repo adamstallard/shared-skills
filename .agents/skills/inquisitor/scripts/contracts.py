@@ -61,14 +61,6 @@ class QuestionsInput(TypedDict):
     questions: list[QuestionIn]
 
 
-class SearchInput(TypedDict):
-    """`search --input <file|->`: one question for filter 1 alone,
-    with no category."""
-
-    version: int
-    question: QuestionIn
-
-
 # -- the second call (vet --pass --verdicts) ----------------------------------
 
 class AnsweredField(TypedDict):
@@ -238,7 +230,7 @@ class SearchHit(TypedDict):
 
 
 class CloneFreshness(TypedDict):
-    """A lore clone or subscribed clone, and when a fetch last updated its
+    """A lore clone, and when a fetch last moved its
     remote-tracking default branch (ISO 8601, UTC), or null when unknown."""
 
     path: str
@@ -247,8 +239,8 @@ class CloneFreshness(TypedDict):
 
 
 class SearchResult(TypedDict):
-    """`search`: filter 1's results for one question. hits lists answers
-    before input, each group by terms matched. left_out: how many hits the
+    """Filter 1's results for one question. hits lists those
+    labelled decision before those labelled input, each group by terms matched. left_out: how many hits the
     cap of 20 left out."""
 
     version: int

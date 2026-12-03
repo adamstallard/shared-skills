@@ -730,43 +730,6 @@ branch, or say that this is unknown.
 - **THEN** the search output gives that date beside the first clone's
   results, and says the second's last fetch time is unknown
 
-### Requirement: The search command runs filter 1 alone
-
-The script's `search` command SHALL print, for one question, the results
-filter 1 gives the answer service, as one JSON object, issuing no pass
-token and recording nothing. It SHALL fetch nothing, read files only from
-the answer service's clones as last fetched (its configured lore clones and
-its subscribed repositories' clones), and read questions branches and issues
-only of a repository those clones copy.
-
-#### Scenario: The search command prints filter 1's results and nothing more
-
-- **WHEN** `search` is given a question about `o/web`
-- **THEN** it prints `{"version": 1, "hits": [...], "not_searched":
-  [...], "clones": [...], "left_out": 0}`: each hit labelled as filter 1
-  labels it, a questions-branch hit with the fields `branch-search` gives;
-  each source not searched; each clone with the time a fetch last updated
-  it, or `null` when that is unknown; and how many hits the cap left out
-- **AND** it issues no token, records no verdict, writes no file, fetches
-  nothing, and reads no issue of a repository the service's clones don't copy
-
-#### Scenario: The search command given no repository searches only global lore
-
-- **WHEN** `search` is given a question with no repository
-- **THEN** it searches only files in the configured lore clones, admitting only
-  `global` entries, as *Outside any repository, a question that concerns nothing sees only global lore* says
-
-### Requirement: The search command takes its question privately
-
-The `search` command SHALL take its question, and any repository or lore
-repository it concerns, on standard input or in a file that the first call
-(*Two calls prove the filters ran*) would accept.
-
-#### Scenario: The search command refuses a file others can read
-
-- **WHEN** `search` is given a question in a file with mode 0644
-- **THEN** it refuses and searches nothing
-
 ### Requirement: The script searches a questions branch and prints labelled hits as JSON
 
 The script's `branch-search` command SHALL search one repository's

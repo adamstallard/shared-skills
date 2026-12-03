@@ -771,11 +771,6 @@ their numbers.
       access to what its question concerns cannot be read (inquisitor spec: *A permission that
       cannot be read is no write access*; *The JSON's reasons and landed
       values are a closed list*)
-- [x] 2.3e `search`, which runs filter 1 alone, reading only the
-      service's clones and their repositories' questions branches and issues,
-      and prints its results as JSON with no token or record (inquisitor
-      spec: *The search command runs filter 1 alone*; *The search command
-      takes its question privately*)
 - [x] 2.4 The `log` command, writing one file per question or miss in the
       format of *A log file and a miss file have one format*.
       - `authority` is `decision` or `input`. An agent's own choice
