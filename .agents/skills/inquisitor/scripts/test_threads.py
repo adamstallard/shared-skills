@@ -387,6 +387,14 @@ class State(unittest.TestCase):
         self.assertEqual([(f.asked.msg["id"], f.state, [x["id"] for x in f.replies]) for f in found],
                          [("1", "waiting", []), ("2", "answered", []), ("5", "open", [])])
 
+    def test_asking_back_again_waits_again(self) -> None:
+        # @scenario answer-service: A clarifying question waits for the asker's reply
+        q = msg("1", "maya", "@adam ship soon?", "2026-10-20T08:00:00Z")
+        asks = relay("2", "User asks: @maya how soon?\n\nRe: " + q["url"], "2026-10-20T08:10:00Z")
+        r = msg("3", "maya", "This week, or is that late?", "2026-10-20T08:20:00Z")
+        again = relay("4", "User asks: @maya which day?\n\nRe: " + q["url"], "2026-10-20T08:30:00Z")
+        self.assertEqual([(f.asked.msg["id"], f.state) for f in read([q, asks, r, again])], [("1", "waiting")])
+
     def test_anyone_elses_message_after_a_relay_post_in_its_thread_replies_to_it(self) -> None:
         # On Linear, a message from someone other than the question's asker takes the
         # latest relay post in its thread.

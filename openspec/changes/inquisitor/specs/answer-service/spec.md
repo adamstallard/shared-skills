@@ -2294,6 +2294,24 @@ rebuilding a known state from a page.
   replies, whether or not with a question, and then the reply is shown
   with the question it answers
 
+#### Scenario: Asking back about an item question waits for the asker's reply
+
+- **WHEN** the person asks back about a review request, or about an issue
+  assigned to them on GitHub or Linear
+- **THEN** the item question shows as waiting for the item's author, who
+  asked it, and the author's reply brings it back to the queue, shown with
+  that reply
+- **AND** asking back again leaves it waiting again
+- **AND** the same holds after the review request or assignment is
+  withdrawn
+- **AND** the same holds after a newer review request or assignment is
+  made, and the newer one's item question is shown too
+- **AND** an earlier request's item question, or a question in a GitHub
+  item's description, that was answered before the newest request stays
+  answered
+- **AND** once the person declines the item question and nothing is
+  posted, the author's reply is judged as a new message
+
 ### Requirement: A questions-branch question's state is read from its branch
 
 A questions-branch file SHALL count as answered once it stops being *unanswered*, as the inquisitor's Purpose defines that word. Only a handled file naming it SHALL close it, on every machine and for good; closing takes it off the queue but does not make it answered. Its thread copy is a question of its own: answering

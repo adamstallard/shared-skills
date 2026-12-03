@@ -495,7 +495,8 @@ def _names(post: RelayPost, found: "Found", item_url: str) -> bool:
 
 def read_thread(key: str, msgs: list[Msg], me: Me, item_url: str, in_thread: bool = False,
                 askers: dict[str, str] | None = None,
-                elsewhere: list[Msg] | None = None) -> list[Found]:
+                elsewhere: list[Msg] | None = None, requests: list[tuple[str, str]] | None = None,
+                closed: list[str] | None = None) -> list[Found]:
     """The questions a thread asks the person, each with its state from the
     latest relay post naming it (answer-service spec: *The thread is the
     durable record of an answer*). key: the thread's key, from which each
@@ -504,7 +505,14 @@ def read_thread(key: str, msgs: list[Msg], me: Me, item_url: str, in_thread: boo
     whose question's message is not in msgs, the author of that question,
     by post id. elsewhere: relay posts read in the question's other
     places. They can answer a question, but no message in msgs counts as a
-    reply to one."""
+    reply to one. requests: the id and time of each review request
+    or assignment that is a question of its own, asked by the description's
+    author; they come first in the list returned. A relay post that names
+    the item, and no numbered question, is about the description's question
+    and every request made before the post. It is not about one of these
+    that was answered before the newest request the post follows. closed:
+    the time of each request whose question is closed. Such a question takes
+    no reply, but its request can be that newest one."""
     posts: dict[str, RelayPost] = {}
     for m in msgs:
         p = relay_post(m, me)
@@ -529,17 +537,43 @@ def read_thread(key: str, msgs: list[Msg], me: Me, item_url: str, in_thread: boo
     replied = _replied(msgs, posts, me, asker_of, in_thread)
 
     out: list[Found] = []
+    desc = next((m for m in msgs if m["kind"] == "description"), None)
+    request_at = dict(requests or [])
+    if desc is not None:
+        out += [Found(fid, Asked(desc, None, desc["text"], set()), False, False, "me") for fid in request_at]
+
+    def about_item(post: RelayPost) -> bool:
+        return post.number is None and post.re_url is not None and url_key(post.re_url) == url_key(item_url)
+
+    def may_name(post: RelayPost, f: Found) -> bool:
+        if f.id in request_at:
+            return about_item(post) and post.msg["at"] > request_at[f.id]
+        return _names(post, f, item_url)
+
+    def names(post: RelayPost, f: Found) -> bool:
+        if not may_name(post, f):
+            return False
+        before = [at for at in [*request_at.values(), *(closed or [])] if at < post.msg["at"]]
+        if not before or not about_item(post) or f.asked.msg["kind"] != "description":
+            return True
+        return not any(p.prefix in ANSWERING and p.msg["at"] < max(before) and may_name(p, f) for p in posts.values())
+
     for m in sorted(msgs, key=lambda m: (m["at"], m["id"])):
         if m["id"] in posts or is_relay(m, me) or me.same(m["author"], me.person(m["surface"])):
             continue
         replies_to = posts.get(replied[m["id"]].msg["id"]) if m["id"] in replied else None
         # The asker's reply to a `User asks: ` post goes with the question it asked about.
-        asked_q = (next((f for f in out if _names(replies_to, f, item_url)), None)
-                   if replies_to is not None and replies_to.prefix == "User asks: " else None)
-        if replies_to is not None and asked_q is not None:
-            naming = [(p.prefix, p.msg["at"]) for p in [*posts.values(), *others] if _names(p, asked_q, item_url)]
-            if me.same(m["author"], asked_q.asked.msg["author"]) and asks_answer(replies_to.msg["at"], naming):
-                asked_q.replies.append(m)
+        about = [f for f in out if names(replies_to, f)] if (
+            replies_to is not None and replies_to.prefix == "User asks: ") else []
+        # A post about a request can be about several questions; any other is about one.
+        if not any(f.id in request_at for f in about):
+            about = about[:1]
+        if replies_to is not None and about and me.same(m["author"], about[0].asked.msg["author"]):
+            took = [f for f in about if asks_answer(replies_to.msg["at"], [
+                (p.prefix, p.msg["at"]) for p in [*posts.values(), *others] if names(p, f)])]
+            for f in took:
+                f.replies.append(m)
+            if took:
                 continue
         relayed = m["bot"] and m["text"].startswith(("User says: ", "User asks: "))
         agent = by_agent(m)
@@ -559,18 +593,18 @@ def read_thread(key: str, msgs: list[Msg], me: Me, item_url: str, in_thread: boo
             f = Found(fid, a, agent, relayed, reach, replies_to)
             if replies_to is not None and replies_to.prefix in AUTOMATIC:
                 f.chain.append(automatic_text(replies_to.msg["text"]))
-                earlier = next((g for g in out if _names(replies_to, g, item_url)), None)
+                earlier = next((g for g in out if names(replies_to, g)), None)
                 if earlier is not None:
                     f.chain += earlier.chain
             out.append(f)
     for f in out:
-        naming = [p for p in posts.values() if _names(p, f, item_url)]
+        naming = [p for p in posts.values() if names(p, f)]
         if not naming:
             continue
         latest = max(naming, key=lambda p: (p.msg["at"], p.msg["id"]))
         f.post = latest
         if latest.prefix == "User asks: ":
-            f.state = "open" if f.replies else "waiting"
+            f.state = "open" if any(when(r["at"]) >= when(latest.msg["at"]) for r in f.replies) else "waiting"
         elif latest.prefix == "Inquisitor: ":
             f.state = "handled"
         else:

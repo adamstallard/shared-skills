@@ -114,6 +114,17 @@ def settle_concerns(lines: tuple[str, ...], cfg: config.Config, login: str | Non
     return place, lore
 
 
+def _take_replies(rec: state.QRec, found: threads.Found) -> None:
+    """Give a question the replies its thread's latest read pairs with it."""
+    replies: list[Reply] = [{"author": r["name"], "text": "" if rec.get("has_category") else r["text"],
+                             "at": r["at"], "url": r["url"]} for r in found.replies]
+    # A new read of the thread can leave out a reply it paired before. Keep
+    # each one the person has already seen (in seen_urls).
+    held = set(rec.get("seen_urls", [])) - {r["url"] for r in replies}
+    rec["replies"] = sorted([r for r in rec.get("replies", []) if r["url"] in held] + replies,
+                            key=lambda r: stamp(r["at"]))
+
+
 def merge(store: state.Store, cfg: config.Config, person: threads.Me, found: threads.Found,
           item: surfaces.Item | None, channel: str, now: str) -> None:
     """Add or update one question a thread asks. A question that is closed,
@@ -152,14 +163,7 @@ def merge(store: state.Store, cfg: config.Config, person: threads.Me, found: thr
             store.setdefault("judge", []).append({"message": found.id, "turn": 1})
         else:
             rec["status"] = "open"
-    replies: list[Reply] = [{"author": r["name"], "text": "" if rec.get("has_category") else r["text"],
-                             "at": r["at"], "url": r["url"]} for r in found.replies]
-    # A new read of the thread finds only replies to relay posts, so a reply
-    # the person has already seen (in seen_urls) stays in the question's
-    # replies, copied from the stored record.
-    held = set(rec.get("seen_urls", [])) - {r["url"] for r in replies}
-    rec["replies"] = sorted([r for r in rec.get("replies", []) if r["url"] in held] + replies,
-                            key=lambda r: stamp(r["at"]))
+    _take_replies(rec, found)
     status = rec.get("status")
     if status in ("closed", "pending", "ignored", "judging"):
         return
@@ -169,50 +173,51 @@ def merge(store: state.Store, cfg: config.Config, person: threads.Me, found: thr
         state.settle(store, found.id, "waiting" if found.state == "waiting" else found.state)
 
 
-def _item_question(store: state.Store, person: threads.Me, item: surfaces.Item, found: list[threads.Found],
-                   channel: str, now: str) -> None:
-    """A review request or assignment shown as a question in its own right,
-    unless the item shows the person a question from its description
-    (answer-service spec: *An item that asks the person
-    something is shown once*)."""
+def _request(person: threads.Me, item: surfaces.Item, found: list[threads.Found]) -> tuple[str, str] | None:
+    """The question id and time of the item's review request or assignment
+    when it may be a question of its own (answer-service spec: *An item
+    that asks the person something is shown once*). The request or
+    assignment must name the person. Each question in the description must
+    have been answered, by a relay post naming it, before the request was
+    made; when that time is unknown, the description must ask nothing. A
+    later post is not enough, since it may answer the request itself. A
+    `User asks: ` post answers nothing, so threads.ANSWERING leaves it
+    out."""
     login = person.person(item.msgs[0]["surface"]) if item.msgs else None
     if login is None:
-        return
+        return None
     lower = login.lower()
     if not any(x.lower() == lower for x in item.requested + item.assignees):
-        return
-    own = [f for f in found if f.asked.msg["kind"] == "description"]
-    if any(f.state in ("open", "waiting") for f in own):
-        return
+        return None
     at = item.request_at.get(lower, "")
-    # The request is a question of its own only when each of the
-    # description's questions was answered, by a relay post naming it, before
-    # the request was made. A later post is not enough: it may
-    # answer the request itself. A `User asks: ` post asks back and answers
-    # nothing, so threads.ANSWERING leaves it out.
     earlier = [p for p in (threads.relay_post(m, person) for m in item.msgs if m["at"] < at)
                if p is not None and p.prefix in threads.ANSWERING]
+    own = [f for f in found if f.asked.msg["kind"] == "description"]
     if not all(any(threads._names(p, f, item.url)  # pyright: ignore[reportPrivateUsage]
                    for p in earlier) for f in own):
-        return
-    qid = f"{item.key}:request:{at or 'first'}"
+        return None
+    return f"{item.key}:request:{at or 'first'}", at
+
+
+def _merge_item(store: state.Store, item: surfaces.Item, found: threads.Found, channel: str, now: str) -> None:
+    """Add or update an item question, with the state the relay posts about
+    it give it."""
     qs = state.questions(store)
-    answered = False
-    for m in item.msgs:
-        post = threads.relay_post(m, person)
-        if (post is not None and m["at"] > at and post.number is None and post.re_url is not None
-                and threads.url_key(post.re_url) == threads.url_key(item.url)):
-            answered = True
-    rec = qs.get(qid)
+    rec = qs.get(found.id)
     if rec is None:
         desc = item.msgs[0]
-        rec: state.QRec | None = {"id": qid, "surface": desc["surface"], "kind": "item", "asker": "person", "agent": False,
+        rec: state.QRec | None = {"id": found.id, "surface": desc["surface"], "kind": "item", "asker": "person", "agent": False,
                "asked_by": desc["name"], "asked_at": now, "url": item.url, "re_url": item.url,
                "text": desc["text"], "hash": "", "thread": _thread_of(desc, item, channel),
                "channel_key": channel, "new": True, "status": "open", "replies": []}
-        qs[qid] = rec
-    if answered and rec.get("status") not in ("closed", "pending"):
-        state.settle(store, qid, "answered")
+        qs[found.id] = rec
+    _take_replies(rec, found)
+    if found.post is None or rec.get("status") in ("closed", "pending"):
+        return
+    if found.state == "open":
+        rec["status"] = "open"
+    else:
+        state.settle(store, found.id, found.state)
 
 
 def poll_github(store: state.Store, cfg: config.Config, person: threads.Me, notices: list[Notice],
@@ -354,9 +359,26 @@ def take_item(store: state.Store, cfg: config.Config, person: threads.Me, item: 
               channel: str, now: str) -> None:
     """Merge every question an issue or pull request asks."""
     found = threads.read_thread(item.key, item.msgs, person, item.url)
+    prefix = f"{item.key}:request:"
+    known = [(qid, "" if qid == f"{prefix}first" else qid.removeprefix(prefix))
+             for qid in state.questions(store) if qid.startswith(prefix)]
+    stored = [r for r in known if state.questions(store)[r[0]].get("status") != "closed"]
+    closed = [at for qid, at in known if (qid, at) not in stored]
+    request = _request(person, item, found)
+    new = [request] if request is not None and request[0] not in state.questions(store) else []
+
+    def read(requests: list[tuple[str, str]]) -> list[threads.Found]:
+        return threads.read_thread(item.key, item.msgs, person, item.url, requests=requests, closed=closed)
+    if known or new:
+        found = read(stored + new)
+        if new and any(f.asked.msg["kind"] == "description" and not f.id.startswith(prefix)
+                       and f.state in ("open", "waiting") for f in found):
+            found = read(stored)
     for f in found:
-        merge(store, cfg, person, f, item, channel, now)
-    _item_question(store, person, item, found, channel, now)
+        if f.id.startswith(prefix):
+            _merge_item(store, item, f, channel, now)
+        else:
+            merge(store, cfg, person, f, item, channel, now)
 
 
 def poll_linear(store: state.Store, cfg: config.Config, person: threads.Me, notices: list[Notice],
