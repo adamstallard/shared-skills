@@ -3065,7 +3065,7 @@ from choosing what the code does beyond a closed set.
   `personal` and `none`; `filter`, the filter that clearly stops the
   question, `1` to `4`, or `none`, its set for a person's question being
   only `1` and `none`; `hit`, only with `filter` `1`: the
-  position, counting from 1, in `search`'s `hits` of the hit that answers
+  position, counting from 1, in filter 1's `hits` of the hit that answers
   the question with authority, as the inquisitor's *Only an answer with
   authority stops a question* defines it; `place`, unless the question's
   concerns line (*A concerns line settles what an agent's question
@@ -3120,9 +3120,9 @@ accepted call in its turn set counting as its cautious value.
 - **WHEN** the model judges a message
 - **THEN** in the first turn it sets `question`, `category` and whichever
   of `place` and `place_sure` apply to the question (*record_verdict's
-  fields are a closed list*); the code then runs
-  `search` with those, unless `place` is `other` or `category`
-  is not `none`, and puts `search`'s `hits`, if any, before the model; in
+  fields are a closed list*); unless `question` is
+  `no`, the code then runs filter 1 where *Filter 1 runs before a
+  question is shown* has it run, and puts filter 1's `hits`, if any, before the model; in
   the second, which follows even with no search or no hits, unless the first set `question` to `no`, the
   model, after considering any hits, sets
   `filter`, and also `hit` when `filter` is `1`
@@ -3848,8 +3848,7 @@ editing that post.
 
 Before the answer service shows a question, whoever asked it, it SHALL
 run filter 1 on it, unless it is an item question, has a category or is
-placed `other`. It SHALL run the inquisitor script's `search` with the
-person's credentials, as the inquisitor's *Filter 1 searches every place an answer is
+placed `other`. It SHALL search with the person's credentials, as the inquisitor's *Filter 1 searches every place an answer is
 recorded* and *Only an answer with authority stops a question* say. The
 service's model judges whether a hit with authority answers the question; a
 hit that is only input stops nothing.
@@ -3862,13 +3861,13 @@ hit that is only input stops nothing.
 
 ### Requirement: The answer service's filter 1 reads only subscribed and lore repositories
 
-The service SHALL fetch a subscribed repository's default branch only
-just before filter 1 checks a question placed in it. A question placed
-`other` SHALL go unsearched, and the service SHALL say so, because a
-`global` lore entry shown as an answer may contradict an unread
-repository's rules. A question whose `place` is `none`,
-and which so has no place (*A question is placed by what it concerns*),
-SHALL be searched in `global` lore alone.
+Filter 1 SHALL read only the service's clones of subscribed and lore
+repositories, and those repositories' questions branches and issues. The service SHALL fetch a
+subscribed repository's default branch only just before filter 1 checks a
+question placed in it. A question placed `other` SHALL go unsearched, and the
+service SHALL say so, because a `global` lore entry may contradict the unread
+repository's rules. A question with no place SHALL be searched in `global`
+lore alone.
 
 #### Scenario: A question about an unsubscribed repository is not searched
 
@@ -3891,10 +3890,8 @@ SHALL be searched in `global` lore alone.
 
 The service's model SHALL first judge whether the question has a
 category, as the inquisitor's *Some questions are recorded by hash only*
-defines one. For a question with a category, whose text it has removed (*A
-message judged to have a category leaves the service's files*), the answer
-service SHALL search nothing and post nothing by itself. Any other question
-that filter 1 runs on SHALL reach the `search` command in a private file.
+defines one. For a question with a category, the answer service SHALL search
+nothing and post nothing by itself.
 
 #### Scenario: A question with a category is searched for nowhere
 
@@ -3902,7 +3899,6 @@ that filter 1 runs on SHALL reach the `search` command in a private file.
   service
 - **THEN** nothing is searched for it, on the machine or off it, and nothing
   is posted by itself
-- **AND** a question filter 1 runs on reaches `search` in a private file
 
 ### Requirement: Filter 1 posts a recorded answer by itself in the question's thread
 

@@ -437,9 +437,9 @@ class Repository(Base):
             self.assertEqual((hit["label"], hit.get("why")), want)
 
     def test_category_reads_no_pull_request(self) -> None:
-        # @scenario inquisitor: The search command takes a question with a category only on standard input
-        # (that scenario's question with a category is searched on the machine only, so no pull
-        # request is read, and the work-branch document stays input)
+        # @scenario inquisitor: A question holding a secret is not searched for on GitHub
+        # The pull request's author could make the work-branch document an answer, but a
+        # question with a category is searched on the machine only, so it stays input.
         self.work({"README.md": "x\n"}, {"openspec/changes/retry/specs/r/spec.md": "Retries back off.\n"})
         self.configure([], login="alice")
         asked: list[list[str]] = []
@@ -463,7 +463,7 @@ class Repository(Base):
         self.assertEqual(len(hits), 1)
 
     def test_category_work_branch_is_input(self) -> None:
-        # @scenario inquisitor: The search command takes a question with a category only on standard input
+        # @scenario inquisitor: A question holding a secret is not searched for on GitHub
         self.work({"README.md": "x\n"}, {"openspec/changes/retry/specs/r/spec.md": "Retries back off.\n"})
         self.configure([], login="alice")
         self.pr = {"author": {"login": "alice"}, "isCrossRepository": False}
@@ -697,20 +697,6 @@ class Command(Base):
         # @scenario inquisitor: The search command refuses a file others can read
         with self.assertRaises(Refused):
             search.run(search.SearchArgs(self.private({"version": 1, "question": q()}, 0o644)))
-
-    def test_category_only_on_stdin(self) -> None:
-        # @scenario inquisitor: The search command takes a question with a category only on standard input
-        self.configure([])
-        question = {**q(repository="o/api"), "category": "secret"}
-        with self.assertRaises(Refused):
-            search.run(search.SearchArgs(self.private({"version": 1, "question": question})))
-        out = io.StringIO()
-        with mock.patch("sys.stdin", io.StringIO(json.dumps({"version": 1, "question": question}))), \
-                redirect_stdout(out):
-            search.run(search.SearchArgs("-"))
-        r = json.loads(out.getvalue())
-        self.assertTrue(any(s.startswith("issues of o/api") for s in r["not_searched"]))
-        self.assertEqual(self.fake.calls, [])
 
 
 if __name__ == "__main__":

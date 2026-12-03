@@ -771,12 +771,11 @@ their numbers.
       access to what its question concerns cannot be read (inquisitor spec: *A permission that
       cannot be read is no write access*; *The JSON's reasons and landed
       values are a closed list*)
-- [x] 2.3e `search`, which runs filter 1 alone for the answer service,
-      reading only the service's clones and their repositories' issues,
-      and prints its results as JSON
-      with no token or record (inquisitor spec: *The search command runs
-      filter 1 alone for the answer service*; *The search command takes
-      its question as the first call does*)
+- [x] 2.3e `search`, which runs filter 1 alone, reading only the
+      service's clones and their repositories' questions branches and issues,
+      and prints its results as JSON with no token or record (inquisitor
+      spec: *The search command runs filter 1 alone*; *The search command
+      takes its question privately*)
 - [x] 2.4 The `log` command, writing one file per question or miss in the
       format of *A log file and a miss file have one format*.
       - `authority` is `decision` or `input`. An agent's own choice
@@ -1215,7 +1214,7 @@ their numbers.
       `git fetch` in every configured lore repository's clone, for its
       default branch. When filter 1 is about to check a question placed
       in a subscribed repository, that repository's clone is fetched. The
-      `search` command reads only the subscribed and lore repositories:
+      answer service's filter 1 reads only the subscribed and lore repositories:
       their questions branches, their clones and their issues (answer-service spec: *The answer service's
       filter 1 reads only subscribed and lore repositories*)
 - [x] 6.4 Relaying: posts with the four reserved prefixes through the
@@ -1295,8 +1294,7 @@ their numbers.
       guidance on its automatic replies, and, for each scenario whose
       behaviour this task builds, a test tagged `@scenario <capability>: <Scenario name>`.
       - Built in this task:
-        - filter 1 on every incoming question not placed `other`, except an item question or one with a category, run through the script's
-          `search` command, and the `Recorded answer: ` post;
+        - filter 1 on every incoming question not placed `other`, except an item question or one with a category, and the `Recorded answer: ` post;
         - placing a question (answer-service
           spec: *A question is placed by what it concerns*; *A channel's repositories place its questions*), and placing an agent's question by its concerns line
           (*A concerns line settles what an agent's question concerns*);

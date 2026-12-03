@@ -60,7 +60,8 @@ class QuestionsInput(TypedDict):
 
 
 class SearchInput(TypedDict):
-    """`search --input <file|->`: one question for filter 1 alone."""
+    """`search --input <file|->`: one question for filter 1 alone,
+    with no category."""
 
     version: int
     question: QuestionIn
