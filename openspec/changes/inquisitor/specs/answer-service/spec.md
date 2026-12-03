@@ -454,6 +454,12 @@ in `?`.
   in a fenced code block
 - **THEN** the answer service shows no question from it
 
+#### Scenario: A person's message with no question sentence asks nothing
+
+- **WHEN** a person's comment mentions the person and says `please approve
+  the release`, with no sentence ending in `?` and no open-questions item
+- **THEN** the answer service shows no question from it
+
 ### Requirement: Each item of an open-questions section is its own question
 
 The answer service SHALL treat each item of an open-questions section in
@@ -462,7 +468,7 @@ wrote it, since an agent may post on GitHub under its person's login, or
 in a bot account's Linear or Discord message, as its own question,
 numbered in order from 1. A relay post about an item SHALL hold
 `question <n>: ` right after its reserved prefix, never the item's words.
-Any other message SHALL be one question, whose relay posts name no item.
+A message not split this way SHALL be one question if it holds one.
 
 #### Scenario: Each listed question is shown and answered by itself
 
@@ -1173,7 +1179,8 @@ any other reply SHALL be judged as a new message.
 The answer service SHALL ignore a message of sources 1 or 2 (*A question
 asked of the person comes from one of four sources*) that
 its model judges clearly not a question: it shows it nowhere, posts
-nothing on it and closes nothing. An unclear one SHALL be shown. The
+nothing on it and closes nothing. One it
+judges `unclear` that reaches the person SHALL be shown, not ignored. The
 asker's reply to a `User asks: ` post SHALL never be ignored: whatever it
 says, it puts the question that post asked about back in the queue.
 
@@ -2685,10 +2692,11 @@ from choosing what the code does beyond a closed set.
 
 #### Scenario: A message with no accepted verdict goes to the person
 
-- **WHEN** the model makes no accepted `record_verdict` call for a Discord
-  message
-- **THEN** the code searches for it on the machine only, as for a
-  question with a category, posts nothing by itself, and shows it to the
+- **WHEN** the model makes no accepted `record_verdict` call for a
+  Discord message that mentions the person
+
+- **THEN** the code searches for an answer to it on the machine only, as
+  for a question with a category other than `none`, posts nothing by itself, and shows it to the
   person as unclear
 
 ### Requirement: The model judges a message in two turns

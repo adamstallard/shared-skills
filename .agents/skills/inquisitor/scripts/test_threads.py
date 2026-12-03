@@ -59,6 +59,11 @@ class Askers(unittest.TestCase):
         self.assertFalse(f.agent)
         self.assertEqual(f.asked.msg["name"], "maya-relay[bot]")
 
+    def test_a_message_with_no_question_sentence_asks_nothing(self) -> None:
+        # @scenario answer-service: A person's message with no question sentence asks nothing
+        self.assertEqual(read([msg("1", "maya", "@adam please approve the release")]), [])
+        self.assertEqual(len(read([msg("1", "maya", "@adam please approve the release, ok?")])), 1)
+
     def test_a_linear_description_asks_nothing(self) -> None:
         # @scenario answer-service: A question in a Linear issue's description is not shown
         issue = "https://linear.app/o/issue/ENG-1"
