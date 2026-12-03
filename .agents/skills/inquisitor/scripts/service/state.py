@@ -312,6 +312,8 @@ class Store(TypedDict, total=False):
     etags: dict[str, str]
     rate_limited_until: str | None
     rate_told: bool
+    # When GitHub's GraphQL budget, found used up by a failed read, resets.
+    graphql_limited_until: str | None
     checks: dict[str, Check]
     relay_posts: dict[str, RelayPost]
     pending: dict[str, Pending]
@@ -486,16 +488,47 @@ def _merge(base: Any, mine: dict[str, Any], theirs: Any) -> None:
             mine[key] = copy.deepcopy(cast(object, tv))
 
 
+def github_limited(store: Store) -> bool:
+    """Whether a poll found one of GitHub's hourly budgets used up, and it
+    has not reset yet."""
+    resets = [parse_iso(store.get(k) or "") for k in ("rate_limited_until", "graphql_limited_until")]
+    return any(t is not None and t > now() for t in resets)
+
+
+RESERVED_PREFIXES = ("User says: ", "User asks: ", "Recorded answer: ", "Inquisitor: ")
+
+
+def prefix_of(text: str) -> str:
+    """The reserved prefix a relay post's text starts with, or ""."""
+    return next((p for p in RESERVED_PREFIXES if text.startswith(p)), "")
+
+
 def _tidy(store: Store) -> None:
-    """Restore three rules a merge can break. A question with a category
-    keeps neither its text nor its replies' text on disk (answer-service
-    spec: *A question with a category keeps no file of its own*). A settled
-    question is not set aside. A reply both sides changed, which the list
-    merge keeps twice, is kept once: the first copy, which is theirs."""
-    for rec in store.get("questions", {}).values():
-        if rec.get("has_category"):
+    """Enforce three rules on what is saved. On disk, a question with
+    a category has no text of its own or of its replies, its relay posts
+    keep only their reserved prefix, and a copy of its message kept as
+    another question's reply has no text (answer-service spec: *A message
+    judged to have a category leaves the service's files*). A settled
+    question loses its set-aside mark. When _merge keeps a reply twice,
+    because this request and another both changed it, only the first copy,
+    the other request's, stays."""
+    qs = store.get("questions", {})
+    urls = {rec.get("url") for rec in qs.values() if rec.get("has_category")}
+    for rec in qs.values():
+        if rec.get("kind") == "item" and rec.get("url") in urls:
+            # An item question's text is the description, which another
+            # question found to have a category.
+            rec["has_category"] = True
+    private = {qid for qid, rec in qs.items() if rec.get("has_category")}
+    for post in [*store.get("relay_posts", {}).values(), *store.get("discord_posts", {}).values()]:
+        if post.get("question") in private:
+            post["text"] = prefix_of(post["text"])
+    for qid, rec in qs.items():
+        if qid in private:
             rec.pop("text", None)
-            rec["replies"] = [{**r, "text": ""} for r in rec.get("replies", [])]
+        for r in [*rec.get("replies", []), *rec.get("thread_replies", [])]:
+            if qid in private or r["url"] in urls:
+                r["text"] = ""
         if rec.get("status") in SETTLED:
             rec.pop("set_aside", None)
         if "replies" in rec:

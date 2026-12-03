@@ -286,7 +286,7 @@ export type PostResponse = Ok & {
   url?: string
   warnings: string[]
   why?: string
-  /** Set when the question was already settled and the core removed the question's kept answer, unless the question has a category: the message to show the person once, which holds that answer's text. */
+  /** The message to show the person once, holding the text of the kept answer the core removed because its question was already settled or left the queue. Not set when the question has a category. */
   dropped?: string
   /** With 'pending': what puts the kept answer back in the person's queue of questions to answer. 'check': its channel's posting check passing; 'poll': a later poll reading its channel without error; 'never': no event. With 'never' it stays pending until the person drops it, or edits it and posts it again. */
   returns?: 'check' | 'poll' | 'never'

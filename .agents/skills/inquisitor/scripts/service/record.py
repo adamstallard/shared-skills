@@ -96,7 +96,11 @@ def _run(owed: state.Owed) -> tuple[Literal["done", "retry", "refused"], str]:
 def push_owed(store: state.Store) -> list[Notice]:
     """Push every owed file not waiting for its post's URL. A push refused
     for good is dropped and the person told why; any other failure stays
-    owed for the next poll or opening."""
+    owed for the next poll or opening. Nothing is pushed while a
+    reset of either of GitHub's hourly budgets, found by a poll, is ahead,
+    since a file refused for a spent budget would be dropped."""
+    if state.github_limited(store):
+        return []
     notices: list[Notice] = []
     keep: list[state.Owed] = []
     for owed in store.get("owed", []):

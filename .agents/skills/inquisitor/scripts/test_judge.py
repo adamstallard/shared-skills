@@ -94,7 +94,7 @@ class Verdicts(unittest.TestCase):
                 channel_key="discord:111")
         out = end(QID, 1)
         self.assertEqual(out["next"]["turn"], 2)
-        self.assertEqual(w.searched[0]["category"], "secret")
+        self.assertEqual(w.searched, [])
         end(QID, 2)
         rec = w.rec()
         self.assertTrue(rec.get("has_category"))
@@ -269,14 +269,21 @@ class Placing(unittest.TestCase):
         end(QID, 1)
         self.assertEqual(w.searched, [])
 
-    def test_a_category_question_is_searched_on_the_machine(self) -> None:
-        # @scenario answer-service: A question with a category is searched on the machine only
-        w = World(self)
-        judging(w)
-        verdict(QID, 1, question="yes", category="secret")
-        end(QID, 1)
-        self.assertEqual(w.searched[0]["category"], "secret")
-        self.assertNotIn("text", w.rec())
+    def test_a_category_question_is_searched_for_nowhere(self) -> None:
+        # @scenario answer-service: A question with a category is searched for nowhere
+        from unittest import mock
+        for category, searched in (("secret", 0), ("personal", 0), ("vulnerability", 0), ("none", 1)):
+            with self.subTest(category):
+                w = World(self)
+                judging(w)
+                verdict(QID, 1, question="yes", category=category, place="o/api")
+                cloned: list[str] = []
+                with mock.patch("service.judge._clone", cloned.append):
+                    self.assertEqual(end(QID, 1)["next"]["turn"], 2)
+                self.assertEqual((len(w.searched), cloned), (searched, ["o/api"] * searched))
+                self.assertEqual("text" in w.rec(), bool(searched))
+                end(QID, 2)
+                self.assertEqual(w.posts, [])
 
 
 class RecordedAnswers(unittest.TestCase):
@@ -520,6 +527,20 @@ class FileQuestions(unittest.TestCase):
                 self.assertEqual(w.posts, [])
                 self.assertIn("recorded", w.rec(fid))
                 self.assertEqual(w.rec(fid).get("status"), "open")
+
+    def test_a_filed_message_that_asks_nothing_is_ignored(self) -> None:
+        # @scenario answer-service: A message that is clearly not a question is ignored
+        # A file judged `unclear` is the contrast: it is shown.
+        fid = "file:o/api:questions/2026-10-01-x-abcdef.md"
+        for answer, status in (("no", "ignored"), ("unclear", "open")):
+            with self.subTest(answer=answer):
+                w = World(self)
+                judging(w, qid=fid, kind="file", no_thread=True, concerns="o/api", settled=True)
+                verdict(fid, 1, question=answer, category="none")
+                if end(fid, 1)["next"] is not None:
+                    end(fid, 2)
+                self.assertEqual(w.rec(fid).get("status"), status)
+                self.assertEqual(w.posts, [])
 
 
 class Handled(unittest.TestCase):

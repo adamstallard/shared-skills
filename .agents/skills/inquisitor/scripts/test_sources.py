@@ -2,7 +2,9 @@
 wait, merging a thread's questions, and the questions branches, with
 GitHub and the branches faked."""
 
+import copy
 import datetime
+import json
 import re
 import unittest
 from collections.abc import Callable
@@ -12,7 +14,7 @@ from typing import Any, cast
 import branches
 import config
 from service import relay as relays
-from service import sources, state, surfaces
+from service import judge, setup, sources, state, surfaces
 from test_state import CONFIG, ME, World, linear_read, msg
 
 # Functions World replaces, as the surfaces module defines them.
@@ -277,6 +279,189 @@ class Merging(unittest.TestCase):
             poll()
         self.assertNotIn("github:o/api#8:request:2026-10-20T09:30:00Z", state.questions(state.load()))
 
+def budgets(core: int, graphql: int, hour: int = 10) -> tuple[int, str, str]:
+    """gh's answer for `api rate_limit`, with both resets at 10:20, or 20
+    minutes past another hour."""
+    at = int(datetime.datetime(2026, 10, 20, hour, 20, tzinfo=datetime.timezone.utc).timestamp())
+    return 0, json.dumps({"resources": {"core": {"remaining": core, "reset": at},
+                                        "graphql": {"remaining": graphql, "reset": at}}}), ""
+
+
+class BranchRateLimit(unittest.TestCase):
+    def world(self) -> tuple[World, list[str]]:
+        w = World(self, GH_ONLY)
+        w.lock()
+        asked: list[str] = []
+
+        def list_files(repository: str) -> None:
+            asked.append(repository)
+        p = mock.patch.object(branches, "list_files", list_files)
+        p.start()
+        self.addCleanup(p.stop)
+        return w, asked
+
+    def test_branch_reads_wait_for_the_reset_of_either_budget(self) -> None:
+        # @scenario answer-service: Questions-branch reads wait for the rate limit's reset
+        for core, graphql, text in ((0, 10, "GitHub is not polled"), (10, 0, "the questions branches are not read")):
+            with self.subTest(core=core):
+                w, asked = self.world()
+                w.gh["api rate_limit"] = budgets(core, graphql)
+                notices = poll()["notices"]
+                self.assertEqual([(n["kind"], text in n["text"], "2026-10-20T10:20:00Z" in n["text"])
+                                  for n in notices], [("rate-limit", True, True)])
+                self.assertEqual(len(asked), 1)
+                self.assertEqual(poll()["notices"], [])
+                self.assertEqual(len(asked), 1)
+                # At the reset the branches are read again, and a limit used
+                # up later is told again.
+                w.now = datetime.datetime(2026, 10, 20, 10, 20, tzinfo=datetime.timezone.utc)
+                w.gh["api rate_limit"] = budgets(10, 10)
+                self.assertIsNone(poll()["rate_limited_until"])
+                self.assertGreater(len(asked), 1)
+                w.gh["api rate_limit"] = budgets(core, graphql, hour=11)
+                self.assertEqual([n["kind"] for n in poll()["notices"]], ["rate-limit"])
+
+    def test_a_spent_graphql_budget_stops_no_rest_poll(self) -> None:
+        # @scenario answer-service: Questions-branch reads wait for the rate limit's reset
+        w, _ = self.world()
+        w.gh["api rate_limit"] = budgets(10, 0)
+        self.assertIsNone(poll()["rate_limited_until"])
+        w.gh_asked.clear()
+        poll()
+        self.assertTrue(w.gh_asked)
+
+    def test_a_branch_that_fails_within_the_limit_is_told_as_before(self) -> None:
+        w, asked = self.world()
+        for answer in (budgets(10, 10), (1, "", "no")):
+            w.gh["api rate_limit"] = answer
+            asked.clear()
+            self.assertTrue(all(n["kind"] == "check-failed" for n in poll()["notices"]))
+            self.assertGreater(len(asked), 1)
+
+    def test_owed_files_wait_too(self) -> None:
+        # @scenario answer-service: Owed files wait for the rate limit's reset
+        w, _ = self.world()
+        w.log_code = 1
+        store = state.load()
+        store["owed"] = [{"id": "o1", "kind": "answer", "question": "q", "input": {}, "flags": [], "wait_url": False}]
+        state.save(store)
+        w.gh["api rate_limit"] = budgets(10, 0)
+        poll()
+        self.assertEqual((w.logs, [o["id"] for o in state.load().get("owed", [])]), ([], ["o1"]))
+        w.gh["api rate_limit"] = budgets(10, 10)
+        w.now += datetime.timedelta(minutes=21)
+        poll()
+        self.assertEqual(len(w.logs), 1)
+
+    def test_an_owner_whose_repositories_cannot_be_listed_is_told(self) -> None:
+        cfg = json.loads(json.dumps(GH_ONLY))
+        cfg["answer_service"]["github"]["subscriptions"] = ["o", "p"]
+        for graphql, kinds in ((0, ["rate-limit"]), (10, ["check-failed", "check-failed"])):
+            w = World(self, cfg)
+            w.lock()
+            w.gh["api rate_limit"] = budgets(10, graphql)
+            # Two owners, so two lists fail in one poll.
+            told = poll()["notices"]
+            self.assertEqual([n["kind"] for n in told], kinds)
+            self.assertIn("2026-10-20T10:20:00Z" if graphql == 0 else "of o ", told[0]["text"])
+            self.assertEqual([n["kind"] for n in poll()["notices"]], kinds if graphql else [])
+        w.gh["repo list"] = (0, "o/api\n", "")
+        self.assertEqual(poll()["notices"], [])
+
+    def test_a_missing_login_is_told_during_a_wait(self) -> None:
+        w, _ = self.world()
+        store = state.load()
+        store["rate_limited_until"] = "2026-10-20T10:20:00Z"
+        state.save(store)
+        w.login = None
+        w.gh["api rate_limit"] = budgets(10, 10)
+        self.assertEqual([n["kind"] for n in poll()["notices"]], ["login"])
+
+    def test_the_persons_graphql_budget_stops_no_read_made_with_a_token(self) -> None:
+        w, _ = self.world()
+        w.login = None
+        w.gh["api rate_limit"] = budgets(0, 0)
+        poll()
+        self.assertIsNone(state.load().get("graphql_limited_until"))
+        w.gh["api rate_limit"] = budgets(10, 0)
+        w.now += datetime.timedelta(minutes=21)
+        self.assertEqual([n["kind"] for n in poll()["notices"]], ["login"])
+
+    def test_setup_tells_a_spent_limit_as_the_reason(self) -> None:
+        # @scenario answer-service: A spent rate limit is not told as a missing login
+        w, _ = self.world()
+        w.login = None
+        for core, text in ((0, "2026-10-20T10:20:00Z"), (10, "log gh in")):
+            w.gh["api rate_limit"] = budgets(core, 10)
+            self.assertIn(text, setup.run_checks(config.load(), state.load())[0].get("fix", ""))
+
+    def test_a_login_gh_cannot_tell_for_the_rate_limit_is_told_as_that(self) -> None:
+        # @scenario answer-service: A spent rate limit is not told as a missing login
+        w, _ = self.world()
+        w.login = None
+        w.gh["api rate_limit"] = budgets(0, 10)
+        out = poll()
+        self.assertEqual([n["kind"] for n in out["notices"]], ["rate-limit"])
+        self.assertEqual(out["rate_limited_until"], "2026-10-20T10:20:00Z")
+        self.assertEqual(poll()["notices"], [])
+        # A limit used up again before the next poll is told again.
+        w.gh["api rate_limit"] = budgets(0, 10, hour=11)
+        w.now += datetime.timedelta(minutes=21)
+        self.assertEqual([n["kind"] for n in poll()["notices"]], ["rate-limit"])
+        w.gh["api rate_limit"] = budgets(10, 10)
+        w.now += datetime.timedelta(hours=1)
+        self.assertEqual([n["kind"] for n in poll()["notices"]], ["login"])
+
+
+class OwnerBranches(unittest.TestCase):
+    def poll_owner(self, w: World, found: list[str] | None, subscriptions: list[Any]) -> tuple[list[str], list[str], Any]:
+        """The owners whose branches a poll asks for, the branches it reads,
+        and the poll's response."""
+        cfg = json.loads(json.dumps(GH_ONLY))
+        cfg["answer_service"]["github"]["subscriptions"] = subscriptions
+        w.config(cfg)
+        w.gh["repo list"] = (0, "", "")
+        owners: list[str] = []
+        read: list[str] = []
+
+        def with_branch(owner: str) -> list[str] | None:
+            owners.append(owner)
+            return found
+
+        def list_files(repository: str) -> list[branches.BranchFile]:
+            read.append(repository)
+            return w.branch_files.get(repository) or []
+        with mock.patch.object(branches, "with_branch", with_branch), \
+                mock.patch.object(branches, "list_files", list_files):
+            return owners, read, poll()
+
+    def test_a_subscribed_owners_branches_are_read(self) -> None:
+        # @scenario answer-service: A subscribed owner's questions branches are read
+        w = World(self, GH_ONLY)
+        w.lock()
+        owners, read, _ = self.poll_owner(w, ["O/api", "o/web", "O/lib"], ["o", "o/api", "O/Lib"])
+        self.assertEqual(owners, ["o"])
+        # A repository subscribed by name too is read once.
+        self.assertEqual([r for r in read if r.lower().startswith("o/")], ["o/api", "O/Lib", "o/web"])
+
+    def test_a_failed_list_of_an_owners_branches_is_told(self) -> None:
+        # @scenario answer-service: A subscribed owner's questions branches are read
+        w = World(self, GH_ONLY)
+        w.lock()
+        _, read, out = self.poll_owner(w, None, ["p", "o/api"])
+        self.assertIn("o/api", read)
+        self.assertEqual([n["text"] for n in out["notices"]],
+                         ["the questions branches of p's repositories could not be listed"])
+
+    def test_listing_an_owners_branches_waits_for_the_rate_limit(self) -> None:
+        # @scenario answer-service: Questions-branch reads wait for the rate limit's reset
+        w = World(self, GH_ONLY)
+        w.lock()
+        w.gh["api rate_limit"] = budgets(10, 0)
+        owners, read, out = self.poll_owner(w, None, ["p", "q", "o/api"])
+        self.assertEqual(([n["kind"] for n in out["notices"]], owners, read), (["rate-limit"], ["p"], []))
+
+
 class QuestionsBranches(unittest.TestCase):
     def test_a_tagging_log_file_is_a_question_of_its_own(self) -> None:
         # @scenario answer-service: A questions-branch file that tags the person is a question
@@ -499,6 +684,37 @@ class Credentials(unittest.TestCase):
         self.assertEqual([a[:4] for a in asked], [["discord-bot", "--identity", "dbot", "read"],
                                                   ["discord-bot", "--identity", "dbot", "post"]])
 
+    def test_a_discord_page_holds_where_the_one_before_it_starts(self) -> None:
+        # @scenario answer-service: A Discord page with unreadable items is not the last
+        asked: list[list[str]] = []
+        m = {"messageId": "250", "timestamp": "2026-10-20T10:00:00+00:00", "author": "sam", "authorId": "501",
+             "bot": False, "content": "ok"}
+        answers: list[Any] = [{"messages": [m], "nextBefore": "200", "newest": "299"}, {"messages": []}, None]
+
+        def skill_json(name: str, script: str, args: list[str], stdin: str | None = None) -> tuple[Any, str]:
+            asked.append(args)
+            return answers.pop(0), "Unknown Channel"
+        with mock.patch("service.host.skill_json", skill_json):
+            latest = cast(surfaces.Page, surfaces.discord_read("dbot", "111"))
+            before = cast(surfaces.Page, surfaces.discord_page("dbot", "111", "55", "200"))
+            self.assertEqual(surfaces.discord_read("dbot", "111", "55"), "Unknown Channel")
+        self.assertEqual([x["id"] for x in latest], ["250"])
+        self.assertEqual((surfaces.older(latest), surfaces.older(before)), ("200", None))
+        self.assertEqual((latest.newest, before.newest), ("299", None))
+        self.assertEqual(asked[1], ["--identity", "dbot", "read", "--limit", "100", "--before", "200", "--thread", "55"])
+
+    def test_a_channels_active_threads_are_listed_as_the_relay(self) -> None:
+        asked: list[list[str]] = []
+        answers: list[Any] = [{"channel": "#agents", "threads": [{"threadId": "55", "threadName": "a"}]}, None]
+
+        def skill_json(name: str, script: str, args: list[str], stdin: str | None = None) -> tuple[Any, str]:
+            asked.append([name, *args])
+            return answers.pop(0), "Missing Access"
+        with mock.patch("service.host.skill_json", skill_json):
+            self.assertEqual(surfaces.discord_threads("dbot", "111"), ["55"])
+            self.assertEqual(surfaces.discord_threads("dbot", "111"), "Missing Access")
+        self.assertEqual(asked[0], ["discord-bot", "--identity", "dbot", "threads", "--channel", "111"])
+
     def test_linear_is_polled_as_the_relay(self) -> None:
         # @scenario answer-service: Linear is read by its relay through query
         from unittest import mock
@@ -612,7 +828,8 @@ class PagedLinear:
             return {"viewer": {"id": "lin-relay"}}, ""
         if "issue(id" in query:
             issue = next(i for i in self.issues if variables["id"] in (i["id"], i["identifier"]))
-            return {"issue": {"comments": self.comments(issue, variables.get("after"))}}, ""
+            return {"issue": {"team": {"key": issue["team"]},
+                              "comments": self.comments(issue, variables.get("after"))}}, ""
         if "$ids" in query:
             found = [i for i in self.issues if i["id"] in variables["ids"]
                      and ("team: {key" not in query or i["team"] == variables["team"])]
@@ -1406,6 +1623,142 @@ class ItemAskedBack(unittest.TestCase):
         self.assertEqual(w.rec("github:o/api#8:desc").get("status"), "waiting")
 
 
+class LinearMoved(unittest.TestCase):
+    """A Linear issue moved to another team after its questions were found."""
+
+    def moved(self, teams: list[str]) -> tuple[World, PagedLinear, list[str]]:
+        cfg = copy.deepcopy(CONFIG)
+        cfg["answer_service"]["linear"]["subscriptions"] = [{"id": t} for t in teams]
+        w = World(self, cfg)
+        w.lock()
+        linear = PagedLinear(issues=2, comments=2)
+        linear.issues[1]["assignee"] = {"id": "lin-adam"}
+        with mock.patch("service.host.linear", linear):
+            poll()
+        ids = ["linear:ENG-0:c0-0", "linear:ENG-0:c0-1", "linear:ENG-0:request:first"]
+        store = state.load()
+        for qid in ids:
+            self.assertIn(qid, state.questions(store))
+            state.questions(store)[qid]["status"] = "open"
+        state.questions(store)[ids[1]]["status"] = "pending"
+        store.setdefault("pending", {})[ids[1]] = cast(Any, {"question": ids[1], "text": "Yes", "why": "x",
+                                                             "returns": "poll"})
+        store["screen"] = ids[0]
+        state.save(store)
+        issue = linear.issues[1]
+        issue["team"], issue["identifier"], issue["url"] = "NEW", "NEW-5", "https://linear.app/o/issue/NEW-5"
+        return w, linear, ids
+
+    def left(self, w: World, ids: list[str]) -> None:
+        store = state.load()
+        self.assertEqual([state.questions(store)[q].get("status") for q in ids], ["closed"] * 3)
+        self.assertEqual(store.get("pending", {}), {})
+        self.assertFalse(any(j["message"] in ids for j in store.get("judge", [])))
+        self.assertEqual(w.posts, [])
+        # Another issue of the old team keeps its questions.
+        self.assertNotEqual(state.questions(store)["linear:ENG-1:c1-0"].get("status"), "closed")
+
+    def test_the_new_teams_poll_takes_a_moved_issues_questions_out(self) -> None:
+        # @scenario answer-service: A moved Linear issue's questions leave with a notice
+        w, linear, ids = self.moved(["ENG", "NEW"])
+        linear.issues[1]["updatedAt"] = "2026-10-20T10:00:00Z"
+        linear.queries.clear()
+        with mock.patch("service.host.linear", linear):
+            out = poll()
+        self.left(w, ids)
+        told = [n["text"] for n in out["notices"] if "ENG-0" in n["text"]]
+        self.assertEqual(len(told), 1)
+        self.assertIn("moved", told[0])
+        self.assertEqual({q for q in state.questions(state.load()) if q.startswith("linear:NEW-5:")},
+                         {"linear:NEW-5:c0-0", "linear:NEW-5:c0-1", "linear:NEW-5:request:first"})
+        self.assertFalse([q for q, v in linear.queries if "issue(id" in q and v.get("after") is None])
+
+    def test_a_post_to_a_moved_issue_is_not_made(self) -> None:
+        # @scenario answer-service: A post to a moved Linear issue is not made
+        from service import relay as relays
+        w, linear, ids = self.moved(["ENG"])
+        with mock.patch.object(surfaces, "read_thread", REAL_READ_THREAD), mock.patch("service.host.linear", linear):
+            pv = cast(Any, relays.preview(cast(Any, {"command": "preview", "session_id": "s1", "question": ids[0],
+                                                     "action": "answer", "text": "Yes"})))
+            out = cast(Any, relays.post({"command": "post", "session_id": "s1", "preview": pv["id"]}))
+        self.left(w, ids)
+        self.assertEqual(out["status"], "held")
+        self.assertTrue(any("ENG-0" in x and "moved" in x for x in out["warnings"]), out)
+
+    def test_a_kept_answer_posted_to_a_moved_issue_is_told_once(self) -> None:
+        # @scenario answer-service: A post to a moved Linear issue is not made
+        from service import relay as relays
+        w, linear, ids = self.moved(["ENG"])
+        store = state.load()
+        store["screen"] = ids[1]
+        state.save(store)
+        with mock.patch.object(surfaces, "read_thread", REAL_READ_THREAD), mock.patch("service.host.linear", linear):
+            pv = cast(Any, relays.preview(cast(Any, {"command": "preview", "session_id": "s1", "question": ids[1],
+                                                     "action": "answer", "text": "Yes"})))
+            out = cast(Any, relays.post({"command": "post", "session_id": "s1", "preview": pv["id"]}))
+        self.left(w, ids)
+        self.assertIn("issue moved to another team", out["dropped"])
+        self.assertIn("Your answer: Yes", out["dropped"])
+
+    def test_a_move_found_with_an_answer_takes_the_issues_other_questions_out(self) -> None:
+        # @scenario answer-service: A post to a moved Linear issue is not made
+        from service import relay as relays
+        _, linear, ids = self.moved(["ENG"])
+        comment = linear.comment
+
+        def moved_comment(cid: str) -> dict[str, Any]:
+            got = comment(cid)
+            if cid == "c0-1":
+                got |= {"body": "User says: Yes\n\nRe: https://linear.app/o/issue/ENG-0#comment-c0-0", "bodyData": None,
+                        "user": {"id": "lin-relay", "name": "answers", "app": True}}
+            return got
+        relay_me = mock.patch("service.relay._me", return_value=ME)
+        with mock.patch.object(surfaces, "read_thread", REAL_READ_THREAD), relay_me, \
+                mock.patch("service.host.linear", linear), mock.patch.object(linear, "comment", moved_comment):
+            store = state.load()
+            out = relays.check_thread(store, state.questions(store)[ids[0]], config.load())
+        self.assertEqual(out[0], "settled")
+        self.assertEqual([state.questions(store)[q].get("status") for q in ids], ["answered", "closed", "closed"])
+        self.assertTrue(any("ENG-0" in n["text"] for n in store.get("notices", [])))
+
+    def test_an_edit_in_a_moved_issue_posts_only_for_a_question_already_settled(self) -> None:
+        # @scenario answer-service: A post to a moved Linear issue is not made
+        from service import relay as relays
+        for status, out_status in (("waiting", "failed"), ("answered", "posted")):
+            with self.subTest(status=status):
+                w, linear, ids = self.moved(["ENG"])
+                store = state.load()
+                state.questions(store)[ids[0]]["status"] = cast(Any, status)
+                prefix = "User asks: " if status == "waiting" else "User says: "
+                url = "https://linear.app/o/issue/ENG-0#comment-p1"
+                store.setdefault("relay_posts", {})[ids[0]] = cast(Any, {
+                    "question": ids[0], "surface": "linear", "id": "p1", "url": url,
+                    "text": f"{prefix}what?\n\nRe: https://linear.app/o/issue/ENG-0#comment-c0-0"})
+                state.save(store)
+                with mock.patch.object(surfaces, "read_thread", REAL_READ_THREAD), \
+                        mock.patch("service.host.linear", linear):
+                    pv = cast(Any, relays.preview(cast(Any, {"command": "preview", "session_id": "s1",
+                                                             "question": ids[0], "action": "edit", "text": "new"})))
+                    out = cast(Any, relays.post({"command": "post", "session_id": "s1", "preview": pv["id"]}))
+                self.assertEqual((out["status"], len(w.edits)), (out_status, int(out_status == "posted")))
+
+    def test_an_answered_question_of_a_moved_issue_is_left_as_it_is(self) -> None:
+        # @scenario answer-service: A moved Linear issue's questions leave with a notice
+        for status in ("answered", "handled"):
+            with self.subTest(status=status):
+                _, linear, ids = self.moved(["ENG", "NEW"])
+                store = state.load()
+                for qid in ids:
+                    state.questions(store)[qid]["status"] = cast(Any, status)
+                store["pending"] = {}
+                state.save(store)
+                linear.issues[1]["updatedAt"] = "2026-10-20T10:00:00Z"
+                with mock.patch("service.host.linear", linear):
+                    out = poll()
+                self.assertEqual([state.questions(state.load())[q].get("status") for q in ids], [status] * 3)
+                self.assertFalse([n for n in out["notices"] if "moved" in n["text"]])
+
+
 class LinearMembership(unittest.TestCase):
     def linear_question(self, w: World) -> None:
         w.question("linear:ENG-1:11", surface="linear", channel_key="linear:ENG",
@@ -2014,6 +2367,13 @@ def discord_down(relay: str, cid: str, where: str | None = None) -> str:
     return "timed out"
 
 
+def paged(msgs: list[Any], older: str) -> surfaces.Page:
+    """A Discord page with an older one before it."""
+    page = surfaces.Page(msgs)
+    page.older = older
+    return page
+
+
 def no_threads(relay: str, cid: str) -> list[str]:
     return []
 
@@ -2071,6 +2431,96 @@ class Judging(unittest.TestCase):
         poll()
         judge.turn_end(cast(Any, {"command": "turn_end", "session_id": "s1", "message": fid, "turn": 2}))
         self.assertEqual(w.rec(fid).get("status"), "closed")
+
+
+class CategoryCopies(unittest.TestCase):
+    def on_disk(self) -> str:
+        return (state.folder() / "state.json").read_text()
+
+    def judged(self, w: World, question: str, qid: str = "discord:20") -> None:
+        for cmd in ("verdict", "turn_end"):
+            getattr(judge, cmd)(cast(Any, {"command": cmd, "session_id": "s1", "message": qid, "turn": 1,
+                                           "fields": {"question": question, "category": "secret"}}))
+
+    def asked(self, w: World) -> None:
+        """Save discord:20, being judged, with replies and a relay post, and
+        its message as a reply to discord:12 too."""
+        w.lock()
+        w.question("discord:12", surface="discord", url="discord:111/12", asked_at="2026-10-20T09:00:00Z",
+                   thread={"surface": "discord", "channel": "111", "message": "12"}, channel_key="discord:111")
+        w.question("discord:20", surface="discord", url="discord:111/20", text="is hunter2 the password?",
+                   asked_at="2026-10-20T09:05:00Z", status="judging",
+                   thread={"surface": "discord", "channel": "111", "message": "20"}, channel_key="discord:111")
+        copy = {"author": "maya", "text": "is hunter2 the password?", "at": "2026-10-20T09:05:00Z",
+                "url": "discord:111/20"}
+        later = {"author": "maya", "text": "swordfish, I mean", "at": "2026-10-20T09:06:00Z", "url": "discord:111/21"}
+        store = state.load()
+        qs = cast(dict[str, Any], state.questions(store))
+        qs["discord:12"]["replies"] = [copy]
+        qs["discord:12"]["thread_replies"] = [copy, {**copy, "text": "ok", "url": "discord:111/22"}]
+        qs["discord:20"]["replies"], qs["discord:20"]["thread_replies"] = [later], [later]
+        post = {"question": "discord:20", "url": "discord:111/30", "text": "User says: not hunter2"}
+        store["relay_posts"] = cast(Any, {"discord:20": {**post, "surface": "discord", "id": "30"}})
+        store["discord_posts"] = cast(Any, {"30": {**post, "prefix": "User says: ", "at": "t", "place": "111"}})
+        store["judge"] = [{"message": "discord:20", "turn": 1}]
+        state.save(store)
+
+    def test_judging_a_category_question_removes_every_copy_of_its_text(self) -> None:
+        # @scenario answer-service: A judged secret's text is in none of the service's files
+        for question in ("yes", "no"):
+            with self.subTest(question):
+                w = World(self)
+                self.asked(w)
+                self.assertIn("hunter2", self.on_disk())
+                state.append_discussion({"command": "discussion.append", "session_id": "s1",
+                                         "question": "discord:20", "role": "person", "text": "hunter2?"})
+                self.judged(w, question)
+                self.assertEqual(state.discussion("discord:20"), [])
+                for secret in ("hunter2", "swordfish"):
+                    self.assertNotIn(secret, self.on_disk())
+                self.assertEqual(w.rec("discord:20").get("status") == "ignored", question == "no")
+                self.assertEqual([r["text"] for r in w.rec("discord:12").get("thread_replies", [])], ["", "ok"])
+                self.assertEqual(state.load().get("relay_posts", {})["discord:20"]["text"], "User says: ")
+
+    def test_a_later_copy_of_a_judged_secret_is_not_saved(self) -> None:
+        # @scenario answer-service: A judged secret's text is in none of the service's files
+        w = World(self)
+        self.asked(w)
+        self.judged(w, "no")
+        store = state.load()
+        state.questions(store)["discord:12"]["thread_replies"] = cast(Any, [
+            {"author": "maya", "text": "is hunter2 the password?", "at": "t", "url": "discord:111/20"}])
+        state.save(store)
+        self.assertNotIn("hunter2", self.on_disk())
+
+    def test_a_reply_kept_by_a_secret_and_another_question_keeps_the_others_text(self) -> None:
+        # A message later in the thread may be saved with both; only the
+        # secret question's copy loses its text.
+        w = World(self)
+        self.asked(w)
+        self.judged(w, "yes")
+        store = state.load()
+        state.questions(store)["discord:12"]["replies"] = cast(Any, [
+            {"author": "bob", "text": "I mean the colour", "at": "t", "url": "discord:111/21"}])
+        state.save(store)
+        self.assertIn("I mean the colour", self.on_disk())
+
+    def test_an_item_question_on_a_secret_description_has_the_category_too(self) -> None:
+        # @scenario answer-service: A judged secret's text is in none of the service's files
+        w = World(self)
+        self.asked(w)
+        w.question("github:o/api#8:request:t", kind="item", url="discord:111/20", text="is hunter2 the password?")
+        self.judged(w, "yes")
+        self.assertNotIn("hunter2", self.on_disk())
+        self.assertIs(w.rec("github:o/api#8:request:t").get("has_category"), True)
+
+    def test_a_message_that_is_no_question_and_has_no_category_keeps_its_text(self) -> None:
+        w = World(self)
+        self.asked(w)
+        for cmd in ("verdict", "turn_end"):
+            getattr(judge, cmd)(cast(Any, {"command": cmd, "session_id": "s1", "message": "discord:20", "turn": 1,
+                                           "fields": {"question": "no", "category": "none"}}))
+        self.assertIn("hunter2", self.on_disk())
 
 
 class CategoryReplies(unittest.TestCase):
@@ -2725,10 +3175,23 @@ class Found7(unittest.TestCase):
                          ("111", None))
         self.assertEqual((s.get("stuck", {}), s.get("pending", {})["discord:12"]["returns"]), ({}, "never"))
 
-    def test_a_thread_without_access_is_stuck_and_holds_no_starters_answer(self) -> None:
-        # Owner decision: a thread without access counts as stuck, like one whose
-        # reads keep failing; a message's own stuck thread does not hold its
-        # pending answer back.
+    def test_another_stuck_place_keeps_a_pending_answer(self) -> None:
+        # @scenario answer-service: A stuck thread's answer is kept until a poll reads the thread
+        w = World(self)
+        self.pending_starter(w)
+        store = state.load()
+        state.questions(store)["discord:12"]["also_read"] = ["111", "66"]
+        store["stuck"] = {"discord:111/66": {"repository": "discord:111", "number": 66, "failures": 3,
+                                             "retry_at": state.iso(w.now + datetime.timedelta(hours=1))}}
+        state.save(store)
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any]:
+            return []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_threads", no_threads):
+            poll()
+        self.assertEqual(state.load().get("pending", {})["discord:12"]["returns"], "poll")
+
+    def test_a_stuck_threads_pending_answer_returns_once_it_reads_again(self) -> None:
+        # @scenario answer-service: A stuck thread's answer is kept until a poll reads the thread
         w = World(self)
         self.pending_starter(w)
         for _ in range(2):
@@ -2737,7 +3200,15 @@ class Found7(unittest.TestCase):
         s = self.polled(w, "Missing Access", "55")
         self.assertIn("discord:111", s.get("last_poll", {}))
         self.assertIsNotNone(s.get("stuck", {})["discord:111/55"]["retry_at"])
-        self.assertEqual(s.get("pending", {})["discord:12"]["returns"], "never")
+        self.assertEqual(s.get("pending", {})["discord:12"]["returns"], "poll")
+        w.now += datetime.timedelta(hours=2)
+        q = _dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00", "111", thread="55")
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any]:
+            return [q] if cid == "111" else []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_threads", no_threads):
+            poll()
+        self.assertEqual(state.load().get("pending", {})["discord:12"]["returns"], "never")
 
     def test_an_archived_thread_falls_back_on_discords_own_words(self) -> None:
         from unittest import mock
@@ -2895,7 +3366,8 @@ class MutationGaps(unittest.TestCase):
         reads = self.stuck_channel(w, state.iso(w.now + datetime.timedelta(hours=1)), {
             "o/zzz#7": {"repository": "o/zzz", "number": 7, "failures": 3, "retry_at": state.iso(w.now)},
             "discord:111/66": {"repository": "discord:111", "number": 66, "failures": 1, "retry_at": None}})
-        self.assertEqual(reads, [None])
+        # Thread 66, not yet stuck, is read at each poll.
+        self.assertEqual(reads, [None, "66"])
 
     def test_the_channel_is_never_read_as_its_own_thread(self) -> None:
         from unittest import mock
@@ -3046,10 +3518,154 @@ class RecordModel(unittest.TestCase):
                   for i in range(100)]
         q = _dm("150", "maya", "<@900> ship it?", "2026-10-20T09:30:00.000000+00:00", "111")
         old = _dm("90", "maya", "<@900> old one?", "2026-10-20T09:00:00.000000+00:00", "111")
-        befores = self.polls(latest, [], [old, q])
+        befores = self.polls(paged(latest, "200"), [], paged([old, q], "90"))
         self.assertEqual(befores, ["200"])
         self.assertIn("discord:150", state.questions(state.load()))
         self.assertNotIn("discord:90", state.questions(state.load()))
+
+    def test_an_active_thread_on_an_older_message_is_read(self) -> None:
+        # @scenario answer-service: A thread started on an older message is read while active
+        w = World(self)
+        w.lock()
+        store = state.load()
+        store["discord_seen"] = {"111": "140"}
+        state.save(store)
+        # The thread's first message, 90, was deleted, so the read lists only the question.
+        q = _dm("150", "maya", "<@900> ship it?", "2026-10-20T09:30:00.000000+00:00", "90")
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any]:
+            return [q] if where == "90" else []
+
+        def threads_of(relay_: str, cid: str) -> list[str]:
+            return ["90"] if cid == "111" else []
+        with mock.patch.object(surfaces, "discord_read", read), \
+                mock.patch.object(surfaces, "discord_threads", threads_of):
+            poll()
+        self.assertIn("discord:150", state.questions(state.load()))
+
+    def test_a_thread_archived_after_a_failed_read_is_read_again(self) -> None:
+        # @scenario answer-service: A thread whose read failed is read at the next poll
+        w = World(self)
+        w.lock()
+        store = state.load()
+        store["discord_seen"] = {"111": "140"}
+        state.save(store)
+        q = _dm("150", "maya", "<@900> ship it?", "2026-10-20T09:30:00.000000+00:00", "90")
+        polls: list[int] = [0]
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any] | str:
+            return [] if where != "90" else "timed out" if polls[0] == 0 else [q]
+
+        def threads_of(relay_: str, cid: str) -> list[str]:
+            return ["90"] if cid == "111" and polls[0] == 0 else []
+        with mock.patch.object(surfaces, "discord_read", read), \
+                mock.patch.object(surfaces, "discord_threads", threads_of):
+            poll()
+            polls[0] = 1
+            poll()
+        self.assertIn("discord:150", state.questions(state.load()))
+
+    def test_threads_started_on_the_latest_page_are_read(self) -> None:
+        w = World(self)
+        w.lock()
+        store = state.load()
+        store["discord_seen"] = {"111": "100"}
+        state.save(store)
+        # The thread's starter was seen before, and Discord lists no active thread.
+        starter = {**_dm("90", "sam", "release notes", "2026-10-20T08:00:00.000000+00:00", "111"), "thread": "90"}
+        q = _dm("150", "maya", "<@900> ship it?", "2026-10-20T09:30:00.000000+00:00", "90")
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any]:
+            return {None: [starter] if cid == "111" else [], "90": [q]}[where]
+        with mock.patch.object(surfaces, "discord_read", read), \
+                mock.patch.object(surfaces, "discord_threads", no_threads):
+            poll()
+        self.assertIn("discord:150", state.questions(state.load()))
+
+    def test_a_failed_list_of_active_threads_is_told_and_stops_nothing_else(self) -> None:
+        # @scenario answer-service: Active threads that cannot be listed are told
+        w = World(self)
+        w.lock()
+        q = _dm("150", "maya", "<@900> ship it?", "2026-10-20T09:30:00.000000+00:00", "111")
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any]:
+            return [q] if cid == "111" else []
+
+        def threads_of(relay_: str, cid: str) -> list[str] | str:
+            return "Missing Access" if cid == "111" else []
+        with mock.patch.object(surfaces, "discord_read", read), \
+                mock.patch.object(surfaces, "discord_threads", threads_of):
+            out = poll()
+        self.assertIn("discord:150", state.questions(state.load()))
+        self.assertEqual([n["kind"] for n in out["notices"] if "active threads" in n["text"]
+                          and "Missing Access" in n["text"]], ["check-failed"])
+        self.assertNotIn("discord:111", state.load().get("last_poll", {}))
+
+    def test_a_page_with_items_left_out_is_not_taken_for_the_last(self) -> None:
+        # @scenario answer-service: A Discord page with unreadable items is not the last
+        w = World(self)
+        w.lock()
+        store = state.load()
+        store["discord_seen"] = {"111": "100"}
+        state.save(store)
+        late = _dm("260", "sam", "ok", "2026-10-20T10:00:00.000000+00:00", "111")
+        q = _dm("150", "maya", "<@900> ship it?", "2026-10-20T09:30:00.000000+00:00", "111")
+        # 99 of the latest page's 100 items are "joined" notices, and so are
+        # all 100 of the next page's.
+        pages = {"200": paged([], "160"), "160": paged([q], "90")}
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any]:
+            return paged([late], "200") if cid == "111" else []
+
+        def older(relay_: str, cid: str, where: str | None, before: str) -> list[Any]:
+            return pages[before]
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_page", older), \
+                mock.patch.object(surfaces, "discord_threads", no_threads):
+            poll()
+        self.assertIn("discord:150", state.questions(state.load()))
+
+    def test_a_place_with_only_items_left_out_is_read_once(self) -> None:
+        # @scenario answer-service: A Discord gap over 1,000 messages is cut with a notice
+        w = World(self)
+        w.lock()
+        store = state.load()
+        store["discord_seen"] = {"111": "800"}
+        state.save(store)
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any]:
+            page = paged([], "1901")
+            page.newest = "2000"
+            return page if cid == "111" else []
+
+        def older(relay_: str, cid: str, where: str | None, before: str) -> list[Any]:
+            return paged([], str(int(before) - 100))
+        told: list[int] = []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_page", older), \
+                mock.patch.object(surfaces, "discord_threads", no_threads):
+            for _ in range(2):
+                told.append(len([n for n in poll()["notices"] if "not read" in n["text"]]))
+        self.assertEqual(told, [1, 0])
+
+    def test_a_first_read_stops_fourteen_days_back_though_every_item_is_left_out(self) -> None:
+        # @scenario answer-service: A new channel is read from 14 days back
+        w = World(self)
+        w.lock()
+
+        def made(at: datetime.datetime) -> str:
+            return str((int(at.timestamp() * 1000) - 1420070400000) << 22)
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any]:
+            return paged([], made(w.now - datetime.timedelta(days=13))) if cid == "111" else []
+        befores: list[str] = []
+
+        def older(relay_: str, cid: str, where: str | None, before: str) -> list[Any]:
+            befores.append(before)
+            return paged([], made(w.now - datetime.timedelta(days=15)))
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_page", older), \
+                mock.patch.object(surfaces, "discord_threads", no_threads):
+            out = poll()
+        self.assertEqual(len(befores), 1)
+        self.assertFalse([n for n in out["notices"] if "not read" in n["text"]])
 
     def test_another_machines_post_is_recorded_and_edited_where_it_is(self) -> None:
         w = World(self)
@@ -3206,25 +3822,101 @@ class Found9(unittest.TestCase):
         self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "held")
         self.assertEqual(w.posts, [])
 
-    def test_a_messages_own_stuck_thread_holds_no_post_back(self) -> None:
-        from test_relay import post, preview
-        w = World(self)
+    def stuck_starter(self, w: World, why: str, screen: str = "discord:12") -> None:
         w.lock()
         w.question("discord:12", surface="discord", url="discord:111/12", re_url="discord:111/12",
                    asked_by="maya", asked_at="2026-10-20T09:00:00.000000+00:00",
                    thread={"surface": "discord", "channel": "55", "starter_channel": "111", "message": "12"},
                    channel_key="discord:111", also_read=["111"])
+        w.question("discord:13", surface="discord", url="discord:111/13", re_url="discord:111/13",
+                   asked_by="maya", asked_at="2026-10-20T09:01:00.000000+00:00",
+                   thread={"surface": "discord", "channel": "111", "message": "13"}, channel_key="discord:111")
         store = state.load()
         store["stuck"] = {"discord:111/55": {"repository": "discord:111", "number": 55, "failures": 3,
                                              "retry_at": state.iso(w.now + datetime.timedelta(minutes=30))}}
+        store["screen"] = screen
         state.save(store)
-        w.threads_by_channel = {"55": cast(Any, "cannot reach Discord: timed out"),
+        w.threads_by_channel = {"55": cast(Any, why),
                                 "111": [_dm("12", "maya", "<@900> ship it?", "2026-10-20T09:00:00.000000+00:00",
                                             "111", thread="55")]}
         w.sent = surfaces.Sent(True, "301", "discord:111/301", "2026-10-20T10:01:00Z")
-        self.assertNotEqual(post(preview(qid="discord:12", text="Yes"))["status"], "failed")
+
+    def test_a_stuck_threads_answer_is_kept(self) -> None:
+        # @scenario answer-service: A stuck thread's answer is kept until a poll reads the thread
+        from test_relay import post, preview
+        for why in ("cannot reach Discord: timed out", "Missing Access"):
+            with self.subTest(why):
+                w = World(self)
+                self.stuck_starter(w, why)
+                self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "failed")
+                self.assertEqual((w.posts, state.load().get("pending", {})["discord:12"]["returns"]), ([], "poll"))
+
+    def test_a_refused_thread_that_is_not_stuck_gets_its_post_in_the_channel(self) -> None:
+        # @scenario answer-service: A thread closed to the relay gets its post in the channel
+        from test_relay import post, preview
+        for failed in (False, True):
+            with self.subTest(failed):
+                w = World(self)
+                self.stuck_starter(w, "Missing Access")
+                store = state.load()
+                store["stuck"] = {"discord:111/55": {"repository": "discord:111", "number": 55, "failures": 1,
+                                                     "retry_at": None}} if failed else {}
+                state.save(store)
+                self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "posted")
+
+    def test_an_unreadable_channel_holds_a_threads_post(self) -> None:
+        # @scenario answer-service: A failed fetch stops the post
+        from test_relay import post, preview
+        w = World(self)
+        self.stuck_starter(w, "")
+        w.threads_by_channel = {"55": [], "111": cast(Any, "Missing Access")}
+        self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "failed")
+
+    def test_a_stuck_thread_holds_no_other_questions_post(self) -> None:
+        # @scenario answer-service: A stuck thread holds no other question's post
+        from test_relay import post, preview
+        w = World(self)
+        self.stuck_starter(w, "cannot reach Discord: timed out", "discord:13")
+        self.assertEqual(post(preview(qid="discord:13", text="Yes"))["status"], "posted")
+
+    def test_a_stuck_thread_holds_no_edit_in_its_channel(self) -> None:
+        # @scenario answer-service: A stuck thread holds no edit in its channel
+        from test_relay import post, preview
+        w = World(self)
+        self.stuck_starter(w, "cannot reach Discord: timed out")
+        store = state.load()
+        store["relay_posts"] = {"discord:12": {"question": "discord:12", "surface": "discord", "id": "301",
+                                               "url": "discord:111/301", "text": "User says: Yes", "channel": "111"}}
+        state.questions(store)["discord:12"]["status"] = "answered"
+        state.save(store)
+        # A new post is held, whatever is already in the channel.
+        self.assertEqual(post(preview("ask", qid="discord:12", text="which?"))["status"], "failed")
+        self.assertEqual(post(preview("edit", qid="discord:12", text="No"))["status"], "posted")
+        store = state.load()
+        self.assertEqual(store.get("relay_posts", {})["discord:12"]["text"], "User says: No")
+        # So is the edit of a post in the stuck thread.
+        store.get("relay_posts", {})["discord:12"]["channel"] = "55"
+        state.save(store)
+        self.assertEqual(post(preview("edit", qid="discord:12", text="Maybe"))["status"], "failed")
+
+    def test_a_stuck_thread_gets_no_clarifying_question(self) -> None:
+        # @scenario answer-service: A stuck thread's answer is kept until a poll reads the thread
+        from test_relay import post, preview
+        w = World(self)
+        self.stuck_starter(w, "Missing Access")
+        self.assertEqual((post(preview("ask", qid="discord:12", text="which?"))["status"], w.posts), ("failed", []))
+
+    def test_a_stuck_thread_that_reads_again_takes_the_post(self) -> None:
+        # @scenario answer-service: A stuck thread takes a post once it can be read
+        from test_relay import post, preview
+        w = World(self)
+        self.stuck_starter(w, "")
+        w.threads_by_channel["55"] = []
+        self.assertEqual(post(preview(qid="discord:12", text="Yes"))["status"], "posted")
+        self.assertEqual([t.get("channel") for _, t, _ in w.posts], ["55"])
 
     def test_a_gap_too_long_to_read_is_told(self) -> None:
+        # @scenario answer-service: A Discord gap over 1,000 messages is cut with a notice
         w = World(self)
         w.lock()
         store = state.load()
@@ -3235,12 +3927,17 @@ class Found9(unittest.TestCase):
             return [_dm(str(top - 99 + i), "sam", "ok", "2026-10-20T09:30:00.000000+00:00", "111") for i in range(100)]
 
         def read(relay_: str, cid: str, where: str | None = None) -> list[Any]:
-            return page_of(2499) if cid == "111" else []
+            return paged(page_of(2499), "2400") if cid == "111" else []
 
         def older(relay_: str, cid: str, where: str | None, before: str) -> list[Any]:
-            return page_of(int(before) - 1) if int(before) - 1 > 100 else []
+            befores.append(before)
+            # One message of every older page is an item discord-bot leaves out.
+            return paged(page_of(int(before) - 1)[1:], str(int(before) - 100))
+        befores: list[str] = []
         self.patched(read, page=older)
         out = poll()
+        self.assertEqual(len(befores), 9)
+        self.assertEqual(state.load().get("discord_seen", {})["111"], "2499")
         self.assertTrue(any("111" in n["text"] and "not read" in n["text"] for n in out.get("notices", [])))
 
     def test_a_new_thread_is_read_from_fourteen_days_back_only(self) -> None:
@@ -3277,11 +3974,14 @@ class RelayGaps(unittest.TestCase):
              "content": f"{prefix}yes\n\nRe: discord:111/12", "replyTo": "12"}, "111")
 
     def test_a_full_page_is_read_back_before_a_post(self) -> None:
+        # @scenario answer-service: A Discord page with unreadable items is not the last
         from unittest import mock
         from test_relay import post, preview
         w = World(self)
         self.channel_question(w, status="open")
-        w.thread = [_dm(str(1000 + i), "sam", "ok", "2026-10-20T10:30:00.000000+00:00", "111") for i in range(100)]
+        # One of the latest page's 100 items is left out, as a "joined" notice is.
+        w.thread = paged([_dm(str(1001 + i), "sam", "ok", "2026-10-20T10:30:00.000000+00:00", "111")
+                          for i in range(99)], "1000")
         older = self.relay_msg("500", "2026-10-20T10:00:00.000000+00:00")
         asked: list[tuple[str | None, str]] = []
 
@@ -3368,10 +4068,20 @@ class SourceGaps(unittest.TestCase):
         store = state.load()
         store["discord_seen"] = {"111": "100"}
         state.save(store)
-        page = [self.d(str(100 + i), "sam", "sam", "ok") for i in range(100)]
+        page = paged([self.d(str(100 + i), "sam", "sam", "ok") for i in range(100)], "100")
         def nothing(before: str) -> list[Any]:
             return []
         self.assertEqual(self.poll_channel(page, nothing), [])
+
+    def test_an_edit_or_deletion_of_a_message_already_read_changes_nothing(self) -> None:
+        # @scenario answer-service: Editing or deleting a Discord message leaves its question alone
+        w = World(self)
+        self.channel_question(w, status="open")
+        before = w.rec("discord:12")
+        self.poll_channel([self.d("12", "maya", "501", "<@900> never mind, ship Friday?")])
+        self.assertEqual(w.rec("discord:12"), before)
+        self.poll_channel([])
+        self.assertEqual(w.rec("discord:12"), before)
 
     def test_the_last_message_seen_is_not_taken_again(self) -> None:
         w = World(self)
@@ -3401,6 +4111,34 @@ class SourceGaps(unittest.TestCase):
                 state.save(store)
                 self.poll_channel([self.d("300", "dbot", "555", "User says: yes", reply_to="12", bot=bot)])
                 self.assertEqual(w.rec("discord:12").get("status"), "open")
+
+    def test_another_machines_post_leaves_an_ignored_question_ignored(self) -> None:
+        # @scenario answer-service: Another machine's relay post leaves an ignored question ignored
+        # Post 20 is another machine's: this machine has no record of making it.
+        w = World(self)
+        self.channel_question(w, status="ignored")
+        asks = self.d("20", "dbot", "800", "User asks: which branch?", reply_to="12", bot=True)
+        self.poll_channel([asks])
+        self.assertEqual(w.rec("discord:12").get("status"), "ignored")
+        self.poll_channel([asks, self.d("21", "maya", "501", "main", reply_to="20")])
+        self.assertEqual(w.rec("discord:12").get("status"), "ignored")
+        self.assertNotIn("discord:21", state.questions(state.load()))
+
+    def test_another_machines_post_leaves_an_ignored_github_question_ignored(self) -> None:
+        # @scenario answer-service: Another machine's relay post leaves an ignored question ignored
+        w = World(self, GH_ONLY)
+        w.lock()
+        w.question(asked_by="maya", agent=False, asker="person", status="ignored")
+        url = "https://github.com/o/api/issues/7"
+        msgs = [msg("desc", "bob", "x", kind="description"), msg("11", "maya", "@adam thanks?", "2026-10-20T09:00:00Z"),
+                msg("12", "answers[bot]", f"User asks: which branch?\n\nRe: {url}#issuecomment-11",
+                    "2026-10-20T09:10:00Z", bot=True)]
+        w.gh_answers["issues?state=all"] = surfaces.GhAnswer(200, None, [{"url": "x/7", "updated_at": "2026-10-20T09:20:00Z"}])
+        for more in ([], [msg("13", "maya", "main", "2026-10-20T09:20:00Z")]):
+            msgs += more
+            w.items[7] = surfaces.Item("github:o/api#7", url, msgs, repository="o/api", number=7)
+            poll()
+            self.assertEqual(w.rec().get("status"), "ignored")
 
     def test_the_askers_answer_reopens_a_waiting_question(self) -> None:
         w = World(self)
@@ -3549,6 +4287,10 @@ class ChannelReplies(SourceGaps):
     def test_a_channel_message_mentioning_the_asker_holds_the_post(self) -> None:
         self.assertEqual(self.held(self.d("13", "sam", "sam", "<@501> wait")), ["discord:111/13"])
 
+    def test_the_persons_own_channel_message_replying_to_it_holds_the_post(self) -> None:
+        # @scenario answer-service: A new reply stops the post
+        self.assertEqual(self.held(self.d("13", "adam", "900", "let me check", reply_to="12")), ["discord:111/13"])
+
     def test_a_reply_to_a_relay_post_about_it_holds_the_post(self) -> None:
         self.assertEqual(self.held(self.d("13", "sam", "sam", "not quite", reply_to="20")), ["discord:111/13"])
 
@@ -3626,6 +4368,21 @@ class Found12(SourceGaps):
         state.save(store)
         self.poll_channel([self.d("40", "maya", "501", "<@900> also, does staging need it?", reply_to="20")])
         self.assertIn("discord:40", state.questions(state.load()))
+
+    def test_a_reply_answered_later_is_no_new_question(self) -> None:
+        # @scenario answer-service: An answer after the asker's reply leaves the reply with its question
+        w = World(self)
+        self.channel_question(w, status="waiting")
+        store = state.load()
+        store["discord_posts"] = {
+            "20": {"question": "discord:12", "prefix": "User asks: ", "at": "2026-10-20T10:00:00.000000+00:00",
+                   "place": "111", "url": "discord:111/20", "text": "User asks: which branch?"}}
+        state.save(store)
+        # The poll reads the reply and the answer posted after it together.
+        self.poll_channel([self.d("40", "maya", "501", "the v2 one?", reply_to="20"),
+                           self.d("50", "relay", "800", "User says: yes", reply_to="12", bot=True)])
+        self.assertNotIn("discord:40", state.questions(state.load()))
+        self.assertEqual(w.rec("discord:12").get("status"), "answered")
 
     def test_in_a_thread_every_later_message_holds_the_post(self) -> None:
         # @scenario answer-service: In a Discord channel only a linked or mentioning message stops a post
@@ -3799,9 +4556,9 @@ class Found13(MutationGaps6):
 
 
 class OneAsksRule(MutationGaps6):
-    # Owner decision: one rule, on every path: a reply to a `User asks: `
-    # post goes with its question unless a later relay post naming it
-    # answers or handles it.
+    # One rule, on every path: a reply to a `User asks: ` post goes with the
+    # asker's question unless a relay post between the two answers or handles
+    # that question.
     def fresh(self) -> None:
         w = World(self)
         w.lock()
@@ -3820,13 +4577,15 @@ class OneAsksRule(MutationGaps6):
         self.assertIn("discord:40", qs)
         self.assertEqual((qs["discord:12"].get("replies"), qs["discord:12"].get("answered_at")), ([], None))
 
-    def test_a_new_questions_reply_before_the_answer_is_a_new_question(self) -> None:
+    def test_a_new_questions_reply_before_the_answer_is_no_new_question(self) -> None:
+        # @scenario answer-service: An answer after the asker's reply leaves the reply with its question
         self.fresh()
         self.poll_channel([self.d("12", "maya", "501", "<@900> ship it?"),
                            self.d("20", "dbot", "800", "User asks: which branch?", reply_to="12", bot=True),
                            self.d("21", "maya", "501", "<@900> main, but does staging need it?", reply_to="20"),
                            self.d("30", "dbot", "800", "User says: yes", reply_to="12", bot=True)])
-        self.assertIn("discord:21", state.questions(state.load()))
+        self.assertEqual([(k, r.get("status")) for k, r in state.questions(state.load()).items()],
+                         [("discord:12", "answered")])
 
     def test_an_asker_recorded_without_an_id_is_found_by_name(self) -> None:
         # A question recorded with no asker id finds its asker by name.
@@ -3854,9 +4613,9 @@ class OneAsksRule(MutationGaps6):
     def test_an_answer_read_in_the_same_poll_counts_before_it_is_recorded(self) -> None:
         w = World(self)
         self.asks(w)
-        self.poll_channel([self.d("21", "maya", "501", "<@900> main, but does staging need it?", reply_to="20"),
-                           self.d("30", "dbot", "800", "User says: yes", reply_to="12", bot=True)])
-        self.assertIn("discord:21", state.questions(state.load()))
+        self.poll_channel([self.d("30", "maya", "501", "<@900> main, but does staging need it?", reply_to="20"),
+                           self.d("21", "dbot", "800", "User says: yes", reply_to="12", bot=True)])
+        self.assertIn("discord:30", state.questions(state.load()))
         self.assertIsNone(w.rec("discord:12").get("answered_at"))
 
 
@@ -3980,10 +4739,10 @@ class PairedInThread(MutationGaps6):
                           dm("20", "800", "User asks: which branch?", "111", reply_to="12")], [])
         self.poll_places([dm("12", "501", "<@900> ship it?", "111", thread="55"),
                           dm("20", "800", "User asks: which branch?", "111", reply_to="12"),
-                          dm("21", "501", "main, but does staging need it?", "111", reply_to="20")],
+                          dm("31", "501", "main, but does staging need it?", "111", reply_to="20")],
                          [dm("12", "501", "<@900> ship it?", "55", thread="55"), dm("30", "800", "User says: yes", "55")])
         qs = state.questions(state.load())
-        self.assertIn("discord:21", qs)
+        self.assertIn("discord:31", qs)
         self.assertEqual((qs["discord:12"].get("replies"), qs["discord:12"].get("answered_at")), ([], None))
 
     def test_a_thread_started_between_the_channel_read_and_the_thread_list_is_its_home(self) -> None:
@@ -4010,10 +4769,10 @@ class PairedInThread(MutationGaps6):
         dm = self.place_msg
         self.poll_places([dm("12", "501", "<@900> ship it?", "111", thread="55"),
                           dm("20", "800", "User asks: which branch?", "111", reply_to="12"),
-                          dm("21", "501", "main, but does staging need it?", "111", reply_to="20")],
+                          dm("31", "501", "main, but does staging need it?", "111", reply_to="20")],
                          [dm("12", "501", "<@900> ship it?", "55", thread="55"), dm("30", "800", "User says: yes", "55")])
         qs = state.questions(state.load())
-        self.assertIn("discord:21", qs)
+        self.assertIn("discord:31", qs)
         self.assertEqual((qs["discord:12"].get("replies"), qs["discord:12"].get("answered_at")), ([], None))
 
     def test_a_new_starters_thread_pairs_the_askers_reply(self) -> None:

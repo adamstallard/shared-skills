@@ -15,6 +15,7 @@ Standard library only.
 """
 
 import dataclasses
+import datetime
 import json
 import re
 from pathlib import Path
@@ -460,7 +461,10 @@ def run_checks(cfg: config.Config, store: state.Store) -> list[SetupCheck]:
     first: SetupCheck = {"surface": "login", "name": "gh is logged in as the configured login",
                          "ok": login is not None}
     if login is None:
-        first["fix"] = "set `login` to the login `gh api user` gives, or log gh in as it"
+        reset = github.spent_budgets(True).get("core")
+        first["fix"] = ("set `login` to the login `gh api user` gives, or log gh in as it" if reset is None else
+                        "GitHub's hourly limit is used up: run setup again after "
+                        + state.iso(datetime.datetime.fromtimestamp(reset, datetime.timezone.utc)))
     shown.append(first)
     checks: dict[str, state.Check] = {}
     store["checks"] = checks
@@ -645,6 +649,11 @@ def named_repositories(text: str) -> set[str]:
 
 def subscribed_repositories(cfg: config.Config) -> list[str]:
     return [c for s, c in channels(cfg) if s == "github" and is_repository(c)]
+
+
+def subscribed_owners(cfg: config.Config) -> list[str]:
+    """The owners subscribed whole."""
+    return [c for s, c in channels(cfg) if s == "github" and not is_repository(c)]
 
 
 def _subscribed(repo: str, cfg: config.Config) -> bool:

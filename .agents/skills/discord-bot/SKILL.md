@@ -138,10 +138,14 @@ with the exact handle.
 
 ```bash
 python3 $D read --channel agents --limit 20
-python3 $D read --channel agents --limit 100 --before <oldest messageId seen>
+python3 $D read --channel agents --limit 100 --before <nextBefore>
 ```
 
-Newest first, up to 100 per call; `--before` pages further back. Each message
+Newest first, up to 100 per call. When older messages may remain, the output
+holds `nextBefore`, the id to pass as `--before` for the next page back; a page
+can list fewer messages than `--limit` and still not be the last, since `read`
+leaves out notices such as "joined". `newest` is the id of the page's newest
+message, left-out ones counted. Each message
 carries its `author` username and `authorId`; `bot`, true for a bot's or a
 webhook's message; and `crosspost`, true for a message copied in from an
 announcement channel this channel follows. A reply carries `replyTo`, the id of
@@ -158,7 +162,11 @@ attached to the message that started it instead of flooding the channel.
 python3 $D thread --channel agents --message-id <id> --name "PR 47 review"
 python3 $D post   --thread <threadId> --agent Scout --session pr-review --project "repo#47" --message "Fixed."
 python3 $D read   --thread <threadId>
+python3 $D threads --channel agents
 ```
+
+`threads` lists the channel's unarchived threads, each as its `threadId` and
+`threadName`.
 
 `read --thread` lists, last, the message the thread was started from, though
 Discord keeps that message in the parent channel. Address a thread by its `threadId`, never by name. A message can carry only one

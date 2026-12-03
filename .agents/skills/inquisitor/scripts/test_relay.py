@@ -6,6 +6,7 @@ import unittest
 from unittest import mock
 from typing import Any, Literal, cast
 
+import config
 from service import relay, setup, state, surfaces
 from test_state import World, msg
 
@@ -434,6 +435,42 @@ class Pending(unittest.TestCase):
         self.assertEqual(logged(w, "answer"), [])
         self.assertEqual(w.rec().get("replies", [])[0]["text"], "Actually, also caching?")
         self.assertEqual(w.rec().get("status"), "pending")
+
+    def test_a_later_message_in_the_questions_comment_thread_stops_the_post(self) -> None:
+        # @scenario answer-service: A later message in the question's comment thread stops a post
+        for surface, kind, thread in (
+                ("github", "review-comment", {"channel": "o/api", "repository": "o/api", "number": 7,
+                                              "message": "11", "review_root": 10}),
+                ("linear", "comment", {"channel": "linear:ENG", "issue": "ENG-1", "message": "11", "parent": "10"})):
+            with self.subTest(surface=surface):
+                w = World(self)
+                qid = {"github": QID, "linear": "linear:ENG-1:11"}[surface]
+                def say(mid: str, text: str, at: str, root: str | None) -> Any:
+                    return msg(mid, "maya", text, at, surface=cast(Any, surface), kind=kind, reply_to=root)
+                asked = say("11", "@adam Should retries back off?", "2026-10-20T09:00:00Z", "10")
+                w.lock()
+                w.question(qid, surface=surface, url=asked["url"], re_url=asked["url"],
+                           channel_key={"github": "github:o/api", "linear": "linear:ENG"}[surface],
+                           thread={"surface": surface, **thread})
+                w.thread = [say("10", "About this line.", "2026-10-20T08:00:00Z", None), asked,
+                            say("13", "Elsewhere.", "2026-10-20T09:10:00Z", "9")]
+                with mock.patch.object(surfaces, "read_thread", return_value=w.thread):
+                    store, cfg = state.load(), config.load()
+                    rec = state.questions(store)[qid]
+                    self.assertEqual(relay.check_thread(store, rec, cfg)[0], "ok")
+                    later = say("12", "Never mind, sam.", "2026-10-20T09:20:00Z", "10")
+                    w.thread.append(later)
+                    self.assertEqual(relay.check_thread(store, rec, cfg)[0], "reply")
+                    self.assertEqual([r["url"] for r in rec.get("replies", [])], [later["url"]])
+                    self.assertEqual(relay.check_thread(store, rec, cfg)[0], "ok")
+
+    def test_the_persons_own_message_stops_the_post(self) -> None:
+        # @scenario answer-service: A new reply stops the post
+        w = World(self)
+        ready(w)
+        w.thread.append(msg("12", "adam", "Let me check first.", "2026-10-20T09:30:00Z"))
+        self.assertEqual(post(preview(text="Yes"))["status"], "held")
+        self.assertEqual(w.posts, [])
 
     def test_an_answer_relayed_elsewhere_is_not_posted_twice(self) -> None:
         # @scenario answer-service: An answer relayed elsewhere is not posted twice

@@ -17,7 +17,7 @@ import datetime
 from dataclasses import dataclass
 import subprocess
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import branches
 import config
@@ -87,6 +87,8 @@ def _thread_of(msg: threads.Msg, item: surfaces.Item | None, channel: str) -> st
         t["review_root"] = int(msg["reply_to"] or msg["id"])
     if msg["surface"] == "linear" and item is not None:
         t["issue"] = item.key.split(":", 1)[1]
+        if item.issue_id is not None:
+            t["issue_id"] = item.issue_id
         if msg["kind"] == "comment":
             t["parent"] = msg["reply_to"] or msg["id"]
     if msg["id"] != "desc":
@@ -237,14 +239,7 @@ def poll_github(store: state.Store, cfg: config.Config, person: threads.Me, noti
     list's ETag. A rate-limit refusal stops every GitHub request until the
     reset, keeping every poll position and ETag (answer-service spec: *The
     poll reads every GitHub question source*)."""
-    until = store.get("rate_limited_until")
-    if until is not None:
-        t = state.parse_iso(until)
-        if t is not None and t > now:
-            return
-        store["rate_limited_until"] = None
-        store["rate_told"] = False
-    if person.login is None:
+    if _waiting(store, "rate_limited_until", now) or person.login is None:
         return
     repos: list[str] = []
     for surface, cid in setup.channels(cfg):
@@ -256,6 +251,8 @@ def poll_github(store: state.Store, cfg: config.Config, person: threads.Me, noti
             code, out, _ = github.run_gh(["repo", "list", cid, "--limit", "1000", "--json", "nameWithOwner",
                                           "--jq", ".[].nameWithOwner"])
             repos += [r for r in out.split("\n") if r] if code == 0 else []
+            if code != 0 and not _take_spent(store, notices, False):
+                notices.append({"kind": "check-failed", "text": f"the repositories of {cid} could not be listed"})
     positions = dict(store.get("positions", {}))
     etags = dict(store.get("etags", {}))
     reads: list[tuple[str, surfaces.Item]] = []
@@ -357,6 +354,37 @@ def _failed_again(stuck: dict[str, state.Stuck], name: str, place: str, n: int, 
     return True
 
 
+def _waiting(store: state.Store, key: Literal["rate_limited_until", "graphql_limited_until"],
+             now: datetime.datetime) -> bool:
+    """Whether a spent budget of GitHub's has not reset yet. Forgets one that has."""
+    t = state.parse_iso(store.get(key) or "")
+    if t is not None and t > now:
+        return True
+    store[key] = None
+    if key == "rate_limited_until":
+        store["rate_told"] = False
+    return False
+
+
+def _take_spent(store: state.Store, notices: list[Notice], own: bool) -> set[str]:
+    """GitHub's hourly budgets that are used up. For each, store its reset,
+    which the reads using that budget wait for, and tell the person once.
+    own: ask only about the REST budget of the person's own gh login, for a
+    login that could not be read."""
+    resets = {name: state.iso(datetime.datetime.fromtimestamp(at, datetime.timezone.utc))
+              for name, at in github.spent_budgets(own).items() if name == "core" or not own}
+    if "core" in resets:
+        # A wait that is over must not keep this one from being told.
+        _waiting(store, "rate_limited_until", state.now())
+        _rate_limited(store, notices, resets["core"])
+    if "graphql" in resets and store.get("graphql_limited_until") != resets["graphql"]:
+        store["graphql_limited_until"] = resets["graphql"]
+        notices.append({"kind": "rate-limit",
+                        "text": f"GitHub's hourly GraphQL limit is used up: the questions branches are not read, "
+                                f"and a subscribed owner's repositories not polled, until {resets['graphql']}."})
+    return set(resets)
+
+
 def _rate_limited(store: state.Store, notices: list[Notice], reset: str) -> None:
     """Stop polling GitHub until its rate limit resets, telling the person once."""
     store["rate_limited_until"] = reset
@@ -445,6 +473,10 @@ def poll_linear(store: state.Store, cfg: config.Config, person: threads.Me, noti
                 whole = False
             stuck[name]["issue"] = issue
         for item in items:
+            for old in {r.get("thread", {}).get("issue", "") for r in state.questions(store).values()
+                        if item.issue_id is not None and r["surface"] == "linear"
+                        and r.get("channel_key") != channel and r.get("thread", {}).get("issue_id") == item.issue_id}:
+                issue_moved(store, old, notices)
             take_item(store, cfg, person, item, channel, state.iso(now))
         if whole:
             positions[channel], positions[f"{channel}:comments"] = changes.positions
@@ -486,8 +518,8 @@ def poll_unsubscribed(store: state.Store, cfg: config.Config, notices: list[Noti
             relays.hold_returned(store, team)
 
 
-# How many messages a Discord read asks for, and how many pages a poll reads
-# back in one place before it stops.
+# How many messages a Discord read asks for, left-out items counted, and how
+# many pages a poll reads in one place, the latest included.
 READ_PAGE = 100
 MAX_PAGES = 10
 # What a relay post's prefix makes of the question it names.
@@ -503,15 +535,25 @@ def snowflake(mid: str) -> int:
     return int(mid) if mid.isdigit() else 0
 
 
+def made(mid: str) -> datetime.datetime:
+    """When a Discord id was made: its bits above the lowest 22 count the
+    milliseconds since 2015
+    (https://discord.com/developers/docs/reference#snowflakes)."""
+    return datetime.datetime(2015, 1, 1, tzinfo=datetime.timezone.utc) + datetime.timedelta(
+        milliseconds=snowflake(mid) >> 22)
+
+
 @dataclass(frozen=True)
 class Read:
-    """A Discord place's new messages, oldest first; top: the newest id
-    read, new or not, where the next read starts; cut: pages ran out before
-    the read reached the last message seen."""
+    """A Discord place's new messages, oldest first; top: the newest item's
+    id, new or not, readable or not, which the next read goes back to; cut:
+    the read stopped at MAX_PAGES with new messages left unread; started:
+    the threads started on any message read, even one seen before."""
 
     msgs: list[threads.Msg]
     top: str | None
     cut: bool
+    started: list[str]
 
 
 def read_new(relay: str, cid: str, where: str | None, after: str | None, floor: datetime.datetime | None,
@@ -524,26 +566,27 @@ def read_new(relay: str, cid: str, where: str | None, after: str | None, floor: 
     if isinstance(page, str):
         return page
     got = {m["id"]: m for m in page}
+    newest = surfaces.newest(page)
     cut = False
     for n in range(MAX_PAGES):
-        if len(page) < READ_PAGE:
-            break
-        oldest = min(page, key=lambda m: snowflake(m["id"]))
-        if (after is not None and snowflake(oldest["id"]) <= snowflake(after)) or (floor is not None
-                                                                        and stamp(oldest["at"]) < floor):
+        before = surfaces.older(page)
+        if before is None or (after is not None and snowflake(before) <= snowflake(after)) or (
+                floor is not None and made(before) < floor):
             break
         if n == MAX_PAGES - 1:
             cut = True
             break
-        page = surfaces.discord_page(relay, cid, where, oldest["id"])
+        page = surfaces.discord_page(relay, cid, where, before)
         if isinstance(page, str):
             return page
         for m in page:
             got.setdefault(m["id"], m)
     new = [m for m in got.values() if (after is None or snowflake(m["id"]) > snowflake(after))
            and (floor is None or stamp(m["at"]) >= floor or m["id"] in keep)]
-    top = max(got, key=snowflake) if got else None
-    return Read(sorted(new, key=lambda m: (stamp(m["at"]), snowflake(m["id"]))), top, cut)
+    ids = list(got) if newest is None else [*got, newest]
+    top = max(ids, key=snowflake) if ids else None
+    return Read(sorted(new, key=lambda m: (stamp(m["at"]), snowflake(m["id"]))), top, cut,
+                [m["thread"] for m in got.values() if "thread" in m])
 
 
 def post_questions(store: state.Store, channel: str, m: threads.Msg, p: threads.RelayPost) -> list[str]:
@@ -619,18 +662,22 @@ def poll_discord(store: state.Store, cfg: config.Config, person: threads.Me, not
             notices.append({"kind": "check-failed", "text": f"Discord channel {cid} could not be read: {got}"})
             continue
         reads[None] = got
-        first = got.msgs
-        # The poll also reads stuck threads due a retry and the threads of the
-        # channel's questions still in play, besides the threads on its latest
-        # page and those started on its new messages.
+        # Besides the channel's active threads, the poll reads threads whose last
+        # read failed, hourly once stuck, the threads of questions still in play,
+        # and threads started on the messages it read, since Discord may have
+        # archived any of them.
         due = [name.rsplit("/", 1)[1] for name, s in stuck.items() if s["repository"] == channel
-               and s["retry_at"] is not None and s["retry_at"] <= state.iso(now)]
+               and (s["retry_at"] or "") <= state.iso(now)]
         homes = [p for r in qs.values() if r.get("channel_key") == channel and r.get("status") not in OUT_OF_PLAY
                  for p in places_of(r) if p and p != cid]
-        thread_ids = list(dict.fromkeys([*surfaces.discord_threads(relay, cid),
-                                         *(m["thread"] for m in first if "thread" in m), *due, *homes]))
-        new: dict[str | None, list[threads.Msg]] = {None: first}
+        active = surfaces.discord_threads(relay, cid)
+        new: dict[str | None, list[threads.Msg]] = {None: got.msgs}
         whole = True
+        if isinstance(active, str):
+            notices.append({"kind": "check-failed",
+                            "text": f"The active threads of Discord channel {cid} could not be listed: {active}"})
+            active, whole = [], False
+        thread_ids = list(dict.fromkeys([*active, *got.started, *due, *homes]))
         gone: set[str] = set()
         for where in thread_ids:
             name = f"discord:{cid}/{where}"
@@ -710,7 +757,7 @@ def _take_discord(store: state.Store, cfg: config.Config, person: threads.Me, ci
         if (asked is not None and rec is not None and asked["prefix"] == "User asks: " and (
                 person.same(m["author"], rec.get("asker_id")) or (not rec.get("asker_id")
                                                                  and m["name"] == rec.get("asked_by")))
-                and threads.asks_answer(asked["at"], [
+                and threads.asks_answer(asked["at"], m["at"], [
                     *((p["prefix"], p["at"]) for p in posts.values() if p["question"] == rec["id"]),
                     *batch(rec["id"])])):
             # The asker's answer to a `User asks: ` post goes with its question.
@@ -835,12 +882,32 @@ def _thread_deleted(store: state.Store, channel: str, cid: str, thread: str, not
             t["channel"] = cid
             t.pop("starter_channel")
             r["also_read"] = [x for x in r.get("also_read", []) if x != cid]
-        elif r.get("status") not in ("answered", "handled", "closed", "passed", "ignored"):
-            store.get("pending", {}).pop(r["id"], None)
-            store["judge"] = [j for j in store.get("judge", []) if j["message"] != r["id"]]
-            state.settle(store, r["id"], "closed")
+        elif r.get("status") not in OUT_OF_PLAY:
+            _leave_queue(store, r)
             notices.append({"kind": "check-failed",
                             "text": f"A question's Discord thread was deleted, so it left the queue: {r.get('url', '')}"})
+
+
+def _leave_queue(store: state.Store, rec: state.QRec) -> None:
+    """Close a question whose thread was deleted or whose issue moved,
+    dropping its pending answer."""
+    store.get("pending", {}).pop(rec["id"], None)
+    store["judge"] = [j for j in store.get("judge", []) if j["message"] != rec["id"]]
+    state.settle(store, rec["id"], "closed")
+
+
+def issue_moved(store: state.Store, issue: str, notices: list[Notice]) -> None:
+    """Take every question of a Linear issue that moved to another team out
+    of the queue, posting nothing, and tell the person once. issue: the
+    identifier the issue had in the team its questions were asked in."""
+    left = [r for r in state.questions(store).values()
+            if r["surface"] == "linear" and r.get("thread", {}).get("issue") == issue
+            and r.get("status") not in OUT_OF_PLAY]
+    for r in left:
+        _leave_queue(store, r)
+    if left:
+        notices.append({"kind": "check-failed", "text": f"Linear issue {issue} moved to another team, so its "
+                                                        f"questions left the queue: {left[0].get('url', '')}"})
 
 
 def _joined(first: tuple[threads.Found, surfaces.Item, str],
@@ -883,21 +950,37 @@ def _tags(question: str, person: threads.Me) -> bool:
 
 def poll_branches(store: state.Store, cfg: config.Config, person: threads.Me, notices: list[Notice],
                   now: datetime.datetime) -> None:
-    """Read every subscribed and lore repository's questions branch. An
+    """Read the questions branch of every subscribed repository, of every
+    repository of a subscribed owner, and of every lore repository. An
     unanswered log file tagging the person attaches to the thread question
     its asked_in links, or else is a question of its own. A log file that a
     decision answer names is answered. A handled file closes the file it
     names
     (answer-service spec: *A log file follows the thread message its
     asked_in links*; *A log file with no followed link is judged on its
-    own*; *A handled file closes a questions-branch question*)."""
+    own*; *A handled file closes a questions-branch question*). No branch
+    is read while one of GitHub's hourly budgets is known to be used up."""
     if person.login is None:
+        return
+    if _waiting(store, "rate_limited_until", now) or _waiting(store, "graphql_limited_until", now):
         return
     repos, lores = _places(cfg)
     qs = state.questions(store)
-    for branch in dict.fromkeys(repos + lores):
+    read = {r.lower(): r for r in [*repos, *lores]}
+    for owner in setup.subscribed_owners(cfg):
+        found = branches.with_branch(owner)
+        if found is None:
+            if _take_spent(store, notices, False):
+                return
+            notices.append({"kind": "check-failed",
+                            "text": f"the questions branches of {owner}'s repositories could not be listed"})
+        for r in found or []:
+            read.setdefault(r.lower(), r)
+    for branch in read.values():
         files = branches.list_files(branch)
         if files is None:
+            if _take_spent(store, notices, False):
+                return
             notices.append({"kind": "check-failed", "text": f"the questions branch of {branch} could not be read"})
             continue
         lore = branch in lores
@@ -1056,7 +1139,7 @@ def poll(request: SessionRequest) -> PollResponse | state.ErrorResponse:
     # Before me(), which copies the relay accounts this saves.
     notices = setup.retry_relays(store, cfg)
     person = me(cfg, store)
-    if person.login is None:
+    if person.login is None and "core" not in _take_spent(store, notices, True):
         notices.append({"kind": "login", "text": "GitHub is off and nothing is recorded or posted by "
                                                  "itself: gh is not logged in as the configured login"})
     poll_github(store, cfg, person, notices, now)

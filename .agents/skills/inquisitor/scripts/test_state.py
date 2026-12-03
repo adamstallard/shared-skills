@@ -130,6 +130,7 @@ class World:
             mock.patch.object(surfaces, "github_item", self.github_item),
             mock.patch.object(surfaces, "gh_get", self.gh_get),
             mock.patch.object(branches, "list_files", self.list_files),
+            mock.patch.object(branches, "with_branch", self.with_branch),
             mock.patch.object(search, "filter1", self.filter1),
             mock.patch("service.judge._clone", self.clone),
         ]
@@ -165,6 +166,9 @@ class World:
 
     def list_files(self, repository: str) -> list[branches.BranchFile] | None:
         return self.branch_files.get(repository, [])
+
+    def with_branch(self, owner: str) -> list[str] | None:
+        return []
 
     def clone(self, repository: str) -> None:
         return None

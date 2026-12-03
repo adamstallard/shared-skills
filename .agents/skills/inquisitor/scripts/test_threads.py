@@ -296,8 +296,8 @@ class State(unittest.TestCase):
         self.assertEqual([r["id"] for r in found[0].replies], ["3"])
 
     def test_the_askers_message_after_an_answer_is_a_new_question(self) -> None:
-        # Owner decision: a reply to a `User asks: ` post goes with its
-        # question unless a later relay post naming it answers or handles it.
+        # A reply to a `User asks: ` post goes with the asker's question
+        # unless a relay post between the two answers or handles that question.
         q = msg("1", "maya", "@adam ship soon?", "2026-10-20T08:00:00Z")
         asks = relay("2", "User asks: @maya what is soon?\n\nRe: " + q["url"], "2026-10-20T08:10:00Z")
         says = relay("3", "User says: yes\n\nRe: " + q["url"], "2026-10-20T08:20:00Z")
@@ -305,6 +305,26 @@ class State(unittest.TestCase):
         found = read([q, asks, says, later])
         self.assertEqual([(f.asked.msg["id"], f.state) for f in found], [("1", "answered"), ("4", "open")])
         self.assertEqual(found[0].replies, [])
+
+    def test_a_reply_answered_later_is_no_new_question(self) -> None:
+        # @scenario answer-service: An answer after the asker's reply leaves the reply with its question
+        cases: list[tuple[Any, str]] = [("github", "adam"), ("linear", "lin-adam"), ("discord", "900")]
+        for s, me in cases:
+            to = None if s == "github" else "1"
+            q = msg("1", "maya", "@adam ship soon?", "2026-10-20T08:00:00Z", surface=s, mentions=[me])
+            asks = relay("2", "User asks: @maya what is soon?\n\nRe: " + q["url"], "2026-10-20T08:10:00Z", s, to)
+            r = msg("3", "maya", "today?", "2026-10-20T08:20:00Z", surface=s, reply_to="2" if s == "discord" else to,
+                    mentions=[])
+            says = relay("4", "User says: yes\n\nRe: " + q["url"], "2026-10-20T08:30:00Z", s, to)
+            found = threads.read_thread("k", [q, asks, r, says], ME, set(), False, ISSUE)
+            self.assertEqual([(f.asked.msg["id"], f.state) for f in found], [("1", "answered")], s)
+
+    def test_a_post_at_the_replys_time_counts_as_between(self) -> None:
+        def stays(prefix: str, minute: int) -> bool:
+            return threads.asks_answer("2026-10-20T08:10:00Z", "2026-10-20T08:20:00Z",
+                                       [(prefix, f"2026-10-20T08:{minute}:00Z")])
+        self.assertEqual([stays("User says: ", n) for n in (10, 11, 20, 21)], [True, False, False, True])
+        self.assertTrue(stays("User asks: ", 15))
 
     def test_a_reply_after_a_second_clarifying_question_answers_it(self) -> None:
         # @scenario answer-service: A clarifying question waits for the asker's reply
@@ -409,6 +429,22 @@ class State(unittest.TestCase):
         b = msg("3", "lin-bob", "should we also ship docs?", "2026-10-20T08:20:00Z", surface="linear", reply_to="1",
                 mentions=[])
         found = threads.read_thread("linear:ENG-1", [q, p, b], ME, set(), False, "https://linear.app/o/issue/ENG-1")
+        self.assertEqual([(f.asked.msg["id"], f.reach) for f in found], [("1", "me"), ("3", "me")])
+
+    def test_a_reply_with_no_link_reaches_the_person_though_it_mentions_someone_else(self) -> None:
+        # @scenario answer-service: Replies to the relay on each surface are questions
+        q = msg("1", "lin-maya", "@adam ship soon?", "2026-10-20T08:00:00Z", surface="linear", mentions=["lin-adam"])
+        p = relay("2", "User says: yes\n\nRe: " + q["url"], "2026-10-20T08:10:00Z", "linear", "1")
+        b = msg("3", "lin-bob", "@maya should we also ship docs?", "2026-10-20T08:20:00Z", surface="linear",
+                reply_to="1", mentions=["lin-maya"])
+        found = threads.read_thread("linear:ENG-1", [q, p, b], ME, set(), False, "https://linear.app/o/issue/ENG-1")
+        self.assertEqual([(f.asked.msg["id"], f.reach) for f in found], [("1", "me"), ("3", "me")])
+        dq = msg("1", "maya", "<@900> ship soon?", "2026-10-20T08:00:00Z", surface="discord")
+        dp = relay("2", "User says: yes", "2026-10-20T08:10:00Z", "discord", "1")
+        db = msg("3", "maya", "<@777> should we also ship docs?", "2026-10-20T08:20:00Z", surface="discord")
+        for m in (dq, dp, db):
+            m["place"] = "66"
+        found = threads.read_thread("discord:66", [dq, dp, db], ME, set(), False, "", True)
         self.assertEqual([(f.asked.msg["id"], f.reach) for f in found], [("1", "me"), ("3", "me")])
 
     def test_a_relay_post_takes_one_relayed_post_on_flat_comments(self) -> None:

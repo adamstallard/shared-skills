@@ -97,6 +97,7 @@ class Item:
     request_at: dict[str, str] = field(default_factory=lambda: {})
     repository: str | None = None
     number: int | None = None
+    issue_id: str | None = None  # a Linear issue's id, kept when it moves to another team
 
 
 def _list(answer: GhAnswer) -> list[dict[str, Any]]:
@@ -190,6 +191,7 @@ _LINEAR_ISSUES = """query($ids: [ID!], $team: String!, $size: Int!) {
       comments(first: 10) { """ + _LINEAR_PAGE + " nodes { " + _LINEAR_COMMENT + """ } } } } }"""
 _LINEAR_COMMENTS = ("query($id: String!, $after: String) { issue(id: $id) { comments(first: 100, after: $after) { "
                     + _LINEAR_PAGE + " nodes { " + _LINEAR_COMMENT + " } } } }")
+_LINEAR_THREAD = _LINEAR_COMMENTS.replace("issue(id: $id) { ", "issue(id: $id) { team { key } ", 1)
 
 _LINEAR_SLUG = re.compile(r"(https://linear\.app/[^/]+/issue/[A-Z][A-Z0-9]*-[0-9]+)(?:/[^#?]*)?((?:#comment-[0-9a-f]{8})?)")
 
@@ -411,7 +413,8 @@ def _linear_item(issue: dict[str, Any], relay: str | None) -> Item | str:
         return comments
     msgs += [_linear_comment(c) for c in comments]
     assignee = cast(dict[str, Any], issue.get("assignee") or {}).get("id")
-    return Item(f"linear:{issue.get('identifier')}", url, msgs, [str(assignee)] if assignee else [])
+    return Item(f"linear:{issue.get('identifier')}", url, msgs, [str(assignee)] if assignee else [],
+                issue_id=str(issue.get("id")))
 
 
 def _linear_down(why: str, relay: str | None) -> bool:
@@ -472,17 +475,32 @@ def _discord_msg(m: dict[str, Any], channel: str) -> Msg:
     return msg
 
 
-def discord_read(relay: str, channel: str, thread: str | None = None) -> list[Msg] | str:
-    """A Discord channel's or thread's latest messages, oldest first, read
-    by the relay, or why they could not be read."""
-    args = ["--identity", relay, "read", "--limit", "100"]
-    args += ["--thread", thread] if thread else ["--channel", channel]
-    result, why = host.skill_json("discord-bot", "discord_bot.py", args)
-    if result is None:
-        return why
-    msgs = [_discord_msg(cast(dict[str, Any], m), thread or channel)
-            for m in cast(list[Any], result.get("messages") or [])]
-    return sorted(msgs, key=lambda m: (m["at"], m["id"]))
+class Page(list[Msg]):
+    """A page of a Discord channel's or thread's messages, oldest first.
+    older: the id to pass discord_page for the next older page, or None when
+    there is none. newest: the newest item's id. Both count the items
+    discord-bot leaves out, such as a "joined" notice."""
+
+    older: str | None = None
+    newest: str | None = None
+
+
+def older(msgs: list[Msg]) -> str | None:
+    """The id to pass discord_page for the next older page, or None when there
+    is none, or the messages are not a Discord page."""
+    return msgs.older if isinstance(msgs, Page) else None
+
+
+def newest(msgs: list[Msg]) -> str | None:
+    """The newest item's id on a Discord page, or None when it has none or
+    the messages are not a Discord page."""
+    return msgs.newest if isinstance(msgs, Page) else None
+
+
+def discord_read(relay: str, channel: str, thread: str | None = None) -> Page | str:
+    """A Discord channel's or thread's latest messages, read by the relay,
+    or why they could not be read."""
+    return _discord_page(relay, channel, thread, [])
 
 
 # How Discord refuses a thread the relay cannot use: archived or locked, or
@@ -505,25 +523,34 @@ def thread_gone(thread: str, why: str) -> bool:
     return why in (f"thread {thread} not found", "Unknown Channel")
 
 
-def discord_page(relay: str, channel: str, thread: str | None, before: str) -> list[Msg] | str:
+def discord_page(relay: str, channel: str, thread: str | None, before: str) -> Page | str:
     """The page of a Discord channel's or thread's messages older than the
-    message whose id is `before`, oldest first, or why it could not be read."""
-    args = ["--identity", relay, "read", "--limit", "100", "--before", before]
+    message whose id is `before`, or why it could not be read."""
+    return _discord_page(relay, channel, thread, ["--before", before])
+
+
+def _discord_page(relay: str, channel: str, thread: str | None, extra: list[str]) -> Page | str:
+    args = ["--identity", relay, "read", "--limit", "100", *extra]
     args += ["--thread", thread] if thread else ["--channel", channel]
     result, why = host.skill_json("discord-bot", "discord_bot.py", args)
     if result is None:
         return why
-    msgs = [_discord_msg(cast(dict[str, Any], m), thread or channel)
-            for m in cast(list[Any], result.get("messages") or [])]
-    return sorted(msgs, key=lambda m: (m["at"], m["id"]))
+    page = Page(sorted((_discord_msg(cast(dict[str, Any], m), thread or channel)
+                        for m in cast(list[Any], result.get("messages") or [])),
+                       key=lambda m: (m["at"], m["id"])))
+    page.older = str(result["nextBefore"]) if result.get("nextBefore") else None
+    page.newest = str(result["newest"]) if result.get("newest") else None
+    return page
 
 
-def discord_threads(relay: str, channel: str) -> list[str]:
-    """The threads started on a channel's latest messages."""
-    result, _ = host.skill_json("discord-bot", "discord_bot.py",
-                                ["--identity", relay, "read", "--limit", "100", "--channel", channel])
-    return [str(cast(dict[str, Any], m)["threadId"]) for m in cast(list[Any], (result or {}).get("messages") or [])
-            if isinstance(m, dict) and cast(dict[str, Any], m).get("threadId")]
+def discord_threads(relay: str, channel: str) -> list[str] | str:
+    """The ids of a channel's active threads, those Discord has not archived,
+    or why they could not be listed."""
+    result, why = host.skill_json("discord-bot", "discord_bot.py",
+                                  ["--identity", relay, "threads", "--channel", channel])
+    if result is None:
+        return why
+    return [str(cast(dict[str, Any], t)["threadId"]) for t in cast(list[Any], result.get("threads") or [])]
 
 
 # -- relay posts ------------------------------------------------------------------------------
@@ -705,6 +732,13 @@ def delete(relay: str, thread: state.Thread, post_id: str) -> Sent:
     return result if isinstance(result, Sent) else Sent(True, post_id)
 
 
+class IssueThread(list[Msg]):
+    """A Linear issue's comments. team: the key of the team the issue is in,
+    or None when Linear did not give it."""
+
+    team: str | None = None
+
+
 def read_thread(thread: state.Thread, relay: str | None) -> list[Msg] | str:
     """A thread's messages read again, before a post or a question's
     showing, or why they could not be read."""
@@ -716,5 +750,15 @@ def read_thread(thread: state.Thread, relay: str | None) -> list[Msg] | str:
         if relay is None:
             return "no Discord relay is configured"
         return discord_read(relay, thread.get("channel", ""))
-    comments = linear_pages(_LINEAR_COMMENTS, {"id": thread.get("issue", "")}, ("issue", "comments"), relay)
-    return comments if isinstance(comments, str) else [_linear_comment(c) for c in comments]
+    issue = {"id": thread.get("issue_id") or thread.get("issue", "")}
+    data, why = host.linear(_LINEAR_THREAD, {**issue, "after": None}, relay)
+    if data is None:
+        return why
+    first = cast(dict[str, Any], data.get("issue") or {})
+    comments = linear_pages(_LINEAR_COMMENTS, issue, ("issue", "comments"), relay, first.get("comments") or {})
+    if isinstance(comments, str):
+        return comments
+    out = IssueThread(_linear_comment(c) for c in comments)
+    key = cast(dict[str, Any], first.get("team") or {}).get("key")
+    out.team = key if isinstance(key, str) else None
+    return out

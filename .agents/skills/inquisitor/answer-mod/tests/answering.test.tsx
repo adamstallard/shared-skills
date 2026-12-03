@@ -550,6 +550,24 @@ test('a recorded answer held back by a visibility the core could not read says s
   expect(await shown(ui, /treated/)).toBeDefined()
 })
 
+test('a post that is not made still shows what the core told with it', async ($, on) => {
+  // @scenario answer-service: A post to a moved Linear issue is not made
+  const told = 'Linear issue ENG-1 moved to another team, so its questions left the queue'
+  const statuses = ['held', 'failed'] as const
+  let posts = 0
+  const s = open(on, { post: () => ({ version: 1, ok: true, status: statuses[posts++ % 2]!, warnings: [told], why: 'the issue moved' }) }, [
+    question('q1', { text: AGENT_Q }),
+  ])
+  await s.start($)
+  for (const n of [1, 2]) {
+    await s.enter($, 'Yes, back off.')
+    await s.enter($, 'Yes, back off.')
+    expect(posts).toBe(n)
+    expect(s.toasts.filter(t => t === told).length).toBe(n)
+    await s.clock.advance(1000)
+  }
+})
+
 test('a question that leaves the queue while an answer is typed takes the answer with it', async ($, on) => {
   // @scenario answer-service: An answer stays in its thread
   // An answer typed for q1 never posts unseen to the question that took q1's place.

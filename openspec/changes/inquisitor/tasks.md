@@ -10,12 +10,9 @@ spec.
 
 ## 0. Measure the facts the design relies on
 
-design.md's Open Questions say what the software does if each task's fact
-does not hold. Record each result on its task's line below, and as
+Record each result on its task's line below, and as
 Evidence in the decision record of each capability it bears on. In the
-same commit, write the requirements the result supports, and drop the
-task's Open Question unless the result leaves a choice to the repository's
-owner. No task, in this section or another, has the number 0.6, 0.12,
+same commit, write the requirements the result supports. No task, in this section or another, has the number 0.6, 0.12,
 0.13, 0.14, 0.22, 0.24, 0.26, 0.27, 0.29, 0.32, 0.36, 0.38, 0.40, 0.42,
 0.44, 2.3d, 4.3, 5.9 or 8.0: each is left unused so that the other tasks keep
 their numbers.
@@ -105,8 +102,10 @@ their numbers.
       "Bash(python3:*)" "Bash(gh issue comment:*)"`. So a headless session can post once it runs prose's first
       call; one with stricter permission settings posts only where they
       allow those commands
-- [ ] 0.10 Whether the agent can open, and write in, a repository's private
-      security advisory, and what access that needs. Measured 2026-11-30
+- [x] 0.10 Whether the agent can open, and write in, a repository's private
+      security advisory, and what access that needs. Each repository's
+      owners decide which agents can, so the spec covers an agent that can
+      open or write in an advisory and one that cannot. Measured 2026-11-30
       on a private test repository: GitHub answered `404` to four calls,
       enabling and reading private vulnerability reporting, creating a
       draft advisory and reporting privately. It did so for the
@@ -127,9 +126,7 @@ their numbers.
       `repository_advisories` permission got `403` "Resource not
       accessible by integration" for creating, reading, editing and
       commenting on an advisory, and its private report succeeded (`201`,
-      state `triage`). Not measured: an App granted
-      `repository_advisories: write`, and whether an App can write in a
-      private report it filed
+      state `triage`)
 - [x] 0.11 GitHub's API gives a comment's or review's text and author
       (inquisitor spec: *The log command takes answered_by from the session
       or the linked comment*). Measured 2026-11-04 for an issue comment's author only: GraphQL's
@@ -615,6 +612,16 @@ their numbers.
       the same `updatedAt` as its `editedAt`, within 0.03 seconds, and a
       filter by a comment's `updatedAt` found it. An unedited comment's
       `updatedAt` was up to 2.2 seconds before its `createdAt`
+- [x] 0.51 What the questions-branch reads cost against GitHub's GraphQL
+      budget (answer-service decision record, *Rationale: The poll reads
+      every GitHub question source*). Measured 2026-12-03 by adding
+      `rateLimit { cost }` to the queries of `branches.py`: `_HEAD_QUERY`,
+      which finds the branch, cost 1 on each of two repositories, and
+      `_files_query`, which reads its files, cost 1 for 1 file and 1 for 50
+      files. `_OWNER_QUERY`, listing an owner's 46
+      repositories, each with its `questions` ref, also cost 1. The same
+      query without its `ownerAffiliations: [OWNER]` listed 87, with
+      repositories of other owners among them
 
 ## 1. Shared post reader
 

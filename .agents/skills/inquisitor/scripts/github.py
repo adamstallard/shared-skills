@@ -88,9 +88,29 @@ def gh_login() -> str | None:
     """The login `gh api user` gives, read with the person's own stored gh
     credentials (GH_TOKEN and GITHUB_TOKEN left out, so an App's token in
     the environment does not answer), or None when gh cannot tell."""
-    env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
-    login = _get(_json(["api", "user"], env), "login")
+    login = _get(_json(["api", "user"], _own_env()), "login")
     return login if isinstance(login, str) and is_login(login) else None
+
+
+def _own_env() -> dict[str, str]:
+    """The environment without a token that would replace the person's own
+    gh credentials."""
+    return {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
+
+
+def spent_budgets(own: bool) -> dict[Literal["core", "graphql"], int]:
+    """Each of GitHub's two hourly budgets, REST ("core") and GraphQL, that
+    is used up, with the time it resets, in seconds since 1970. Reading this
+    uses neither budget. A budget gh cannot tell of is left out. own: for
+    the person's own stored gh credentials; else for those gh uses."""
+    resources = _get(_json(["api", "rate_limit"], _own_env() if own else None), "resources")
+    out: dict[Literal["core", "graphql"], int] = {}
+    names: tuple[Literal["core", "graphql"], ...] = ("core", "graphql")
+    for name in names:
+        reset = _get(resources, name, "reset")
+        if _get(resources, name, "remaining") == 0 and isinstance(reset, int):
+            out[name] = reset
+    return out
 
 
 def user_teams() -> set[str] | None:
@@ -98,9 +118,8 @@ def user_teams() -> set[str] | None:
     case, or None when gh cannot list them, as without the `read:org`
     scope. GH_TOKEN and GITHUB_TOKEN are left out, as in gh_login, so an
     App's token in the environment cannot answer with the App's teams."""
-    env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
     code, out, _ = run_gh(["api", "--paginate", "user/teams",
-                           "--jq", '.[] | .organization.login + "/" + .slug'], env)
+                           "--jq", '.[] | .organization.login + "/" + .slug'], _own_env())
     if code != 0:
         return None
     return {line.strip().lower() for line in out.splitlines() if line.strip()}

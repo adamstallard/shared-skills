@@ -33,16 +33,19 @@ def when(at: str) -> datetime.datetime:
         return datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
 
 
-def asks_answer(asked_at: str, naming: Iterable[tuple[str, str]]) -> bool:
-    """Whether the asker's reply to a `User asks: ` post made at asked_at
-    goes with its question. It does unless a later relay post naming the
-    question answers or handles it; then the reply is a new message.
-    naming: each relay post naming the question, as its prefix and time."""
-    return not any(prefix in ANSWERING and when(at) > when(asked_at) for prefix, at in naming)
+def asks_answer(asked_at: str, replied_at: str, naming: Iterable[tuple[str, str]]) -> bool:
+    """Whether the asker's reply to a `User asks: ` post is kept as a reply to
+    the question that post was about, rather than judged as a new message.
+    It is, unless a relay post answered or handled that question after
+    asked_at, the time of the `User asks: ` post, and no later than
+    replied_at, the time of the reply.
+    naming: the prefix and time of each relay post that names the question."""
+    return not any(prefix in ANSWERING and when(asked_at) < when(at) <= when(replied_at) for prefix, at in naming)
 PERSON_REQUIRED = "Inquisitor: a person must decide this (required by "
 CHOSEN_LINE = "The person chose this filter."
-# igor's handback marker. igor defines none, so this value is a guess in the
-# form of igor's other markers.
+# What marks a handback, an Igor's comment returning its item to a person.
+# igor defines no marker for one, so this value is a guess in the form of
+# igor's other markers.
 HANDBACK_MARKER = "<!-- igor:handback -->"
 
 
@@ -581,7 +584,7 @@ def read_thread(key: str, msgs: list[Msg], me: Me, igor: set[str], assignee_is_m
         if not any(f.id in request_at for f in about):
             about = about[:1]
         if replies_to is not None and about and me.same(m["author"], about[0].asked.msg["author"]):
-            took = [f for f in about if asks_answer(replies_to.msg["at"], [
+            took = [f for f in about if asks_answer(replies_to.msg["at"], m["at"], [
                 (p.prefix, p.msg["at"]) for p in [*posts.values(), *others] if names(p, f)])]
             for f in took:
                 f.replies.append(m)

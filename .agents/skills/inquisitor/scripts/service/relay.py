@@ -20,7 +20,7 @@ from service import record, setup, state, surfaces, threads
 from service.protocol import (DoneResponse, ErrorResponse, Notice, PendingDropRequest, Reply, PostedItem, PostRequest,
                               PostResponse, PreviewRecord, PreviewRequest, PreviewResponse)
 
-RESERVED_PREFIXES = ("User says: ", "User asks: ", "Recorded answer: ", "Inquisitor: ")
+RESERVED_PREFIXES = state.RESERVED_PREFIXES
 
 FILTER_TEXT = {
     2: ("filter 2, deferrable. Carry on without an answer, list this question as not done in the "
@@ -159,11 +159,7 @@ def return_pending(store: state.Store, why: Literal["check", "poll"], polled: st
             # moved past it.
             stuck = store.get("stuck", {})
             if surface == "discord":
-                # The thread started on the question's message (starter_channel
-                # set) is not checked: a post that thread refuses goes to the
-                # channel.
-                t = rec.get("thread", {})
-                where = [*([] if t.get("starter_channel") else [str(t.get("channel"))]), *rec.get("also_read", [])]
+                where = [str(rec.get("thread", {}).get("channel")), *rec.get("also_read", [])]
                 held = [stuck[n] for n in (f"discord:{channel}/{w}" for w in where) if n in stuck]
             else:
                 t = rec.get("thread", {})
@@ -219,8 +215,8 @@ def _forget_kept(store: state.Store, rec: state.QRec) -> None:
         rec["handled_for"] = [*done, *(k for k in kept.get("named", []) if k not in done)]
 
 
-def _told(rec: state.QRec, p: state.Pending) -> str:
-    said = ("An answer you had kept was dropped, because its question was already settled: "
+def _told(rec: state.QRec, p: state.Pending, because: str = "its question was already settled") -> str:
+    said = (f"An answer you had kept was dropped, because {because}: "
             f"{rec.get('url', '')}")
     return said if rec.get("has_category") else f"{said}\nYour answer: {p['text']}"
 
@@ -273,12 +269,16 @@ def _relay(rec: state.QRec, cfg: config.Config) -> str | None:
     return cfg.answer_service.get(rec["surface"], {}).get("relay")
 
 
-def _live(store: state.Store, rec: state.QRec, cfg: config.Config) -> list[threads.Msg] | str:
+def _live(store: state.Store, rec: state.QRec, cfg: config.Config, edit: bool = False) -> list[threads.Msg] | str:
     """The messages newer than the last poll in each place a Discord
     question is read (its thread, then also_read), oldest first, without
-    moving discord_seen past them. A place deleted since is dropped. The
-    thread started on the question's message is passed over when the relay
-    cannot use it, since the answer then goes to the channel."""
+    moving discord_seen past them. A place deleted since is dropped. When
+    Discord refuses to let the relay use the thread started on the question's
+    message, that thread is passed over, since the answer then goes to the
+    channel. Returns the error instead when any other read fails, or when
+    that thread is already stuck (polls retry it hourly). edit: the read is
+    for the edit of a post already made, which a stuck thread holds back
+    only when the post is in it."""
     from service import sources
     relay = _relay(rec, cfg)
     if relay is None:
@@ -298,6 +298,8 @@ def _live(store: state.Store, rec: state.QRec, cfg: config.Config) -> list[threa
         if started:
             t["channel"], t["starter_channel"] = started, cid
             rec["also_read"] = sorted((set(rec.get("also_read", [])) | {cid}) - {started})
+    post = store.get("relay_posts", {}).get(rec["id"])
+    edit_in_channel = edit and post is not None and post.get("channel") == cid
     got: dict[str, threads.Msg] = {}
     stuck = store.get("stuck", {})
     for place in dict.fromkeys(sources.places_of(rec)):
@@ -305,13 +307,8 @@ def _live(store: state.Store, rec: state.QRec, cfg: config.Config) -> list[threa
             continue
         own = place == t.get("channel") and bool(t.get("starter_channel"))
         held = stuck.get(f"discord:{cid}/{place}")
-        if own and held is not None and held["retry_at"]:
-            # The thread started on the question's message is not read while
-            # stuck: a post the thread refuses goes to the channel, so the
-            # thread does not hold the post back.
-            continue
         read = surfaces.read_thread(cast(state.Thread, {**t, "channel": place}), relay)
-        if not isinstance(read, str) and len(read) >= sources.READ_PAGE:
+        if not isinstance(read, str) and surfaces.older(read) is not None:
             more = sources.read_new(relay, cid, None if place == cid else place, seen.get(place), None)
             read = more if isinstance(more, str) else more.msgs
         msgs = read
@@ -319,7 +316,10 @@ def _live(store: state.Store, rec: state.QRec, cfg: config.Config) -> list[threa
             if place != cid and surfaces.thread_gone(place, msgs):
                 rec["also_read"] = [p for p in rec.get("also_read", []) if p != place]
                 continue
-            if own and surfaces.no_thread(msgs):
+            # A stuck thread may hold replies no poll has read, so its failed
+            # read is returned as an error.
+            is_stuck = held is not None and held["retry_at"]
+            if own and (edit_in_channel if is_stuck else surfaces.no_thread(msgs)):
                 continue
             return msgs
         after = sources.snowflake(seen.get(place, ""))
@@ -355,7 +355,7 @@ def _relay_post(store: state.Store, rec: state.QRec, sent: surfaces.Sent, url: s
     if rec["surface"] == "discord":
         post["channel"] = where.get("channel", "")
         if sent.id:
-            prefix = next((p for p in RESERVED_PREFIXES if text.startswith(p)), "")
+            prefix = state.prefix_of(text)
             store.setdefault("discord_posts", {})[sent.id] = {
                 "mine": True, "question": rec["id"], "prefix": prefix, "at": sent.at or state.iso(state.now()),
                 "place": post["channel"], "url": url, "text": text}
@@ -371,12 +371,12 @@ def _after_question(msgs: list[threads.Msg], rec: state.QRec, asked_at: str) -> 
             if m["at"] > asked_at or (at is not None and i > at and m["at"] == asked_at)]
 
 
-def check_thread(store: state.Store, rec: state.QRec, cfg: config.Config) -> tuple[str, str]:
+def check_thread(store: state.Store, rec: state.QRec, cfg: config.Config, edit: bool = False) -> tuple[str, str]:
     """Fetch a question's thread just before a post: ("ok", ""), ("failed",
     why), ("settled", why) when a relay post there answers or handles it,
-    or ("reply", why) when a reply the person has not seen is there."""
+    ("moved", why) when its Linear issue is in another team, or ("reply", why) when a reply the person has not seen is there."""
     if rec["surface"] == "discord":
-        return _check_discord(store, rec, cfg)
+        return _check_discord(store, rec, cfg, edit)
     msgs = surfaces.read_thread(rec.get("thread", {}), _relay(rec, cfg))
     if isinstance(msgs, str):
         return "failed", f"the thread could not be read: {msgs}"
@@ -384,18 +384,35 @@ def check_thread(store: state.Store, rec: state.QRec, cfg: config.Config) -> tup
     key = rec["id"].rsplit(":", 1)[0] if rec.get("kind") == "message" else rec["id"]
     found = threads.read_thread(key, msgs, person, set(), False, rec.get("re_url", ""))
     mine = next((f for f in found if f.id == rec["id"]), None)
-    if mine is not None and mine.state in ("answered", "handled"):
+    settled = mine is not None and mine.state in ("answered", "handled")
+    if mine is not None and settled:
         state.settle(store, rec["id"], mine.state)
+    team = rec.get("channel_key", ":").split(":", 1)[1]
+    moved = isinstance(msgs, surfaces.IssueThread) and msgs.team is not None and msgs.team.lower() != team.lower()
+    if moved:
+        from service import sources
+        # issue_moved closes this question too unless it is already settled,
+        # so it comes after the settle above.
+        sources.issue_moved(store, rec.get("thread", {}).get("issue", ""), store.setdefault("notices", []))
+    if settled:
         return "settled", "a relay post in the thread already answers or handles the question"
     seen = {r["url"] for r in rec.get("replies", [])} | set(rec.get("seen_urls", []))
+    if moved:
+        return "moved", "the question's Linear issue moved to another team"
     asked_at = rec.get("asked_at", "")
     # An automatic post, whoever's relay made it, asks this person nothing,
     # so it never stops the post (answer-service spec: *Another person's
     # automatic answer deletes nothing*).
     after = _after_question(msgs, rec, asked_at)
+    # A reply in a Linear comment thread or a GitHub review thread links to
+    # the thread's first message, whichever message it answers. The root is
+    # the question's own message when that starts the thread. A message that
+    # links to nothing may answer the question too, so it also counts.
+    t = rec.get("thread", {})
+    root = str(t.get("parent") or t.get("review_root") or t.get("message", ""))
     unseen = [m for m in after if m["url"] not in seen and not threads.is_relay(m, person)
               and not (m["bot"] and m["text"].startswith(threads.AUTOMATIC))
-              and m["url"] != rec.get("url") and (m["reply_to"] or "") in ("", rec.get("thread", {}).get("message", ""))]
+              and m["url"] != rec.get("url") and (m["reply_to"] or "") in ("", root)]
     if unseen:
         rec.setdefault("replies", []).extend(
             {"author": m["name"], "text": "" if rec.get("has_category") else m["text"], "at": m["at"],
@@ -435,11 +452,11 @@ def latest_post(store: state.Store, rec: state.QRec, msgs: list[threads.Msg] = [
     return max(named)[1] if named else None
 
 
-def _check_discord(store: state.Store, rec: state.QRec, cfg: config.Config) -> tuple[str, str]:
+def _check_discord(store: state.Store, rec: state.QRec, cfg: config.Config, edit: bool) -> tuple[str, str]:
     """check_thread on Discord: the record holds every relay post and later
     reply a poll read; only messages since the last poll are fetched."""
     from service import sources
-    msgs = _live(store, rec, cfg)
+    msgs = _live(store, rec, cfg, edit)
     if isinstance(msgs, str):
         return "failed", f"the thread could not be read: {msgs}"
     person = _me(store)
@@ -817,7 +834,7 @@ def _kept_text(rec: state.QRec, text: str) -> str:
     a category, only its reserved prefix, so no answer text is on disk."""
     if not rec.get("has_category"):
         return text
-    return next((p for p in RESERVED_PREFIXES if text.startswith(p)), "")
+    return state.prefix_of(text)
 
 
 def find_post(store: state.Store, rec: state.QRec, cfg: config.Config) -> state.RelayPost | None:
@@ -989,20 +1006,23 @@ def _post(request: PostRequest) -> PostResponse | ErrorResponse:
         return done("failed", "its channel is off here, so nothing is posted")
     if relay is None:
         return done("failed", "no relay identity is configured for this surface")
-    status, why = check_thread(store, rec, cfg)
-    if action == "edit" and status != "failed":
-        # The relay post being edited is the one answering the question.
+    status, why = check_thread(store, rec, cfg, action == "edit")
+    if action == "edit" and status != "failed" and not (status == "moved" and rec.get("status") == "closed"):
+        # An answered question is "settled" by the very post being edited, so
+        # the edit goes out. It is refused when check_thread has just closed
+        # the question because its Linear issue moved, as it does one still
+        # waiting on the edited `User asks: ` post.
         status, why = "ok", ""
     if status != "ok":
         if action == "answer":
-            if status == "settled":
-                # The question was settled without this post: post nothing
-                # and delete any kept answer. Return its text to show once
+            if status in ("settled", "moved"):
+                # The question was settled without this post, or left the
+                # queue: post nothing and delete any kept answer. Return its text to show once
                 # only if the question has no category.
                 _forget_kept(store, rec)
                 response = done("held", why)
                 if kept is not None and not rec.get("has_category"):
-                    response["dropped"] = _told(rec, kept)
+                    response["dropped"] = (_told(rec, kept, why) if status == "moved" else _told(rec, kept))
                 return response
             keep_pending(store, rec, text, why, "poll" if status == "failed" else "never", prior, revision, same)
         return done("held" if status == "reply" else "failed", why)
