@@ -24,7 +24,6 @@ import hooks  # noqa: E402
 import install_mod  # noqa: E402
 import log_command  # noqa: E402
 import lore  # noqa: E402
-import search  # noqa: E402
 import tagging  # noqa: E402
 from common import EXIT_REFUSED, Refused  # noqa: E402
 
@@ -73,9 +72,6 @@ def parser() -> argparse.ArgumentParser:
     lo.add_argument("--confirm-visible", action="store_true", help="the person confirmed the "
                     "entry for a more visible lore repository")
 
-    s = sub.add_parser("search", help="filter 1 alone, as JSON")
-    s.add_argument("--input", required=True, metavar="FILE", help="a SearchInput file, or -")
-
     b = sub.add_parser("branch-search", help="search one questions branch; the question "
                        "comes on standard input")
     b.add_argument("--repository", required=True, metavar="OWNER/REPO")
@@ -112,8 +108,6 @@ def dispatch(a: argparse.Namespace) -> int:
         return cite.run(cite.CiteArgs(lore=a.lore, entry=a.entry, service=a.service))
     if command == "lore":
         return lore.run(lore.LoreArgs(input=a.input, confirm_visible=a.confirm_visible))
-    if command == "search":
-        return search.run(search.SearchArgs(input=a.input))
     if command == "branch-search":
         return branch_search.run_branch_search(branch_search.BranchSearchArgs(
             repository=a.repository))

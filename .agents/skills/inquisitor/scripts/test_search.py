@@ -1,6 +1,6 @@
 """Tests for search: filter 1 over decision documents, issues, questions
-branches and lore clones, its scope, labels, ranking and cap, what it says
-it did not search, and the `search` command's input."""
+branches and lore clones, its scope, labels, ranking and cap, and what it says
+it did not search."""
 
 import io
 import json
@@ -19,7 +19,6 @@ import calls
 import branches
 import github
 import search
-from common import Refused
 from contracts import QuestionIn, SearchResult
 from formats import Answer, LogFile, render
 from test_branch_search import BF, Fake
@@ -149,7 +148,8 @@ class Lore(Base):
     def test_collective_and_nothing_see_only_global(self) -> None:
         # @scenario inquisitor: A collective's question sees only global entries
         # @scenario inquisitor: A question outside any repository is answered only from global lore
-        # @scenario inquisitor: The search command given no repository searches only global lore
+        # @scenario answer-service: A question about an unsubscribed repository is not searched
+        # (that scenario's line on a question with no place)
         a = self.lore("lore", {"entries/g.md": entry("global"), "entries/api.md": entry("project:api")},
                       owners=["o"])
         b = self.lore("lore2", {"entries/g2.md": entry("global"), "entries/api2.md": entry("project:api")},
@@ -605,30 +605,19 @@ class Landing(unittest.TestCase):
         self.assertIsNone(search.committed_at(repo, "main", "missing.md"))
 
 
-class Command(Base):
-    def private(self, data: object, mode: int = 0o600) -> str:
-        d = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, d, True)
-        p = d / "q.json"
-        p.write_text(json.dumps(data))
-        os.chmod(p, mode)
-        return str(p)
-
-    def test_prints_results_only(self) -> None:
-        # @scenario inquisitor: The search command prints filter 1's results and nothing more
+class Service(Base):
+    def test_the_service_reads_only_its_clones_and_writes_nothing(self) -> None:
+        # @scenario answer-service: A question about an unsubscribed repository is not searched
+        # (that scenario's line on subscribed o/web; o/zzz has no clone)
         self.configure([])
         clone = clone_of(self.tmp, "sub", "o/web", {"openspec/specs/r/spec.md": "Retries back off.\n"})
         target = search.subscribed_clone("o/web")
         target.parent.mkdir(parents=True)
         clone.rename(target)
         before = set(self.home.rglob("*"))
-        out = io.StringIO()
-        with redirect_stdout(out):
-            search.run(search.SearchArgs(self.private({"version": 1, "question": q(repository="o/web")})))
-        r = json.loads(out.getvalue())
+        r = search.filter1(q(repository="o/web"), True)
         self.assertEqual(set(r), {"version", "hits", "not_searched", "clones", "left_out"})
         self.assertEqual(self.where(r), ["openspec/specs/r/spec.md"])
-        self.assertEqual(r["clones"][0]["repository"], "o/web")
         self.assertEqual(self.read, ["o/web"])  # through GitHub's API, writing nothing
         self.assertEqual(set(self.home.rglob("*")), before)
         f = LogFile(name="2026-10-01-should-retries-back-off-000001.md", asked="2026-10-01",
@@ -692,11 +681,6 @@ class Command(Base):
             with self.subTest(service=service):
                 hits = search.filter1(q(lore="o/lore"), service)["hits"]
                 self.assertEqual([h["where"] for h in hits], ["entries/g.md"])
-
-    def test_refuses_readable_file(self) -> None:
-        # @scenario inquisitor: The search command refuses a file others can read
-        with self.assertRaises(Refused):
-            search.run(search.SearchArgs(self.private({"version": 1, "question": q()}, 0o644)))
 
 
 if __name__ == "__main__":

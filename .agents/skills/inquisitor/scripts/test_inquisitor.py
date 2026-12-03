@@ -23,7 +23,6 @@ import inquisitor
 import install_mod
 import log_command
 import lore
-import search
 import tagging
 
 SCRIPT = Path(__file__).resolve().parent / "inquisitor.py"
@@ -76,12 +75,11 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(a, log_command.MissesArgs(repository="o/api", lore=None, filter="2"))
 
     # No scenario: as above.
-    def test_cite_lore_and_search(self) -> None:
+    def test_cite_and_lore(self) -> None:
         a = self.called(cite, "run", ["cite", "--lore", "o/lore", "--entry", "e1", "--service"])
         self.assertEqual(a, cite.CiteArgs(lore="o/lore", entry="e1", service=True))
         a = self.called(lore, "run", ["lore", "--input", "f", "--confirm-visible"])
         self.assertEqual(a, lore.LoreArgs(input="f", confirm_visible=True))
-        self.assertEqual(self.called(search, "run", ["search", "--input", "-"]), search.SearchArgs(input="-"))
 
     # No scenario: how the commands' flags become their arguments.
     def test_branch_search_and_miss_check(self) -> None:
@@ -107,8 +105,8 @@ class Dispatch(unittest.TestCase):
 
     # No scenario: the exit code is the function's.
     def test_the_function_s_exit_code_is_returned(self) -> None:
-        with mock.patch.object(search, "run", return_value=4):
-            self.assertEqual(run(["search", "--input", "-"]), (4, ""))
+        with mock.patch.object(branch_search, "run_branch_search", return_value=4):
+            self.assertEqual(run(["branch-search", "--repository", "o/api"]), (4, ""))
 
 
 class Exits(unittest.TestCase):
