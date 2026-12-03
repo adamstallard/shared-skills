@@ -149,15 +149,15 @@ and the words after it, read as a `gh api` call, clearly post.
 ### Requirement: A command mentions a gh post verb by one of a closed list of word sequences
 
 A line the reader cannot split SHALL be unreadable when its text
-**mentions** a gh post verb by holding one of these word sequences,
-each word anywhere after the one before it:
+**mentions** a gh post verb by holding one of these sequences, each
+part anywhere after the one before it:
 
 - `gh`, then `pr` or `issue`, then a post verb listed for that word;
 - `gh`, then `api`;
 - a word naming github-app's script or module, then `api`, github-app's
   post word;
-- a word starting `python`, then a word the shell expands (*A literal word
-  is one the shell does not expand*), then `api`;
+- a python word, then a `$` or backtick character in any word, which may
+  stand for github-app's script, then `api`;
 - a word naming discord-bot's script or module, then a discord-bot post
   word;
 - a word naming linear-app's script or module, then `post` or `edit`;
@@ -185,7 +185,7 @@ and otherwise the reader SHALL report that it sends no post.
   is `discord_bot` or `discord_bot.__main__`, or ends in `.discord_bot` or
   `.discord_bot.__main__`, and names linear-app's or github-app's script
   or module by the same rule with `linear_app` or `github_app` in place of
-  `discord_bot`; and a word starting `python` is `python`, `python3`,
+  `discord_bot`; and a python word is `python`, `python3`,
   `python3.<n>` or a path ending in one
 
 #### Scenario: A line the reader can't split is judged by what it mentions
