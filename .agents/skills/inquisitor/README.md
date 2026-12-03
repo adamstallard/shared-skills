@@ -107,9 +107,10 @@ outlives the skill's folder.
   `user you@example.com`. The service then shows a team's questions, and
   posts there, only while you are a member of that team.
 - **Linear is built but not fully measured.** Two things have not been
-  tried against Linear itself: reading whether you are a member of a team,
-  and how Linear words a refusal for lack of permission. If the first
-  fails, that team stays off. If the second is worded unexpectedly, the
+  tried against Linear itself: the exact query that checks whether you are
+  a member of a team (a close variant worked), and how Linear words a
+  refusal for lack of permission. If that query
+  gets an error, every team it was asked about stays off. If a refusal is worded unexpectedly, the
   team stays on, and an answer Linear refuses waits in your pending list
   for you to relay by hand or drop.
 - **When a relay check fails**, setup shows why and how to fix it, and the

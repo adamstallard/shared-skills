@@ -1,10 +1,12 @@
 ## Open Questions
 
-In the first two lists below, each bullet's task measures its fact before
-anything resting on it is built, and the bullet says what the software does
-if the fact does not hold.
+In the first two lists below, each bullet names the task that measures its
+fact, and says what the software does if the fact does not hold. Some of the
+software was built before its fact was measured. The facts of tasks not
+ticked in tasks.md are not fully measured; those of 0.45 and 0.25 will be
+after this change merges.
 
-### Facts measured before building
+### Facts the agents' rules rely on
 
 - **Can the agent open, and write in, a public repository's private
   security advisory?** (task 0.10) GitHub offers no advisories on a

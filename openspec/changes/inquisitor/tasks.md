@@ -8,7 +8,7 @@
 Gate two: the tasks below follow on this branch once the repository's owner approves the
 spec.
 
-## 0. Measure before building
+## 0. Measure the facts the design relies on
 
 design.md's Open Questions say what the software does if each task's fact
 does not hold. Record each result on its task's line below, and as
@@ -199,10 +199,16 @@ their numbers.
       `suggestion_userMentions` node whose `attrs.id` was the person's
       Linear user id and whose `attrs.label` was their display name; the
       team's poll of comments created since a time found it; and the token
-      read the workspace users' emails. Not measured: an assignment's
-      time, a read of whether the person is a member of a team, and that
-      no person's account can have `user.app` `true`, which only the
-      schema's description says
+      read the workspace users' emails. Measured 2026-12-02,
+      read-only, in the same test team with the same token: the person's
+      email was among the users read; `user(id: <the person>) { teams }`
+      listed the team; and `teams(filter: {key: {eq: <the team>}}) { nodes
+      { members(first: 100) } }` listed the person. The answer service's
+      own query differs from the last only in its filter on the members:
+      `members(filter: {id: {eq: <the person>}})`. Not measured: that
+      filter, an assignment's time, and that no person's account can have
+      `user.app` `true`: the only support for that is a description in
+      Linear's GraphQL schema
 - [x] 0.17 That a `discord-bot` identity, as merged in shared-skills PR #1,
       can read a subscribed channel's history and threads, see a mention
       of the answer service's person by user id, and a reply to a
