@@ -1700,6 +1700,18 @@ class SettledKept(unittest.TestCase):
                 self.assertIn("Your answer: Yes, hourly.", notice["text"])
                 self.assertEqual(self.told(), [])
 
+    def test_a_dropped_answer_to_a_question_with_a_category_shows_no_text(self) -> None:
+        # @scenario answer-service: An answer kept for a question answered elsewhere is dropped
+        w = self.kept("answered")
+        store = state.load()
+        state.questions(store)[QID]["has_category"] = True
+        state.save(store)
+        [notice] = self.told()
+        self.assertIn("already settled: " + w.rec().get("url", "-"), notice["text"])
+        self.assertNotIn("Your answer", notice["text"])
+        self.assertNotIn("Yes, hourly.", notice["text"])
+        self.assertNotIn(QID, state.load().get("pending", {}))
+
     def test_a_kept_answer_whose_question_is_not_settled_stays(self) -> None:
         # @scenario answer-service: An answer kept for a question answered elsewhere is dropped
         statuses: list[state.Status] = ["pending", "open", "waiting", "judging"]

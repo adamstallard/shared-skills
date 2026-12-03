@@ -2059,7 +2059,7 @@ push a handled file for each *unanswered* questions-branch file holding it
 Each opening of the queue SHALL drop each kept (pending) answer, returned
 to the queue or not, whose question is answered, handled, closed or
 ignored, whatever settled it, and tell the person once, in the transcript,
-with the answer's text. It SHALL drop none while a post is running, since
+showing the answer's text unless the question has a category. It SHALL drop none while a post is running, since
 that post may keep its answer again; the next opening drops them.
 
 #### Scenario: An answer kept for a question answered elsewhere is dropped
@@ -2068,6 +2068,8 @@ that post may keep its answer again; the next opening drops them.
   other machine answers its question
 - **THEN** the next opening drops the kept answer and tells the person
   once, in the transcript, with its text
+- **AND** when that question has a category, the message leaves out the
+  answer's text
 - **AND** a kept answer whose question is not settled stays
 
 #### Scenario: No kept answer is dropped while a post runs

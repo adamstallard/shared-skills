@@ -27,8 +27,9 @@ Terms used below:
 - **A post**: a GitHub issue, pull request, comment or review, a Discord
   message, or a Linear comment. On Linear, ask and defer only in a
   comment: the answer service takes no question from a Linear
-  issue's description, and the post hook blocks a `?` in one, outside URLs
-  and text a `(not a question)` line covers.
+  issue's description, and the post hook blocks a description
+  holding an item under a question or deferral label, or any other `?`
+  outside URLs and text a `(not a question)` line covers.
 - **Lore**: a team's lore repository, a GitHub repository of answers
   that hold beyond one repository.
 - **The relay**: the bot account the answer service posts the person's
@@ -83,7 +84,8 @@ if none stops it:
    someone with write access. Cite it and act on it. Verdict `answered`.
 2. **Deferrable**: the work does not need the answer now. List it
    under a deferral label, such as `Not in this change:` above; if the
-   work ends with it unanswered, file an issue that lists it under one.
+   work ends with it unanswered, file an issue and list it there under
+   such a label: on Linear, in a comment on the new issue.
    Verdict `deferred`.
 3. **Not a real question**: fewer than two options have merit. Take your
    recommendation. Verdict `decided`.

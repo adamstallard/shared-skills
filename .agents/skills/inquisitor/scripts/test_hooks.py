@@ -672,12 +672,32 @@ class Post(Base):
     def test_linear_description(self) -> None:
         self.record(post_hash("Should retries back off?"), "ask")
         self.record(post_hash("Should we cache?"), "deferred")
-        for text in ("Should retries back off?", f"{OPEN}Should retries back off?",
-                     "Not in this change:\n\n- Should we cache?\n"):
+        for text, said in (("Should retries back off?", "ask it in a comment on an issue"),
+                           (f"{OPEN}Should retries back off?", "ask it in a comment on an issue"),
+                           (f"{OPEN}Back off, or retry at once.", "ask it in a comment on an issue"),
+                           (f"{OPEN}Cap retries\n(not a question)\n", "ask it in a comment on an issue"),
+                           ("Not in this change:\n\n- Should we cache?\n",
+                            "list it in a comment on an issue, under a deferral label"),
+                           ("Not in this change:\n\n- Whether to cache\n",
+                            "list it in a comment on an issue, under a deferral label")):
             with self.subTest(text=text):
                 code, err = self.tool("mcp__linear__save_issue", id="X-1", description=text)
                 self.assertEqual(code, 2)
-                self.assertIn("ask it in a comment on an issue", err)
+                self.assertIn(said, err)
+                if text.startswith("Not in"):
+                    self.assertNotIn("ask", err)
+        code, err = self.tool("mcp__linear__save_issue", id="X-1", description=(
+            f"Why?\n\n{OPEN}Back off\n  why?\n- Cap retries\n\nNot in this change:\n\n- Caching\n"))
+        self.assertEqual(code, 2)
+        self.assertEqual([len([x for x in err.splitlines() if t in x]) for t in ("'Why?'", "Back off", "Cap", "Caching")],
+                         [1, 1, 1, 1])
+        secret = "ghp_" + "a" * 36
+        for text in (f"Use {secret}", f"Use key`{secret}`?", f"Use key**{secret}**", f"Use key[{secret}](u)?",
+                     f"Use key\n  `{secret}`"):
+            with self.subTest(text=text):
+                code, err = self.tool("mcp__linear__save_issue", id="X-1", description=f"{OPEN}{text}\n")
+                self.assertEqual(code, 2)
+                self.assertNotIn(secret, err)
         for text in ("See https://example.com/a?b=1\n",
                      "Backoff:\n\n```\nretry?\n```\n(not a question)\n"):
             with self.subTest(text=text):

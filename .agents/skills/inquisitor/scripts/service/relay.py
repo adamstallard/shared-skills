@@ -218,13 +218,15 @@ def _forget_kept(store: state.Store, rec: state.QRec) -> None:
 
 
 def _told(rec: state.QRec, p: state.Pending) -> str:
-    return ("An answer you had kept was dropped, because its question was already settled: "
-            f"{rec.get('url', '')}\nYour answer: {p['text']}")
+    said = ("An answer you had kept was dropped, because its question was already settled: "
+            f"{rec.get('url', '')}")
+    return said if rec.get("has_category") else f"{said}\nYour answer: {p['text']}"
 
 
 def drop_settled(store: state.Store) -> list[Notice]:
     """Drop each kept answer whose question is settled, whatever settled it,
-    and return a notice with its text (answer-service spec: *A settled
+    and return a notice for each, which shows the answer's text unless the
+    question has a category (answer-service spec: *A settled
     question's kept answer is dropped at an opening*)."""
     told: list[Notice] = []
     for qid, p in list(store.get("pending", {}).items()):

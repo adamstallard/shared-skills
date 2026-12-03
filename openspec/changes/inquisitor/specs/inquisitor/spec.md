@@ -130,6 +130,8 @@ work files an issue listing it under a deferral label, unless
   nobody
 - **AND** if the current work ends with the question still unanswered, the
   agent files an issue listing it under a deferral label
+- **AND** if that issue is a Linear issue, the agent lists the question in a
+  comment on the issue, not in its description
 
 ### Requirement: Filters 3 and 4 have the agent decide the question itself
 
@@ -2224,11 +2226,15 @@ such `?` SHALL block nothing under this requirement.
 ### Requirement: A question in Linear summary text is refused
 
 The post hook SHALL block a call whose Linear summary text (gh-post spec: *A
-Linear write tool's titles and descriptions are read*) holds a `?` outside a
-URL and outside text a `(not a question)` line covers (*A not-a-question
-line covers the text above it*), whatever verdict the script's second
-call recorded, since the answer service reads no such text. It SHALL tell
-the agent to ask in a comment on a Linear issue.
+Linear write tool's titles and descriptions are read*) holds either of
+these, whatever verdict was recorded:
+
+- an item under a question or deferral label, with or without a `?`
+- a `?` outside a URL and outside text a `(not a question)` line covers
+
+It SHALL tell the agent to ask in a comment on a Linear issue. For a deferred
+item it SHALL instead tell it to list the item, under a deferral label, in
+such a comment.
 
 #### Scenario: A question in a Linear project's summary is refused
 
@@ -2245,12 +2251,14 @@ the agent to ask in a comment on a Linear issue.
 #### Scenario: A question in a Linear issue's description is refused
 
 - **WHEN** an agent calls `mcp__linear__save_issue` with a `description`,
-  which is Linear summary text, holding an item that ends in `?` under "Open questions", even after the
-  inquisitor's second call recorded its question as `ask`
+  which is Linear summary text, holding an item under "Open questions",
+  ending in `?` or not, even after the inquisitor's second call recorded
+  its question as `ask`
 - **THEN** the post hook blocks the call and tells the agent to ask it in
-    a comment on an issue
-- **AND** it blocks the call too when that item is under the deferral
-  label "Not in this change"
+  a comment on an issue
+- **AND** for an item under the deferral label "Not in this change", it
+  blocks the call and tells the agent to list it in a comment on an
+  issue, under a deferral label, and never to ask it
 - **AND** it lets the call through when the description's only `?` is in
   a URL, or in a fenced code block a `(not a question)` line follows
 

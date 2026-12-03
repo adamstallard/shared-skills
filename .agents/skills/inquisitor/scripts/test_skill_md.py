@@ -350,8 +350,8 @@ class Rules(unittest.TestCase):
     def test_a_deferrable_question_is_listed(self) -> None:
         # @scenario inquisitor: A deferrable question is listed, not asked
         self.states("List it under a deferral label, such as `Not in this change:` above; if the "
-                    "work ends with it unanswered, file an issue that lists it under one. Verdict "
-                    "`deferred`.")
+                    "work ends with it unanswered, file an issue and list it there under "
+                    "such a label: on Linear, in a comment on the new issue. Verdict `deferred`.")
 
     def test_a_rhetorical_question_records_nothing(self) -> None:
         # @scenario inquisitor: A rhetorical question is rewritten

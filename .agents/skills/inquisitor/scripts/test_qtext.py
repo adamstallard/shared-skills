@@ -930,8 +930,8 @@ def items(body: str) -> list[str]:
     return [question_text(q.question) for q in read_regions(body).items]
 
 
-def strays(body: str, sections: bool = True) -> list[str]:
-    return [s.text for s in read_regions(body, sections).strays]
+def strays(body: str) -> list[str]:
+    return [s.text for s in read_regions(body).strays]
 
 
 class Regions(unittest.TestCase):
@@ -1148,13 +1148,6 @@ class Regions(unittest.TestCase):
         self.assertEqual([q.deferred for q in read_regions(body).items], [False, False, True])
         signed = body.rstrip("\n") + "\nprose ✓ 3f2a91\n"
         self.assertEqual(read_regions(signed), read_regions(body))
-
-    def test_without_sections_an_item_is_no_region(self) -> None:
-        # @scenario inquisitor: A question in a Linear project's summary is refused
-        body = "Open questions:\n\n- Should we retry?\n"
-        self.assertEqual(strays(body, sections=False), ["- Should we retry?"])
-        self.assertEqual(read_regions(body, sections=False).items, ())
-        self.assertEqual(strays("```\na ? b\n```\n(not a question)\n", sections=False), [])
 
 
 class Mentions(unittest.TestCase):

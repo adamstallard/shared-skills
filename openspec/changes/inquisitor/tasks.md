@@ -919,9 +919,9 @@ their numbers.
       verdict as task 3.2b says. It blocks a call any of whose titles holds
       a `?` outside a URL, telling the agent where to ask it
       instead (*A title holding a question is refused*), and a call whose
-      Linear summary text holds such a `?` outside text a
-      `(not a question)` line covers (*A question in Linear summary text
-      is refused*)
+      Linear summary text holds a question or deferred item, or a `?` outside
+      a URL and outside text a `(not a question)` line covers (*A question in Linear
+      summary text is refused*)
 - [x] 3.2b The post hook reads a post by the region reader (task 2.5b).
       It blocks each `?` outside the regions, naming the text holding it.
       It blocks an item with no verdict from the last 2 hours; one under a

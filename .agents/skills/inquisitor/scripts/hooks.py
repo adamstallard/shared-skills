@@ -152,6 +152,8 @@ def run_ask(payload: str) -> int:
 # -- the post hook -------------------------------------------------------------
 
 LINEAR_ELSEWHERE = "ask it in a comment on an issue"
+# Where a deferred item in Linear summary text goes instead.
+LINEAR_LIST = "list it in a comment on an issue, under a deferral label"
 
 
 @dataclass(frozen=True)
@@ -188,13 +190,17 @@ def stray_text(text: str) -> str:
 
 
 def _summary_problems(post: post_reader.Post) -> list[str]:
-    """A refusal for each line of Linear summary text, an issue's
-    description included, holding a `?` outside a URL and outside text a
-    `(not a question)` line covers (inquisitor spec: *A question in Linear
-    summary text is refused*)."""
-    return [f"{post.where}: this Linear text holds a question in {stray_text(s.text)}, and the "
-            f"answer service reads no such text: {LINEAR_ELSEWHERE}"
-            for s in read_regions(post.body, sections=False).strays]
+    """A refusal for each question item in Linear summary text, an issue's
+    description included, whether or not it holds a `?`, and for each other
+    line holding a `?` outside a URL and outside text a `(not a question)`
+    line covers (inquisitor spec: *A question in Linear summary text is
+    refused*)."""
+    regions = read_regions(post.body)
+    problems = [f"{post.where}: this Linear text lists the question {stray_text(f.raw)}, and the "
+                f"answer service reads no such text: {LINEAR_LIST if f.deferred else LINEAR_ELSEWHERE}"
+                for f in regions.items]
+    return problems + [f"{post.where}: this Linear text holds a question in {stray_text(s.text)}, and the "
+                       f"answer service reads no such text: {LINEAR_ELSEWHERE}" for s in regions.strays]
 
 
 def _credential_problems(post: post_reader.Post, found: list[FoundQuestion]) -> list[str]:
