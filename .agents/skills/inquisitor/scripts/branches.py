@@ -286,6 +286,34 @@ def list_files(repository: str) -> list[BranchFile] | None:
     return None if files is None else _read(repository, head, files)
 
 
+_OWNER_QUERY = ("query($owner: String!, $ref: String!, $after: String) {"
+                " repositoryOwner(login: $owner) { repositories(first: 100, after: $after, ownerAffiliations: [OWNER]) {"
+                " pageInfo { hasNextPage endCursor } nodes { nameWithOwner ref(qualifiedName: $ref) { name } } } } }")
+
+
+def with_branch(owner: str) -> list[str] | None:
+    """The owner's repositories that have a questions branch, or None when
+    the owner's whole list of repositories cannot be read."""
+    out: list[str] = []
+    after: str | None = None
+    while True:
+        data, _ = _api(["graphql"], {"query": _OWNER_QUERY,
+                                     "variables": {"owner": owner, "ref": f"refs/heads/{BRANCH}", "after": after}})
+        page = _get(data, "data", "repositoryOwner", "repositories")
+        nodes = _get(page, "nodes")
+        if not isinstance(nodes, list):
+            return None
+        for n in cast(list[Any], nodes):
+            name = _get(n, "nameWithOwner")
+            if isinstance(name, str) and _get(n, "ref") is not None:
+                out.append(name)
+        if _get(page, "pageInfo", "hasNextPage") is not True:
+            return out
+        after = _get(page, "pageInfo", "endCursor")
+        if not isinstance(after, str):
+            return None
+
+
 # -- pending files ------------------------------------------------------------
 
 def pending_dir(repository: str) -> Path:

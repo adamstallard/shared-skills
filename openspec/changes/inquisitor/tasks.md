@@ -621,8 +621,10 @@ their numbers.
       `rateLimit { cost }` to the queries of `branches.py`: `_HEAD_QUERY`,
       which finds the branch, cost 1 on each of two repositories, and
       `_files_query`, which reads its files, cost 1 for 1 file and 1 for 50
-      files. One query listing an owner's 87
-      repositories, each with its `questions` ref, also cost 1
+      files. `_OWNER_QUERY`, listing an owner's 46
+      repositories, each with its `questions` ref, also cost 1. The same
+      query without its `ownerAffiliations: [OWNER]` listed 87, with
+      repositories of other owners among them
 
 ## 1. Shared post reader
 

@@ -1568,7 +1568,9 @@ in the state folder.
 
 While open, at opening and about every 60 seconds, the answer service
 SHALL read every subscribed and lore repository's questions branch, and
-fetch every lore repository's default branch.
+fetch every lore repository's default branch. For a subscribed owner, it
+SHALL list which of the owner's own repositories have the branch, with one
+GraphQL request per 100 repositories, and read only those.
 
 #### Scenario: The questions branches are read about every minute
 
@@ -1576,6 +1578,17 @@ fetch every lore repository's default branch.
 - **THEN** it has read the questions branch of every subscribed and lore
   repository through GitHub's API about three times, and fetched every
   lore repository's default branch into its configured clone as often
+
+#### Scenario: A subscribed owner's questions branches are read
+
+- **WHEN** the person subscribes to an owner with 150 repositories, 2 of
+  them with a questions branch
+- **THEN** each poll lists the 150 with 2 requests and reads those 2
+  branches
+- **AND** if one of the 2 is subscribed by name too, the poll still reads
+  its branch only once
+- **AND** when the list fails for a reason other than a used-up limit, the
+  person is told, and the other branches are still read
 
 ### Requirement: Questions-branch reads wait for a spent rate limit
 

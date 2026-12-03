@@ -35,6 +35,42 @@ NOT_FAST_FORWARD = ('{"message":"Update is not a fast forward","documentation_ur
                     '"https://docs.github.com/rest/git/refs#update-a-reference","status":"422"}')
 
 
+class OwnersBranches(unittest.TestCase):
+    def page(self, names: list[tuple[str, bool]], after: str | None) -> dict[str, Any]:
+        return {"data": {"repositoryOwner": {"repositories": {
+            "pageInfo": {"hasNextPage": after is not None, "endCursor": after},
+            "nodes": [{"nameWithOwner": n, "ref": {"name": "questions"} if b else None} for n, b in names]}}}}
+
+    def found(self, *answers: Any) -> tuple[list[str] | None, list[dict[str, Any]]]:
+        asked: list[dict[str, Any]] = []
+        left = list(answers)
+
+        def run_gh(args: list[str], stdin: str | None = None) -> tuple[int, str, str]:
+            asked.append(json.loads(stdin or "{}"))
+            answer = left.pop(0)
+            return (0, json.dumps(answer), "") if answer is not None else (1, "", "refused")
+        with mock.patch.object(branches, "run_gh", run_gh):
+            return branches.with_branch("o"), asked
+
+    def test_an_owners_repositories_with_the_branch_are_found_a_hundred_at_a_time(self) -> None:
+        # @scenario answer-service: A subscribed owner's questions branches are read
+        got, asked = self.found(self.page([("o/a", True), ("o/b", False)], "c1"), self.page([("o/c", True)], None))
+        self.assertEqual(got, ["o/a", "o/c"])
+        self.assertEqual([a["variables"].get("after") for a in asked], [None, "c1"])
+        # Only the owner's own repositories, not those they collaborate on.
+        self.assertIn("ownerAffiliations: [OWNER]", asked[0]["query"])
+        self.assertIn("first: 100", asked[0]["query"])
+
+    def test_an_owners_branches_that_cannot_be_listed_whole_are_none(self) -> None:
+        # @scenario answer-service: A subscribed owner's questions branches are read
+        cases: list[list[Any]] = [
+            [None], [{"data": {"repositoryOwner": None}}], [self.page([("o/a", True)], "c1"), None],
+            [self.page([], None) | {"data": {"repositoryOwner": {"repositories": {
+                "pageInfo": {"hasNextPage": True, "endCursor": None}, "nodes": []}}}}]]
+        for answers in cases:
+            self.assertIsNone(self.found(*answers)[0])
+
+
 @dataclass
 class Commit:
     tree: dict[str, str]

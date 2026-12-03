@@ -910,7 +910,8 @@ def _tags(question: str, person: threads.Me) -> bool:
 
 def poll_branches(store: state.Store, cfg: config.Config, person: threads.Me, notices: list[Notice],
                   now: datetime.datetime) -> None:
-    """Read every subscribed and lore repository's questions branch. An
+    """Read the questions branch of every subscribed repository, of every
+    repository of a subscribed owner, and of every lore repository. An
     unanswered log file tagging the person attaches to the thread question
     its asked_in links, or else is a question of its own. A log file that a
     decision answer names is answered. A handled file closes the file it
@@ -918,14 +919,24 @@ def poll_branches(store: state.Store, cfg: config.Config, person: threads.Me, no
     (answer-service spec: *A log file follows the thread message its
     asked_in links*; *A log file with no followed link is judged on its
     own*; *A handled file closes a questions-branch question*). No branch
-    is read before a reset that _waiting still waits for."""
+    is read while one of GitHub's hourly budgets is known to be used up."""
     if person.login is None:
         return
     if _waiting(store, "rate_limited_until", now) or _waiting(store, "graphql_limited_until", now):
         return
     repos, lores = _places(cfg)
     qs = state.questions(store)
-    for branch in dict.fromkeys(repos + lores):
+    read = {r.lower(): r for r in [*repos, *lores]}
+    for owner in setup.subscribed_owners(cfg):
+        found = branches.with_branch(owner)
+        if found is None:
+            if _take_spent(store, notices, False):
+                return
+            notices.append({"kind": "check-failed",
+                            "text": f"the questions branches of {owner}'s repositories could not be listed"})
+        for r in found or []:
+            read.setdefault(r.lower(), r)
+    for branch in read.values():
         files = branches.list_files(branch)
         if files is None:
             if _take_spent(store, notices, False):

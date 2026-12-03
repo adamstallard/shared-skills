@@ -651,6 +651,11 @@ def subscribed_repositories(cfg: config.Config) -> list[str]:
     return [c for s, c in channels(cfg) if s == "github" and is_repository(c)]
 
 
+def subscribed_owners(cfg: config.Config) -> list[str]:
+    """The owners subscribed whole."""
+    return [c for s, c in channels(cfg) if s == "github" and not is_repository(c)]
+
+
 def _subscribed(repo: str, cfg: config.Config) -> bool:
     for s, c in channels(cfg):
         if s == "github" and (c.lower() == repo.lower() or c.lower() == repo.split("/")[0].lower()):

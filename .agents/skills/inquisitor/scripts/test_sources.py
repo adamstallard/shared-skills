@@ -412,6 +412,55 @@ class BranchRateLimit(unittest.TestCase):
         self.assertEqual([n["kind"] for n in poll()["notices"]], ["login"])
 
 
+class OwnerBranches(unittest.TestCase):
+    def poll_owner(self, w: World, found: list[str] | None, subscriptions: list[Any]) -> tuple[list[str], list[str], Any]:
+        """The owners whose branches a poll asks for, the branches it reads,
+        and the poll's response."""
+        cfg = json.loads(json.dumps(GH_ONLY))
+        cfg["answer_service"]["github"]["subscriptions"] = subscriptions
+        w.config(cfg)
+        w.gh["repo list"] = (0, "", "")
+        owners: list[str] = []
+        read: list[str] = []
+
+        def with_branch(owner: str) -> list[str] | None:
+            owners.append(owner)
+            return found
+
+        def list_files(repository: str) -> list[branches.BranchFile]:
+            read.append(repository)
+            return w.branch_files.get(repository) or []
+        with mock.patch.object(branches, "with_branch", with_branch), \
+                mock.patch.object(branches, "list_files", list_files):
+            return owners, read, poll()
+
+    def test_a_subscribed_owners_branches_are_read(self) -> None:
+        # @scenario answer-service: A subscribed owner's questions branches are read
+        w = World(self, GH_ONLY)
+        w.lock()
+        owners, read, _ = self.poll_owner(w, ["O/api", "o/web", "O/lib"], ["o", "o/api", "O/Lib"])
+        self.assertEqual(owners, ["o"])
+        # A repository subscribed by name too is read once.
+        self.assertEqual([r for r in read if r.lower().startswith("o/")], ["o/api", "O/Lib", "o/web"])
+
+    def test_a_failed_list_of_an_owners_branches_is_told(self) -> None:
+        # @scenario answer-service: A subscribed owner's questions branches are read
+        w = World(self, GH_ONLY)
+        w.lock()
+        _, read, out = self.poll_owner(w, None, ["p", "o/api"])
+        self.assertIn("o/api", read)
+        self.assertEqual([n["text"] for n in out["notices"]],
+                         ["the questions branches of p's repositories could not be listed"])
+
+    def test_listing_an_owners_branches_waits_for_the_rate_limit(self) -> None:
+        # @scenario answer-service: Questions-branch reads wait for the rate limit's reset
+        w = World(self, GH_ONLY)
+        w.lock()
+        w.gh["api rate_limit"] = budgets(10, 0)
+        owners, read, out = self.poll_owner(w, None, ["p", "q", "o/api"])
+        self.assertEqual(([n["kind"] for n in out["notices"]], owners, read), (["rate-limit"], ["p"], []))
+
+
 class QuestionsBranches(unittest.TestCase):
     def test_a_tagging_log_file_is_a_question_of_its_own(self) -> None:
         # @scenario answer-service: A questions-branch file that tags the person is a question
