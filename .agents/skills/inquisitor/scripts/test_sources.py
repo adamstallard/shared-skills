@@ -12,7 +12,7 @@ from typing import Any, cast
 import branches
 import config
 from service import relay as relays
-from service import sources, state, surfaces
+from service import judge, sources, state, surfaces
 from test_state import CONFIG, ME, World, linear_read, msg
 
 # Functions World replaces, as the surfaces module defines them.
@@ -2070,6 +2070,96 @@ class Judging(unittest.TestCase):
         poll()
         judge.turn_end(cast(Any, {"command": "turn_end", "session_id": "s1", "message": fid, "turn": 2}))
         self.assertEqual(w.rec(fid).get("status"), "closed")
+
+
+class CategoryCopies(unittest.TestCase):
+    def on_disk(self) -> str:
+        return (state.folder() / "state.json").read_text()
+
+    def judged(self, w: World, question: str, qid: str = "discord:20") -> None:
+        for cmd in ("verdict", "turn_end"):
+            getattr(judge, cmd)(cast(Any, {"command": cmd, "session_id": "s1", "message": qid, "turn": 1,
+                                           "fields": {"question": question, "category": "secret"}}))
+
+    def asked(self, w: World) -> None:
+        """Save discord:20, being judged, with replies and a relay post, and
+        its message as a reply to discord:12 too."""
+        w.lock()
+        w.question("discord:12", surface="discord", url="discord:111/12", asked_at="2026-10-20T09:00:00Z",
+                   thread={"surface": "discord", "channel": "111", "message": "12"}, channel_key="discord:111")
+        w.question("discord:20", surface="discord", url="discord:111/20", text="is hunter2 the password?",
+                   asked_at="2026-10-20T09:05:00Z", status="judging",
+                   thread={"surface": "discord", "channel": "111", "message": "20"}, channel_key="discord:111")
+        copy = {"author": "maya", "text": "is hunter2 the password?", "at": "2026-10-20T09:05:00Z",
+                "url": "discord:111/20"}
+        later = {"author": "maya", "text": "swordfish, I mean", "at": "2026-10-20T09:06:00Z", "url": "discord:111/21"}
+        store = state.load()
+        qs = cast(dict[str, Any], state.questions(store))
+        qs["discord:12"]["replies"] = [copy]
+        qs["discord:12"]["thread_replies"] = [copy, {**copy, "text": "ok", "url": "discord:111/22"}]
+        qs["discord:20"]["replies"], qs["discord:20"]["thread_replies"] = [later], [later]
+        post = {"question": "discord:20", "url": "discord:111/30", "text": "User says: not hunter2"}
+        store["relay_posts"] = cast(Any, {"discord:20": {**post, "surface": "discord", "id": "30"}})
+        store["discord_posts"] = cast(Any, {"30": {**post, "prefix": "User says: ", "at": "t", "place": "111"}})
+        store["judge"] = [{"message": "discord:20", "turn": 1}]
+        state.save(store)
+
+    def test_judging_a_category_question_removes_every_copy_of_its_text(self) -> None:
+        # @scenario answer-service: A judged secret's text is in none of the service's files
+        for question in ("yes", "no"):
+            with self.subTest(question):
+                w = World(self)
+                self.asked(w)
+                self.assertIn("hunter2", self.on_disk())
+                state.append_discussion({"command": "discussion.append", "session_id": "s1",
+                                         "question": "discord:20", "role": "person", "text": "hunter2?"})
+                self.judged(w, question)
+                self.assertEqual(state.discussion("discord:20"), [])
+                for secret in ("hunter2", "swordfish"):
+                    self.assertNotIn(secret, self.on_disk())
+                self.assertEqual(w.rec("discord:20").get("status") == "ignored", question == "no")
+                self.assertEqual([r["text"] for r in w.rec("discord:12").get("thread_replies", [])], ["", "ok"])
+                self.assertEqual(state.load().get("relay_posts", {})["discord:20"]["text"], "User says: ")
+
+    def test_a_later_copy_of_a_judged_secret_is_not_saved(self) -> None:
+        # @scenario answer-service: A judged secret's text is in none of the service's files
+        w = World(self)
+        self.asked(w)
+        self.judged(w, "no")
+        store = state.load()
+        state.questions(store)["discord:12"]["thread_replies"] = cast(Any, [
+            {"author": "maya", "text": "is hunter2 the password?", "at": "t", "url": "discord:111/20"}])
+        state.save(store)
+        self.assertNotIn("hunter2", self.on_disk())
+
+    def test_a_reply_kept_by_a_secret_and_another_question_keeps_the_others_text(self) -> None:
+        # A message later in the thread may be saved with both; only the
+        # secret question's copy loses its text.
+        w = World(self)
+        self.asked(w)
+        self.judged(w, "yes")
+        store = state.load()
+        state.questions(store)["discord:12"]["replies"] = cast(Any, [
+            {"author": "bob", "text": "I mean the colour", "at": "t", "url": "discord:111/21"}])
+        state.save(store)
+        self.assertIn("I mean the colour", self.on_disk())
+
+    def test_an_item_question_on_a_secret_description_has_the_category_too(self) -> None:
+        # @scenario answer-service: A judged secret's text is in none of the service's files
+        w = World(self)
+        self.asked(w)
+        w.question("github:o/api#8:request:t", kind="item", url="discord:111/20", text="is hunter2 the password?")
+        self.judged(w, "yes")
+        self.assertNotIn("hunter2", self.on_disk())
+        self.assertIs(w.rec("github:o/api#8:request:t").get("has_category"), True)
+
+    def test_a_message_that_is_no_question_and_has_no_category_keeps_its_text(self) -> None:
+        w = World(self)
+        self.asked(w)
+        for cmd in ("verdict", "turn_end"):
+            getattr(judge, cmd)(cast(Any, {"command": cmd, "session_id": "s1", "message": "discord:20", "turn": 1,
+                                           "fields": {"question": "no", "category": "none"}}))
+        self.assertIn("hunter2", self.on_disk())
 
 
 class CategoryReplies(unittest.TestCase):

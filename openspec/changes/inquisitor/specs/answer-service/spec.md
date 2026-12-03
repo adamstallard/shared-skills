@@ -2714,12 +2714,12 @@ a category; then it SHALL show the first in the queue.
 ### Requirement: A question with a category keeps no file of its own
 
 For a question with a category, as the inquisitor's *Some questions are
-recorded by hash only* requires, the answer service SHALL write no
-discussion record or other file of the service's holding its question's or answer's text, keep its question on screen and pending
-answer only in memory, and name it in the state folder only by its hash,
-the surface's ids for its thread and message, and the name of any
-questions-branch file already holding it, since that name is already
-pushed.
+recorded by hash only* requires, the answer service SHALL write the answer's
+text to none of its files, nor, once the question is judged, the question's.
+It SHALL hold a pending answer, and which question is on screen, only in
+memory. Its state folder SHALL identify the question only by hash, by thread
+and message ids, and by the name of any questions-branch file holding the
+question, since that name is already pushed.
 
 #### Scenario: A discussed question holding a secret leaves nothing readable
 
@@ -2730,6 +2730,23 @@ pushed.
   question's or the answer's text, and the question returns unanswered,
   with no pending answer
 
+### Requirement: A message judged to have a category leaves the service's files
+
+When the model judges that a message has a category, whether or not it is a
+question, the answer service SHALL remove from its state folder every saved
+text of the message, of the replies saved with it, and of relay posts about
+it, except their reserved prefix, and save no such text later. Claude Code's
+session transcript is outside this rule.
+
+#### Scenario: A judged secret's text is in none of the service's files
+
+- **WHEN** the model judges that a Discord message holds a password, whether
+  or not the message is a question, and the service had saved the message,
+  replies with it and a copy of it as a reply to another question
+- **THEN** once judged, no text of the message or its replies is in the
+  state folder
+- **AND** no text of a later reply is saved with that message
+
 ### Requirement: A relay post's file is deleted once its command returns
 
 Where a relay post's command takes its text in a private file, the answer
@@ -2737,8 +2754,8 @@ service SHALL delete that file once the command returns. A question with a
 category's previewed text SHALL be kept in a private file of the service's
 own, so the post sends exactly that text, until the post is done or the
 preview is voided. An opening SHALL delete any of these files an earlier
-session left. *A question with a category keeps no file of its own*'s ban on
-files holding the text does not cover them.
+session left. The two requirements before this one do not cover these
+files.
 
 #### Scenario: A secret question's previewed answer is on disk only until posted
 

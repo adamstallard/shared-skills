@@ -20,7 +20,7 @@ from service import record, setup, state, surfaces, threads
 from service.protocol import (DoneResponse, ErrorResponse, Notice, PendingDropRequest, Reply, PostedItem, PostRequest,
                               PostResponse, PreviewRecord, PreviewRequest, PreviewResponse)
 
-RESERVED_PREFIXES = ("User says: ", "User asks: ", "Recorded answer: ", "Inquisitor: ")
+RESERVED_PREFIXES = state.RESERVED_PREFIXES
 
 FILTER_TEXT = {
     2: ("filter 2, deferrable. Carry on without an answer, list this question as not done in the "
@@ -355,7 +355,7 @@ def _relay_post(store: state.Store, rec: state.QRec, sent: surfaces.Sent, url: s
     if rec["surface"] == "discord":
         post["channel"] = where.get("channel", "")
         if sent.id:
-            prefix = next((p for p in RESERVED_PREFIXES if text.startswith(p)), "")
+            prefix = state.prefix_of(text)
             store.setdefault("discord_posts", {})[sent.id] = {
                 "mine": True, "question": rec["id"], "prefix": prefix, "at": sent.at or state.iso(state.now()),
                 "place": post["channel"], "url": url, "text": text}
@@ -800,7 +800,7 @@ def _kept_text(rec: state.QRec, text: str) -> str:
     a category, only its reserved prefix, so no answer text is on disk."""
     if not rec.get("has_category"):
         return text
-    return next((p for p in RESERVED_PREFIXES if text.startswith(p)), "")
+    return state.prefix_of(text)
 
 
 def find_post(store: state.Store, rec: state.QRec, cfg: config.Config) -> state.RelayPost | None:

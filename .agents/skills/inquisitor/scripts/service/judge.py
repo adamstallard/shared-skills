@@ -292,14 +292,13 @@ def turn_end(request: TurnEndRequest) -> TurnEndResponse | ErrorResponse:
     posted: list[PostedItem] = []
     nxt = None
     if rec is not None and request["turn"] == 1:
+        if _field(store, rec["id"], "category") != "none":
+            rec["has_category"] = True
+            rec.pop("text", None)
+            state.drop_discussion(rec["id"])
         if _field(store, rec["id"], "question") == "no":
             state.settle(store, rec["id"], "ignored")
         else:
-            if _field(store, rec["id"], "category") != "none":
-                rec["has_category"] = True
-                rec.pop("text", None)
-                rec["replies"] = [{**r, "text": ""} for r in rec.get("replies", [])]
-                state.drop_discussion(rec["id"])
             _place(store, cfg, rec)
             if rec.get("reach_writers"):
                 where = record.place(rec)

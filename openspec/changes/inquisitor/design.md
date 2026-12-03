@@ -29,11 +29,6 @@ The answer service's spec leaves each of these to the owner.
   with a notice, or stay.
 - Which status wins when an answer's questions-branch file arrives for a
   question already `ignored`?
-- A `secret`, `personal` or `vulnerability` question is otherwise kept
-  by hash only, yet its text stays on disk in two places: in the service's
-  own files until the model's first judging turn finds it is such a
-  question, and in the Claude Code session transcript, which `answer
-  --resume` reloads. Is that acceptable?
 - The answer-service decision record's *Rationale: The poll reads every
   GitHub question source* budgets the poll at 5,000 GitHub requests an
   hour, enough for about 27 repositories. It omits the questions-branch reads made
