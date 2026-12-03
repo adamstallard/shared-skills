@@ -74,7 +74,6 @@
 - **Rationale: A lore entry that stops a question gets a citation file.**
   igor's review of lore entries never proposes as unused an entry an agent cited as the answer to a question, and reads those citations only from the lore repository's questions branch (igor PR #216's decisions 5 and 8), so without a citation file igor would propose as unused an entry the inquisitor found in use. A citation file holds only an entry id the lore repository already shows and a date, in a commit whose author and message name no person; pushing it shows, beyond the file's contents, only who pushed it and when, never the question. So no visibility bar applies: a question more private than the lore repository is still cited, and its use counted. One question met in several sessions, such as by several people's agents, gets a citation from each; that overcount can only keep an entry that might otherwise be proposed as unused.
   Evidence: igor PR #216's proposal, decisions 5 and 8, https://github.com/adamstallard/igor/blob/59e7561/openspec/changes/lore-search/proposal.md
-  Evidence: a citation file's fields and commit, as the inquisitor spec's *A citation file has one format* sets them, [spec.md](../../changes/inquisitor/specs/inquisitor/spec.md)
   Evidence: what pushing shows: GitHub's events API shows each push's pusher and time to anyone who can see the repository, https://docs.github.com/en/rest/activity/events
 
 - **Rationale: The two calls' files and records stay private.**

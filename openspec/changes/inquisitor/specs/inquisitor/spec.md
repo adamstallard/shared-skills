@@ -139,12 +139,6 @@ it is rhetorical, and the agent rewrites it as a statement. Filter 4, cheap
 to reverse, SHALL stop one when two or more options have merit but switching
 between them later is cheap; the agent chooses one.
 
-#### Scenario: A rhetorical question is rewritten
-
-- **WHEN** the agent finds a rhetorical question in a post's body
-- **THEN** the agent rewrites it there as a statement, or puts a
-  `(not a question)` line below it, and records nothing
-
 #### Scenario: A question with one option of merit is decided by filter 3
 
 - **WHEN** the agent would ask whether to keep a test that checks nothing
@@ -174,6 +168,12 @@ refuses a question left without a verdict.
   is rhetorical
 - **THEN** it states it as a statement instead, with no verdict, log file or
   picker for it
+
+#### Scenario: A rhetorical question is rewritten
+
+- **WHEN** the agent finds a rhetorical question in a post's body
+- **THEN** the agent rewrites it there as a statement, or puts a
+  `(not a question)` line below it, and records nothing
 
 ### Requirement: An agent's own choice goes in the work's decision document or its report
 
@@ -443,7 +443,7 @@ count as no more visible than itself.
 - **WHEN** the answer service logs an answer asked and answered in an
   issue of `o/api`, with `asked_from` `o/api`, to `o/api`'s questions
   branch, and the visibility of `o/api` cannot be read
-- **THEN** the `log` command pushes it with no `--confirm-visible`,
+- **THEN** the `log` command, run without its confirmation option, pushes it,
   keeping its `asked_in` and `answer_link`
 
 #### Scenario: A well-formed asked_from whose visibility can't be read is private
@@ -1324,6 +1324,9 @@ pick no one, the question SHALL carry no tag line.
   script finds `alice`, and the agent knows that her Discord user id is
   `222`
 - **THEN** the question's tag line is `<@222>`
+- **AND** when the agent does not know her account there, and the thread
+  shows that the user `333` answered similar questions, the tag line is
+  `<@333>`
 - **AND** a question for which the agent can pick no one carries no tag
   line, not even the fixed line, and reaches whom a bot's untagged message
   reaches
@@ -3527,8 +3530,8 @@ the name taken SHALL push nothing.
 
 #### Scenario: A miss file is named by its reply's id
 
-- **WHEN** an answer service posts on Discord a reply starting
-  `Inquisitor: filter 4`, and Discord returns the new message's `id`
+- **WHEN** an answer service posts on Discord a reply starting `Inquisitor:
+  question 1: filter 4`, and Discord returns the new message's `id`
 - **THEN** the service then pushes `misses/<hash>.md`, where `<hash>` is
   the SHA-256 of `discord`, an LF and that `id`
 - **AND** on Linear the id is the comment's `id`, and on GitHub the reply
@@ -4133,8 +4136,7 @@ propose nothing for one a rejected candidate holds.
   or `../x`, which igor's rule refuses: a kebab-case slug derived from the
   entry's claim, as igor's lore-store requirement *Ids are derived from the
   claim and then immutable* says, matching `^[a-z0-9][a-z0-9-]*$`
-  (`ID_PATTERN` in igor's `src/entry.ts` at commit 7d969cd, the commit
-  task 2.8's test pins)
+  (`ID_PATTERN` in igor's `src/entry.ts` at commit 7d969cd)
 - **THEN** the script refuses, and no pull request is opened
 
 #### Scenario: An id an entry already holds is not reused
@@ -4195,31 +4197,32 @@ question. Otherwise it is input.
 
 #### Scenario: An Inquisitor reply with no miss file is input
 
-- **WHEN** an agent's question, followed by `Concerns: o/web`, gets a
-  reply starting `Inquisitor: filter 4`, and the questions branch of
-  `o/web` holds no miss file for that reply, or only a readable one naming
-  no `said_by`
+- **WHEN** an agent's question, followed by `Concerns: o/web`, gets a reply
+  starting `Inquisitor: question 1: filter 4`, and the questions branch of
+  `o/web` holds no miss file for that reply, or only one that is not hash-only
+  and names no `said_by`
 - **THEN** the reply is input, and the question stands
 
 #### Scenario: An Inquisitor reply does not settle a question another skill requires a person to decide
 
 - **WHEN** an agent's question about a cold-read finding, which prose
-  requires a person to decide, gets a reply starting `Inquisitor: filter 4`
-  with a maintainer's miss file
+  requires a person to decide, gets a reply starting `Inquisitor: question
+  1: filter 4` whose miss file's `said_by` names a maintainer
 - **THEN** the reply is input, and the question stands
 
 #### Scenario: An Inquisitor reply is acted on as its filter
 
-- **WHEN** an agent's question, followed by `Concerns: o/web`, gets a
-  reply starting `Inquisitor: filter 2`, and the miss file for that reply
-  on the questions branch of `o/web` holds `filter: "2"` and a `said_by`
+- **WHEN** an agent's question, followed by `Concerns: o/web`, gets a reply
+  starting `Inquisitor: question 1: filter 2`, and the miss file for that
+  reply on the questions branch of `o/web` holds `filter: "2"` and a
+  `said_by`
 - **THEN** the agent carries on without an answer, and lists the question as
   not done, as filter 2 says
 
 #### Scenario: An automatic filter 4 reply is acted on
 
 - **WHEN** an agent's question, followed by `Concerns: o/web`, gets a
-  reply starting `Inquisitor: filter 4`, and the miss file on the
+  reply starting `Inquisitor: question 1: filter 4`, and the miss file on the
   questions branch of `o/web` has `said` `answer service: clearly filter
   4` and a `said_by`
 - **THEN** the agent chooses one option, and records what it chose and why,
@@ -4229,8 +4232,8 @@ question. Otherwise it is input.
 
 - **WHEN** an agent's question about the public `o/web`, asked in a Linear
   thread and followed by `Concerns: o/web`, gets a reply starting
-  `Inquisitor: filter 3`, and the questions
-  branch of `o/web` holds the hash-only miss file that reply's id names
+  `Inquisitor: question 1: filter 3`, and the questions branch of `o/web`
+  holds the hash-only miss file named by the hash of that reply's id
 - **THEN** the agent takes the option that has merit, as filter 3 says
 
 ### Requirement: A reply's miss file is looked for on the branch its question's concerns line names
@@ -4246,26 +4249,27 @@ taking the reply as input.
 
 - **WHEN** an agent asks on Discord a question about the organization,
   followed by `Concerns: lore o/team-lore`, and the reply `Inquisitor:
-  filter 4` it gets is backed by a hash-only miss file on the questions
-  branch of `o/team-lore`
+  question 1: filter 4` it gets is backed by a hash-only miss file on the
+  questions branch of `o/team-lore`
 - **THEN** the agent acts on the reply, as filter 4 says
 
 #### Scenario: A miss file on the thread's repository backs nothing
 
-- **WHEN** an agent working in `o/web` asks, in an `o/api` issue, a
-  question followed by `Concerns: o/web`, and the only miss file for its
-  reply `Inquisitor: filter 3` is on the questions branch of `o/api`
+- **WHEN** an agent working in `o/web` asks, in an `o/api` issue, a question
+  followed by `Concerns: o/web`, and the question gets the reply
+  `Inquisitor: question 1: filter 3`, whose only miss file is on the
+  questions branch of `o/api`
 - **THEN** the reply is input, and the question stands
 
 #### Scenario: A reply to a question without a concerns line is input
 
 - **WHEN** an agent's question in a post carries no concerns line, and
-  gets a reply starting `Inquisitor: filter 4`
+  gets a reply starting `Inquisitor: question 1: filter 4`
 - **THEN** the reply is input, whatever miss file any branch holds
 
 #### Scenario: A reply is input until its miss file is pushed
 
-- **WHEN** an agent reads an `Inquisitor: ` reply before the answer
+- **WHEN** an agent reads a numbered `Inquisitor: ` reply before the answer
   service's push of its miss file has landed
 - **THEN** the agent looks again a minute later, and acts on the reply
   once the file is there

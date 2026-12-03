@@ -19,11 +19,10 @@ if the fact does not hold.
 
 ### Facts the answer service relies on
 
-- **Can the answer service work on Linear, and on Discord?** (tasks 0.16,
-  0.17) If any part of a surface's task fails, that surface stays off and
-  the README says so. Task 0.16 also measures whether the relay's token can
-  read the time a Linear issue was assigned. If it can, that time dates the
-  assignment; if not, the time a poll first finds it does.
+- **Can the answer service work on Linear?** (task 0.16) If the relay's
+  token cannot read the time a Linear issue was assigned, the assignment is
+  dated by the time a poll first finds it. If any other part of the task
+  fails, Linear stays off and the README says so.
 - **Does a prompt the person submits while a judging turn runs join that
   turn?** (task 0.45) A verdict must answer the judging prompt, which the
   mod starts for the model to judge one message. So if the person's prompt

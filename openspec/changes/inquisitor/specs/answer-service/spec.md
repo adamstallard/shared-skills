@@ -1176,12 +1176,12 @@ says, it puts the question that post asked about back in the queue.
 
 ### Requirement: Whom a message reaches is set by its mentions
 
-An item of a bot account's message (*An agent's question comes from a
-bot account or a log file*) with no tag line SHALL reach each subscriber
-with write access to what it concerns, and no one when placed `other`,
-except as *A bot's message to a relay reaches the relay's person* says. A
-person's message, or a relayed question, SHALL reach each person it
-mentions.
+An item of a bot account's message (*An agent's question comes from a bot
+account or a log file*) with no tag line that mentions anyone SHALL reach
+each subscriber with write access to what it concerns, or no one when it is
+placed `other` (*A question is placed by what it concerns*), unless *A bot's
+message to a relay reaches the relay's person* applies. A person's message,
+or a relayed question, SHALL reach each person it mentions.
 
 #### Scenario: A bot's message that mentions no one reaches whoever can decide it
 
@@ -1202,7 +1202,7 @@ mentions.
 In a bot account's message (*Whom a message reaches is set by its
 mentions*), an item of an open-questions section with a tag line (the
 inquisitor's *A tag line names the person a posted question tags*)
-SHALL reach only the person that line mentions.
+that mentions someone SHALL reach only the person it mentions.
 
 #### Scenario: Each item of a bot's post reaches the person its tag line names
 
@@ -1211,11 +1211,12 @@ SHALL reach only the person that line mentions.
   with the tag line naming the person
 - **THEN** the person's answer service shows item 2 and not item 1, and
   Maya's shows item 1, if she subscribes to that repository
-- **AND** an untagged third item reaches each subscriber with write
-  access to what it concerns
+- **AND** a third item, with no tag line or only the fixed line that says no
+  one could be tagged, reaches each subscriber with write access to what it
+  concerns
 - **AND** on Discord an item with the tag line `<@222>` reaches only the
-  person whose Discord user id is `222`, and in a Linear comment one with
-  the tag line `@maya`, Maya's Linear display name, or her profile link,
+  person whose Discord user id is `222`, and in a Linear comment one whose
+  tag line is Maya's profile link or `@maya`, for her Linear display name,
   reaches only Maya
 
 ### Requirement: A team or role mention reaches its members
@@ -3742,20 +3743,21 @@ with a miss file* bars it.
 
 - **WHEN** an agent's question in a subscribed repository, followed by
   its concerns line, clearly can wait until its pull request is reviewed
-- **THEN** the answer service posts through the relay, naming the
-  question, `Inquisitor: filter 2, deferrable. Carry on without an
-  answer, list this question as not done in the current work, and file
-  an issue for it if it outlives the work.`, logs a miss against filter
-  2, and lists the question as handled for the person
+- **THEN** the answer service posts through the relay
+  `Inquisitor: question 1: filter 2, deferrable. Carry on without an answer,
+  list this question as not done in the current work, and file an issue for
+  it if it outlives the work.`, logs a miss against filter 2, and lists the
+  question as handled for the person
 
 #### Scenario: Filters 3 and 4 post their fixed texts
 
-- **WHEN** one agent's question in a thread clearly fails filter 3, and
-  another filter 4, each followed by a concerns line that settles it
-- **THEN** the relay posts `Inquisitor: filter 3, not a real question.
-  Take the option that has merit, and record what you chose and why.` on
-  the first, and `Inquisitor: filter 4, cheap to reverse. Pick one, and
-  record what you chose and why.` on the second
+- **WHEN** an agent's comment lists two questions, the first clearly failing
+  filter 3 and the second filter 4, each followed by a concerns line that
+  settles its place
+- **THEN** the relay posts `Inquisitor: question 1: filter 3, not a real
+  question. Take the option that has merit, and record what you chose and
+  why.` on the first, and `Inquisitor: question 2: filter 4, cheap to
+  reverse. Pick one, and record what you chose and why.` on the second
 
 #### Scenario: A thread's text cannot choose the words posted
 
