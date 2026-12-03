@@ -472,8 +472,8 @@ def poll_unsubscribed(store: state.Store, cfg: config.Config, notices: list[Noti
             relays.hold_returned(store, team)
 
 
-# How many messages a Discord read asks for, and how many pages a poll reads
-# back in one place before it stops.
+# How many messages a Discord read asks for, left-out items counted, and how
+# many pages a poll reads in one place, the latest included.
 READ_PAGE = 100
 MAX_PAGES = 10
 # What a relay post's prefix makes of the question it names.
@@ -489,11 +489,19 @@ def snowflake(mid: str) -> int:
     return int(mid) if mid.isdigit() else 0
 
 
+def made(mid: str) -> datetime.datetime:
+    """When a Discord id was made: its bits above the lowest 22 count the
+    milliseconds since 2015
+    (https://discord.com/developers/docs/reference#snowflakes)."""
+    return datetime.datetime(2015, 1, 1, tzinfo=datetime.timezone.utc) + datetime.timedelta(
+        milliseconds=snowflake(mid) >> 22)
+
+
 @dataclass(frozen=True)
 class Read:
-    """A Discord place's new messages, oldest first; top: the newest id
-    read, new or not, where the next read starts; cut: pages ran out before
-    the read reached the last message seen."""
+    """A Discord place's new messages, oldest first; top: the newest item's
+    id, new or not, readable or not, which the next read goes back to; cut:
+    the read stopped at MAX_PAGES with older new messages left."""
 
     msgs: list[threads.Msg]
     top: str | None
@@ -510,25 +518,25 @@ def read_new(relay: str, cid: str, where: str | None, after: str | None, floor: 
     if isinstance(page, str):
         return page
     got = {m["id"]: m for m in page}
+    newest = surfaces.newest(page)
     cut = False
     for n in range(MAX_PAGES):
-        if len(page) < READ_PAGE:
-            break
-        oldest = min(page, key=lambda m: snowflake(m["id"]))
-        if (after is not None and snowflake(oldest["id"]) <= snowflake(after)) or (floor is not None
-                                                                        and stamp(oldest["at"]) < floor):
+        before = surfaces.older(page)
+        if before is None or (after is not None and snowflake(before) <= snowflake(after)) or (
+                floor is not None and made(before) < floor):
             break
         if n == MAX_PAGES - 1:
             cut = True
             break
-        page = surfaces.discord_page(relay, cid, where, oldest["id"])
+        page = surfaces.discord_page(relay, cid, where, before)
         if isinstance(page, str):
             return page
         for m in page:
             got.setdefault(m["id"], m)
     new = [m for m in got.values() if (after is None or snowflake(m["id"]) > snowflake(after))
            and (floor is None or stamp(m["at"]) >= floor or m["id"] in keep)]
-    top = max(got, key=snowflake) if got else None
+    ids = list(got) if newest is None else [*got, newest]
+    top = max(ids, key=snowflake) if ids else None
     return Read(sorted(new, key=lambda m: (stamp(m["at"]), snowflake(m["id"]))), top, cut)
 
 

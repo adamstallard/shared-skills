@@ -499,6 +499,25 @@ class Credentials(unittest.TestCase):
         self.assertEqual([a[:4] for a in asked], [["discord-bot", "--identity", "dbot", "read"],
                                                   ["discord-bot", "--identity", "dbot", "post"]])
 
+    def test_a_discord_page_holds_where_the_one_before_it_starts(self) -> None:
+        # @scenario answer-service: A Discord page with unreadable items is not the last
+        asked: list[list[str]] = []
+        m = {"messageId": "250", "timestamp": "2026-10-20T10:00:00+00:00", "author": "sam", "authorId": "501",
+             "bot": False, "content": "ok"}
+        answers: list[Any] = [{"messages": [m], "nextBefore": "200", "newest": "299"}, {"messages": []}, None]
+
+        def skill_json(name: str, script: str, args: list[str], stdin: str | None = None) -> tuple[Any, str]:
+            asked.append(args)
+            return answers.pop(0), "Unknown Channel"
+        with mock.patch("service.host.skill_json", skill_json):
+            latest = cast(surfaces.Page, surfaces.discord_read("dbot", "111"))
+            before = cast(surfaces.Page, surfaces.discord_page("dbot", "111", "55", "200"))
+            self.assertEqual(surfaces.discord_read("dbot", "111", "55"), "Unknown Channel")
+        self.assertEqual([x["id"] for x in latest], ["250"])
+        self.assertEqual((surfaces.older(latest), surfaces.older(before)), ("200", None))
+        self.assertEqual((latest.newest, before.newest), ("299", None))
+        self.assertEqual(asked[1], ["--identity", "dbot", "read", "--limit", "100", "--before", "200", "--thread", "55"])
+
     def test_linear_is_polled_as_the_relay(self) -> None:
         # @scenario answer-service: Linear is read by its relay through query
         from unittest import mock
@@ -1975,6 +1994,13 @@ def discord_down(relay: str, cid: str, where: str | None = None) -> str:
     return "timed out"
 
 
+def paged(msgs: list[Any], older: str) -> surfaces.Page:
+    """A Discord page with an older one before it."""
+    page = surfaces.Page(msgs)
+    page.older = older
+    return page
+
+
 def no_threads(relay: str, cid: str) -> list[str]:
     return []
 
@@ -3007,10 +3033,76 @@ class RecordModel(unittest.TestCase):
                   for i in range(100)]
         q = _dm("150", "maya", "<@900> ship it?", "2026-10-20T09:30:00.000000+00:00", "111")
         old = _dm("90", "maya", "<@900> old one?", "2026-10-20T09:00:00.000000+00:00", "111")
-        befores = self.polls(latest, [], [old, q])
+        befores = self.polls(paged(latest, "200"), [], paged([old, q], "90"))
         self.assertEqual(befores, ["200"])
         self.assertIn("discord:150", state.questions(state.load()))
         self.assertNotIn("discord:90", state.questions(state.load()))
+
+    def test_a_page_with_items_left_out_is_not_taken_for_the_last(self) -> None:
+        # @scenario answer-service: A Discord page with unreadable items is not the last
+        w = World(self)
+        w.lock()
+        store = state.load()
+        store["discord_seen"] = {"111": "100"}
+        state.save(store)
+        late = _dm("260", "sam", "ok", "2026-10-20T10:00:00.000000+00:00", "111")
+        q = _dm("150", "maya", "<@900> ship it?", "2026-10-20T09:30:00.000000+00:00", "111")
+        # 99 of the latest page's 100 items are "joined" notices, and so are
+        # all 100 of the next page's.
+        pages = {"200": paged([], "160"), "160": paged([q], "90")}
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any]:
+            return paged([late], "200") if cid == "111" else []
+
+        def older(relay_: str, cid: str, where: str | None, before: str) -> list[Any]:
+            return pages[before]
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_page", older), \
+                mock.patch.object(surfaces, "discord_threads", no_threads):
+            poll()
+        self.assertIn("discord:150", state.questions(state.load()))
+
+    def test_a_place_with_only_items_left_out_is_read_once(self) -> None:
+        # @scenario answer-service: A Discord gap over 1,000 messages is cut with a notice
+        w = World(self)
+        w.lock()
+        store = state.load()
+        store["discord_seen"] = {"111": "800"}
+        state.save(store)
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any]:
+            page = paged([], "1901")
+            page.newest = "2000"
+            return page if cid == "111" else []
+
+        def older(relay_: str, cid: str, where: str | None, before: str) -> list[Any]:
+            return paged([], str(int(before) - 100))
+        told: list[int] = []
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_page", older), \
+                mock.patch.object(surfaces, "discord_threads", no_threads):
+            for _ in range(2):
+                told.append(len([n for n in poll()["notices"] if "not read" in n["text"]]))
+        self.assertEqual(told, [1, 0])
+
+    def test_a_first_read_stops_fourteen_days_back_though_every_item_is_left_out(self) -> None:
+        # @scenario answer-service: A new channel is read from 14 days back
+        w = World(self)
+        w.lock()
+
+        def made(at: datetime.datetime) -> str:
+            return str((int(at.timestamp() * 1000) - 1420070400000) << 22)
+
+        def read(relay_: str, cid: str, where: str | None = None) -> list[Any]:
+            return paged([], made(w.now - datetime.timedelta(days=13))) if cid == "111" else []
+        befores: list[str] = []
+
+        def older(relay_: str, cid: str, where: str | None, before: str) -> list[Any]:
+            befores.append(before)
+            return paged([], made(w.now - datetime.timedelta(days=15)))
+        with mock.patch.object(surfaces, "discord_read", read), mock.patch.object(surfaces, "discord_page", older), \
+                mock.patch.object(surfaces, "discord_threads", no_threads):
+            out = poll()
+        self.assertEqual(len(befores), 1)
+        self.assertFalse([n for n in out["notices"] if "not read" in n["text"]])
 
     def test_another_machines_post_is_recorded_and_edited_where_it_is(self) -> None:
         w = World(self)
@@ -3186,6 +3278,7 @@ class Found9(unittest.TestCase):
         self.assertNotEqual(post(preview(qid="discord:12", text="Yes"))["status"], "failed")
 
     def test_a_gap_too_long_to_read_is_told(self) -> None:
+        # @scenario answer-service: A Discord gap over 1,000 messages is cut with a notice
         w = World(self)
         w.lock()
         store = state.load()
@@ -3196,12 +3289,17 @@ class Found9(unittest.TestCase):
             return [_dm(str(top - 99 + i), "sam", "ok", "2026-10-20T09:30:00.000000+00:00", "111") for i in range(100)]
 
         def read(relay_: str, cid: str, where: str | None = None) -> list[Any]:
-            return page_of(2499) if cid == "111" else []
+            return paged(page_of(2499), "2400") if cid == "111" else []
 
         def older(relay_: str, cid: str, where: str | None, before: str) -> list[Any]:
-            return page_of(int(before) - 1) if int(before) - 1 > 100 else []
+            befores.append(before)
+            # One message of every older page is an item discord-bot leaves out.
+            return paged(page_of(int(before) - 1)[1:], str(int(before) - 100))
+        befores: list[str] = []
         self.patched(read, page=older)
         out = poll()
+        self.assertEqual(len(befores), 9)
+        self.assertEqual(state.load().get("discord_seen", {})["111"], "2499")
         self.assertTrue(any("111" in n["text"] and "not read" in n["text"] for n in out.get("notices", [])))
 
     def test_a_new_thread_is_read_from_fourteen_days_back_only(self) -> None:
@@ -3238,11 +3336,14 @@ class RelayGaps(unittest.TestCase):
              "content": f"{prefix}yes\n\nRe: discord:111/12", "replyTo": "12"}, "111")
 
     def test_a_full_page_is_read_back_before_a_post(self) -> None:
+        # @scenario answer-service: A Discord page with unreadable items is not the last
         from unittest import mock
         from test_relay import post, preview
         w = World(self)
         self.channel_question(w, status="open")
-        w.thread = [_dm(str(1000 + i), "sam", "ok", "2026-10-20T10:30:00.000000+00:00", "111") for i in range(100)]
+        # One of the latest page's 100 items is left out, as a "joined" notice is.
+        w.thread = paged([_dm(str(1001 + i), "sam", "ok", "2026-10-20T10:30:00.000000+00:00", "111")
+                          for i in range(99)], "1000")
         older = self.relay_msg("500", "2026-10-20T10:00:00.000000+00:00")
         asked: list[tuple[str | None, str]] = []
 
@@ -3329,7 +3430,7 @@ class SourceGaps(unittest.TestCase):
         store = state.load()
         store["discord_seen"] = {"111": "100"}
         state.save(store)
-        page = [self.d(str(100 + i), "sam", "sam", "ok") for i in range(100)]
+        page = paged([self.d(str(100 + i), "sam", "sam", "ok") for i in range(100)], "100")
         def nothing(before: str) -> list[Any]:
             return []
         self.assertEqual(self.poll_channel(page, nothing), [])

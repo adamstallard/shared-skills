@@ -723,6 +723,12 @@ def cmd_read(api, config, args):
         if item is not None:
             messages.append(item)
     result = {"channel": "#" + where.get("name", ""), "messages": messages}
+    # Both ids count the messages left out above, such as a "joined" notice,
+    # so a full page never looks like the last.
+    if raw:
+        result["newest"] = max((m["id"] for m in raw), key=int)
+    if len(raw) == args.limit:
+        result["nextBefore"] = min((m["id"] for m in raw), key=int)
     if args.thread:
         result["threadId"] = where["id"]
     return result

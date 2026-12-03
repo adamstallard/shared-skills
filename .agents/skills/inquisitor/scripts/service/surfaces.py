@@ -472,17 +472,32 @@ def _discord_msg(m: dict[str, Any], channel: str) -> Msg:
     return msg
 
 
-def discord_read(relay: str, channel: str, thread: str | None = None) -> list[Msg] | str:
-    """A Discord channel's or thread's latest messages, oldest first, read
-    by the relay, or why they could not be read."""
-    args = ["--identity", relay, "read", "--limit", "100"]
-    args += ["--thread", thread] if thread else ["--channel", channel]
-    result, why = host.skill_json("discord-bot", "discord_bot.py", args)
-    if result is None:
-        return why
-    msgs = [_discord_msg(cast(dict[str, Any], m), thread or channel)
-            for m in cast(list[Any], result.get("messages") or [])]
-    return sorted(msgs, key=lambda m: (m["at"], m["id"]))
+class Page(list[Msg]):
+    """A page of a Discord channel's or thread's messages, oldest first.
+    older: the id to pass discord_page for the next older page, or None when
+    there is none. newest: the newest item's id. Both count the items
+    discord-bot leaves out, such as a "joined" notice."""
+
+    older: str | None = None
+    newest: str | None = None
+
+
+def older(msgs: list[Msg]) -> str | None:
+    """The id to pass discord_page for the next older page, or None when there
+    is none, or the messages are not a Discord page."""
+    return msgs.older if isinstance(msgs, Page) else None
+
+
+def newest(msgs: list[Msg]) -> str | None:
+    """The newest item's id on a Discord page, or None when it has none or
+    the messages are not a Discord page."""
+    return msgs.newest if isinstance(msgs, Page) else None
+
+
+def discord_read(relay: str, channel: str, thread: str | None = None) -> Page | str:
+    """A Discord channel's or thread's latest messages, read by the relay,
+    or why they could not be read."""
+    return _discord_page(relay, channel, thread, [])
 
 
 # How Discord refuses a thread the relay cannot use: archived or locked, or
@@ -505,17 +520,24 @@ def thread_gone(thread: str, why: str) -> bool:
     return why in (f"thread {thread} not found", "Unknown Channel")
 
 
-def discord_page(relay: str, channel: str, thread: str | None, before: str) -> list[Msg] | str:
+def discord_page(relay: str, channel: str, thread: str | None, before: str) -> Page | str:
     """The page of a Discord channel's or thread's messages older than the
-    message whose id is `before`, oldest first, or why it could not be read."""
-    args = ["--identity", relay, "read", "--limit", "100", "--before", before]
+    message whose id is `before`, or why it could not be read."""
+    return _discord_page(relay, channel, thread, ["--before", before])
+
+
+def _discord_page(relay: str, channel: str, thread: str | None, extra: list[str]) -> Page | str:
+    args = ["--identity", relay, "read", "--limit", "100", *extra]
     args += ["--thread", thread] if thread else ["--channel", channel]
     result, why = host.skill_json("discord-bot", "discord_bot.py", args)
     if result is None:
         return why
-    msgs = [_discord_msg(cast(dict[str, Any], m), thread or channel)
-            for m in cast(list[Any], result.get("messages") or [])]
-    return sorted(msgs, key=lambda m: (m["at"], m["id"]))
+    page = Page(sorted((_discord_msg(cast(dict[str, Any], m), thread or channel)
+                        for m in cast(list[Any], result.get("messages") or [])),
+                       key=lambda m: (m["at"], m["id"])))
+    page.older = str(result["nextBefore"]) if result.get("nextBefore") else None
+    page.newest = str(result["newest"]) if result.get("newest") else None
+    return page
 
 
 def discord_threads(relay: str, channel: str) -> list[str]:

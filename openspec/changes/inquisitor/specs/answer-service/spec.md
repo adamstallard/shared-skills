@@ -1841,6 +1841,27 @@ waiting ones included, and stuck threads due a retry.
   lists as active, and the question is still open
 - **THEN** each poll still reads that thread for new messages
 
+### Requirement: A Discord poll reads back at most 1,000 messages in a place
+
+In each channel or thread, a Discord poll SHALL read back from the newest
+message until it reaches the last one it saw, 14 days ago if it has seen
+none, or 1,000 messages. It SHALL count the messages it skips, such as a
+notice that someone joined, toward the 1,000. When it stops at 1,000, it
+SHALL tell the person that older messages were not read.
+
+#### Scenario: A Discord gap over 1,000 messages is cut with a notice
+
+- **WHEN** a Discord channel got 1,200 messages since the last poll
+- **THEN** the poll reads the newest 1,000 and tells the person the older
+  ones were not read, and the next poll reads only newer messages
+
+#### Scenario: A Discord page with unreadable items is not the last
+
+- **WHEN** the latest 100 messages of a Discord channel include a notice
+  that someone joined, and older ones came since the last poll too
+- **THEN** the poll reads the older ones as well
+- **AND** the read just before a relay post reads them too
+
 ### Requirement: An item that fails three polls in a row is retried hourly
 
 When reading an item, such as a GitHub or Linear issue or a Discord

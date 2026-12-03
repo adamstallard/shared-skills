@@ -421,6 +421,18 @@ class Read(unittest.TestCase):
         self.assertEqual(result["messages"][1]["attachments"], ["https://cdn/x.png"])
         self.assertEqual(api.calls[-1][3], {"limit": 10, "before": "9"})
 
+    def test_a_full_page_names_where_the_next_starts_whatever_it_leaves_out(self):
+        # @scenario answer-service: A Discord page with unreadable items is not the last
+        routes = guild_routes()
+        routes[("GET", "/channels/2/messages")] = [
+            {"id": "100", "type": 0, "timestamp": "t2", "author": {"username": "a"}, "content": "hi"},
+            {"id": "99", "type": 7, "timestamp": "t1", "author": {"username": "b"}, "content": ""},
+        ]
+        result = d.cmd_read(FakeApi(routes), {}, args(channel="agents", limit=2))
+        self.assertEqual(([m["messageId"] for m in result["messages"]], result["nextBefore"]), (["100"], "99"))
+        self.assertEqual(result["newest"], "100")
+        self.assertNotIn("nextBefore", d.cmd_read(FakeApi(routes), {}, args(channel="agents", limit=3)))
+
     # Hand-written in the form of Discord's API messages, newest first: a
     # person's reply to post 12 by the relay (this script's bot, BOT), a
     # webhook's (author.bot absent), another bot's, a forward, the relay's own,

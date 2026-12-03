@@ -138,10 +138,14 @@ with the exact handle.
 
 ```bash
 python3 $D read --channel agents --limit 20
-python3 $D read --channel agents --limit 100 --before <oldest messageId seen>
+python3 $D read --channel agents --limit 100 --before <nextBefore>
 ```
 
-Newest first, up to 100 per call; `--before` pages further back. Each message
+Newest first, up to 100 per call. When older messages may remain, the output
+holds `nextBefore`, the id to pass as `--before` for the next page back; a page
+can list fewer messages than `--limit` and still not be the last, since `read`
+leaves out notices such as "joined". `newest` is the id of the page's newest
+message, left-out ones counted. Each message
 carries its `author` username and `authorId`; `bot`, true for a bot's or a
 webhook's message; and `crosspost`, true for a message copied in from an
 announcement channel this channel follows. A reply carries `replyTo`, the id of

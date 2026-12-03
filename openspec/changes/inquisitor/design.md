@@ -27,9 +27,6 @@ The answer service's spec leaves each of these to the owner.
   if the new team is subscribed too, its poll finds the question again as a
   new one. The question could move to the new team, close
   with a notice, or stay.
-- What happens to a Discord thread with more than 100 messages since the
-  last poll? One option: the poll reads the newest 100 and tells the
-  person the older ones were not read.
 - Which status wins when an answer's questions-branch file arrives for a
   question already `ignored`?
 - Should a poll find a thread started on a message older than the last

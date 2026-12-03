@@ -311,7 +311,7 @@ def _live(store: state.Store, rec: state.QRec, cfg: config.Config) -> list[threa
             # thread does not hold the post back.
             continue
         read = surfaces.read_thread(cast(state.Thread, {**t, "channel": place}), relay)
-        if not isinstance(read, str) and len(read) >= sources.READ_PAGE:
+        if not isinstance(read, str) and surfaces.older(read) is not None:
             more = sources.read_new(relay, cid, None if place == cid else place, seen.get(place), None)
             read = more if isinstance(more, str) else more.msgs
         msgs = read
