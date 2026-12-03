@@ -528,6 +528,20 @@ class FileQuestions(unittest.TestCase):
                 self.assertIn("recorded", w.rec(fid))
                 self.assertEqual(w.rec(fid).get("status"), "open")
 
+    def test_a_filed_message_that_asks_nothing_is_ignored(self) -> None:
+        # @scenario answer-service: A message that is clearly not a question is ignored
+        # A file judged `unclear` is the contrast: it is shown.
+        fid = "file:o/api:questions/2026-10-01-x-abcdef.md"
+        for answer, status in (("no", "ignored"), ("unclear", "open")):
+            with self.subTest(answer=answer):
+                w = World(self)
+                judging(w, qid=fid, kind="file", no_thread=True, concerns="o/api", settled=True)
+                verdict(fid, 1, question=answer, category="none")
+                if end(fid, 1)["next"] is not None:
+                    end(fid, 2)
+                self.assertEqual(w.rec(fid).get("status"), status)
+                self.assertEqual(w.posts, [])
+
 
 class Handled(unittest.TestCase):
     def test_an_automatic_reply_pushes_a_handled_file(self) -> None:

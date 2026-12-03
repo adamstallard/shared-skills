@@ -27,5 +27,3 @@ The answer service's spec leaves each of these to the owner.
   if the new team is subscribed too, its poll finds the question again as a
   new one. The question could move to the new team, close
   with a notice, or stay.
-- Which status wins when an answer's questions-branch file arrives for a
-  question already `ignored`?

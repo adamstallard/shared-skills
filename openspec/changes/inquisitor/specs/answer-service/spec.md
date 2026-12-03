@@ -1203,11 +1203,11 @@ any other reply SHALL be judged as a new message.
 
 ### Requirement: Messages judged clearly not questions are ignored
 
-The answer service SHALL ignore a message of sources 1 or 2 (*A question
-asked of the person comes from one of four sources*) that
-its model judges clearly not a question: it shows it nowhere, posts
-nothing on it and closes nothing. One it
-judges `unclear` SHALL be shown if it is of source 2 or reaches the person. The
+When one of the sources (*A question asked of the person comes from one of
+four sources*) gives the answer service a message or a log file that its
+model judges clearly not a question, it SHALL ignore it: show it nowhere,
+post nothing on it and close nothing. One the model
+judges `unclear` SHALL be shown. The
 asker's reply to a `User asks: ` post about a question not ignored SHALL
 never be ignored: whatever it says, it puts that question back in the queue.
 
@@ -1216,6 +1216,7 @@ never be ignored: whatever it says, it puts that question back in the queue.
 - **WHEN** a comment in a subscribed repository, by a person or an agent,
   mentions the person only to thank them, or asks a rhetorical question
 - **THEN** it is ignored
+- **AND** so is a log file that tags the person and asks nothing
 
 #### Scenario: The asker's thanks after a clarifying question is not ignored
 
