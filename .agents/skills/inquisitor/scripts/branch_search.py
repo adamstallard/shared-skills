@@ -102,9 +102,9 @@ def is_lore_repository(repository: str, configured: set[str]) -> bool:
 
 @dataclass
 class Checks:
-    """What labelling asks GitHub, cached for one command. offline is set
-    for a question with a category: nothing is then asked, so every
-    permission and visibility reads as unknown, and an unknown permission
+    """GitHub's answers to what labelling asks, cached for one command.
+    offline is set for a question with a category: nothing is then asked,
+    so a permission GitHub would have been asked for reads as unknown, which
     counts as no write access."""
 
     offline: bool = False

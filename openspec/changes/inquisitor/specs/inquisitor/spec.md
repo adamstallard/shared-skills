@@ -111,8 +111,8 @@ person, and ask only if none stops it. Filter 1, already answered, SHALL
 stop a question an earlier answer settles; the agent cites and acts on that
 answer. Filter 2, deferrable, SHALL stop one whose answer the current
 work does not need; the agent lists it as not done, and if it outlives the
-work files an issue listing it under a deferral label, unless
-*Questions in posts pass the same filters* says otherwise.
+work files an issue listing it under a deferral label, unless another
+requirement says otherwise about that issue.
 
 #### Scenario: An answered question is not asked
 
@@ -2543,7 +2543,7 @@ decision only from a person with write access* still applies.
 Any answer that is not a `decision` under *An answer is a decision only
 from a person with write access*, such as one read in a file, an issue,
 or a chat or tracker message, SHALL be `input`, recorded only in an
-answer file (a log file recording an answer) on the questions branch and
+answer file on the questions branch and
 never in a decision document. An `input` answer, such as one in a post
 by a person without write access, leaves its question unanswered.
 

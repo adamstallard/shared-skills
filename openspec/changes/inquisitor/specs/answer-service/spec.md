@@ -242,13 +242,13 @@ take the App's slug to be that login without `[bot]`.
 
 ### Requirement: The queue is ordered oldest asked first
 
-**The queue** is this machine's list of unanswered questions, other than
-those closed (*A decline with nothing posted closes a thread copy on this
-machine only*) and those whose answer is on the pending list (*An answer
-that cannot reach its thread is kept pending*). The answer service SHALL
-order the questions not set aside by their asked times, oldest first,
-and then, in no order among themselves, those **set aside for later**:
-moved by the person to the queue's end on this machine.
+**The queue** is this machine's list of the questions shown to the person,
+without those answered, handled, waiting for the asker, closed (*A decline
+with nothing posted closes a thread copy on this machine only*) or pending
+(*An answer that cannot reach its thread is kept pending*). The answer
+service SHALL order it by asked time, oldest first, and then, in no order,
+those **set aside for later**: moved by the person to the queue's end on
+this machine.
 
 #### Scenario: The question asked first comes first
 
@@ -265,8 +265,9 @@ moved by the person to the queue's end on this machine.
 ### Requirement: A question stays set aside until answered or declined
 
 A question set aside for later SHALL stay set aside until the person
-confirms an answer to it or a decline of it; nothing else, a reopen
-included, returns it to its place by asked time.
+confirms an answer to it or a decline of it, which takes it out of the
+queue. Nothing returns it to its place by asked time, not even closing the
+service and opening it again.
 
 #### Scenario: A question set aside stays at the queue's end
 
@@ -2056,15 +2057,15 @@ push a handled file for each *unanswered* questions-branch file holding it
 
 ### Requirement: A settled question's kept answer is dropped at an opening
 
-Each opening of the queue SHALL drop each kept (pending) answer, returned
-to the queue or not, whose question is answered, handled, closed or
+Each opening of the answer service SHALL drop each kept (pending) answer, its
+question back in the queue or not, whose question is answered, handled, closed or
 ignored, whatever settled it, and tell the person once, in the transcript,
 showing the answer's text unless the question has a category. It SHALL drop none while a post is running, since
 that post may keep its answer again; the next opening drops them.
 
 #### Scenario: An answer kept for a question answered elsewhere is dropped
 
-- **WHEN** a kept answer has returned to the queue, and then the person's
+- **WHEN** the question of a kept answer is back in the queue, and then the person's
   other machine answers its question
 - **THEN** the next opening drops the kept answer and tells the person
   once, in the transcript, with its text
@@ -2074,7 +2075,7 @@ that post may keep its answer again; the next opening drops them.
 
 #### Scenario: No kept answer is dropped while a post runs
 
-- **WHEN** the queue opens while a post is running
+- **WHEN** the answer service opens while a post is running
 - **THEN** it drops no kept answer
 
 ### Requirement: An answer's post that finds its question answered or handled drops the kept answer
@@ -2434,16 +2435,16 @@ closed; a pending answer outlives it.
 ### Requirement: Reopening shows the question last on screen
 
 On opening, the answer service SHALL show the question last on screen,
-even after Claude Code restarted, unless it has since been answered or has
-a category; then it SHALL show the next in the queue.
+even after Claude Code restarted, unless it has since left the queue or has
+a category; then it SHALL show the first in the queue.
 
 #### Scenario: Reopening lands on the same question unless it was answered or has a category
 
 - **WHEN** the person closes Claude Code with a question on screen, starts
   it again, and opens the answer service
-- **THEN** the answer service shows that question, or the next in the
-  queue if it was since answered from another machine, or has a category
-  and so was kept only in memory
+- **THEN** the answer service shows that question, or the first in the
+  queue if it was since answered or handled from another machine, or has a
+  category
 
 ### Requirement: A question with a category keeps no file of its own
 
@@ -2966,7 +2967,8 @@ none (*An item question is recorded only by its comment on the item*).
 ### Requirement: An item question is recorded only by its comment on the item
 
 A review request or an assigned issue shown as a question in its own
-right, not through a question in its description, is an **item question**.
+right, not through a question in its description, is an **item question**,
+whose asker is the item's author.
 The answer service SHALL record an answer to one only by the comment it
 posts on the item, and SHALL write no log file or miss for it and run no
 filter 1 on it, since the item has no question text to hash or search.
