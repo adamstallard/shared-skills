@@ -6,13 +6,13 @@ spec-check checks an OpenSpec change for correctness and consistency before a pe
 
 ### Requirement: The evidence command reports what held, what failed and what it did not check
 
-`spec_check.py evidence` SHALL check each piece of evidence (each part,
-between semicolons, of an entry's *Evidence* line or of a Rejected entry's
-*Lost because* line) in the decision records of the working tree, or of
-the ref given with `--ref`. `--capability <name>` and `--entry <its bold
-title>` narrow it to one record or one entry. Its report SHALL group the
-pieces as failed, needing a read, not checked (saying why) and holding.
-Once it has checked, it SHALL exit 0 whatever it found.
+`spec_check.py evidence` SHALL check each piece of evidence (each
+semicolon-separated part of an *Evidence* or *Lost because* line) in the
+decision records of the working tree, or of the ref given with `--ref`.
+`--capability <name>` checks one record; `--entry <an entry's bold
+title>`, one entry. The report SHALL put each piece in the first group that
+fits: failed, needs a read, not checked (with why), holding. It SHALL exit
+0 once it has checked, whatever it found, and 2 if it cannot check.
 
 #### Scenario: A failed piece is reported and the run exits 0
 
@@ -39,13 +39,13 @@ Once it has checked, it SHALL exit 0 whatever it found.
 
 ### Requirement: A link fails only when what it names is gone
 
-The evidence command SHALL check each link in a piece, as spec-check's
-record check finds links, but not a URL inside a code span. A piece SHALL
-fail when any of its links fails: a URL answering `404` or `410` after
-redirects, or whose host cannot be found; a file missing from the checked
-tree; or an issue, pull request or commit missing from the repository it
-names, or else this one. Otherwise, any other failure, such as `403` or
-a timeout, SHALL make the piece not checked, naming it.
+The evidence command SHALL check each link in a piece, as the `record`
+check of `spec_check.py check` finds links, skipping a URL in a code span
+and an issue or pull request reference that names no repository. A piece
+SHALL fail when a link fails: a URL that answers `404` or `410` or has no
+host; a file missing from the checked tree; or a reference or
+commit missing from its repository. Any other link failure, such as `403`,
+or no link to check, SHALL make the piece not checked, with why.
 
 #### Scenario: A page that refuses automated clients is not checked
 
@@ -58,6 +58,13 @@ a timeout, SHALL make the piece not checked, naming it.
 - **WHEN** a piece links to `[tasks.md](../../changes/x/tasks.md)`, and the
   checked tree has no such file
 - **THEN** the report lists the piece as failed, naming the file
+
+#### Scenario: A reference with no repository is not checked
+
+- **WHEN** a piece's only link is `#211`, citing an issue of another
+  repository that the piece names in words
+- **THEN** the report lists the piece as not checked, saying no link names
+  the cited issue's repository
 
 #### Scenario: A URL in a code span is not fetched
 
@@ -108,12 +115,12 @@ piece's links.
 ### Requirement: The evidence command publishes its report to one issue
 
 With `--publish`, the evidence command SHALL replace the body of the
-repository's evidence issue, the open issue whose body starts with the
-line `<!-- spec-check:evidence -->`, creating it when there is none. The
-new body SHALL be that line, the run's date, and the report. When it cannot
-write the issue, the command SHALL say why and exit 1. It SHALL refuse
-`--publish` with `--capability` or `--entry`, exiting 2, so the issue
-always covers every record.
+repository's evidence issue: the oldest open issue that the account whose
+token it uses opened with the first line `<!-- spec-check:evidence -->`.
+The command SHALL create that issue when there is none. The new body SHALL
+be that line, the run's date, and the report. When it cannot write the
+issue, the command SHALL say why and exit 1. It SHALL refuse `--publish`
+with `--capability` or `--entry`, exiting 2.
 
 #### Scenario: A second run replaces the issue's body
 
@@ -139,17 +146,24 @@ always covers every record.
 spec-check's CI workflow, which its `setup-ci` command writes into a
 repository from the template `ci/spec-check.yml`, SHALL run `evidence
 --publish` once a week on the default branch, as a job that a failed piece
-does not fail.
+does not fail. The job SHALL use no model; only a consistency read checks
+whether a source still says what its entry claims.
 
 #### Scenario: The weekly job publishes and passes
 
 - **WHEN** the weekly job runs and two pieces fail
 - **THEN** the evidence issue lists both, and the job succeeds
 
+#### Scenario: The weekly job calls no model
+
+- **WHEN** the weekly job runs
+- **THEN** it sends no request to a model API, and the weekly job reads no
+  model API key
+
 ### Requirement: The consistency read checks the evidence of the records it reads
 
-Each consistency read SHALL run the evidence command, on the tree or ref it
-reads, for every decision record that spec-check's `records` command lists
+Each consistency read SHALL run the evidence command on the tree or ref it
+reads, for each record in the repository's own tree that `records` lists
 for it. It SHALL read the source of each piece the command counted as
 holding or needing a read, leave the rest as the command reported them,
 and report as a finding each piece that failed or whose source no longer
