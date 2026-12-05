@@ -103,6 +103,36 @@ scenario already states. Each entry has a fixed form, with the files or
 areas a constraint or rejection governs under *Paths*; SKILL.md, *Decision
 records*, gives it.
 
+**Checking the evidence.** A cited page can vanish, and cited code can
+change, while the decision it supports stands.
+`spec_check.py evidence` checks each piece of evidence as the record
+format separates them: each *Evidence* line of a Rationale entry, each
+*Lost because* line of a Rejected entry, and each part of a Constraint's
+single *Evidence* line between semicolons. It reports each piece in
+one of four groups:
+
+- **failed**: a link names something gone, such as a page that answers
+  `404`, or a file link whose file no longer exists;
+- **needs a read**: the piece cites code at a commit, by a GitHub URL or
+  by a file link right after `at <commit>`, and the file differs from
+  today's: in this repository's checked tree, or on the other repository's
+  default branch. A GitHub URL whose file is gone today also needs a read,
+  since the URL still shows the cited version. A person or a consistency
+  read must reread the piece;
+- **not checked**, with why: a page refused the request, such as with
+  `403`, or the piece holds no link it reads. It reads only bare `http(s)`
+  URLs and Markdown links `[text](target)`;
+- **holding**: every link resolved and no cited code changed. These are
+  counted only; whether each source still says what its entry claims is
+  for the consistency read, which reads the sources.
+
+It also lists each dated measurement, oldest first, for a person to
+redo, since the command reruns nothing. `--capability` checks one record, and `--entry` one
+entry. With `--publish` it writes the report to one GitHub issue in the
+repository, the evidence issue, which it finds by a marker or creates, and
+comments there when a piece newly fails or newly needs a read. The GitHub
+workflow (see *The GitHub workflow*, below) runs `--publish` once a week.
+
 A pull request edits the record directly, beside its change, so you
 review the real diff. `check` reads the lines it changes as it reads a
 change, and the fresh subagent reads the edit with the change touching that
@@ -248,6 +278,14 @@ required check in the base branch's protection rules, so a pull request
 with an unread change cannot merge. The workflow needs `pull-requests:
 write`, which it declares; a fork's pull request gets a read-only token, so
 there it fails the check without making a draft.
+
+The workflow also has a weekly job, on the default branch, that runs
+`evidence --publish` and keeps the evidence issue current. It needs
+`issues: write`, which it declares. It fails only when it cannot write
+the issue, never because pieces of evidence failed, and it calls no
+model. GitHub disables a scheduled workflow after 60 days with no commit
+or other activity in the repository; the weekly job then stops until
+someone re-enables it on the repository's Actions tab.
 
 **To update the pin** after shared-skills changes the script or the
 template, run `setup-ci --force` and commit the result. `--force` replaces
