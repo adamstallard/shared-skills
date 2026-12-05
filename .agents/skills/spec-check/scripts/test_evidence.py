@@ -47,6 +47,18 @@ def rationale(title, *evidence):
             + "".join(f"  Evidence: {e}\n" for e in evidence))
 
 
+def constraint_record(cap, evidence, lost_because=None):
+    """A record with one Constraint entry, whose Evidence line is
+    `evidence` as given, and optionally one Rejected entry."""
+    text = (f"# {cap}: constraints, rejected alternatives and rationale\n\n## Constraints\n\n"
+            "- **Constraint: Keep it.**\n  Because: it holds.\n"
+            f"  Evidence: {evidence}\n  Holds while: always.\n  Paths: a.txt\n")
+    if lost_because is not None:
+        text += ("\n## Rejected\n\n- **Rejected: Drop it.**\n  Facing: a problem.\n"
+                 f"  Lost because: {lost_because}\n  Instead: keep it.\n  Paths: a.txt\n")
+    return text
+
+
 class Repo:
     """A throwaway repository with decision records under openspec/specs."""
 
@@ -167,7 +179,7 @@ GITHUB_APP = record(
     "github-app",
     rationale("github-app refuses an abbreviated option.",
               "`allow_abbrev` defaults to `True`, https://docs.python.org/3/library/argparse.html"
-              "#allow-abbrev; gh answered `unknown flag`, https://cli.github.com/manual/gh_api"),
+              "#allow-abbrev", "gh answered `unknown flag`, https://cli.github.com/manual/gh_api"),
     rationale("A token is cached in the keychain.",
               "the keychain docs, https://example.com/gone"))
 
@@ -214,6 +226,7 @@ class EvidenceReport(unittest.TestCase):
                                              "https://docs.python.org/3/library/argparse.html"
                                              "#allow-abbrev"])
 
+    # @scenario spec-check: A run that cannot start exits 2
     def test_an_unknown_capability_or_entry_cannot_be_checked(self):
         code, _, err = run(self.repo, "--capability", "nothing")
         self.assertEqual(code, 2)
@@ -304,18 +317,22 @@ class Links(unittest.TestCase):
         self.check("the page (https://example.com/a_(b)), and https://example.com/c.", web=web)
         self.assertEqual(web.asked, ["https://example.com/a_(b)", "https://example.com/c"])
 
-    def test_pieces_split_at_semicolons_outside_code_spans(self):
+    def test_a_constraints_evidence_splits_at_semicolons_outside_code_spans(self):
         web = FakeWeb({"https://example.com/b": (404, None)})
-        code, out, _ = self.check("`a; b` holds, https://example.com/a; and "
-                                  "https://example.com/b", web=web)
+        self.repo.write("openspec/specs/cap/decisions.md", constraint_record(
+            "cap", "`a; b` holds, https://example.com/a; and https://example.com/b"))
+        self.repo.commit()
+        code, out, _ = run(self.repo, web=web)
         self.assertIn("Checked 2 pieces", out)
         failed = section(out, "Failed")
         self.assertIn("https://example.com/b", failed)
         self.assertNotIn("https://example.com/a", failed)
 
     def test_a_semicolon_inside_quotes_does_not_split_a_piece(self):
-        code, out, _ = self.check('rule 14, "say what changed; the body says why", '
-                                  "https://example.com/rules")
+        self.repo.write("openspec/specs/cap/decisions.md", constraint_record(
+            "cap", 'rule 14, "say what changed; the body says why", https://example.com/rules'))
+        self.repo.commit()
+        code, out, _ = run(self.repo)
         self.assertIn("Checked 1 pieces", out)
         self.assertIn("1 pieces", section(out, "Holding"))
 
@@ -363,7 +380,10 @@ class Gaps(unittest.TestCase):
 
     def test_pieces_split_right_after_a_code_span_and_keep_no_semicolon(self):
         web = FakeWeb({"https://example.com/b": (404, None)})
-        code, out, _ = self.check("ran `gh api`; https://example.com/b", web=web)
+        self.repo.write("openspec/specs/cap/decisions.md", constraint_record(
+            "cap", "ran `gh api`; https://example.com/b"))
+        self.repo.commit()
+        code, out, _ = run(self.repo, web=web)
         self.assertIn("Checked 2 pieces", out)
         (bullet,) = self.bullets(out, "Failed")
         self.assertTrue(bullet.endswith("** · https://example.com/b"), bullet)
@@ -566,6 +586,32 @@ class Unsupported(unittest.TestCase):
             self.assertIn("## Holding (1)", run(self.repo, *args)[1], args)
 
 
+class Pieces(unittest.TestCase):
+    """Pieces follow the record format: each Evidence line of a Rationale
+    entry is one piece, as is a Lost because line; only a Constraint's single
+    Evidence line splits at semicolons."""
+
+    def setUp(self):
+        self.repo = Repo(self)
+
+    def test_a_rationale_evidence_line_with_a_semicolon_is_one_piece(self):
+        self.repo.write("openspec/specs/cap/decisions.md", record("cap", rationale(
+            "Records are kept.", "a ran; b printed it, https://example.com/a")))
+        self.repo.commit()
+        out = run(self.repo)[1]
+        self.assertIn("Checked 1 pieces", out)
+        self.assertIn("1 pieces", section(out, "Holding"))
+
+    def test_a_lost_because_line_with_a_semicolon_is_one_piece(self):
+        self.repo.write("openspec/specs/cap/decisions.md", constraint_record(
+            "cap", "x, https://example.com/x",
+            lost_because="it broke; see https://example.com/y."))
+        self.repo.commit()
+        out = run(self.repo)[1]
+        self.assertIn("Checked 2 pieces", out)
+        self.assertIn("2 pieces", section(out, "Holding"))
+
+
 class LinkForms(unittest.TestCase):
     """The command reads bare http(s) URLs and Markdown links
     `[text](target)` only; anything else is not checked, with why."""
@@ -629,7 +675,7 @@ class LinkReading(unittest.TestCase):
         self.repo.write("x.crlf", "line\n")
         sha = self.repo.commit()[:7]
         for args in ((), ("--ref", "HEAD")):
-            code, out, _ = self.check(f"read at {sha}, [d](../../../dir); "
+            code, out, _ = self.check(f"read at {sha}, [d](../../../dir)",
                                       f"read at {sha}, [c](../../../x.crlf)", args=args)
             self.assertIn("2 pieces", section(out, "Holding"), (args, out))
 
@@ -686,9 +732,9 @@ class CitedCode(unittest.TestCase):
         self.repo.write(".agents/skills/github-app/scripts/github_app.py", "print(1)\n")
         self.old = self.repo.commit()
 
-    def check(self, evidence, web=None):
+    def check(self, *evidence, web=None):
         self.repo.write("openspec/specs/github-app/decisions.md", record(
-            "github-app", rationale("The gh command runs gh.", evidence)))
+            "github-app", rationale("The gh command runs gh.", *evidence)))
         self.repo.commit()
         return run(self.repo, web=web)
 
@@ -773,8 +819,8 @@ class CitedCode(unittest.TestCase):
         self.repo.git("remote", "add", "origin", "https://github.com/me/proj.git")
         base = f"https://github.com/me/proj/blob/{self.old}/"
         code, out, _ = self.check(
-            base + "docs/../.agents/skills/github-app/scripts/github_app.py; "
-            + base + ".agents/skills/github-app/scripts/github_app.py/")
+            base + "docs/../.agents/skills/github-app/scripts/github_app.py",
+            base + ".agents/skills/github-app/scripts/github_app.py/")
         self.assertIn("## Failed (0)", out)
 
     def test_a_partial_clone_missing_the_cited_version_is_not_checked(self):
@@ -822,7 +868,8 @@ class Recheck(unittest.TestCase):
             "cap",
             rationale("A failing tool falls back.",
                       "on 2026-11-28, `security find-generic-password` exited 44 for a missing "
-                      "entry, [tasks.md](../../../tasks.md); gh printed it (measured 2026-11-20), "
+                      "entry, [tasks.md](../../../tasks.md)",
+                      "gh printed it (measured 2026-11-20), "
                       "https://cli.github.com/manual/gh_auth_token")))
         repo.write("tasks.md", "x\n")
         repo.commit()

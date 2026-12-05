@@ -5,7 +5,7 @@
                         [--no-validate] [--json]
     spec_check.py sign --read subagent|self|deferred [--amended N] [--open N]
                        [--base REF] [--no-validate]
-    spec_check.py verify-staged "Spec-check: <value>"   (ignores the commit message that .agents/lib/commit-trailer pipes to its stdin)
+    spec_check.py verify-staged "Spec-check: <value>"   (ignores its stdin, where .agents/lib/commit-trailer pipes the commit message; the value binds to the staged tree, not the message)
     spec_check.py verify-commit <sha> <value>
     spec_check.py ci [--event FILE] [--repo DIR]
     spec_check.py setup-ci [--repo DIR] [--sha SHA] [--force]
@@ -35,9 +35,10 @@ OpenSpec 1.16.1 or later must be on PATH. It is an error, never skipped,
 when a dependency cannot be read, cannot be found to be merged or open,
 or cannot be archived.
 
-With the OpenSpec CLI on PATH, every checked change is also archived into
-a scratch copy of the specs by `openspec archive`: alone, or, for a change
-with `Builds on:` lines, on top of its dependencies. Each refusal is an error.
+With the OpenSpec CLI on PATH, every checked change is also archived by
+`openspec archive`: into a scratch copy of the specs of its own, or, for a
+change with `Builds on:` lines, into the copy above, on top of its
+dependencies. Each refusal is an error.
 
 Specs and deltas are read only through the OpenSpec CLI, 1.16.1 or later:
 `openspec show --json` for their requirements, `openspec validate --strict
@@ -73,8 +74,9 @@ request a draft again and withdraws the review
 request. setup-ci writes that workflow into a repository, from the
 workflow template (ci/spec-check.yml) as it stands at the commit setup-ci pins,
 so the workflow's steps match the spec_check.py each run downloads. The
-pin is chosen from two commits on shared-skills' main: the newest that
-changed this file, and the newest that changed the template. When one is
+pin is chosen from two commits on shared-skills' main, since the
+workflow's steps and this script must match: the newest that changed this
+file (spec_check.py), and the newest that changed the template. When one is
 an ancestor of the other, the pin is the descendant, whose history holds
 both. When neither is, because they came from branches merged separately,
 the pin is the first commit on main's first-parent line that has both in
@@ -90,7 +92,7 @@ passing the value alone.
 Each capability's decision record (its constraints, rejected alternatives
 and rationale) is at the path openspec/spec-check.yaml gives as
 `decision-records: <path with <capability>>`, by default
-openspec/specs/<capability>/decisions.md. A pull request edits that main
+openspec/specs/<capability>/decisions.md. A pull request edits the record at that
 record directly; a decisions.md inside a change is refused. A record holds Rationale, Constraint and Rejected
 entries, in the form SKILL.md's "Decision records" gives. The check
 command gives each record format checks, reports a Rationale entry whose
@@ -105,24 +107,29 @@ touches, and each main record holding a Constraint or Rejected entry
 that governs a file the branch changes (the entry's Paths line names the
 file).
 
-The evidence command checks each piece of evidence in the decision records
-(each semicolon-separated part of an Evidence or Lost because line). It
-reads two link forms, bare http(s) URLs and Markdown links [text](target),
-and follows each: a URL fails when it answers 404 or 410 or has no
-hostname, a file link when the tree lacks its file. Code cited at a commit
-needs a read, by a person or a consistency read, once the file differs
-from today's (in the checked tree, or on another repository's default
-branch) or, cited by a GitHub URL, is gone today. Each piece goes in the
-first group that fits: failed, needs a read, not checked, holding. A piece
-is not checked when its links fail in any other way, or when it
-holds a link in another form, a link to the repository's root, a
-submodule or a file whose name holds a quote, a backslash or a control
-character or ends in a space, or no link. The report lists each piece by
-group, except holding pieces, which it counts, and lists each dated
-measurement or reading for a recheck; the command reruns nothing. It exits 0 once it has checked, whatever it found.
+The evidence command checks each piece of evidence in the decision
+records, as the record format separates them: each Evidence line of a
+Rationale entry, each semicolon-separated part of a Constraint's Evidence
+line, and each Lost because line. It reads two link forms, bare http(s)
+URLs and Markdown links [text](target), and follows each: a URL fails when
+it answers 404 or 410 or has no hostname, a file link when the tree lacks
+its file. Code cited at a commit (by a GitHub URL holding a commit hash,
+or by a file link right after `at <commit>`) needs a read, by a person or
+a consistency read, once the file differs from its current version (in the
+checked tree, or on another repository's default branch) or, cited by a
+GitHub URL, is gone today. Each piece goes in the first group that fits:
+failed, needs a read, not checked, holding. A piece is not checked when
+its links fail in any other way, or when it holds a link in another form,
+a link to the repository's root, a submodule or a file whose name holds a
+quote, a backslash or a control character or ends in a space, or no link.
+The report lists each piece by group, except holding pieces, which it
+counts, and lists each dated measurement or reading for a recheck; the
+command reruns nothing. It exits 0 once it has checked, whatever it found,
+and 2 when it cannot start: a `--ref` that does not resolve, an unknown
+capability or entry, or `--publish` with `--capability` or `--entry`.
 `--publish` writes the report to the evidence issue, the oldest open issue
-in the repository that the account gh runs as opened, whose body starts with
-`<!-- spec-check:evidence -->`, and exits 1 when it cannot.
+in the repository that was opened by the account gh runs as, whose body
+starts with `<!-- spec-check:evidence -->`, and exits 1 when it cannot.
 
 Standard library only.
 """
@@ -4895,9 +4902,8 @@ def cmd_records(args):
 # -- evidence: whether decision records' evidence still holds -----------------------
 
 # The evidence command checks each piece of evidence in the decision
-# records: each semicolon-separated part of an Evidence or Lost because
-# line. It follows the links in a piece and reruns nothing a record or a
-# fetched page names; only a consistency read judges whether a source still
+# records, as record_pieces separates them. It follows the links in a
+# piece and runs nothing a record or a fetched page names; only a consistency read judges whether a source still
 # says what its entry claims.
 EVIDENCE_TIMEOUT = 30
 EVIDENCE_MAX_BYTES = 5_000_000
@@ -4948,8 +4954,9 @@ def in_spans(at: int, spans: list[tuple[int, int]]) -> bool:
 
 
 def split_pieces(value: str) -> list[str]:
-    """The pieces of an Evidence or Lost because value: its parts between
-    semicolons outside code spans and quotes."""
+    """The pieces of a Constraint's Evidence value: its parts between
+    semicolons outside code spans and double-quoted text, without the
+    empty ones."""
     spans = code_spans(value) + [m.span() for m in QUOTED.finditer(value)]
     out: list[str] = []
     start = 0
@@ -4967,11 +4974,18 @@ def record_pieces(rel: str, text: str) -> list[Piece]:
     for e in rec.entries:
         parts: dict[str, list[Any]] = e.parts
         evidence: list[list[Any]] = e.evidence
-        values = [str(parts[label][1]) for label in LINKED_PARTS if label in parts]
-        values += [str(v) for _, v in evidence]
         entry = f"{e.kind}: {e.title}"
-        for value in values:
-            pieces += [Piece(rel, entry, t) for t in split_pieces(value)]
+        # The record format separates pieces in one place only: a
+        # Constraint's single Evidence line, at semicolons. parse_record
+        # puts each Evidence line of a Rationale in e.evidence, one piece
+        # each, and a Constraint's Evidence or a Rejected entry's Lost
+        # because in e.parts; a Lost because line is one piece too.
+        values = [str(v).strip() for _, v in evidence]
+        if "Evidence" in parts:
+            values += split_pieces(str(parts["Evidence"][1]))
+        if "Lost because" in parts:
+            values.append(str(parts["Lost because"][1]).strip())
+        pieces += [Piece(rel, entry, v) for v in values if v]
     return pieces
 
 

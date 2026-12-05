@@ -496,8 +496,9 @@ python3 "$SC/spec_check.py" evidence --entry "Rationale: <title>."  # one entry,
 python3 "$SC/spec_check.py" evidence --ref origin/<branch>          # a branch, no checkout
 ```
 
-It checks each piece of evidence: each part of an *Evidence* or *Lost
-because* line between semicolons. It reads two kinds of link, bare
+It checks each piece of evidence, as the record format separates them:
+each *Evidence* line of a Rationale entry, each part of a Constraint's
+*Evidence* line between semicolons, and each *Lost because* line. It reads two kinds of link, bare
 `http(s)` URLs and Markdown links `[text](target)`, outside code spans. It
 follows them and runs nothing a record or a page names. The report puts
 each piece in the first group that fits:

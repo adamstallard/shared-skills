@@ -7,12 +7,12 @@ spec-check checks an OpenSpec change for correctness and consistency before a pe
 ### Requirement: The evidence command reports what held, what failed and what it did not check
 
 `spec_check.py evidence` SHALL check each piece of evidence (each
-semicolon-separated part of an *Evidence* or *Lost because* line) in the
-decision records of the working tree, or of the ref given with `--ref`.
-`--capability <name>` checks one record; `--entry <an entry's bold
-title>`, one entry. The report SHALL put each piece in the first group that
-fits: failed, needs a read, not checked (with why), holding. It SHALL exit
-0 once it has checked, whatever it found, and 2 if it cannot check.
+Rationale *Evidence* line, each *Lost because* line, and each part of a
+Constraint's *Evidence* line between semicolons) in the decision records of
+the working tree or of the ref `--ref` names, or in the one record or entry
+`--capability` or `--entry` names. The report SHALL put each piece in the
+first group that fits, each defined below: failed, needs a read, not
+checked, holding.
 
 #### Scenario: A failed piece is reported and the run exits 0
 
@@ -36,6 +36,20 @@ fits: failed, needs a read, not checked (with why), holding. It SHALL exit
 - **WHEN** a piece's only URL sits in a code span
 - **THEN** the report lists the piece as not checked, saying it holds no
   link
+
+### Requirement: The evidence command exits 0 once it has checked
+
+The evidence command SHALL exit 0 once it has checked, whatever it found,
+since its report carries what it found, and 2, checking nothing, when it
+cannot start: a `--ref` that does not resolve, an unknown capability or
+entry, or `--publish` with `--capability` or `--entry`. A link it cannot
+fetch SHALL make its piece not checked, never exit 2.
+
+#### Scenario: A run that cannot start exits 2
+
+- **WHEN** `evidence --capability nothing` runs, and no record has that
+  capability
+- **THEN** the command says it has no such record and exits 2
 
 ### Requirement: A link fails only when what it names is gone
 

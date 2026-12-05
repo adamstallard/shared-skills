@@ -171,8 +171,9 @@ repository's root, run the `scripts/spec_check.py` beside this brief:
 Add `--ref <ref>` when you read the change from a ref. `<capability>` is
 the record's capability: the folder name in its path, as in
 openspec/specs/<capability>/decisions.md. The report sorts each piece of
-evidence (each part of an *Evidence* or *Lost because* line between
-semicolons) into a group:
+evidence (each *Evidence* line of a Rationale entry, each part of a
+Constraint's *Evidence* line between semicolons, and each *Lost because*
+line) into a group:
 
 - Each piece under *Failed* is a finding: something it links is gone.
 - For each piece under *Needs a read*, and each piece holding (every piece

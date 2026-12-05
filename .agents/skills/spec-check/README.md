@@ -105,8 +105,10 @@ records*, gives it.
 
 **Checking the evidence.** A cited page can vanish, and cited code can
 change, while the decision it supports stands.
-`spec_check.py evidence` checks each piece of evidence (each part of an
-*Evidence* or *Lost because* line between semicolons) and reports it in
+`spec_check.py evidence` checks each piece of evidence as the record
+format separates them: each *Evidence* line of a Rationale entry, each
+*Lost because* line of a Rejected entry, and each part of a Constraint's
+single *Evidence* line between semicolons. It reports each piece in
 one of four groups:
 
 - **failed**: a link names something gone, such as a page that answers
