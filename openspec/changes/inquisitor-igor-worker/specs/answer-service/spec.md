@@ -58,6 +58,20 @@ on Linear.
   on an issue assigned to the person
 - **THEN** the answer service shows the comment as that issue's handback
 
+### Requirement: An identity file names an account only in igor's form
+
+An `igors/<role>.yaml` file SHALL name an account only when it holds
+exactly `role` (equal to `<role>`), `app_id`, `bot_login` (ending
+`[bot]`), `bot_user_id` and, optionally, `linear_app_user_id`, the two
+ids as numbers and the rest as strings, in YAML that igor's parser reads
+only that way.
+
+#### Scenario: An identity file off igor's form names no account
+
+- **WHEN** `o/lore`'s `igors/reviewer.yaml` holds a key beyond igor's
+  five, or its `role` is not `reviewer`
+- **THEN** no account counts as an Igor's by that file
+
 ### Requirement: Only an item's newest handback is shown
 
 An issue or pull request an Igor handed back SHALL be shown only through

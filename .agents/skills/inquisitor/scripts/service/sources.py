@@ -14,6 +14,7 @@ Standard library only.
 """
 
 import datetime
+import re
 from dataclasses import dataclass
 import subprocess
 from pathlib import Path
@@ -22,6 +23,7 @@ from typing import Any, Literal, cast
 import branches
 import config
 import github
+import search
 from common import VERSION
 from formats import HandledFile, LogFile, parse
 from qtext import Question, question_hash, question_text, read_tag
@@ -38,12 +40,106 @@ GONE = (404, 410)
 # back, and is tried again this often.
 STUCK_AFTER = 3
 RETRY_STUCK = datetime.timedelta(hours=1)
-# The accounts of Igors, the agents igor runs. Only a comment by one of them
-# that holds igor's marker is a handback (answer-service spec: *A handback is an Igor's comment holding igor's
-# marker*). Nothing lists these accounts, so the set is empty and no
-# comment is read as a handback.
+# The accounts of Igors, the agents igor runs, lowercased: the bot_login and
+# linear_app_user_id of each `igors/<role>.yaml` file igor_accounts reads.
+# Every poll empties this set and fills it again in place. Only a comment by
+# one of them whose first line is igor's marker is a handback (the
+# answer-service spec's first requirement).
 IGOR_ACCOUNTS: set[str] = set()
+_IDENTITY_KEYS = {"role", "app_id", "bot_login", "bot_user_id"}
+_IDENTITY_LINE = re.compile(r"([a-z_]+):[ \t]+(.+)")
+_QUOTED = re.compile(r"""(["'])([^"'\\]+)\1(?:[ \t]+#.*)?""")
+# A plain value starting with one of these is refused. YAML refuses most of
+# them; `-`, `?` and `:` it allows before a non-space, but no value in this
+# file needs them.
+_INDICATORS = tuple("\"'#&*!|>%@`{}[],?:-")
+# Plain values that igor's parser, using the YAML 1.2 core schema, reads as
+# a null, boolean or number rather than a string.
+_NOT_STRING = re.compile(r"null|Null|NULL|~|true|True|TRUE|false|False|FALSE|[-+]?[0-9]+|0o[0-7]+|0x[0-9a-fA-F]+"
+                         r"|[-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)([eE][-+]?[0-9]+)?|[-+]?\.(inf|Inf|INF)|\.(nan|NaN|NAN)")
+_MARKER = re.compile(r"(---|\.\.\.)(?:[ \t]+#.*)?")
 
+
+def _scalar(raw: str) -> tuple[str, bool] | None:
+    """A YAML scalar, plain or quoted, with any trailing ` # comment` cut:
+    its text and whether it was quoted. None for an empty value, a quoted
+    one holding a backslash or a quote, or a plain one that starts with an
+    indicator or holds `: `, since igor's YAML parser might read any of
+    those as something other than this text."""
+    m = _QUOTED.fullmatch(raw)
+    if m:
+        return m.group(2), True
+    plain = re.sub(r"[ \t]+#.*", "", raw)
+    # A colon before a space, a tab or the end would start a nested mapping.
+    nested = re.search(r":([ \t]|$)", plain) is not None
+    return (plain, False) if plain and not plain.startswith(_INDICATORS) and not nested else None
+
+
+def identity_accounts(role: str, text: str) -> set[str]:
+    """The accounts an `igors/<role>.yaml` file names, lowercased, or none
+    when the file is off igor's form. That form is one YAML document holding
+    exactly: role, equal to <role> from the file's name; app_id and
+    bot_user_id, plain numbers; bot_login, ending [bot]; and, optionally,
+    linear_app_user_id. role, bot_login and linear_app_user_id must each be
+    a value YAML reads as a string. Comment and blank lines are allowed, so
+    is one `---` before the first key, and after a `...` only comments
+    (answer-service spec: *An identity file names an account only in igor's
+    form*)."""
+    keys: dict[str, tuple[str, bool]] = {}
+    started = ended = False
+    for line in text.removeprefix("\ufeff").replace("\r\n", "\n").split("\n"):
+        line = line.rstrip(" \t")
+        # YAML's whitespace is only space and tab, not str.strip's: a line of
+        # other whitespace, such as a no-break space, is content and fails
+        # the key match below, so the file names no account.
+        if not line.strip(" \t") or line.lstrip(" \t").startswith("#"):
+            continue
+        marker = _MARKER.fullmatch(line)
+        if ended or (marker and marker.group(1) == "---" and (started or keys)):
+            return set()
+        if marker:
+            started, ended = True, marker.group(1) == "..."
+            continue
+        m = _IDENTITY_LINE.fullmatch(line)
+        value = _scalar(m.group(2)) if m else None
+        if m is None or value is None or m.group(1) in keys:
+            return set()
+        keys[m.group(1)] = value
+    if not _IDENTITY_KEYS <= set(keys) <= _IDENTITY_KEYS | {"linear_app_user_id"}:
+        return set()
+    numbers = all(re.fullmatch(r"[0-9]+", keys[k][0]) and not keys[k][1] for k in ("app_id", "bot_user_id"))
+    linear = keys.get("linear_app_user_id")
+    strings = [v for v in (keys["role"], keys["bot_login"], linear) if v is not None]
+    if (keys["role"][0] != role or not numbers or not keys["bot_login"][0].endswith("[bot]")
+            or any(not quoted and _NOT_STRING.fullmatch(text) for text, quoted in strings)):
+        return set()
+    return {v[0].lower() for v in (keys["bot_login"], linear) if v is not None}
+
+
+def igor_accounts(cfg: config.Config) -> set[str]:
+    """The accounts that the `igors/<role>.yaml` files name, read from each
+    configured lore clone's remote-tracking default branch as its last fetch
+    left it. Files below `igors/` in a subfolder don't count. A clone that
+    can't be read names none, and an entry that can't be read is skipped."""
+    out: set[str] = set()
+    for lore in cfg.lore:
+        def git(*args: str) -> str | None:
+            try:
+                done = subprocess.run(["git", "-C", lore.path, *args], capture_output=True, text=True,
+                                      errors="replace", timeout=30)
+            except (OSError, subprocess.SubprocessError):
+                return None
+            return done.stdout if done.returncode == 0 else None
+        ref = search.default_ref(Path(lore.path)) if Path(lore.path).is_dir() else None
+        if ref is None:
+            continue
+        names = git("ls-tree", "-z", "--name-only", ref, "igors/")
+        for name in (names or "").split("\0"):
+            m = re.fullmatch(r"igors/([^/]+)\.yaml", name)
+            text = git("show", f"{ref}:{name}") if m else None
+            if m and text is not None:
+                out |= identity_accounts(m.group(1), text)
+    return out
 
 # -- who the person is ------------------------------------------------------------------------
 
@@ -1133,6 +1229,8 @@ def poll(request: SessionRequest) -> PollResponse | state.ErrorResponse:
         return state.lost()
     cfg = config.load()
     store = state.load()
+    IGOR_ACCOUNTS.clear()
+    IGOR_ACCOUNTS.update(igor_accounts(cfg))
     for rec in state.questions(store).values():
         rec["new"] = False
     now = state.now()

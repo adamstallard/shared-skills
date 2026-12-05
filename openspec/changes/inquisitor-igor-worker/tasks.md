@@ -103,13 +103,13 @@ skill in real work.
 
 ## 2. The answer service
 
-- [ ] 2.1 Read an Igor's handback by its account (task 0.5) and marker
+- [x] 2.1 Read an Igor's handback by its account (task 0.5) and marker
       (task 0.1): its newest handback shown, its untagged question sent to
-      the item's assignee, and its log file following it. The reading of a
-      thread's handbacks is built, with no account yet counted as an Igor's
-      (answer-service spec: *A handback is an Igor's comment holding igor's
+      the item's assignee, and the Igor's log file following that handback.
+      Open task 0.3 confirms, separately, that an Igor's recorded handback
+      URL matches the one the answer service builds (answer-service spec: *A handback is an Igor's comment holding igor's
       marker*; *An account is an Igor's only when igor's identity file
-      names it*; *Only an item's newest handback is shown*; *A handback's
+      names it*; *An identity file names an account only in igor's form*; *Only an item's newest handback is shown*; *A handback's
       untagged question goes to the item's assignee*; *An Igor's log file
       follows its own handback comment*)
 - [x] 2.2 The preview's line saying an answer also reaches the run on its
@@ -122,8 +122,8 @@ skill in real work.
 - [x] 3.1 `SKILL.md`: an Igor worker asks only in its handback comment, and
       raises igor's flag for a categorized question, listing once each
       category its run met and marking those of the questions it stopped on
-- [x] 3.2 `README.md` says that no comment counts as an Igor's handback.
-      Whoever closes the later of tasks 0.1 and 0.5 removes that line
+- [x] 3.2 `README.md` held a line saying that no comment counts as an
+      Igor's handback; the commit that built task 2.1 removed it
 
 ## 4. Tests and archive
 
@@ -134,7 +134,7 @@ skill in real work.
       --include-changes` marks `none` in this change. Until its rule is
       built, a scenario gets no test, not even a skipped one
 - [ ] 4.3 Archive only once igor PR #216 has merged (filter 1's search in
-      an Igor worker depends on it) and tasks 0.1, 0.5, 4.1 and 4.2 are
-      done. Point the spec's links to igor PR #216's lore-firing spec at
-      igor's `openspec/specs/lore-firing/spec.md` on main, and each decision
+      an Igor worker depends on it) and tasks 4.1 and 4.2 are done.
+      Point the spec's links to igor PR #216's specs at igor's
+      `openspec/specs/` on main, and each decision
       record's link to tasks.md at the archived tasks.md
