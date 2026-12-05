@@ -10,11 +10,7 @@ person reviews it, so the reviewer judges only whether its rules are right.
 A store is a standalone OpenSpec root that a repository lists under
 `references:` in `openspec/config.yaml`. spec-check SHALL read each such
 store from the folder OpenSpec reports as its root on this machine, as the
-files stand, fetching nothing. An unregistered store SHALL get a `check`
-finding that names it, says that `spec_check.py records` and the check of
-deltas for a store's capability skipped it, and
-gives the `openspec store register` command that `openspec doctor`
-suggests.
+files stand, fetching nothing.
 
 #### Scenario: A registered store is read where it is registered
 
@@ -22,6 +18,16 @@ suggests.
   this machine at `/work/platform`
 - **THEN** spec-check reads the specs and decision records under
   `/work/platform` as they stand, and fetches nothing
+
+### Requirement: spec-check reports each store it cannot read
+
+A store spec-check cannot read SHALL get a `check` finding that names it,
+says that `spec_check.py records` and the check of deltas for a store's
+capability skipped it, and quotes `openspec doctor`'s reason and fix, such
+as `openspec store register` for an unregistered store. When doctor lists
+no references, one `check` SHALL cover every store. Without OpenSpec
+1.16.1 or later, spec-check SHALL skip every store and add no finding:
+other checks report the missing CLI.
 
 #### Scenario: An unregistered store is reported, not failed
 
@@ -31,6 +37,14 @@ suggests.
   says that `records` and the store delta check skipped it, and gives the
   `openspec store register` command, and it exits 0 when no other error is
   found
+
+#### Scenario: A registered store that OpenSpec cannot use is reported
+
+- **WHEN** `references:` lists `platform`, and `platform` is registered on
+  this machine at a folder that has since moved
+- **THEN** spec-check reports a `check` finding that names `platform`,
+  says what it skipped, and quotes `openspec doctor`'s reason, and it exits
+  0 when no other error is found
 
 ### Requirement: A store's decision records are not checked
 

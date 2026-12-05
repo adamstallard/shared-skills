@@ -381,6 +381,9 @@ class FoundByBugHunterStoreTests(unittest.TestCase):
         self.assertIn("error [stack]", r.stdout)
         self.assertEqual(store_lines(r), [], r.stdout + r.stderr)
 
+    # spec-trace matches the tag below to the spec scenario of that exact
+    # name; this test covers it with a store whose folder moved.
+    # @scenario spec-check: A registered store that OpenSpec cannot use is reported
     def test_a_registered_store_whose_folder_moved_is_not_called_unregistered(self) -> None:
         # Found by bug-hunter: a store registered at a folder that has since
         # moved was reported as not registered, with a register command that
@@ -395,6 +398,8 @@ class FoundByBugHunterStoreTests(unittest.TestCase):
         self.assertNotIn("not registered", line)
         self.assertNotIn("openspec store register", line)
         self.assertIn("platform", line)
+        self.assertIn("registered but not usable", line)
+        self.assertIn("skipped it", line)
 
 
 # An openspec that prints the version in $FAKE_VERSION and, for `doctor`,
