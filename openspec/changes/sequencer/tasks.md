@@ -1,0 +1,205 @@
+Section 0's measurements need no approval and can run first. The rest is
+the implementation, built on this branch once the spec is approved. Every test tags the scenario it checks with `@scenario <capability>:
+<Scenario name>`, where `<capability>` is `sequencer` (spec-trace).
+
+## 0. Measure before building
+
+Each result goes into the requirement or term it bears on, with its
+evidence in `openspec/specs/sequencer/decisions.md` where a rule rests on
+it.
+
+- [x] 0.1 The largest input a `workflow_dispatch` run accepts, against the
+      size of an edges file for a large repository
+- [x] 0.2 How GitHub answers a "blocked by" read it refuses (a 404, as
+      for a missing item), and whether it refuses or leaves out a blocker
+      the token cannot see (it leaves it out, and only the issue's
+      `totalBlockedBy` counts it)
+
+## 1. Reading the repository
+
+- [x] 1.1 `.agents/skills/sequencer/scripts/sequencer.py`, checked by
+      `pyright --strict`: read the open issues and pull requests through
+      `gh`, with creation times, closing references, `Part of` lines,
+      issues' blocked-by relations, requested reviewers, the review-request events
+      in each pull request's timeline, drafts and changed files
+- [x] 1.2 Find each open change on the default branch and on each open pull
+      request's head, and the pull request it belongs to
+- [x] 1.3 Read each change's deltas through OpenSpec's CLI, 1.16.1 or later,
+      and report a missing or older CLI as *The script reads OpenSpec
+      changes only through the OpenSpec CLI* says. The script runs the
+      CLI with the default branch's OpenSpec settings, as *The CLI reads
+      the default branch's OpenSpec settings* says
+- [x] 1.4 List as not checked a change the CLI refuses, with the CLI's
+      reason. List as not checked, too, a change whose directory holds a
+      symlink or anything else but regular files and directories, and read
+      none of that change's files, as *A change holding anything but files
+      and directories is not checked* says
+- [x] 1.5 Select the issues the order holds, as *The order holds every
+      open pull request and the issues linked to the work* says
+
+## 2. The rules
+
+- [x] 2.1 Modifies and cites edges, with their reasons
+- [x] 2.2 `Depends on` lines, outside code fences, with `#<number>` and
+      `<owner>/<repo>#<number>` references whose owner and repository
+      names hold only the characters *A Depends on line names items by
+      number, with or without their repository* allows; issues'
+      blocked-by relations; `Builds on:` lines in a
+      change's `proposal.md`; and a base branch that is another open
+      pull request's head branch
+- [x] 2.3 Merge waits between pull requests that change a file in common,
+      only where a writer opened the earlier one
+- [x] 2.4 The topological order: items no rule orders go earliest opened
+      first; each cycle takes one place, its members ranked earliest
+      opened first and its line marked `ordered by rule`, unless a
+      writer's `#<n> first` override counts, which puts the member it
+      names first
+- [x] 2.5 The backticked names, such as `claim_item()`, that both
+      changes' `tasks.md` files hold, printed for the model step for each
+      pair of changes
+- [x] 2.6 The record of checked pairs in the order's issue: its legend,
+      `code edges:` and `unchecked:` lists, updated each run; taking the code
+      edges of each pair in an edges file whose two changes' hashes match
+      the legend's current ones, and dropping the file's other pairs; refusing
+      an edges file as *publish takes an edges file only when each
+      change names the repository publish runs in* says; and the
+      full-issue check and what a full issue does, as *A full order's
+      issue keeps the last order, marked out of date* and *A full
+      order's issue with no order to keep is left as it is* say
+- [x] 2.7 The statements of what the order did not check, as *The order
+      says plainly what it did not check* and *The order names the
+      changes whose code no model step checks* say
+- [x] 2.8 A test that two runs on the same inputs give byte-identical text
+- [x] 2.9 Count an edge only when a writer opened every item whose text
+      sets it, counting each issue or pull request that a trusted App's
+      bot opened as opened by a writer, as *Only the Apps the workflow
+      trusts count as writers* says, and list the rest as not counted,
+      and cap each listing for an item no writer opened, as *The order's
+      issue lists at most 10 entries of each listing for an item no
+      writer opened* says
+- [x] 2.10 List links to outside items, as *A link to an outside item is
+      listed as not counted* says, within task 2.9's limit, leaving out each private blocker in
+      another repository, as *A private blocker in another repository is
+      never listed* says
+- [x] 2.11 Tie issues to pull requests: place each issue with its pull
+      requests, list each pull request tied to no issue, and name in a
+      pull request's block each issue GitHub will not close
+
+## 3. Publishing
+
+- [x] 3.1 Find the order's issue: where the workflow exists, the one its
+      `SEQUENCER_ORDER_ISSUE` pins, ignoring and naming every other issue
+      labelled `sequencer`; otherwise the labelled issue a writer opened,
+      created when none is open, stopping on two or more labelled issues
+      and on a labelled issue a non-writer opened; stop on broken markers
+      in it; and tell an App in a session without the workflow to run
+      `setup-ci`
+- [x] 3.2 Write the order's issue and each item's block between the
+      markers, each opening with its heading, each block giving its place
+      without the number of places, editing a body only when that text
+      changes, rereading each body just before writing it, and removing
+      the block of an item that leaves the order
+- [x] 3.3 Name each item whose body could not be edited or holds
+      unmatched markers, leaving that body as it is
+- [x] 3.4 Each reviewer's next review, with reviewers from
+      `.github/sequencer.json` or GitHub's requests, `reviews_needed` as
+      *A configured number of reviews ends every listed reviewer's wait*
+      says, and `order --reviewers` for a dry run
+- [x] 3.5 A test that no command calls a merge, approve, close or reopen
+      API
+- [x] 3.6 `order --json`, which edits nothing, naming each item by
+      repository and number, and printing a change's files only where a
+      writer opened its pull request
+- [x] 3.7 End a pull request's wait for a reviewer or a team as *A pull
+      request awaits a reviewer until they review its current head*
+      says, counting only a review that approves, requests changes, has
+      its own body, or starts a comment thread
+- [x] 3.8 Write outside text inert, as *Text from a pull request or the
+      model is written inert* says
+- [x] 3.9 Fall back where the token cannot read permissions or "blocked by" relations, and say so; where the repository has the
+      workflow, whose runs name in the order's issue each fallback they
+      applied, have the script apply each named fallback in a session as
+      well, or in a run by an Igor, one of adamstallard/igor's AI
+      teammates, as *Sessions and Igors apply the fallbacks for
+      reads the order's issue says were not made* says. After a refused
+      read that no requirement gives a fallback, publish nothing, as *A
+      refused read with no fallback publishes nothing* says
+- [x] 3.10 Where the default branch holds the workflow, have a session's
+      `publish` dispatch it instead of editing, as *Where the workflow
+      exists, a session's publish dispatches it* says
+
+## 4. Cycle overrides
+
+- [x] 4.1 Count writers' `#<n> first` comments on the order's issue as
+      cycle overrides, and have the skill tell an agent in a session to
+      record a person's choice by posting `#<n> first` there with the
+      person's own `gh` login, or, in a project whose agents act as a
+      GitHub App through the github-app skill, to ask the person to post
+      it, since an App's comments override nothing
+
+## 5. The CI workflow
+
+- [x] 5.1 `.agents/skills/sequencer/ci/sequencer.yml`: every trigger
+      *The workflow recomputes the order on GitHub events and once a day*
+      names, one concurrency group, `pull_request_target` reading pull
+      requests as data, the sequencer script fetched from the shared-skills commit `setup-ci`
+      writes into the template, and OpenSpec's CLI installed with
+      `npm ci` from a lockfile the skill holds beside the script, which
+      pins a CLI version of 1.16.1 or later. The workflow also takes a
+      `workflow_dispatch` run, with an edges file as its input or none, as *The workflow
+      publishes an edges file a dispatched run carries* says
+- [x] 5.2 The three model-step choices: none; `ANTHROPIC_API_KEY` through
+      `publish --model api`, one API call with no tools, made in every
+      run that can publish an order while a pair is unchecked, whose
+      reply the script parses and validates; an Igor, through the label
+      `sequencer: check code`. With the API key, the pairs a failed call
+      covered wait, as *With an API key, a pair whose call failed waits
+      for a revision or the next day* says
+- [x] 5.3 `setup-ci [--model-step none|api-key|igor] [--trust-app <slug>]...
+      [--force]`, where `igor` is task 5.2's third choice. It first
+      checks that whoever runs it is a writer, as *setup-ci runs only as
+      a writer* says. It refuses an existing workflow file without
+      `--force`. It pins the order's issue in the workflow's
+      `SEQUENCER_ORDER_ISSUE`: the one
+      the default branch's workflow pins, while that issue is open and
+      labelled `sequencer`; else the only open labelled issue, when a
+      writer opened it; else a new one. It fills the template's
+      `SEQUENCER_TRUSTED_APPS` setting from three sources: the github-app identities on the machine whose Apps are
+      installed on the repository it runs in, each `--trust-app`, and the list in the default
+      branch's workflow
+- [ ] 5.4 Run the workflow in this repository
+
+## 6. Docs
+
+- [x] 6.1 `.agents/skills/sequencer/SKILL.md`: when to run it, the session's
+      model step, the commands, the identity a session's `publish` runs as
+      (the App's, through the github-app skill, in a project wired to
+      one), the `Part of` line for a pull request that does only part
+      of an issue's work, and that the agent proposes the workflow
+      `setup-ci` wrote, with its `SEQUENCER_TRUSTED_APPS` setting, in a pull request
+- [x] 6.2 The README's skills table
+
+## 7. Scenario coverage
+
+- [x] 7.1 Every scenario but the expected gaps has a tagged test:
+      in `spec_trace.py report --include-changes`, the only scenarios
+      marked `none` (tagged by no test) are the expected gaps. An expected
+      gap is a scenario only code in adamstallard/igor can make pass:
+      the code of the Sequencer Igor, which igor#231 tracks. It gets no test, not
+      even a skipped one, since a skipped test's tag would hide the gap.
+      The expected gaps:
+      - *A cancelled dispatch is sent again*
+      - *A long edges file goes in several dispatches*
+- [ ] 7.2 Once igor provides the Sequencer Igor, write a tagged test for
+      each expected gap and remove it from task 7.1's list. Archiving
+      this change waits for these tests, because it moves the scenarios
+      under `openspec/specs/`, where spec-trace's CI fails on an untagged
+      scenario
+
+## 8. The TLA+ model
+
+- [x] 8.1 Keep `openspec/specs/sequencer/model/Sequencer.tla` and its
+      README in step with the requirements its invariants name and with
+      the order of the code's reads and writes: a commit that changes
+      one of those requirements, or the order of those reads and writes,
+      changes the model too

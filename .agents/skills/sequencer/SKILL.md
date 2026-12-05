@@ -1,0 +1,123 @@
+---
+name: sequencer
+description: >-
+  Recommend the order in which a repository's open work is specified,
+  built, reviewed and merged, and publish it in one pinned issue and in a
+  block in each open issue's and pull request's body. Use when choosing
+  what to work on, review or merge next in a repository; when the user
+  asks "what's next", "what should I review", "what order should these
+  merge in" or to "sequence" or "order" the open work; before opening a
+  pull request that does only part of an issue's work; when a person picks
+  which item of a cycle goes first; and when asked to set up the
+  sequencer's CI workflow. It recommends and never merges.
+---
+
+# sequencer
+
+The script computes the order with no model, from the repository's open
+pull requests and issues and its open OpenSpec changes, and publishes it:
+the whole order in the body of one issue, called the order's issue, and a
+block in each ordered item's body giving its place and what it waits on. One rule
+needs a model, the model step: a change whose code will call another
+change's code is built after it.
+
+In the commands below, `$Q` is
+`<base directory>/scripts/sequencer.py`, where `<base directory>` is the
+directory holding this SKILL.md, which Claude Code names on the "Base
+directory for this skill:" line above it. Write the path out in full.
+Run it with `python3 -I`, from inside a clone of the repository; it needs
+`gh`, logged in, and the OpenSpec CLI, 1.16.1 or later, on `PATH`.
+
+## When to run it
+
+- **Before choosing what to do next** in a repository: run `order` and
+  take the first item you can act on. The order's issue says the same,
+  as of its last run.
+- **After opening or changing an issue or pull request**, where the
+  repository has no workflow: run `publish`, so the order's issue and the
+  blocks stay current. Where the workflow exists it reruns on every event,
+  and once a day.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `python3 -I $Q order` | Prints the order's issue's text, then each change's hash, the backticked names (functions, tables and the like) that both changes of a pair hold in their tasks, and the files of each change in a pull request a writer opened. Edits nothing |
+| `python3 -I $Q order --json` | The same as JSON: each item by `repository` and `number`, its place and edges; `changes`, with hashes and files; `pairs`, each `checked` or not, with its `shared_names` |
+| `python3 -I $Q order --reviewers maya,li` | A dry run with that reviewer list in place of the one from `.github/sequencer.json` and GitHub's review requests |
+| `python3 -I $Q publish [--code-edges <file>]` | Publishes the order. Where the default branch holds `.github/workflows/sequencer.yml`, it edits no body: it dispatches the workflow, with the edges file if given, and waits for the run |
+| `python3 -I $Q setup-ci [--model-step none\|api-key\|igor] [--trust-app <slug>]... [--force]` | Writes `.github/workflows/sequencer.yml`, with the order's issue's number in its `SEQUENCER_ORDER_ISSUE`. Run as a writer |
+
+## The model step in a session
+
+Where `order` shows pairs of changes not checked, check them yourself:
+
+1. Run `order --json`. For each pair with `"checked": false`, read both
+   changes' `files` and decide whether one change's code will call code
+   the other's tasks add: a function, class, table, endpoint or command.
+   A shared topic does not count; `shared_names` lists the backticked
+   names both tasks hold, as a place to start.
+2. Write an edges file:
+
+   ```json
+   {"changes": [{"repository": "octo/app", "name": "add-claims-table", "hash": "<hash from order --json>"},
+                {"repository": "octo/app", "name": "claim-retries", "hash": "<hash>"}],
+    "pairs": [[{"repository": "octo/app", "name": "add-claims-table"},
+               {"repository": "octo/app", "name": "claim-retries"}]],
+    "code_edges": [{"after": {"repository": "octo/app", "name": "claim-retries"},
+                    "before": {"repository": "octo/app", "name": "add-claims-table"},
+                    "reason": "calls claim_item()"}]}
+   ```
+
+   `pairs` lists every pair you checked, edge or none; `changes` gives
+   the hash `order --json` printed for each change a pair names. Each
+   edge needs a short reason, and must join the two changes of a pair listed
+   in the file's `pairs`; `publish` refuses the whole file otherwise.
+3. Run `publish --code-edges <file>`. A pair whose change was revised
+   after your `order` run is not taken; run `order` again.
+
+## Identity
+
+`publish` and `setup-ci` act as whoever runs `gh`. In a project wired to
+a GitHub App through the github-app skill, run them as the App, through
+that skill's script: `python3 $G run -- python3 -I $Q publish`, where `$G`
+is the script path the github-app skill's SKILL.md gives. An App
+counts as a writer only when the workflow's `SEQUENCER_TRUSTED_APPS`
+lists it; without the workflow, `publish` says the App is not trusted,
+and a person with write access should run `setup-ci`.
+
+## Setting up the workflow
+
+Ask the person how the model step should run: not at all (the default),
+through the repository's `ANTHROPIC_API_KEY` secret (`api-key`), or by a
+Sequencer Igor (`igor`). Run `setup-ci` with that choice. It writes the
+order's issue's number into the workflow: the issue the default branch's
+workflow names, else the only open issue labelled `sequencer` that a
+writer opened, else a new one. It lists in `SEQUENCER_TRUSTED_APPS` the
+Apps from three sources: the github-app identities on this machine whose
+Apps are installed on the repository; each `--trust-app`; and those the default
+branch's workflow lists. Then propose the workflow file in a pull request,
+naming the trusted Apps in its description so the reviewer sees whom it
+trusts. To stop trusting an App, edit the list by hand.
+
+## A pull request that does part of an issue's work
+
+Write `Part of #<n>` in its body. Use `Closes #<n>` only in the pull
+request that finishes the issue.
+
+## A person's choice in a cycle
+
+A cycle is a set of items that wait on each other in a loop. The order
+marks one `ordered by rule`. When a person picks which item
+goes first, record it as a comment on the order's issue starting
+`#<n> first`, posted from the person's own account: run `gh issue comment`
+with their own `gh` login. In a project whose agents act as a GitHub App,
+ask the person to post it themselves: an override counts only from a
+writer's own account, so no App's comment overrides, trusted or not.
+
+## Never
+
+- Merge, approve, close or reopen anything. The order is a
+  recommendation.
+- Edit text in a body outside the `<!-- sequencer:begin -->` and
+  `<!-- sequencer:end -->` markers, or the markers by hand.
