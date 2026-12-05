@@ -39,13 +39,13 @@ fits: failed, needs a read, not checked (with why), holding. It SHALL exit
 
 ### Requirement: A link fails only when what it names is gone
 
-The evidence command SHALL check each link in a piece, as the `record`
-check of `spec_check.py check` finds links, skipping a URL in a code span
-and an issue or pull request reference that names no repository. A piece
-SHALL fail when a link fails: a URL that answers `404` or `410` or has no
-host; a file missing from the checked tree; or a reference or
-commit missing from its repository. Any other link failure, such as `403`,
-or no link to check, SHALL make the piece not checked, with why.
+The evidence command SHALL check each bare `http` or `https` URL and each
+Markdown link `[text](target)` in a piece, outside code spans; a target
+with no scheme is a repository file, relative to the record. A piece SHALL
+fail when one of its links fails: a URL answering `404` or `410` or with no
+host, or a file missing from the checked tree. Otherwise, a link failing
+another way (such as `403`), a Markdown link in another form, or no link
+at all SHALL make it not checked, with why.
 
 #### Scenario: A page that refuses automated clients is not checked
 
@@ -59,12 +59,12 @@ or no link to check, SHALL make the piece not checked, with why.
   checked tree has no such file
 - **THEN** the report lists the piece as failed, naming the file
 
-#### Scenario: A reference with no repository is not checked
+#### Scenario: A bare issue number is not checked
 
-- **WHEN** a piece's only link is `#211`, citing an issue of another
-  repository that the piece names in words
-- **THEN** the report lists the piece as not checked, saying no link names
-  the cited issue's repository
+- **WHEN** a piece's only reference is `#211`, with its repository named in
+  words
+- **THEN** the report lists the piece as not checked, saying it holds no
+  link to check
 
 #### Scenario: A URL in a code span is not fetched
 
@@ -75,19 +75,26 @@ or no link to check, SHALL make the piece not checked, with why.
 ### Requirement: Code cited at a commit needs a read once it has changed
 
 When a piece cites a file at a commit, by a GitHub URL holding a full
-commit hash or by a repository file link with `at <commit>` beside it, the
-evidence command SHALL compare that version of the file with today's: in
-the checked tree, or on another repository's default branch. The piece
-SHALL need its claim reread when the file differs; fail when the file is
-gone; and be not checked, with why, when the commit exists but cannot be
-read.
+commit hash or by a repository file link right after `at <commit>` (only a
+comma and spaces between), the evidence command SHALL compare that version
+of the whole file with today's: in the checked tree for this repository,
+else on the other repository's default branch. The piece SHALL need a read
+when they differ, fail when today's file is gone, and be not checked, with
+why, when the cited version cannot be read.
 
 #### Scenario: Changed code needs a read
 
-- **WHEN** a piece says `read at 48370e0` and links to
-  `github_app.py`, and that file has changed since `48370e0`
+- **WHEN** a piece says `read at 48370e0, [github_app.py](…)`, and that
+  file differs from its version at `48370e0`
 - **THEN** the report lists the piece as needing a read, naming the commit
   and the file
+
+#### Scenario: A commit written apart from a file link is not compared
+
+- **WHEN** a piece says "`check` at c73ca3f then reported two fields,
+  recorded in task 0.20, [tasks.md](…)", and `tasks.md` differs from its
+  version at `c73ca3f`
+- **THEN** the report counts the piece as holding
 
 #### Scenario: Unchanged code holds
 
