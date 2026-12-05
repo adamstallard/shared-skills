@@ -521,6 +521,7 @@ class Unsupported(unittest.TestCase):
         self.repo.git("commit", "-q", "-m", "c")
         return run(self.repo, *args)[1]
 
+    # @scenario spec-check: A link to a submodule is not checked
     def test_the_root_a_submodule_and_a_quoted_name_are_not_checked(self):
         for name in ('a"b.md', "back\\slash.md", "trail.md ", "u\x1fs.md", "d\x7fl.md"):
             self.repo.write(name, "x\n")
@@ -853,6 +854,20 @@ class CitedCode(unittest.TestCase):
             "[github_app.py](../../../.agents/skills/github-app/scripts/github_app.py)")
         self.assertIn("github_app.py is missing", section(out, "Failed"))
 
+    def test_a_github_url_with_a_short_hash_is_compared(self):
+        short_blob = CLI_BLOB.replace("aec38089147ae38264668843fa6126022c56a0e4", "aec3808")
+        old = CLI_RAW_OLD.replace("aec38089147ae38264668843fa6126022c56a0e4", "aec3808")
+        web = FakeWeb({old: (200, b"a\n"), CLI_RAW_NOW: (200, b"b\n")})
+        code, out, _ = self.check(f"gh fills placeholders, {short_blob}", web=web)
+        self.assertIn("pkg/cmd/api/api.go", section(out, "Needs a read"))
+        self.repo.git("remote", "add", "origin", "https://github.com/me/proj.git")
+        self.repo.write(".agents/skills/github-app/scripts/github_app.py", "print(5)\n")
+        self.repo.commit()
+        code, out, _ = self.check(
+            f"https://github.com/me/proj/blob/{self.old[:7]}/.agents/skills/github-app/"
+            "scripts/github_app.py")
+        self.assertIn("github_app.py has changed", section(out, "Needs a read"))
+
     def test_code_that_cannot_be_read_at_its_commit_is_not_checked(self):
         web = FakeWeb({CLI_RAW_OLD: (500, None), CLI_RAW_NOW: (200, b"x\n")})
         code, out, _ = self.check(f"gh fills placeholders, {CLI_BLOB}", web=web)
@@ -913,6 +928,41 @@ class DateForms(unittest.TestCase):
         self.assertIsNone(spec_check.Piece("r", "e", "printed 2026-13-45, x").date)
         self.assertIsNone(spec_check.Piece("r", "e", "measured \uff12\uff10\uff12\uff16-"
                                            "\uff11\uff11-\uff11\uff19, x").date)
+
+
+class IssueSafe(unittest.TestCase):
+    """What `--publish` writes as inline code and what it leaves alone, and
+    that its quoting never makes a piece look newly listed."""
+
+    def test_references_are_quoted_and_urls_left_alone(self):
+        safe = spec_check.issue_safe
+        self.assertEqual(safe("see adamstallard/igor#211"), "see `adamstallard/igor#211`")
+        self.assertEqual(safe("https://x.example/p?q=#12 and ?u=@octo"),
+                         "https://x.example/p?q=#12 and ?u=@octo")
+        self.assertEqual(safe("\\#12 and \\@octo"), "\\#12 and \\@octo")
+
+    def test_a_body_it_wrote_announces_nothing_new_on_the_next_run(self):
+        repo = Repo(self)
+        repo.write("openspec/specs/cap/decisions.md", record("cap", rationale(
+            "Records are kept.", "see ` quote #12 and #1#2, https://example.com/gone")))
+        repo.commit()
+        github = FakeGitHub()
+        web = {"https://example.com/gone": (404, None)}
+        for _ in range(3):
+            run(repo, "--publish", web=FakeWeb(web), github=github)
+        self.assertEqual(github.issues[0]["comments"], [])
+
+    def test_an_old_body_written_unquoted_announces_nothing_new(self):
+        repo = Repo(self)
+        repo.write("openspec/specs/cap/decisions.md", record("cap", rationale(
+            "Records are kept.", "see #12, https://example.com/gone")))
+        repo.commit()
+        github = FakeGitHub()
+        report = run(repo, web=FakeWeb({"https://example.com/gone": (404, None)}))[1]
+        github.add("spec-bot", f"<!-- spec-check:evidence -->\n2026-01-01\n\n{report}")
+        run(repo, "--publish", web=FakeWeb({"https://example.com/gone": (404, None)}),
+            github=github)
+        self.assertEqual(github.issues[0]["comments"], [])
 
 
 class Publish(unittest.TestCase):
@@ -981,6 +1031,25 @@ class Publish(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(len(github.issues), 1)
         self.assertNotIn("\nold", github.issues[0]["body"])
+
+    # @scenario spec-check: A mention in a piece notifies no one
+    def test_issue_numbers_and_mentions_go_in_as_inline_code(self):
+        github = FakeGitHub()
+        self.write(gone=False)
+        run(self.repo, "--publish", web=FakeWeb(self.WEB), github=github)
+        self.repo.write("openspec/specs/cap/decisions.md", record("cap", rationale(
+            "Records are kept.", "igor issue #211 and @octo said so, `#9` stays, "
+                                 "a@b.example too, https://example.com/gone#12")))
+        self.repo.commit()
+        web = {**self.WEB, "https://example.com/gone#12": (404, None)}
+        run(self.repo, "--publish", web=FakeWeb(web), github=github)
+        issue = github.issues[0]
+        for text in (issue["body"], issue["comments"][0]):
+            self.assertIn("igor issue `#211` and `@octo` said so, `#9` stays, a@b.example too, "
+                          "https://example.com/gone#12", text)
+        # A third run with the same pieces posts no second comment.
+        run(self.repo, "--publish", web=FakeWeb(web), github=github)
+        self.assertEqual(len(issue["comments"]), 1)
 
     def test_a_piece_newly_due_a_recheck_adds_no_comment(self):
         github = FakeGitHub()

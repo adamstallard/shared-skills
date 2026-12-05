@@ -231,8 +231,8 @@ Read the record whole, its diff against the base (`git diff
 <base>...<ref> -- <record>`, or `git diff <base> -- <record>` from the
 working tree), and its capability's spec on the base branch, `git show
 <base>:openspec/specs/<capability>/spec.md`, whole. Skip the reading list
-and items 1 to 13 above, and go through items 14 to 17 with the spec in
-place of the change:
+and items 1 to 13 above. Do the evidence step above for the record, then
+go through items 14 to 17 with the spec in place of the change:
 
 - [14] a requirement of the spec that brings back an approach an entry
   rejects, or breaks a constraint an entry records while its *Holds

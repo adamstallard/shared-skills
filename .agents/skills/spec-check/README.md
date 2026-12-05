@@ -282,7 +282,10 @@ there it fails the check without making a draft.
 The workflow also has a weekly job, on the default branch, that runs
 `evidence --publish` and keeps the evidence issue current. It needs
 `issues: write`, which it declares. It fails only when it cannot write
-the issue, never because evidence failed, and it calls no model.
+the issue, never because pieces of evidence failed, and it calls no
+model. GitHub disables a scheduled workflow after 60 days with no commit
+or other activity in the repository; the weekly job then stops until
+someone re-enables it on the repository's Actions tab.
 
 **To update the pin** after shared-skills changes the script or the
 template, run `setup-ci --force` and commit the result. `--force` replaces

@@ -507,7 +507,7 @@ each piece in the first group that fits:
   or has no hostname (such as `https:///x`), or a file link's file is
   missing from the tree checked.
 - **Needs a read:** the piece cites code at a commit, by a GitHub URL
-  holding a full commit hash or by a file link written right after the
+  holding a commit hash, full or short, or by a file link written right after the
   text `at <commit>`, with only a comma and spaces between them. The file
   differs today, or, cited by a GitHub URL, is gone today. A file of this
   repository (a file link, or a GitHub URL naming the `origin` remote's
@@ -537,12 +537,15 @@ issue in this repository opened by the account gh is signed in as, whose
 body starts with `<!-- spec-check:evidence -->`, created if there is none.
 (GitHub's GraphQL API gives a bot's login as `name` and its REST API as
 `name[bot]`, so both count as one account.) The body becomes that marker
-line, the run's date and the report. On an issue that already existed, it
-also comments, naming each piece newly failed or newly needing a read; the
-recheck list is never announced. It exits 1 when it cannot write the
-issue, and refuses `--capability` and `--entry` (exit 2), since the issue
-covers every record. The workflow that `setup-ci` writes runs it once a
-week (see *Setting up a repository*, under [Commit](#commit)).
+line, the run's date and the report, with each `#N` and `@name` from a
+piece written as inline code, so GitHub neither links it nor notifies
+anyone. On an issue that already existed, it also comments, naming each
+piece newly failed or newly needing a read, compared with the issue's
+previous body; the recheck list is never announced. It exits 1 when it
+cannot write the issue, and refuses `--capability` and `--entry` (exit 2),
+since the issue covers every record. The workflow that `setup-ci` writes
+runs it once a week (see *Setting up a repository*, under
+[Commit](#commit)).
 
 ## Decisions and open questions
 

@@ -4926,7 +4926,7 @@ ANNOUNCED = (FAILED, NEEDS_READ)
 CODE_SPAN = re.compile(r"(`+)(.+?)(?<!`)\1(?!`)")
 QUOTED = re.compile(r"\"[^\"]*\"|“[^”]*”")
 DATED = re.compile(r"(?<![0-9])([0-9]{4}-[0-9]{2}-[0-9]{2})(?![0-9])")
-GITHUB_BLOB = re.compile(r"https?://(?:www\.)?github\.com/([\w.-]+)/([\w.-]+)/blob/([0-9a-f]{40})/([^#?]+)")
+GITHUB_BLOB = re.compile(r"https?://(?:www\.)?github\.com/([\w.-]+)/([\w.-]+)/blob/([0-9a-f]{7,40})/([^#?]+)")
 MD_OPEN = re.compile(r"(?<!\\)\[[^\]\n]*\]\(")
 MD_LINK = re.compile(r"\[[^\]\n]*\]\(([^()\s<>]+)\)")
 MD_ODD = re.compile(r"\[[^\]\n]*\]\(\S*")
@@ -5276,6 +5276,26 @@ def evidence_issue_api(repo: str, method: str, path: str,
         os.unlink(fh.name)
 
 
+# An issue number or an @mention standing alone, which GitHub would link
+# or notify, with its `owner/repo` if it has one. It may not follow a word
+# character or `-` (inside a word), `/` or `#` (a URL's path or fragment, or
+# a reference joined to another), `?`, `=`, `&` or `~` (a URL's query), `.`
+# or `@` (an email address), or `\` (an escape).
+GITHUB_REFERENCE = re.compile(
+    r"(?<![\w/#&.@=?~\\-])(?:(?:[\w.-]+/[\w.-]+)?#\d+|@[A-Za-z0-9][\w-]*)\b")
+
+
+def issue_safe(report: str) -> str:
+    """The report with each `#N` and `@name` outside code spans written as
+    inline code, so that GitHub neither links nor notifies."""
+    out: list[str] = []
+    for line in report.split("\n"):
+        spans = code_spans(line)
+        out.append(GITHUB_REFERENCE.sub(
+            lambda m: m.group(0) if in_spans(m.start(), spans) else f"`{m.group(0)}`", line))
+    return "\n".join(out)
+
+
 def same_account(a: str, b: str) -> bool:
     """Whether two logins name one account. GitHub's GraphQL API reports a
     GitHub App bot's login as `name`, and its REST API as `name[bot]`, so
@@ -5316,6 +5336,7 @@ def publish_evidence(repo: str, report: str, today: str) -> None:
     # https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-as-a-github-app-installation
     viewer = json.loads(gh(repo, "api", "graphql", "-f", "query={viewer{login}}"))
     login = viewer["data"]["viewer"]["login"]
+    report = issue_safe(report)
     body = f"{EVIDENCE_MARKER}\n{today}\n\n{report}"
     # Checked before any write. Otherwise the comment would post, GitHub
     # would refuse the body, and every later run would post it again.
@@ -5328,8 +5349,12 @@ def publish_evidence(repo: str, report: str, today: str) -> None:
                            {"title": EVIDENCE_TITLE, "body": body})
         return
     number = issue["number"]
-    old = listed_lines(str(issue.get("body") or ""))
-    new = sorted(listed_lines(report) - old, key=lambda gl: (ANNOUNCED.index(gl[0]), gl[1]))
+    # Bullets compare without backticks, so how issue_safe quoted the old
+    # body, or whether it did, never makes a bullet look new.
+    old = {(g, line.replace("`", "")) for g, line in
+           listed_lines(str(issue.get("body") or ""))}
+    new = sorted((gl for gl in listed_lines(report) if (gl[0], gl[1].replace("`", "")) not in old),
+                 key=lambda gl: (ANNOUNCED.index(gl[0]), gl[1]))
     # The comment goes first: if it fails, the old body stays, and the
     # next run announces the same pieces again rather than none.
     if new:
