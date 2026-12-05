@@ -15,8 +15,10 @@ repository's owner.
       Result: igor writes `<!-- igor:handback -->` as the first line of
       every handback (igor's handoff comment) and starts no other comment
       with it. Quoted text can't stand before a comment's first line, so
-      the marker in that place meets the task. #216 is unmerged; task 4.3
-      waits on its merge
+      the marker in that place meets the task. On Linear, a comment so
+      written reads back with that first line (igor PR #216's task 7.11,
+      measured 2026-12-05). That PR is unmerged; task 4.3 below waits on
+      its merge
       ([igor PR #216's graceful-handoff spec](https://github.com/adamstallard/igor/blob/fb8a074f347bd5637423d892c43263bc49f1784d/openspec/changes/lore-search/specs/graceful-handoff/spec.md#L27-L43))
 - [ ] 0.2 Check that igor sets `IGOR_RUN` as igor PR #216 specifies, once
       igor builds it
@@ -33,11 +35,13 @@ repository's owner.
       proves nothing, since anyone can register a GitHub App or Linear app
       with any free name, `igor-` ones included. Result: each Igor's
       identity is `igors/<role>.yaml` on the lore repository's default
-      branch, added by a reviewed pull request, holding exactly `role`,
-      `app_id`, `bot_login`, `bot_user_id` and, only where the Igor acts on
-      Linear, `linear_app_user_id`; igor refuses to start unless its own
-      identity matches the file
-      ([igor PR #216's surface-adapter spec](https://github.com/adamstallard/igor/blob/fb8a074f347bd5637423d892c43263bc49f1784d/openspec/changes/lore-search/specs/surface-adapter/spec.md#L3-L54)).
+      branch, added by a reviewed pull request, in the form the
+      answer-service requirement *An identity file names an account only
+      in igor's form* sets; igor refuses to start unless the file's text
+      is exactly what `igor identity <role>` prints
+      (igor PR #216's surface-adapter spec, *The identity file has one
+      exact form*, at
+      [c6004974](https://github.com/adamstallard/igor/blob/c6004974/openspec/changes/lore-search/specs/surface-adapter/spec.md)).
       The answer service reads it with the person's credentials from each
       configured lore repository
 - [ ] 0.6 Once igor PR #216's task 7.3 reports, whether an Igor worker can

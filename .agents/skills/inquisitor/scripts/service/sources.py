@@ -46,74 +46,33 @@ RETRY_STUCK = datetime.timedelta(hours=1)
 # one of them whose first line is igor's marker is a handback (the
 # answer-service spec's first requirement).
 IGOR_ACCOUNTS: set[str] = set()
-_IDENTITY_KEYS = {"role", "app_id", "bot_login", "bot_user_id"}
-_IDENTITY_LINE = re.compile(r"([a-z_]+):[ \t]+(.+)")
-_QUOTED = re.compile(r"""(["'])([^"'\\]+)\1(?:[ \t]+#.*)?""")
-# A plain value starting with one of these is refused. YAML refuses most of
-# them; `-`, `?` and `:` it allows before a non-space, but no value in this
-# file needs them.
-_INDICATORS = tuple("\"'#&*!|>%@`{}[],?:-")
-# Plain values that igor's parser, using the YAML 1.2 core schema, reads as
-# a null, boolean or number rather than a string.
-_NOT_STRING = re.compile(r"null|Null|NULL|~|true|True|TRUE|false|False|FALSE|[-+]?[0-9]+|0o[0-7]+|0x[0-9a-fA-F]+"
-                         r"|[-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)([eE][-+]?[0-9]+)?|[-+]?\.(inf|Inf|INF)|\.(nan|NaN|NAN)")
-_MARKER = re.compile(r"(---|\.\.\.)(?:[ \t]+#.*)?")
-
-
-def _scalar(raw: str) -> tuple[str, bool] | None:
-    """A YAML scalar, plain or quoted, with any trailing ` # comment` cut:
-    its text and whether it was quoted. None for an empty value, a quoted
-    one holding a backslash or a quote, or a plain one that starts with an
-    indicator or holds `: `, since igor's YAML parser might read any of
-    those as something other than this text."""
-    m = _QUOTED.fullmatch(raw)
-    if m:
-        return m.group(2), True
-    plain = re.sub(r"[ \t]+#.*", "", raw)
-    # A colon before a space, a tab or the end would start a nested mapping.
-    nested = re.search(r":([ \t]|$)", plain) is not None
-    return (plain, False) if plain and not plain.startswith(_INDICATORS) and not nested else None
+# The keys of an identity file, in the order `igor identity` prints them;
+# the last only where the Igor acts on Linear.
+_IDENTITY_ORDER = ("role", "app_id", "bot_login", "bot_user_id", "linear_app_user_id")
+# role is checked apart: it must equal the <role> in the file's name, whatever that is,
+# since igor sets no form for a role's name.
+_IDENTITY_VALUE = {"app_id": r"[0-9]+", "bot_user_id": r"[0-9]+", "bot_login": r"[A-Za-z0-9][A-Za-z0-9-]*\[bot\]",
+                   "linear_app_user_id": r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"}
 
 
 def identity_accounts(role: str, text: str) -> set[str]:
-    """The accounts an `igors/<role>.yaml` file names, lowercased, or none
-    when the file is off igor's form. That form is one YAML document holding
-    exactly: role, equal to <role> from the file's name; app_id and
-    bot_user_id, plain numbers; bot_login, ending [bot]; and, optionally,
-    linear_app_user_id. role, bot_login and linear_app_user_id must each be
-    a value YAML reads as a string. Comment and blank lines are allowed, so
-    is one `---` before the first key, and after a `...` only comments
-    (answer-service spec: *An identity file names an account only in igor's
-    form*)."""
-    keys: dict[str, tuple[str, bool]] = {}
-    started = ended = False
-    for line in text.removeprefix("\ufeff").replace("\r\n", "\n").split("\n"):
-        line = line.rstrip(" \t")
-        # YAML's whitespace is only space and tab, not str.strip's: a line of
-        # other whitespace, such as a no-break space, is content and fails
-        # the key match below, so the file names no account.
-        if not line.strip(" \t") or line.lstrip(" \t").startswith("#"):
-            continue
-        marker = _MARKER.fullmatch(line)
-        if ended or (marker and marker.group(1) == "---" and (started or keys)):
-            return set()
-        if marker:
-            started, ended = True, marker.group(1) == "..."
-            continue
-        m = _IDENTITY_LINE.fullmatch(line)
-        value = _scalar(m.group(2)) if m else None
-        if m is None or value is None or m.group(1) in keys:
-            return set()
-        keys[m.group(1)] = value
-    if not _IDENTITY_KEYS <= set(keys) <= _IDENTITY_KEYS | {"linear_app_user_id"}:
+    """The accounts, lowercased, that an `igors/<role>.yaml` file names, or
+    none unless the file is in the form `igor identity <role>` prints: one
+    `key: value` line per key of _IDENTITY_ORDER, in that order, each ending
+    in a line feed, role equal to <role> and each other value in its
+    _IDENTITY_VALUE form (answer-service spec: *An identity file names an
+    account only in igor's form*). Like igor, it compares text and parses no
+    YAML."""
+    lines = text.split("\n")
+    if lines.pop() != "" or len(lines) not in (4, 5):
         return set()
-    numbers = all(re.fullmatch(r"[0-9]+", keys[k][0]) and not keys[k][1] for k in ("app_id", "bot_user_id"))
-    linear = keys.get("linear_app_user_id")
-    strings = [v for v in (keys["role"], keys["bot_login"], linear) if v is not None]
-    if (keys["role"][0] != role or not numbers or not keys["bot_login"][0].endswith("[bot]")
-            or any(not quoted and _NOT_STRING.fullmatch(text) for text, quoted in strings)):
-        return set()
-    return {v[0].lower() for v in (keys["bot_login"], linear) if v is not None}
+    values: dict[str, str] = {}
+    for key, line in zip(_IDENTITY_ORDER, lines):
+        value = line.removeprefix(f"{key}: ")
+        if value == line or (value != role if key == "role" else not re.fullmatch(_IDENTITY_VALUE[key], value)):
+            return set()
+        values[key] = value
+    return {values[k].lower() for k in ("bot_login", "linear_app_user_id") if k in values}
 
 
 def igor_accounts(cfg: config.Config) -> set[str]:
@@ -125,11 +84,12 @@ def igor_accounts(cfg: config.Config) -> set[str]:
     for lore in cfg.lore:
         def git(*args: str) -> str | None:
             try:
-                done = subprocess.run(["git", "-C", lore.path, *args], capture_output=True, text=True,
-                                      errors="replace", timeout=30)
+                done = subprocess.run(["git", "-C", lore.path, *args], capture_output=True, timeout=30)
             except (OSError, subprocess.SubprocessError):
                 return None
-            return done.stdout if done.returncode == 0 else None
+            # Decoded by hand: text mode would turn a CR into a line feed, and
+            # a CR puts a file off igor's form.
+            return done.stdout.decode("utf-8", "replace") if done.returncode == 0 else None
         ref = search.default_ref(Path(lore.path)) if Path(lore.path).is_dir() else None
         if ref is None:
             continue

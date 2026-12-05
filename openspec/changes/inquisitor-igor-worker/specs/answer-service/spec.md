@@ -60,16 +60,20 @@ on Linear.
 
 ### Requirement: An identity file names an account only in igor's form
 
-An `igors/<role>.yaml` file SHALL name an account only when it holds
-exactly `role` (equal to `<role>`), `app_id`, `bot_login` (ending
-`[bot]`), `bot_user_id` and, optionally, `linear_app_user_id`, the two
-ids as numbers and the rest as strings, in YAML that igor's parser reads
-only that way.
+The answer service SHALL take an account from an `igors/<role>.yaml`
+file only when the file is in the form `igor identity <role>` prints:
+one `key: value` line each for `role` (equal to `<role>`), `app_id` and
+`bot_user_id` (digits), `bot_login` (a GitHub login ending `[bot]`)
+and, only where the Igor acts on Linear, `linear_app_user_id` (a
+lowercase UUID), in the order `role`, `app_id`, `bot_login`,
+`bot_user_id`, `linear_app_user_id`, each line ending in a line feed,
+with no other line.
 
 #### Scenario: An identity file off igor's form names no account
 
-- **WHEN** `o/lore`'s `igors/reviewer.yaml` holds a key beyond igor's
-  five, or its `role` is not `reviewer`
+- **WHEN** `o/lore`'s `igors/reviewer.yaml` holds a `#` comment line, a
+  blank line, a CR line end, a quoted value or its keys in another
+  order, or its `role` is not `reviewer`
 - **THEN** no account counts as an Igor's by that file
 
 ### Requirement: Only an item's newest handback is shown

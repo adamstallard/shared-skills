@@ -4957,14 +4957,19 @@ class IgorAccounts(unittest.TestCase):
 
     def test_an_identity_file_names_its_accounts(self) -> None:
         # @scenario answer-service: An App an identity file names is an Igor's
-        linear = REVIEWER + 'linear_app_user_id: "9f1c2d3e-0000-4000-8000-000000000001"\n'
+        linear = REVIEWER + "linear_app_user_id: 9f1c2d3e-0000-4000-8000-000000000001\n"
         self.assertEqual(self.accounts({"igors/reviewer.yaml": REVIEWER, "igors/web.yaml":
                                         REVIEWER.replace("reviewer", "web").replace("12345", "1")}),
                          {"igor-acme-reviewer[bot]", "igor-acme-web[bot]"})
         self.assertEqual(self.accounts({"igors/reviewer.yaml": linear}),
                          {"igor-acme-reviewer[bot]", "9f1c2d3e-0000-4000-8000-000000000001"})
-        quoted = "role: 'reviewer'\napp_id: 12345\nbot_login: \"Igor-Acme-Reviewer[bot]\"\nbot_user_id: 98765\n"
-        self.assertEqual(self.accounts({"igors/reviewer.yaml": quoted}), {"igor-acme-reviewer[bot]"})
+        # igor compares text and sets no form for a role's name, so any name counts.
+        for r in ("123", "null"):
+            self.assertEqual(self.accounts({f"igors/{r}.yaml": REVIEWER.replace("role: reviewer", f"role: {r}")}),
+                             {"igor-acme-reviewer[bot]"})
+        # Accounts come lowercased: the poll compares them lowercased.
+        self.assertEqual(self.accounts({"igors/reviewer.yaml": REVIEWER.replace("igor-acme", "Igor-Acme")}),
+                         {"igor-acme-reviewer[bot]"})
         # A file outside igors/, or in a folder below it, names no one.
         self.assertEqual(self.accounts({"other/reviewer.yaml": REVIEWER, "igors/x/reviewer.yaml": REVIEWER}), set())
 
@@ -4989,7 +4994,9 @@ class IgorAccounts(unittest.TestCase):
                            ("igors/reviewer.yaml", REVIEWER + '...\nlinear_app_user_id: "x"\n')]
                           + [("igors/reviewer.yaml", REVIEWER + f"linear_app_user_id: {v}\n")
                              for v in ("null", "~", "NULL", "true", "1.5", "1e5", "0x1f", "+5", ".inf")]
-                          + [("igors/null.yaml", REVIEWER.replace("role: reviewer", "role: null"))]
+                          + [("igors/web.yaml", REVIEWER.replace("role: reviewer", "role: web "))]
+                          + [("igors/reviewer.yaml", t.removesuffix("\n"))
+                             for t in (REVIEWER, REVIEWER + "linear_app_user_id: 9f1c2d3e-0000-4000-8000-000000000001\n")]
                           + [("igors/reviewer.yaml", t) for t in (
                               REVIEWER.replace("igor-acme-reviewer[bot]", "igor: acme[bot]"),
                               REVIEWER.replace("igor-acme-reviewer[bot]", "igor:\tacme[bot]"),
@@ -5021,15 +5028,25 @@ class IgorAccounts(unittest.TestCase):
             missing = config.Config(login="adam", lore=(config.LoreRepo(path=root + "/none", owners=("o",)),))
             self.assertEqual(sources.igor_accounts(missing), set())
 
-    def test_an_identity_file_in_any_plain_yaml_layout_names_its_account(self) -> None:
-        # @scenario answer-service: An App an identity file names is an Igor's
-        for text in ["# reviewer Igor\n" + REVIEWER, REVIEWER.replace("98765", "98765  # bot user"),
-                     REVIEWER.replace("[bot]", "[bot] "), "---\n" + REVIEWER + "...\n",
-                     REVIEWER.replace("app_id: ", "app_id:  "), "﻿" + REVIEWER,
-                     REVIEWER.replace("role: ", "role:\t"), REVIEWER + "  # trailing note\n",
-                     "\t# header\n" + REVIEWER, "--- # igor identity\n" + REVIEWER + "... # end\n"]:
+    def test_an_identity_file_with_a_cr_line_end_names_no_account(self) -> None:
+        for text in (REVIEWER.replace("\n", "\r"), REVIEWER.replace("reviewer\n", "reviewer\r", 1)):
             with self.subTest(text=text):
-                self.assertEqual(sources.identity_accounts("reviewer", text), {"igor-acme-reviewer[bot]"})
+                self.assertEqual(self.accounts({"igors/reviewer.yaml": text}), set())
+
+    def test_an_identity_file_in_any_other_layout_names_no_account(self) -> None:
+        # @scenario answer-service: An identity file off igor's form names no account
+        swapped = REVIEWER.replace("app_id: 12345\nbot_login: igor-acme-reviewer[bot]\n",
+                                   "bot_login: igor-acme-reviewer[bot]\napp_id: 12345\n")
+        quoted = REVIEWER.replace("igor-acme-reviewer[bot]", '"igor-acme-reviewer[bot]"')
+        for text in ["# reviewer Igor\n" + REVIEWER, REVIEWER.replace("98765", "98765  # bot user"),
+                     REVIEWER.replace("[bot]", "[bot] "), "---\n" + REVIEWER, REVIEWER + "\n",
+                     REVIEWER.replace("app_id: ", "app_id:  "), "\ufeff" + REVIEWER,
+                     REVIEWER.replace("role: ", "role:\t"), REVIEWER.replace("\n", "\r\n"), swapped, quoted,
+                     REVIEWER.replace("role: reviewer\n", "") + "role: reviewer\n",
+                     REVIEWER.replace("bot_user_id: 98765\n", ""),
+                     REVIEWER + "linear_app_user_id: 9f1c2d3e-0000-4000-8000-000000000001\n" + "extra: 1\n"]:
+            with self.subTest(text=text):
+                self.assertEqual(sources.identity_accounts("reviewer", text), set())
 
     def test_an_unreadable_identity_entry_is_skipped(self) -> None:
         # @scenario answer-service: An App an identity file names is an Igor's
@@ -5046,3 +5063,19 @@ class IgorAccounts(unittest.TestCase):
                 subprocess.run(["git", "-C", clone, *args], check=True, capture_output=True)
             cfg = config.Config(login="adam", lore=(config.LoreRepo(path=clone, owners=("o",), repository="o/lore"),))
             self.assertEqual(sources.igor_accounts(cfg), {"igor-acme-reviewer[bot]"})
+
+    def test_a_clone_git_cannot_read_names_no_account(self) -> None:
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            clone = _lore_clone(root, {"igors/reviewer.yaml": REVIEWER})
+            cfg = config.Config(login="adam", lore=(config.LoreRepo(path=clone, owners=("o",), repository="o/lore"),))
+            run = subprocess.run
+            for error in (OSError("no git"), subprocess.TimeoutExpired("git", 30)):
+                # Finding the default branch works; listing or reading igors/ fails.
+                def failing(args: list[str], *rest: Any, error: Exception = error, **kw: Any) -> Any:
+                    if "ls-tree" in args or "show" in args:
+                        raise error
+                    return cast(Any, run(args, *rest, **kw))
+                with mock.patch("subprocess.run", failing):
+                    self.assertEqual(sources.igor_accounts(cfg), set())
