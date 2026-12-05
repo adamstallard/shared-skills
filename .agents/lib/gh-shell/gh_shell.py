@@ -20,9 +20,14 @@ Standard library only.
 
 import re
 
-# Matches every tool of the GitHub MCP server, including a copy of the server
-# bundled in a plugin, whose tools are named mcp__plugin_<plugin>_github__<tool>.
-GITHUB_MCP = re.compile(r"^mcp__(?:plugin_.+_)?github__")
+# Matches a GitHub MCP tool: one whose server name, the part of its name
+# between mcp__ and the next __, holds github, ignoring case, such as
+# mcp__github__, mcp__plugin_<plugin>_github__ or mcp__claude_ai_GitHub__.
+# It also matches a server name that holds linear too; the post reader
+# makes that tool unreadable (gh-post spec: *An MCP tool's server name
+# tells GitHub's tools from Linear's*). prose.py imports it; handbacks.py,
+# post_reader.py and prose.py's fallback hold copies that must match it.
+GITHUB_MCP = re.compile(r"^mcp__(?:(?!__).)*github(?:(?!__).)*__", re.I)
 # The gh verbs that post text, each with the flags that carry it: close and
 # reopen post their comment with --comment, the rest with --body.
 BODY_FLAGS = ("--body", "-b", "--body-file", "-F")
@@ -90,20 +95,6 @@ BODY_SOURCES = {
 }
 NO_SOURCES = (set(), "")
 SOURCE = "source"
-# gh subcommands that send no text, from `gh <noun> --help`: a gh read such
-# as `gh pr list --search 'review-requested:@me'` is no post, though it names
-# a post verb. A closed list: a verb missing from it, such as merge (whose
-# --body the hook does not read) or one gh adds later, is blocked as a post
-# the hook cannot read. cobra takes the first word after the noun as the
-# subcommand exactly as written, with no prefix matching, so the list holds
-# each alias as gh spells it (ls, co).
-NO_TEXT_VERBS = {
-    "pr": {"list", "ls", "status", "checkout", "co", "checks", "diff", "view", "ready",
-           "lock", "unlock", "update-branch"},
-    "issue": {"list", "ls", "status", "delete", "develop", "lock", "unlock", "pin",
-              "unpin", "transfer", "view"},
-}
-
 
 PLAIN = re.compile(r"[A-Za-z0-9_./:=@%+,#^-]")
 
@@ -146,22 +137,6 @@ def _words(command):
     return words
 
 
-# Commands that treat their arguments and stdin as data, never as shell code,
-# so a gh post named in them only mentions one. prose's posting hook blocks a
-# gh named in any other command. The list is closed on purpose: any other
-# command may run the text it is given (sh -c, eval, trap, env -S, ssh,
-# xargs), and a list of those is never complete.
-#
-# python3, node and git are listed although they can run gh: what they run is
-# code handed to them on purpose (a script, -e, a git alias or rebase -x),
-# which the hook does not read, as it does not read a script file. Leaving them
-# out blocked ordinary scripts that only mention gh, the case this list is for.
-# printf, test and [ are left out: their arguments look like data, yet bash 4+
-# evaluates the array subscript in `printf -v 'a[$(…)]'` and
-# `test -v 'a[$(…)]'`, so text that reads as data can run.
-DATA_COMMANDS = {"echo", "cat", "tee", "grep", "egrep", "fgrep", "rg", "git",
-                 "python", "python3", "node", "jq", "head", "tail", "wc", "sort", "uniq",
-                 "cut", "tr", "ls", "cd", "true", "false"}
 # Text names gh when gh is not followed by a word character or `-`: `gh-pages`
 # and `gh_x` are other names. Nothing is excluded in front, since `${GH:-gh}`
 # and `/usr/bin/gh` run gh.
@@ -282,27 +257,26 @@ def _heredoc_end(command, i, delimiter, quoted, strip_tabs):
 
 def _commands(command):
     """(simple commands, grouped) for a shell command, or None when any part
-    of it is beyond what this reads exactly.
+    of it is beyond what this function reads exactly.
 
     Each simple command is ([(text, source)], fed): each word's text and
     source as _word gives them, and whether the command reads a pipe or an
     input redirection (`<`, `<>`, `<&`, a heredoc, `<<<`). A pipe feeds the
-    next command that has a word, across line breaks and comments, as both
-    shells do. A word that is only line continuations is no word. Other
+    next command that has a word, across line breaks and comments, as bash
+    and zsh do. A word that is only line continuations is no word. Other
     redirections are left out of the words, and do not make a command fed.
 
     grouped is True when input may reach more than one simple command, so a
-    caller cannot tell which command reads it; prose's posting hook then
-    blocks any command not in DATA_COMMANDS. That is the case for a pipe into
-    a subshell, a `$(`, or a reserved word that opens a compound command; an
+    caller cannot tell which command reads it. That is the case for a pipe
+    into any of a subshell, a `$(` or a compound command a reserved word opens; an
     input redirection on a `(`…`)`, or on a command holding `}`, `done` or
     `fi`; and a `(` in a fed command.
     Heredoc bodies and comments are skipped, since the shell runs neither.
     None for anything whose reading differs between shells or could hide a
     command: what _word refuses, process substitution, a heredoc inside
     parentheses (bash 3.2 reads those its own way), a heredoc whose body
-    would start inside an open `(`, an unquoted heredoc body that could run or join
-    lines, a heredoc with no end, a number before a redirection other than
+    would start inside an open `(`, an unquoted heredoc body that could run a
+    command (a `$` or backtick) or join lines (a backslash-newline), a heredoc with no end, a number before a redirection other than
     one ASCII digit, a comment holding quotes or operators, unbalanced
     parentheses.
     """
