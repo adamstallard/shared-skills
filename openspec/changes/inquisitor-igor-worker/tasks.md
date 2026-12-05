@@ -24,14 +24,19 @@ repository's owner.
       installed for the Igor's own process, not only for its workers, so
       the Igor can run `branch-search` (inquisitor spec: *The Igor reads
       questions branches with the script*)
-- [ ] 0.5 How the answer service tells that a GitHub App or a Linear app
+- [x] 0.5 How the answer service tells that a GitHub App or a Linear app
       user is an Igor's, in a form no other account can take on. A slug
       proves nothing, since anyone can register a GitHub App or Linear app
-      with any free name, `igor-` ones included; the task finds what igor
-      records that names each Igor's identity, such as the App ID or Linear
-      user id in igor issue #160's configuration entry, and whether the
-      person's credentials can read it
-- [ ] 0.6 Once igor PR #216's task 4.5 reports, whether an Igor worker can
+      with any free name, `igor-` ones included. Result: each Igor's
+      identity is `igors/<role>.yaml` on the lore repository's default
+      branch, added by a reviewed pull request, holding exactly `role`,
+      `app_id`, `bot_login`, `bot_user_id` and, only where the Igor acts on
+      Linear, `linear_app_user_id`; igor refuses to start unless its own
+      identity matches the file
+      ([igor PR #216's surface-adapter spec](https://github.com/adamstallard/igor/blob/fb8a074f347bd5637423d892c43263bc49f1784d/openspec/changes/lore-search/specs/surface-adapter/spec.md#L3-L54)).
+      The answer service reads it with the person's credentials from each
+      configured lore repository
+- [ ] 0.6 Once igor PR #216's task 7.3 reports, whether an Igor worker can
       feed `igor lore-search` the question on standard input, or which
       other way #216 gives the command to take it (inquisitor spec: *In an
       Igor's run, filter 1 searches through igor*)
@@ -99,7 +104,8 @@ skill in real work.
       the item's assignee, and its log file following it. The reading of a
       thread's handbacks is built, with no account yet counted as an Igor's
       (answer-service spec: *A handback is an Igor's comment holding igor's
-      marker*; *Only an item's newest handback is shown*; *A handback's
+      marker*; *An account is an Igor's only when igor's identity file
+      names it*; *Only an item's newest handback is shown*; *A handback's
       untagged question goes to the item's assignee*; *An Igor's log file
       follows its own handback comment*)
 - [x] 2.2 The preview's line saying an answer also reaches the run on its

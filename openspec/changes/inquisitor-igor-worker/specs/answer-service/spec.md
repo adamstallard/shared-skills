@@ -24,12 +24,29 @@ questions-branch log file whose `asked_in` links a handback.
 
 #### Scenario: Another App's marked comment is not a handback
 
-- **WHEN** a GitHub App or a Linear app user that is not an Igor's,
-  even a GitHub App whose slug starts with `igor-`, comments on an issue assigned to
+- **WHEN** a GitHub App or a Linear app user that no configured lore
+  repository's `igors/` file names, even a GitHub App whose slug starts
+  with `igor-`, comments on an issue assigned to
   the person, holding igor's handback marker; it mentions no one and replies to no
   relay post, so no other rule makes it reach the person
 - **THEN** it is not a handback, so it does not reach the person as the
   issue's assignee
+
+### Requirement: An account is an Igor's only when igor's identity file names it
+
+The answer service SHALL count an account as an Igor's only when an
+`igors/<role>.yaml` file (igor PR #216's surface-adapter spec) on a
+configured lore repository's default branch names it: the file's
+`bot_login` is its login on GitHub, or its `linear_app_user_id` its id
+on Linear.
+
+#### Scenario: An App an identity file names is an Igor's
+
+- **WHEN** the configured lore repository `o/lore` holds
+  `igors/reviewer.yaml` with `bot_login: igor-acme-reviewer[bot]`, and
+  `igor-acme-reviewer[bot]` posts a comment holding igor's handback marker
+  on an issue assigned to the person
+- **THEN** the answer service shows the comment as that issue's handback
 
 ### Requirement: Only an item's newest handback is shown
 

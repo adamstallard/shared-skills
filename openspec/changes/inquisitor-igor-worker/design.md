@@ -18,10 +18,6 @@ built, and the bullet says what the software does if the fact does not hold.
 - **Does an Igor's handback URL equal the URL the answer service builds?**
   (task 0.3) If not, the Igor's recorded handback URL and the answer
   service use one canonical form.
-- **Which GitHub App or Linear app user is an Igor's?** (task 0.5) If
-  nothing the person can read tells an Igor's identity from any other App
-  or app user, the answer service treats no comment as a handback, and the
-  README says so.
 
 ### Values an igor change sets
 
@@ -36,10 +32,10 @@ it before its rule is built.
   which igor change will. The answer service's *A handback is an Igor's
   comment holding igor's marker* is built from that form, and not before.
 - **Does an Igor worker pass the question to `igor lore-search` on
-  standard input?** (task 0.6) igor PR #216's decision 23 sets standard
-  input, and the scenario *The question reaches igor lore-search on
-  standard input* is written for that form. Task 0.6 records the form
-  once #216 merges.
+  standard input?** (task 0.6) igor PR #216's *An Igor runs its worker's
+  lore searches* sets standard input, and the scenario *The question
+  reaches igor lore-search on standard input* is written for that form.
+  #216 is not merged, so task 0.6 confirms the form once it merges.
 - **At what path does igor's scribe write its decision records?** (task
   4.1) igor PR #202 sets the path once it merges. Filter 1 searches the
   scribe's records in the question's repository and in the lore

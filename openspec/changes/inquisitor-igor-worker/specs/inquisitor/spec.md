@@ -83,17 +83,17 @@ configuration or running Igor.
 ### Requirement: In an Igor's run, filter 1 searches through igor
 
 During an Igor's run, filter 1 SHALL search lore and the questions branch
-only through `igor lore-search` (igor PR #216's decision 49), the
-read-only command igor's lore-firing *An Igor runs its worker's lore
-searches* defines, passing the question as the scenario below gives, and show the labelled results it
+only through `igor lore-search`, the read-only command igor PR #216's
+lore-firing requirement *An Igor runs its worker's lore searches*
+defines, passing the question as the scenario below gives, and show the labelled results it
 returns. If the command fails, the search SHALL search no lore and say so.
 
 #### Scenario: The question reaches igor lore-search on standard input
 
 - **WHEN** filter 1 runs in an Igor's run
 - **THEN** the script runs `igor lore-search` with no argument and the
-  question on standard input, as igor PR #216's decision 23 has the
-  command take it
+  question on standard input, as that igor requirement has the command
+  take it
 
 #### Scenario: An Igor worker whose igor search fails searches no lore
 
@@ -159,6 +159,23 @@ SHALL be reported as a source not searched.
 - **WHEN** the Igor's `branch-search` call fails or times out
 - **THEN** the worker's search output says the item's repository's
   questions branch was not searched
+
+### Requirement: The Igor runs the skill's scripts only under igor serve
+
+igor SHALL run `branch-search`, `miss-check` and `file-answer` only
+under `igor serve`, whose worker runs as a user of its own (igor
+PR #175), since under `igor run` the worker is the Igor's own user and
+could rewrite those scripts. Under `igor run` the Igor runs none of them,
+so the worker's search names the item's repository's and the lore
+repository's questions branches as not searched, a miss check counts as
+failed, and no later run gets a file's answer.
+
+#### Scenario: Under igor run, the Igor runs no branch search
+
+- **WHEN** an Igor worker runs filter 1 under `igor run`
+- **THEN** the Igor runs no `branch-search`, and the worker's search
+  output names the item's repository's and the lore repository's
+  questions branches as not searched
 
 ### Requirement: A branch search takes the item it is for
 
@@ -344,10 +361,11 @@ with the question that flagged or stopped the run.
 ### Requirement: No worker or Igor-started run pushes to a questions branch
 
 No Igor worker, and no inquisitor run an Igor starts itself, SHALL push
-anything to a questions branch, a citation included. igor PR #216's [lore-firing
-spec](https://github.com/adamstallard/igor/blob/59e75617ad5c650986717b4603fb549ef62d5c05/openspec/changes/lore-search/specs/lore-firing/spec.md)
-sets every rule for a run's citations in *An Igor publishes the citations
-its worker reports*.
+anything to a questions branch, a citation included. igor PR #216's
+lore-firing spec sets every rule for a run's citations, in
+[*An Igor publishes the citations its worker reports* and the three
+requirements after it](https://github.com/adamstallard/igor/blob/fb8a074f347bd5637423d892c43263bc49f1784d/openspec/changes/lore-search/specs/lore-firing/spec.md#L394-L477)
+on.
 
 #### Scenario: An agent pushes no citation during an Igor's run
 
@@ -566,11 +584,11 @@ write no `answers`.
 
 For the log file a worker reports for a person's comment answering a
 handback, the Igor SHALL push it only when both hold: its question's
-hash is in the Igor's handback record, found without reading the
-comment's text; and the comment its `answer_link` names is on the same
-GitHub issue or pull request as, and newer than, a handback comment of
-the Igor's whose entry in that record holds the hash. The record SHALL
-keep each handback comment's id and time (igor PR #216's decision 59).
+hash is in the Igor's handback record, which the Igor checks without
+reading the comment; and the comment, which `answer_link` names, is
+newer than a handback comment of the Igor's on the same GitHub issue or
+pull request whose record entry holds the hash. An answer on Linear is
+never pushed.
 
 #### Scenario: An answer to a question not in the handback record is not pushed
 
@@ -1549,8 +1567,8 @@ SHALL say so.
 
 - **WHEN** the id of a lore entry an Igor's run reports is held by an entry
   or rejection outside the run's role's scope, which igor reports only as
-  "id taken", naming nothing, as igor PR #216's lore-review requirement *An
-  entry already in the store is never overwritten by proposing* says
+  "id taken", naming nothing, as igor PR #216's lore-review requirement
+  *During a run, an id held out of scope is reported only as taken* says
 - **THEN** the Igor does not propose the entry, says so naming no entry,
   and a person can propose it outside a run
 
