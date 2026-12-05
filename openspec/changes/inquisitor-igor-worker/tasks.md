@@ -56,9 +56,11 @@ repository's owner.
       for*; *The script prints one questions-branch file's answer*). Both
       are under the test that compares each command's JSON with its stored
       copy
-- [ ] 1.2 The `log` command in Igor-worker mode, which writes no answer and
+- [x] 1.2 The `log` command in Igor-worker mode, which writes no answer and
       no `asked_in` (inquisitor spec: *The log command in Igor-worker mode
-      writes no answer*)
+      writes no answer*). It logs a question or an answer. Logging a miss
+      during a run is open work: a miss file needs its question's `asked`
+      and `repository`, and nothing gives a worker either
 - [ ] 1.3 `lore` during an Igor's run: it opens nothing and writes the
       entry into the run's report for the Igor to propose. igor
       PR #216 has been asked to specify that (inquisitor spec: *During an Igor's run, the Igor proposes

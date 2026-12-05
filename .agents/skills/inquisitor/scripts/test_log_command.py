@@ -17,7 +17,7 @@ import branches
 import config
 import github
 import log_command
-from common import Refused
+from common import NotBuilt, Refused
 from formats import (HashOnlyMiss, LogFile, MissFile, Unreadable, miss_hash, parse, render)
 from log_command import LogArgs, MissesArgs
 from test_branches import FakeGitHub
@@ -790,6 +790,62 @@ class Misses(Fakes):
         self.assertEqual([m["path"] for m in listed["misses"]], [f"misses/{'c' * 64}.md"])
         self.assertEqual(listed["hash_only"], {"o/api": 1})
         self.assertEqual(listed["unreadable"], ["o/api:misses/see-o-api-issue-4.md"])
+
+
+class IgorWorker(Fakes):
+    def setUp(self) -> None:
+        super().setUp()
+        os.environ["IGOR_RUN"] = "worker"
+        self.addCleanup(os.environ.pop, "IGOR_RUN", None)
+
+    def test_the_log_command_reads_no_comment(self) -> None:
+        # @scenario inquisitor: In Igor-worker mode the log command reads no comment
+        # The comment exists, yet gh_calls stays empty: the command never reads it. It also
+        # pushes nothing, and prints the file for the worker's report.
+        self.comments[REPLY] = github.Comment(url=REPLY, text="Yes.", login="alice",
+                                              author_type="User", node_id="N")
+        result = self.log(answer({"answered_by": "alice", "authority": "decision",
+                                  "answer_link": REPLY}, asked_in=POST))
+        path = "questions/2026-10-21-should-retries-back-off-a1b2c3.md"
+        self.assertEqual((result["status"], result["path"]), ("reported", path))
+        self.assertEqual((self.gh_calls, self.pushed), ([], []))
+        content = result["content"]
+        self.assertIn(f'answer_link: "{REPLY}"', content)
+        for absent in ("## Answer", "authority:", "answered_by:", "recorded_in:", "asked_in:",
+                       "asked_from:"):
+            self.assertNotIn(absent, content)
+        self.assertIn("Should retries back off?", content)
+        self.assertIn('asked: "2026-10-21"', content)
+        self.assertIn('repository: "o/api"', content)
+
+    def test_a_runs_miss_is_not_built(self) -> None:
+        # No scenario: a miss file needs its question's asked date and repository, and a worker
+        # has neither. So during a run the command raises NotBuilt rather than write a miss
+        # with the wrong date and repository.
+        with self.assertRaises(NotBuilt):
+            log_command.run(LogArgs(input=self.input(
+                {"kind": "miss", "branch": {"repository": "o/api"},
+                 "question": "Should retries back off?",
+                 "miss": {"filter": "1", "said": "The spec says so.",
+                          "name": {"kind": "file", "value": "questions/" + Q1}}})))
+        self.assertEqual((self.gh_calls, self.pushed), ([], []))
+
+    def test_an_answer_without_its_comment_link_is_refused(self) -> None:
+        # @scenario inquisitor: In Igor-worker mode the log command reads no comment
+        # The command refuses an answer given as text: during a run it takes only the link to
+        # the comment holding the answer, and leaves that comment unread.
+        self.refused(answer({"answered_by": "alice", "authority": "decision", "text": "Yes."}),
+                     "only as the answer_link")
+
+    def test_a_malformed_input_is_refused(self) -> None:
+        # No scenario: the command checks the input it builds a run's file from.
+        link = {"answered_by": "alice", "authority": "decision", "answer_link": REPLY}
+        self.refused(answer({**link, "answer_link": "https://github.com/o/api"}),
+                     "only as the answer_link")
+        self.refused(answer(link, repository="not a repository"), "is not in the form owner/repo")
+        self.refused(answer(link, miss={"filter": "1"}), "holds another kind's answer or miss")
+        self.refused(question(answer=link), "holds another kind's answer or miss")
+        self.refused(answer(link, branch={"repository": "bad name"}), "is not in the form owner/repo")
 
 
 if __name__ == "__main__":

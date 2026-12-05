@@ -322,14 +322,23 @@ class LogInput(TypedDict):
 
 
 class LogResult(TypedDict):
-    """What `log` prints. status "pushed", "pending" (kept, never with
-    --service), "taken" (a miss file's name was on the branch) or "failed"
-    (only with --service, which keeps nothing pending; `why` says why)."""
+    """What `log` prints. Its status is one of:
+    - "pushed": the file is on the branch.
+    - "pending": the push failed, and the file is kept to push with the
+      next one. Never with --service.
+    - "taken": a file of that name is already on the branch, so nothing
+      was pushed.
+    - "failed": the push failed. Only with --service, which keeps nothing
+      to push later.
+    - "reported": only during an Igor's run. `log` then pushes nothing,
+      and `content` holds the file's text for the run's report.
+    On "pending" and "failed", `why` says why the push did not land."""
 
     version: int
-    status: Literal["pushed", "pending", "taken", "failed"]
+    status: Literal["pushed", "pending", "taken", "failed", "reported"]
     path: str | None
     why: NotRequired[str]
+    content: NotRequired[str]
 
 
 class MissOut(TypedDict):
