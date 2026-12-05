@@ -35,7 +35,7 @@
 - **Rationale: Filter 1 hides every lore entry outside the question's scope.**
   igor's lore-firing spec treats scope as visibility and status as review state: an out-of-scope entry is one the asker may not see, while only an `active` entry, one a person reviewed, reaches a worker unasked. So scope hides an entry from the search, and status only labels it, since a search's results are asked for and reach no worker unasked.
   igor and the inquisitor must read a lore entry's scope alike, and igor matches a `project:` scope by a repository's short name. A project whose repositories have other names would need a mapping file in the lore repository, read by both, which nothing provides. A collective's question concerns no repository, so no short name picks a `project:` entry for it, and it sees only `global` entries.
-  Evidence: igor PR #216's lore-firing spec at 59e7561, https://github.com/adamstallard/igor/blob/59e75617ad5c650986717b4603fb549ef62d5c05/openspec/changes/lore-search/specs/lore-firing/spec.md#L3-L29
+  Evidence: igor PR #216's requirement that a `project:` entry never reaches a worker unasked in a run whose item more people can see, *A project entry does not fire into a more visible item's run*, https://github.com/adamstallard/igor/blob/0244b12182cc05f32512f7721ccef6e026a36925/openspec/changes/lore-search/specs/lore-firing/spec.md#L49-L54
   Evidence: `scopeMatches` in igor's `src/firing.ts`, https://github.com/adamstallard/igor/blob/7d969cd/src/firing.ts#L40
 
 - **Rationale: A log file and a miss file have one format.**
