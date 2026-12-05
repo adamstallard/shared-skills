@@ -666,6 +666,27 @@ class Igor(Base):
                 self.assertEqual(r["hits"], [])
                 self.assertIn("lore: igor lore-search failed, so no lore was searched", r["not_searched"])
 
+    def test_a_question_with_a_category_is_not_sent_to_igor(self) -> None:
+        # @scenario inquisitor: A question holding a secret is not searched for on GitHub
+        # A question with a category must not leave the machine, and igor lore-search has the
+        # Igor read questions branches on GitHub, so the question is never sent there. The output
+        # names lore as not searched. It names o/api's questions branch exactly once: in a
+        # worker's run the worker's own line does, and in the Igor's run the category line does.
+        self.configure([])
+        out = json.dumps({"hits": [{"label": "decision", "where": "a.md", "quote": "Retries."}]})
+        for run in ("worker", "igor"):
+            self.igor_input.clear()
+            with self.subTest(run=run), mock.patch.dict(os.environ, {"IGOR_RUN": run}), \
+                    self.igor(out), mock.patch("sys.stderr", io.StringIO()):
+                r = search.filter1({**q(repository="o/api"), "category": "secret"}, False)
+                self.assertEqual(self.igor_input, [])
+                self.assertEqual(r["hits"], [])
+                self.assertIn("lore: the question has a category, so nothing off the machine is "
+                              "searched", r["not_searched"])
+                self.assertEqual(len([s for s in r["not_searched"]
+                                      if s.startswith("questions branch of o/api")]), 1)
+                self.assertFalse(any("searched through igor lore-search" in s for s in r["not_searched"]))
+
     def test_failed_igor_search_names_the_questions_branch(self) -> None:
         # @scenario inquisitor: An unsearched source is named
         # When igor lore-search fails, nothing searched o/api's questions branch, so not_searched names it.

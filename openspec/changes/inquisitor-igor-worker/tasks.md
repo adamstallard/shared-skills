@@ -76,10 +76,11 @@ A review found and reproduced the bugs in tasks 1.6 to 1.10, which are in
 filter 1's search during an Igor's run. Fix them before any Igor runs the
 skill in real work.
 
-- [ ] 1.6 The script sends a question with a category (vulnerability, secret
-      or personal) to `igor lore-search` in full and does not say it has a
-      category, so that command may read GitHub for it, though the script itself
-      makes no GitHub call for such a question
+- [x] 1.6 Fixed: the script sent a question with a category
+      (vulnerability, secret or personal) to `igor lore-search`. Such a
+      question must not leave the machine, and that command has the Igor
+      read questions branches on GitHub. Now the script sends none, and its
+      search output names lore as not searched
 - [ ] 1.7 The script ignores `landed: false` in what `igor lore-search`
       returns, so it treats a decision on an unmerged branch as an answer
 - [ ] 1.8 The script crashes when `igor lore-search` returns invalid UTF-8,
@@ -87,9 +88,9 @@ skill in real work.
 - [ ] 1.9 When `igor lore-search` returns a miss, or a question no one has
       answered, the script's hit has an empty quote and the returned text is
       lost
-- [x] 1.10 In a worker's working tree, the script counts a document that
-      `.gitignore` matches, under any decision-document path, as input, since
-      no commit holds it
+- [x] 1.10 Fixed: in a worker's working tree, the script counted a
+      document that `.gitignore` matches as a decision. Now it counts it as
+      input, since no commit holds it
 
 ## 2. The answer service
 

@@ -27,6 +27,7 @@ ISSUE_LIMIT = 300
 QUOTE_MAX = 600
 LORE_STATUS_WHY = {"provisional": "unreviewed", "deprecated": "retired"}
 IGOR_NOTE = "runs as in an Igor's run because IGOR_RUN is set"
+OFFLINE = "the question has a category, so nothing off the machine is searched"
 
 
 # -- git reading -------------------------------------------------------------------
@@ -459,12 +460,17 @@ def subscribed_clone(repository: str) -> Path:
 
 
 def filter1(question: QuestionIn, service: bool) -> SearchResult:
-    """Filter 1's results for one question. service: read the
-    answer service's clones as last fetched, and run no git fetch. Outside
-    an Igor's run (common.igor_run() is None) it reads the configured lore
-    clones. In an Igor's run it searches lore only through `igor
-    lore-search`. For a question with a category, this code makes no fetch
-    and no GitHub call."""
+    """Filter 1's results for one question.
+
+    When service is true, it reads the answer service's clones as they
+    were last fetched, and runs no git fetch. Outside an Igor's run
+    (common.igor_run() is None), it reads the configured lore clones. In an
+    Igor's run, it searches lore only through `igor lore-search`, and only
+    for a question with no category.
+
+    A question with a category must not leave the machine. For such a
+    question, neither this function nor anything it calls fetches, calls
+    GitHub or runs `igor lore-search`."""
     cfg = config.load()
     text = _text(question)
     wanted = question_terms(text)
@@ -513,8 +519,7 @@ def filter1(question: QuestionIn, service: bool) -> SearchResult:
             not_searched.append(f"decision records of {repo}: igor's scribe's record path "
                                 "(igor PR #202) is not set")
             if offline:
-                not_searched.append(f"issues of {repo}: the question has a category, so nothing "
-                                    "off the machine is searched")
+                not_searched.append(f"issues of {repo}: {OFFLINE}")
             elif not service or clone is not None:
                 found = issue_hits(repo, wanted, checks)
                 if found is None:
@@ -553,13 +558,20 @@ def filter1(question: QuestionIn, service: bool) -> SearchResult:
 
     # Lore.
     if run is not None:
-        not_searched.append(f"configured lore clones: {IGOR_NOTE}; lore is searched through "
-                            "igor lore-search")
-        found = igor_lore_search(text, wanted)
-        if found is None:
-            not_searched.append("lore: igor lore-search failed, so no lore was searched")
+        # A question with a category must not leave the machine. igor
+        # lore-search has this run's Igor read questions branches on GitHub,
+        # so such a question is never sent to it.
+        found = None
+        if offline:
+            not_searched += [f"configured lore clones: {IGOR_NOTE}", f"lore: {OFFLINE}"]
         else:
-            hits += found
+            not_searched.append(f"configured lore clones: {IGOR_NOTE}; lore is searched through "
+                                "igor lore-search")
+            found = igor_lore_search(text, wanted)
+            if found is None:
+                not_searched.append("lore: igor lore-search failed, so no lore was searched")
+            else:
+                hits += found
         if repo is not None and run == "igor":
             # igor lore-search covers two questions branches: the one of the
             # repository the run works on, which search.py assumes is the
@@ -568,7 +580,9 @@ def filter1(question: QuestionIn, service: bool) -> SearchResult:
             # it names repo's branch as not searched when repo is not the
             # origin, even though it may have been searched. A failed search
             # covered neither branch, so then it names repo's branch too.
-            if found is None:
+            if offline:
+                not_searched.append(f"questions branch of {repo}: {OFFLINE}")
+            elif found is None:
                 not_searched.append(f"questions branch of {repo}: igor lore-search failed")
             elif not same_repository(repo, work_repo):
                 not_searched.append(f"questions branch of {repo}: igor lore-search covers the "
@@ -640,8 +654,7 @@ def _branch(repository: str, lore_branch: bool, checks: Checks, wanted: set[str]
     with a category (checks.offline) asks GitHub nothing, so its search
     reads no questions branch."""
     if checks.offline:
-        not_searched.append(f"questions branch of {repository}: the question has a category, "
-                            "so nothing off the machine is searched")
+        not_searched.append(f"questions branch of {repository}: {OFFLINE}")
         return []
     files = read_branch(repository)
     if files is None:
