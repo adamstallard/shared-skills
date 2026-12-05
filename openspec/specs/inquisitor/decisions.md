@@ -87,7 +87,7 @@
 - **Rationale: The log command records a linked GitHub comment's own text.**
   The agent passing an answer has read the thread around the comment, and untrusted text there can steer what it passes, so taking its copy would let a crafted thread record, under a person's name, words they never wrote. Fetching the comment through GitHub records what the comment says and who wrote it, whatever the agent passed; GitHub's `Comment` interface, which issue comments, reviews and review comments implement, documents the text as `body` and the writer as `author`.
   Evidence: OWASP names indirect prompt injection, content from external sources that "alters the behavior of the model in unintended or unexpected ways", https://genai.owasp.org/llmrisk/llm01-prompt-injection/
-  Evidence: GitHub's GraphQL reference documents `body` and `author` on the `Comment` interface, https://docs.github.com/en/graphql/reference/interfaces#comment
+  Evidence: GitHub's GraphQL reference documents `body` and `author` on the `Comment` interface, https://docs.github.com/en/graphql/reference/issues#interface-comment
   Evidence: task 0.11's measurements, which found an issue comment's author in GraphQL's `IssueComment` as `author { login }` on 2026-11-04, and on 2026-11-26 the text and author of each of 95 reviews and 35 review comments in a public repository, through GraphQL, and their authors through REST, [tasks.md](../../changes/inquisitor/tasks.md)
 
 - **Rationale: The log command takes answered_by from the session or the linked comment.**
@@ -111,7 +111,7 @@
 
 - **Rationale: A weakness is not described in public text before its advisory is published.**
   The rule lasts only until the advisory is published, because a rule with no end would leave a fix's commit message unable to say why the fix was made even after disclosure, which prose's rules require of every commit message's body.
-  Evidence: prose's rule 14, "Commit subject says what changed; the body says why", https://github.com/adamstallard/shared-skills/blob/02c0a7782bc0392f5c1f5d8e3af0188cf84a9f0d/.agents/skills/prose/rules.md#L228
+  Evidence: prose's rule 13, "Commit subject says what changed; the body says why", https://github.com/adamstallard/shared-skills/blob/681598168fe3dd701cf74ae881499afd34dfd780/.agents/skills/prose/rules.md#L245
 
 - **Rationale: A lore entry that stops a question gets a citation file.**
   igor's review of lore entries never proposes as unused an entry an agent cited as the answer to a question, and reads those citations only from the lore repository's questions branch (igor PR #216's decisions 5 and 8), so without a citation file igor would propose as unused an entry the inquisitor found in use. A citation file holds only an entry id the lore repository already shows and a date, in a commit whose author and message name no person; pushing it shows, beyond the file's contents, only who pushed it and when, never the question. So no visibility bar applies: a question more private than the lore repository is still cited, and its use counted. One question met in several sessions, such as by several people's agents, gets a citation from each; that overcount can only keep an entry that might otherwise be proposed as unused.
@@ -170,4 +170,4 @@
 
 - **Rationale: A file the script cannot push stays pending.**
   GitHub's Git database API tells each failed write apart, so the script can tell a branch that moved, which it commits on again, from a refusal that keeps the file pending. Moving the branch's ref without force to a commit that does not descend from its head answers `422` "Update is not a fast forward"; creating the questions branch, an orphan, when another writer created it first answers `422` "Reference already exists"; moving a ref deleted meanwhile answers `422` "Reference does not exist", after which the script creates the branch again. In a repository with no commits, GitHub refuses every Git database write with `409`, so nothing but a first commit lets the file be pushed.
-  Evidence: on 2026-11-27, as an App on a test repository, the three `422` answers above, recorded in task 0.48, [tasks.md](../../changes/inquisitor/tasks.md); the `409` for an empty repository, from [GitHub's Git database API docs](https://docs.github.com/en/rest/git)
+  Evidence: on 2026-11-27, as an App on a test repository, the three `422` answers above, recorded in task 0.48, [tasks.md](../../changes/inquisitor/tasks.md); the `409` for an empty repository, from [GitHub's guide to the REST API's Git database](https://docs.github.com/en/rest/guides/using-the-rest-api-to-interact-with-your-git-database#overview)
