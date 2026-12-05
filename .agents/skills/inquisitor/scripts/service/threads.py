@@ -34,15 +34,19 @@ def when(at: str) -> datetime.datetime:
 
 
 def asks_answer(asked_at: str, replied_at: str, naming: Iterable[tuple[str, str]]) -> bool:
-    """Whether the asker's reply, made at replied_at, to a `User asks: ` post
-    made at asked_at goes with its question. It does unless the question
-    was answered or handled by a relay post between the two; then the reply
-    is a new message. A post made at the same time as the reply counts
-    as between them.
-    naming: each relay post naming the question, as its prefix and time."""
+    """Whether the asker's reply to a `User asks: ` post is kept as a reply to
+    the question that post was about, rather than judged as a new message.
+    It is, unless a relay post answered or handled that question after
+    asked_at, the time of the `User asks: ` post, and no later than
+    replied_at, the time of the reply.
+    naming: the prefix and time of each relay post that names the question."""
     return not any(prefix in ANSWERING and when(asked_at) < when(at) <= when(replied_at) for prefix, at in naming)
 PERSON_REQUIRED = "Inquisitor: a person must decide this (required by "
 CHOSEN_LINE = "The person chose this filter."
+# What marks a handback, an Igor's comment returning its item to a person.
+# igor defines no marker for one, so this value is a guess in the form of
+# igor's other markers.
+HANDBACK_MARKER = "<!-- igor:handback -->"
 
 
 class Msg(TypedDict):
@@ -331,7 +335,7 @@ def related(lines: tuple[str, ...]) -> str | None:
 
 # -- whom a message reaches ---------------------------------------------------------------
 
-Reach = Literal["me", "other", "writers", "no one"]
+Reach = Literal["me", "other", "writers", "assignee", "no one"]
 
 
 def _tagged(tag: Tag, msg: Msg, me: Me) -> bool | None:
@@ -364,7 +368,7 @@ def _tagged(tag: Tag, msg: Msg, me: Me) -> bool | None:
     return None if user is None else me.named(user, "linear")
 
 
-def reaches(msg: Msg, me: Me, asked_q: Asked | None, replies_to_my_relay: bool) -> Reach:
+def reaches(msg: Msg, me: Me, asked_q: Asked | None, replies_to_my_relay: bool, handback: bool) -> Reach:
     """Whom a message, or one question of it, reaches (answer-service spec:
     *Whom a message reaches is set by its mentions*, and the spec's
     requirements after that one). A mention of the person's relay counts
@@ -375,8 +379,10 @@ def reaches(msg: Msg, me: Me, asked_q: Asked | None, replies_to_my_relay: bool) 
     - An agent's item with tag lines reaches whom they name (_tagged).
       An item whose tags all name no one on its surface falls to the
       next rule.
-    - An agent's item that neither rule placed reaches the person when it
-      replies to their relay post, and otherwise reaches "writers": each subscriber with write access
+    - An agent's item whose tags reach no one reaches the person when its
+      message replies to their relay post. Failing that, when handback is
+      true (an Igor's comment handing back an issue or pull request), it
+      reaches the assignee; otherwise "writers": each subscriber with write access
       to the repository its question concerns, whom the caller works out
       once it has placed the question in a repository."""
     surface = msg["surface"]
@@ -388,6 +394,8 @@ def reaches(msg: Msg, me: Me, asked_q: Asked | None, replies_to_my_relay: bool) 
         return "me" if any(tags) else "other"
     if replies_to_my_relay:
         return "me"
+    if handback:
+        return "assignee"
     return "writers"
 
 
@@ -408,12 +416,14 @@ class Found:
     asked: Asked
     agent: bool
     relayed: bool
+    handback: bool
     reach: Reach
     replies_to: RelayPost | None = None
     state: Status = "open"
     post: RelayPost | None = None
     replies: list[Msg] = field(default_factory=lambda: [])
     chain: list[str] = field(default_factory=lambda: [])
+    passed: bool = False
 
 
 def _replied(msgs: list[Msg], posts: dict[str, RelayPost], me: Me,
@@ -495,14 +505,15 @@ def _names(post: RelayPost, found: "Found", item_url: str) -> bool:
     return post.number == found.asked.item
 
 
-def read_thread(key: str, msgs: list[Msg], me: Me, item_url: str, in_thread: bool = False,
-                askers: dict[str, str] | None = None,
+def read_thread(key: str, msgs: list[Msg], me: Me, igor: set[str], assignee_is_me: bool,
+                item_url: str, in_thread: bool = False, askers: dict[str, str] | None = None,
                 elsewhere: list[Msg] | None = None, requests: list[tuple[str, str]] | None = None,
                 closed: list[str] | None = None) -> list[Found]:
     """The questions a thread asks the person, each with its state from the
     latest relay post naming it (answer-service spec: *The thread is the
     durable record of an answer*). key: the thread's key, from which each
-    question's id is made. in_thread:
+    question's id is made. igor: the
+    logins of the Igors' accounts. in_thread:
     the messages were read in a Discord thread. askers: for relay posts
     whose question's message is not in msgs, the author of that question,
     by post id. elsewhere: relay posts read in the question's other
@@ -511,10 +522,10 @@ def read_thread(key: str, msgs: list[Msg], me: Me, item_url: str, in_thread: boo
     or assignment that is a question of its own, asked by the description's
     author; they come first in the list returned. A relay post that names
     the item, and no numbered question, is about the description's question
-    and every request made before the post. It is not about one of these
-    that was answered before the newest request the post follows. closed:
+    and every request made before the post. A question or request answered
+    before the newest request made before the post is left out. closed:
     the time of each request whose question is closed. Such a question takes
-    no reply, but its request can be that newest one."""
+    no reply, but its request can be that newest request."""
     posts: dict[str, RelayPost] = {}
     for m in msgs:
         p = relay_post(m, me)
@@ -537,12 +548,14 @@ def read_thread(key: str, msgs: list[Msg], me: Me, item_url: str, in_thread: boo
             asker_of[p.msg["id"]] = askers[p.msg["id"]]
     others = [p for p in (relay_post(m, me) for m in elsewhere or []) if p is not None]
     replied = _replied(msgs, posts, me, asker_of, in_thread)
+    handbacks = [m for m in msgs if m["bot"] and m["author"].lower() in igor and HANDBACK_MARKER in m["text"]]
+    newest = max(handbacks, key=lambda m: (m["at"], m["id"]))["id"] if handbacks else None
 
     out: list[Found] = []
     desc = next((m for m in msgs if m["kind"] == "description"), None)
     request_at = dict(requests or [])
     if desc is not None:
-        out += [Found(fid, Asked(desc, None, desc["text"], set()), False, False, "me") for fid in request_at]
+        out += [Found(fid, Asked(desc, None, desc["text"], set()), False, False, False, "me") for fid in request_at]
 
     def about_item(post: RelayPost) -> bool:
         return post.number is None and post.re_url is not None and url_key(post.re_url) == url_key(item_url)
@@ -575,24 +588,28 @@ def read_thread(key: str, msgs: list[Msg], me: Me, item_url: str, in_thread: boo
                 (p.prefix, p.msg["at"]) for p in [*posts.values(), *others] if names(p, f)])]
             for f in took:
                 f.replies.append(m)
-            if took:
+            # A handback that replies still asks its own questions. It is told
+            # by its marker alone here, since relay.py passes no Igor accounts.
+            if took and not (m["bot"] and HANDBACK_MARKER in m["text"]):
                 continue
         relayed = m["bot"] and m["text"].startswith(("User says: ", "User asks: "))
         agent = by_agent(m)
+        handback = m["id"] in {h["id"] for h in handbacks}
         mentions_relay = any(me.names_relay(x, m["surface"]) for x in m["mentions"])
         for a in asked(m):
             if a.deferred:
                 continue
-            reach = reaches(m, me, a if agent else None, replies_to is not None)
+            reach = reaches(m, me, a if agent else None, replies_to is not None, handback)
             if not agent and reach == "other" and (mentions_relay or replies_to is not None):
                 reach = "me"
-            if reach == "other" or reach == "no one":
+            if reach == "other" or reach == "no one" or (reach == "assignee" and not assignee_is_me):
                 continue
             # A Discord question is keyed by its message alone, so its
             # channel copy and a thread's copy of it are one question.
             base = f"discord:{m['id']}" if m["surface"] == "discord" else f"{key}:{m['id']}"
             fid = base + (f"#{a.item}" if a.item is not None else "")
-            f = Found(fid, a, agent, relayed, reach, replies_to)
+            f = Found(fid, a, agent, relayed, handback, reach, replies_to)
+            f.passed = handback and m["id"] != newest
             if replies_to is not None and replies_to.prefix in AUTOMATIC:
                 f.chain.append(automatic_text(replies_to.msg["text"]))
                 earlier = next((g for g in out if names(replies_to, g)), None)

@@ -18,8 +18,9 @@ def listed(question: str, tag: str = "") -> str:
     return f"Open questions:\n\n- {question}\n" + (f"  {tag}\n" if tag else "")
 
 
-def read(msgs: list[threads.Msg], me: threads.Me = ME) -> list[threads.Found]:
-    return threads.read_thread("github:o/api#7", msgs, me, ISSUE)
+def read(msgs: list[threads.Msg], igor: set[str] | None = None, assignee: bool = False,
+         me: threads.Me = ME) -> list[threads.Found]:
+    return threads.read_thread("github:o/api#7", msgs, me, igor or set(), assignee, ISSUE)
 
 
 def relay(mid: str, text: str, at: str, surface: Any = "github", reply_to: str | None = None) -> threads.Msg:
@@ -73,11 +74,11 @@ class Askers(unittest.TestCase):
         for text, bot, names in texts:
             with self.subTest(text=text, bot=bot):
                 desc = msg("desc", "maya", text, surface="linear", bot=bot, mentions=names, kind="description", url=issue)
-                self.assertEqual(threads.read_thread("linear:ENG-1", [desc], ME, issue), [])
+                self.assertEqual(threads.read_thread("linear:ENG-1", [desc], ME, set(), False, issue), [])
         # The same text asks in a Linear comment, and in a GitHub description.
         asked = listed("Should we cache it?", "@adam")
         self.assertEqual(len(threads.read_thread(
-            "linear:ENG-1", [msg("1", "app", asked, surface="linear", bot=True)], ME, issue)), 1)
+            "linear:ENG-1", [msg("1", "app", asked, surface="linear", bot=True)], ME, set(), False, issue)), 1)
         self.assertEqual(len(read([msg("desc", "b[bot]", asked, bot=True, kind="description")])), 1)
 
     def test_crossposts_linear_apps_and_person_logins(self) -> None:
@@ -86,10 +87,10 @@ class Askers(unittest.TestCase):
         # @scenario answer-service: An agent posting with a person's credentials asks a person's question
         cross = msg("1", "hook", "<@900> should we?", surface="discord", bot=True, crosspost=True)
         plain = msg("2", "hook", listed("Should we?", "<@900>"), surface="discord", bot=True)
-        found = threads.read_thread("discord:111", [cross, plain], ME, "")
+        found = threads.read_thread("discord:111", [cross, plain], ME, set(), False, "")
         self.assertEqual([f.agent for f in found], [False, True])
         app = msg("3", "app-user", listed("Should we cache it?"), surface="linear", bot=True, mentions=["lin-adam"])
-        self.assertTrue(threads.read_thread("linear:ENG-1", [app], ME, "")[0].agent)
+        self.assertTrue(threads.read_thread("linear:ENG-1", [app], ME, set(), False, "")[0].agent)
         person = msg("4", "maya", "@adam should we cache it?")
         self.assertFalse(read([person])[0].agent)
 
@@ -108,6 +109,11 @@ class Questions(unittest.TestCase):
         self.assertEqual([(f.asked.item, f.asked.text) for f in found], [(1, "Should we cache?")])
         # With no item, an agent's message asks nothing, whatever it mentions.
         self.assertEqual(read([msg("2", "bot[bot]", "@adam Should we cache? Should we retry?", bot=True)]), [])
+        # In an Igor's handback, too, only the listed item is a question.
+        handback = msg("3", "igor-web[bot]", f"{threads.HANDBACK_MARKER}\nWhy did it stop?\n\n"
+                       + listed("Should we cache?"), bot=True)
+        found = read([handback], {"igor-web[bot]"}, assignee=True)
+        self.assertEqual([(f.asked.item, f.asked.text, f.reach) for f in found], [(1, "Should we cache?", "assignee")])
 
     def test_a_post_without_a_section_is_one_question(self) -> None:
         # @scenario answer-service: A post with no open-questions section is one question
@@ -117,7 +123,7 @@ class Questions(unittest.TestCase):
         self.assertIsNone(found[0].asked.item)
         person = msg("2", "maya", "@lin-adam\n\nOpen questions:\n1. Cache?\n2. Retry?", surface="linear",
                      mentions=["lin-adam"])
-        self.assertEqual(len(threads.read_thread("linear:ENG-1", [person], ME, "")), 1)
+        self.assertEqual(len(threads.read_thread("linear:ENG-1", [person], ME, set(), False, "")), 1)
 
     def test_items_are_split_and_deferred_ones_skipped(self) -> None:
         # @scenario answer-service: A deferred item is not shown as a question
@@ -135,7 +141,7 @@ class Questions(unittest.TestCase):
         text = "Open questions:\n\n- Should we cache?\n  @adam\n- Should we retry?\n  @adam\n"
         m = msg("1", "igor", text, surface="linear", bot=True, mentions=[])
         found = threads.read_thread("linear:ENG-1", [m], threads.Me(login="adam", linear="adam",
-                                                                    relays={"linear": "lin-relay"}), "")
+                                                                    relays={"linear": "lin-relay"}), set(), False, "")
         self.assertEqual([f.asked.item for f in found], [1, 2])
         self.assertEqual(found[1].id, "linear:ENG-1:1#2")
 
@@ -174,8 +180,8 @@ class Reach(unittest.TestCase):
         m = msg("1", "b[bot]", listed("Should we cache?", "@relay"), bot=True, surface="linear", mentions=[])
         m["labels"] = labels
         [asked] = threads.asked(m)
-        self.assertEqual(threads.reaches(m, me, asked, False), "me")
-        self.assertEqual(threads.reaches(m, maya, asked, False), "other")
+        self.assertEqual(threads.reaches(m, me, asked, False, False), "me")
+        self.assertEqual(threads.reaches(m, maya, asked, False, False), "other")
 
     def test_a_tag_line_naming_the_relay_matches_on_each_surface(self) -> None:
         # @scenario answer-service: A tag line naming the relay reaches the relay's person
@@ -189,8 +195,8 @@ class Reach(unittest.TestCase):
                 m = msg("1", "b[bot]", listed("Should we cache?", tag), bot=True, surface=surface,
                         mentions=[mention])
                 [asked] = threads.asked(m)
-                self.assertEqual(threads.reaches(m, me, asked, False), "me")
-                self.assertEqual(threads.reaches(m, maya, asked, False), "other")
+                self.assertEqual(threads.reaches(m, me, asked, False, False), "me")
+                self.assertEqual(threads.reaches(m, maya, asked, False, False), "other")
         # names_relay, which a person's message goes through too, matches the
         # slug only on GitHub, and only for a relay login ending in `[bot]`.
         self.assertTrue(me.names_relay("relay-app", "github"))
@@ -218,7 +224,7 @@ class Reach(unittest.TestCase):
                   reply_to="2")
         maya = msg("4", "b[bot]", listed("Which size?", "<@555>"), "2026-10-20T08:30:00Z", bot=True,
                    surface="discord", reply_to="2")
-        found = threads.read_thread("discord:111", [q, post, ask, maya], ME, "")
+        found = threads.read_thread("discord:111", [q, post, ask, maya], ME, set(), False, "")
         self.assertEqual([f.asked.msg["id"] for f in found if f.state == "open"], ["3"])
 
     def test_mentions_are_read_by_the_shared_reading(self) -> None:
@@ -235,7 +241,7 @@ class Replies(unittest.TestCase):
         q = msg("1", "maya", "<@900> should we?", "2026-10-20T08:00:00Z", surface="discord")
         p = relay("2", "User says: yes", "2026-10-20T08:10:00Z", "discord", reply_to="1")
         r = msg("3", "maya", "And the cache?", "2026-10-20T08:20:00Z", surface="discord", reply_to="2")
-        found = threads.read_thread("discord:111", [q, p, r], ME, "")
+        found = threads.read_thread("discord:111", [q, p, r], ME, set(), False, "")
         self.assertEqual([(f.asked.msg["id"], f.state) for f in found], [("1", "answered"), ("3", "open")])
 
     def test_only_the_askers_next_comment_replies_in_a_conversation(self) -> None:
@@ -310,7 +316,7 @@ class State(unittest.TestCase):
             r = msg("3", "maya", "today?", "2026-10-20T08:20:00Z", surface=s, reply_to="2" if s == "discord" else to,
                     mentions=[])
             says = relay("4", "User says: yes\n\nRe: " + q["url"], "2026-10-20T08:30:00Z", s, to)
-            found = threads.read_thread("k", [q, asks, r, says], ME, ISSUE)
+            found = threads.read_thread("k", [q, asks, r, says], ME, set(), False, ISSUE)
             self.assertEqual([(f.asked.msg["id"], f.state) for f in found], [("1", "answered")], s)
 
     def test_a_post_at_the_replys_time_counts_as_between(self) -> None:
@@ -335,7 +341,7 @@ class State(unittest.TestCase):
                      relay("4", "User asks: @maya which env?\n\nRe: " + q["url"], "2026-10-20T08:30:00Z", s, to)]
             reply = msg("5", "maya", "staging, thanks", "2026-10-20T08:40:00Z", surface=s, reply_to=to, mentions=[])
             for msgs in ([q, *posts, reply], [q, *posts[1:], reply]):
-                found = threads.read_thread("k", msgs, ME, ISSUE)
+                found = threads.read_thread("k", msgs, ME, set(), False, ISSUE)
                 self.assertEqual([(f.state, [r["id"] for r in f.replies]) for f in found], [("open", ["5"])],
                                  (s, first, len(msgs)))
 
@@ -347,7 +353,7 @@ class State(unittest.TestCase):
                      relay("3", "User asks: which env?", "2026-10-20T08:20:00Z", "discord", "1")]
             r = msg("4", "maya", "also, can we ship docs too?", "2026-10-20T08:30:00Z", surface="discord",
                     reply_to="2", mentions=[])
-            found = threads.read_thread("k", [q, *posts, r], ME, "")
+            found = threads.read_thread("k", [q, *posts, r], ME, set(), False, "")
             self.assertEqual([(f.asked.msg["id"], f.state, len(f.replies)) for f in found],
                              [("1", "waiting", 0), ("4", "open", 0)], first)
 
@@ -369,7 +375,7 @@ class State(unittest.TestCase):
             says = relay("2", "User says: question 1: yes\n\nRe: " + m["url"], "2026-10-20T08:10:00Z", s, to)
             asks = relay("3", "User asks: question 2: @bot1 B how?\n\nRe: " + m["url"], "2026-10-20T08:20:00Z", s, to)
             r = msg("4", "bot1", "B via X", "2026-10-20T08:30:00Z", surface=s, bot=True, reply_to=to, mentions=[])
-            found = threads.read_thread("k", [m, says, asks, r], ME, url)
+            found = threads.read_thread("k", [m, says, asks, r], ME, set(), False, url)
             self.assertEqual([(f.asked.item, f.state, [x["id"] for x in f.replies]) for f in found],
                              [(1, "answered", []), (2, "open", ["4"])], (s, url))
 
@@ -382,7 +388,7 @@ class State(unittest.TestCase):
         asks = relay("P1", "User asks: @maya how soon is soon?\n\nRe: " + a["url"], "2026-10-20T08:10:00Z", "linear", "a1")
         says = relay("P2", "User says: eu\n\nRe: " + b["url"], "2026-10-20T08:20:00Z", "linear", "b1")
         r = msg("r", "lin-maya", "this week", "2026-10-20T08:30:00Z", surface="linear", reply_to="a1", mentions=[])
-        found = threads.read_thread("linear:ENG-1", [a, b, asks, says, r], ME, lin)
+        found = threads.read_thread("linear:ENG-1", [a, b, asks, says, r], ME, set(), False, lin)
         self.assertEqual([(f.state, [x["id"] for x in f.replies]) for f in found], [("open", ["r"]), ("answered", [])])
 
         pr = "https://github.com/o/api/pull/7"
@@ -396,14 +402,14 @@ class State(unittest.TestCase):
         flat = msg("4", "answers[bot]", "User says: this week\n\nRe: " + q1["url"], "2026-10-20T08:10:00Z", bot=True,
                    url=f"{pr}#issuecomment-4")
         found = threads.read_thread("k", [q1, root, in_review, flat, rc("5", "maya", "to fetch_all", "2026-10-20T08:20:00Z")],
-                                    ME, pr)
+                                    ME, set(), False, pr)
         self.assertEqual([(f.state, [x["id"] for x in f.replies]) for f in found], [("answered", []), ("open", ["5"])])
 
         in_review = rc("3", "answers[bot]", "User says: yes", "2026-10-20T08:05:00Z", bot=True)
         flat = msg("4", "answers[bot]", "User asks: @maya soon meaning?\n\nRe: " + q1["url"], "2026-10-20T08:10:00Z",
                    bot=True, url=f"{pr}#issuecomment-4")
         new = rc("5", "maya", "@adam also, should the old name stay as an alias?", "2026-10-20T08:20:00Z")
-        found = threads.read_thread("k", [q1, root, in_review, flat, new], ME, pr)
+        found = threads.read_thread("k", [q1, root, in_review, flat, new], ME, set(), False, pr)
         self.assertEqual([(f.asked.msg["id"], f.state, [x["id"] for x in f.replies]) for f in found],
                          [("1", "waiting", []), ("2", "answered", []), ("5", "open", [])])
 
@@ -422,7 +428,7 @@ class State(unittest.TestCase):
         p = relay("2", "User says: yes\n\nRe: " + q["url"], "2026-10-20T08:10:00Z", "linear", "1")
         b = msg("3", "lin-bob", "should we also ship docs?", "2026-10-20T08:20:00Z", surface="linear", reply_to="1",
                 mentions=[])
-        found = threads.read_thread("linear:ENG-1", [q, p, b], ME, "https://linear.app/o/issue/ENG-1")
+        found = threads.read_thread("linear:ENG-1", [q, p, b], ME, set(), False, "https://linear.app/o/issue/ENG-1")
         self.assertEqual([(f.asked.msg["id"], f.reach) for f in found], [("1", "me"), ("3", "me")])
 
     def test_a_reply_with_no_link_reaches_the_person_though_it_mentions_someone_else(self) -> None:
@@ -431,14 +437,14 @@ class State(unittest.TestCase):
         p = relay("2", "User says: yes\n\nRe: " + q["url"], "2026-10-20T08:10:00Z", "linear", "1")
         b = msg("3", "lin-bob", "@maya should we also ship docs?", "2026-10-20T08:20:00Z", surface="linear",
                 reply_to="1", mentions=["lin-maya"])
-        found = threads.read_thread("linear:ENG-1", [q, p, b], ME, "https://linear.app/o/issue/ENG-1")
+        found = threads.read_thread("linear:ENG-1", [q, p, b], ME, set(), False, "https://linear.app/o/issue/ENG-1")
         self.assertEqual([(f.asked.msg["id"], f.reach) for f in found], [("1", "me"), ("3", "me")])
         dq = msg("1", "maya", "<@900> ship soon?", "2026-10-20T08:00:00Z", surface="discord")
         dp = relay("2", "User says: yes", "2026-10-20T08:10:00Z", "discord", "1")
         db = msg("3", "maya", "<@777> should we also ship docs?", "2026-10-20T08:20:00Z", surface="discord")
         for m in (dq, dp, db):
             m["place"] = "66"
-        found = threads.read_thread("discord:66", [dq, dp, db], ME, "", True)
+        found = threads.read_thread("discord:66", [dq, dp, db], ME, set(), False, "", True)
         self.assertEqual([(f.asked.msg["id"], f.reach) for f in found], [("1", "me"), ("3", "me")])
 
     def test_a_relay_post_takes_one_relayed_post_on_flat_comments(self) -> None:
@@ -457,7 +463,7 @@ class State(unittest.TestCase):
         r = msg("3", "maya", "staging", "2026-10-20T08:20:00Z", surface="discord", mentions=[])
         for m in (q, asks, r):
             m["place"] = "66"
-        found = threads.read_thread("discord:66", [q, asks, r], ME, "", True)
+        found = threads.read_thread("discord:66", [q, asks, r], ME, set(), False, "", True)
         self.assertEqual([(f.state, [x["id"] for x in f.replies]) for f in found], [("open", ["3"])])
 
     def test_a_relay_message_without_a_prefix_is_not_a_question(self) -> None:
@@ -473,6 +479,25 @@ class State(unittest.TestCase):
         p3 = relay("3", "User says: question 3: Use X\n\nRe: " + q["url"], "2026-10-20T08:11:00Z")
         found = read([q, p, p3])
         self.assertEqual([(f.asked.item, f.state) for f in found], [(1, "open"), (2, "handled"), (3, "answered")])
+
+
+class Handbacks(unittest.TestCase):
+    def test_only_the_newest_handback_is_shown(self) -> None:
+        # @scenario answer-service: A newer handback passes over an older unanswered one
+        # @scenario answer-service: An Igor comment without the handback marker is not a handback
+        # @scenario answer-service: Another App's marked comment is not a handback
+        # @scenario answer-service: A handback that mentions no one reaches the assignee
+        old = msg("1", "igor-web[bot]", f"{threads.HANDBACK_MARKER}\n{listed('Should we A?')}", "2026-10-20T08:00:00Z",
+                  bot=True)
+        new = msg("2", "igor-web[bot]", f"{threads.HANDBACK_MARKER}\n{listed('Should we B?')}", "2026-10-20T09:00:00Z",
+                  bot=True)
+        plain = msg("3", "igor-web[bot]", listed("Should we C?"), "2026-10-20T09:30:00Z", bot=True)
+        found = read([old, new, plain], {"igor-web[bot]"}, assignee=True)
+        self.assertEqual([(f.asked.msg["id"], f.passed, f.reach) for f in found if f.handback],
+                         [("1", True, "assignee"), ("2", False, "assignee")])
+        self.assertEqual(next(f for f in found if f.asked.msg["id"] == "3").reach, "writers")
+        self.assertEqual([f for f in read([new], set(), assignee=True) if f.handback], [])
+        self.assertEqual([f for f in read([new], {"igor-web[bot]"}, assignee=False)], [])
 
 
 class Chain(unittest.TestCase):
@@ -512,7 +537,7 @@ class SurfaceTagReach(unittest.TestCase):
         m["place"] = "111"
         if labels is not None:
             m["labels"] = labels
-        return [threads.reaches(m, ME, a, False) for a in threads.asked(m)]
+        return [threads.reaches(m, ME, a, False, False) for a in threads.asked(m)]
 
     def test_a_discord_user_tag_line_names_the_discord_id(self) -> None:
         # @scenario answer-service: Each item of a bot's post reaches the person its tag line names
@@ -560,32 +585,32 @@ class GroupReach(unittest.TestCase):
         # @scenario answer-service: A team or role mention reaches its members and any person whose membership cannot be read
         m = msg("1", "b[bot]", listed("Should retries back off?", "@O/Devs"), bot=True)
         [a] = threads.asked(m)
-        self.assertEqual(threads.reaches(m, self.me({"o/devs"}), a, False), "me")
-        self.assertEqual(threads.reaches(m, self.me({"o/core"}), a, False), "other")
-        self.assertEqual(threads.reaches(m, self.me(None), a, False), "me")
+        self.assertEqual(threads.reaches(m, self.me({"o/devs"}), a, False, False), "me")
+        self.assertEqual(threads.reaches(m, self.me({"o/core"}), a, False, False), "other")
+        self.assertEqual(threads.reaches(m, self.me(None), a, False, False), "me")
         person = msg("2", "maya", "@o/devs should retries back off?")
-        self.assertEqual(threads.reaches(person, self.me({"o/devs"}), None, False), "me")
+        self.assertEqual(threads.reaches(person, self.me({"o/devs"}), None, False, False), "me")
 
     def test_a_team_or_role_tag_line_reaches_members(self) -> None:
         # @scenario inquisitor: A team or role tag line tags its members
         text = "Open questions:\n\n- Should we cache?\n  @o/devs\n- Should we retry?\n  @maya\n"
         found = threads.asked(msg("1", "b[bot]", text, bot=True))
         self.assertEqual([a.tags for a in found], [(Tag("github", "o/devs"),), (Tag("github", "maya"),)])
-        self.assertEqual(threads.reaches(found[0].msg, self.me({"o/devs"}), found[0], False), "me")
-        self.assertEqual(threads.reaches(found[0].msg, self.me({"o/core"}), found[0], False), "other")
+        self.assertEqual(threads.reaches(found[0].msg, self.me({"o/devs"}), found[0], False, False), "me")
+        self.assertEqual(threads.reaches(found[0].msg, self.me({"o/core"}), found[0], False, False), "other")
         m = msg("2", "b[bot]", "Open questions:\n\n- Should we cache?\n  <@&789>\n- Should we retry?\n  <@1>\n",
                 bot=True, surface="discord")
         m["place"] = "111"
         found = threads.asked(m)
         self.assertEqual(found[0].tags, (Tag("role", "&789"),))
-        self.assertEqual(threads.reaches(m, self.me({"&789"}), found[0], False), "me")
-        self.assertEqual(threads.reaches(m, self.me({"&790"}), found[0], False), "other")
+        self.assertEqual(threads.reaches(m, self.me({"&789"}), found[0], False, False), "me")
+        self.assertEqual(threads.reaches(m, self.me({"&790"}), found[0], False, False), "other")
 
     def test_a_role_tag_line_off_discord_tags_no_one(self) -> None:
         # @scenario inquisitor: A team or role tag line tags its members
         m = msg("5", "b[bot]", "Open questions:\n\n- Should we cache?\n  <@&789>\n- Should we retry?\n", bot=True)
         found = threads.asked(m)
-        self.assertEqual(threads.reaches(m, self.me({"&789"}), found[0], False), "writers")
+        self.assertEqual(threads.reaches(m, self.me({"&789"}), found[0], False, False), "writers")
 
     def test_a_role_mention_reaches_holders_and_unread_roles(self) -> None:
         # @scenario answer-service: A team or role mention reaches its members and any person whose membership cannot be read
@@ -595,22 +620,22 @@ class GroupReach(unittest.TestCase):
         [a] = threads.asked(m)
         calls: list[tuple[str, str | None]] = []
         held = self.me({"&789"}, calls)
-        self.assertEqual(threads.reaches(m, held, a, False), "me")
-        self.assertEqual(threads.reaches(m, held, a, False), "me")
+        self.assertEqual(threads.reaches(m, held, a, False, False), "me")
+        self.assertEqual(threads.reaches(m, held, a, False, False), "me")
         self.assertEqual(calls, [("discord", "111")])
-        self.assertEqual(threads.reaches(m, self.me({"&790"}), a, False), "other")
-        self.assertEqual(threads.reaches(m, self.me(None), a, False), "me")
+        self.assertEqual(threads.reaches(m, self.me({"&790"}), a, False, False), "other")
+        self.assertEqual(threads.reaches(m, self.me(None), a, False, False), "me")
         # A human's message has the role looked up in the message's own channel.
         person = msg("4", "maya", "<@&789> ship it?", surface="discord")
         person["place"] = "222"
         calls = []
-        self.assertEqual(threads.reaches(person, self.me({"&789"}, calls), None, False), "me")
+        self.assertEqual(threads.reaches(person, self.me({"&789"}, calls), None, False, False), "me")
         self.assertEqual(calls, [("discord", "222")])
         # Another user's id is no role, even when roles cannot be read.
         other = msg("5", "b[bot]", listed("Should retries back off?", "<@555>"), bot=True, surface="discord")
         other["place"] = "111"
         [a] = threads.asked(other)
-        self.assertEqual(threads.reaches(other, self.me(None), a, False), "other")
+        self.assertEqual(threads.reaches(other, self.me(None), a, False, False), "other")
 
     def test_a_login_tag_on_discord_names_the_persons_github_login(self) -> None:
         tagged = msg("6", "b[bot]", "Open questions:\n\n- Should retries back off?\n  @adam\n", bot=True,
@@ -618,7 +643,7 @@ class GroupReach(unittest.TestCase):
         tagged["place"] = "111"
         asked = threads.asked(tagged)
         self.assertEqual(asked[0].tags, (Tag("github", "adam"),))
-        self.assertEqual(threads.reaches(tagged, self.me(set()), asked[0], False), "me")
+        self.assertEqual(threads.reaches(tagged, self.me(set()), asked[0], False, False), "me")
 
     def test_a_login_or_a_role_on_github_is_no_group(self) -> None:
         calls: list[tuple[str, str | None]] = []
@@ -629,13 +654,17 @@ class GroupReach(unittest.TestCase):
         self.assertEqual(calls, [])
 
 
-class RelayReplyReach(unittest.TestCase):
+class HandbackReach(unittest.TestCase):
     def test_a_bots_untagged_item_replying_to_the_relay_reaches_the_person(self) -> None:
         # @scenario answer-service: A bot's reply to a relay post that mentions no one reaches that relay's person
         m = msg("3", "b[bot]", listed("Which size should the cache be?"), bot=True, reply_to="2")
         [a] = threads.asked(m)
-        self.assertEqual(threads.reaches(m, ME, a, True), "me")
-        self.assertEqual(threads.reaches(m, ME, a, False), "writers")
+        self.assertEqual(threads.reaches(m, ME, a, True, False), "me")
+        self.assertEqual(threads.reaches(m, ME, a, False, False), "writers")
+
+    def test_a_bots_reply_to_the_relay_on_a_handback_reaches_the_person(self) -> None:
+        m = msg("3", "b[bot]", "Which size?", bot=True, reply_to="2")
+        self.assertEqual(threads.reaches(m, ME, None, True, True), "me")
 
 
 class Relayed(unittest.TestCase):

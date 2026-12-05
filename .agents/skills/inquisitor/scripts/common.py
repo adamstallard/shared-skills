@@ -1,5 +1,5 @@
-"""What modules of the inquisitor script share: the JSON version, the error
-a refusal raises, and the file paths the specs set.
+"""What every module of the inquisitor script shares: the JSON version, the
+error a command that is not built raises, and the paths the specs fix.
 
 Standard library only.
 """
@@ -18,12 +18,26 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib" / "config-hom
 from config_home import inquisitor_config_path  # noqa: E402
 
 # Every JSON object a command prints, or the answer service's core
-# replies with, carries "version": VERSION.
+# replies with, carries "version": VERSION. igor reads what branch-search,
+# miss-check and file-answer print, so changing the shape of any of those
+# three means a new version and the agreement of igor's maintainers.
 VERSION = 1
 
 # Exit codes. 0: done. 1: refused, the message says why. 2: usage error
-# (argparse).
+# (argparse). 3: the command, or the part of it asked for, is not built.
 EXIT_REFUSED = 1
+EXIT_NOT_BUILT = 3
+
+
+class NotBuilt(Exception):
+    """Raised by a stub. part names the build part that owns it, as the
+    implementation plan numbers them: P1 to P9, with P8 split into P8a to
+    P8d."""
+
+    def __init__(self, part: str, what: str) -> None:
+        super().__init__(f"{what} is not built (owned by {part})")
+        self.part = part
+        self.what = what
 
 
 class Refused(Exception):
@@ -55,6 +69,13 @@ def service_state_dir() -> Path:
     """The answer service's state folder (answer-service spec: *The state
     folder is under the XDG state home*)."""
     return state_home() / "inquisitor" / "answer-service"
+
+
+def igor_run() -> str | None:
+    """`worker` or `igor` when IGOR_RUN has exactly that value, else None
+    (inquisitor spec: *The script tells an Igor's run by IGOR_RUN*)."""
+    value = os.environ.get("IGOR_RUN")
+    return value if value in ("worker", "igor") else None
 
 
 def print_json(obj: Any) -> None:

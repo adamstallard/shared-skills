@@ -106,6 +106,14 @@
   Evidence: GitHub returns a private repository's issues to any request authenticated as a person who can read that repository, https://docs.github.com/en/rest/issues/issues#get-an-issue
   Evidence: OWASP lists, among prompt injection's mitigations, restricting the model's privileges to the minimum it needs, https://genai.owasp.org/llmrisk/llm01-prompt-injection/
 
+- **Rationale: A handback's untagged question goes to the item's assignee.**
+  An Igor claims an item assigned to a person only once the item's holder field names the Igor, so the item is the assignee's work the Igor took on, and the assignee is the right reader for its question.
+  Evidence: igor's work-claiming requirement *An item someone else holds is not claimed*, under which an Igor claims an item assigned to a person only once the item's holder field, Linear's delegate or GitHub's `igor:` label, names that Igor, https://github.com/adamstallard/igor/blob/7d969cd6ab7820e143c2802a9ead44b3a91332b0/openspec/specs/work-claiming/spec.md#L465
+
+- **Rationale: A handback is an Igor's comment holding igor's marker.**
+  An Igor claims Linear items as well as GitHub ones, so it hands back on Linear too. If an Igor's Linear comment were never a handback, it would be an ordinary bot message, so its untagged question would reach every subscriber with write access, not the item's assignee.
+  Evidence: igor's work-claiming requirement *An item someone else holds is not claimed*, under which an Igor claims a Linear item once Linear's delegate field names it, https://github.com/adamstallard/igor/blob/7d969cd6ab7820e143c2802a9ead44b3a91332b0/openspec/specs/work-claiming/spec.md#L465
+
 - **Rationale: Setup suggests a rule guarding each questions branch.**
   Without a rule blocking force pushes and deletion, a writer can rewrite or delete a `questions` branch, dropping a newer answer so that an older one counts again. Two gaps are accepted. Where no admin has set the rule, that stays possible, since only an admin can set it. Even with it, a writer can push a handled file, which closes a logged question so the answer service stops showing it, to any questions branch of a repository they can write to, since the rule must allow the direct pushes every record needs.
   Evidence: a ruleset can "Restrict deletions" and "Block force pushes", https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#restrict-deletions; of GitHub's repository roles, only Admin can "Manage branch protection rules and repository rulesets", https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/repository-roles-for-an-organization#permissions-for-each-role; and `git push --force` replaces a branch even when the push loses commits, https://git-scm.com/docs/git-push

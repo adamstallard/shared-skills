@@ -1561,6 +1561,45 @@ class ItemAskedBack(unittest.TestCase):
                     self.assertEqual(w.rec(answered).get("status"), "answered")
                 self.assertIn("github:o/api#8:31", state.questions(state.load()))
 
+    def test_a_handed_back_item_is_shown_only_through_its_newest_handback(self) -> None:
+        # @scenario answer-service: A handed-back pull request is not also a review request
+        w = World(self)
+        w.lock()
+        qid, url, make, _ = self.cases()[0]
+        back = msg("29", "igor[bot]", sources.threads.HANDBACK_MARKER + "\nOpen questions:\n\n- Cap retries?\n",
+                   "2026-10-20T08:20:00Z", bot=True, url=f"{url}#issuecomment-29")
+        with mock.patch.object(sources, "IGOR_ACCOUNTS", {"igor[bot]"}):
+            item = make([self.description(qid, url), back])
+            item.assignees.append("adam")
+            self.poll_item(w, item)
+        self.assertEqual(list(state.questions(state.load())), ["github:o/api#8:29#1"])
+
+    def test_a_handback_that_replies_still_asks_its_questions(self) -> None:
+        # @scenario answer-service: A newer handback passes over an older unanswered one
+        qid, url, make, say = self.cases()[0]
+        body = sources.threads.HANDBACK_MARKER + "\nOpen questions:\n\n- {}?\n"
+        old = msg("29", "igor[bot]", body.format("Old"), "2026-10-20T08:20:00Z", bot=True,
+                  url=f"{url}#issuecomment-29")
+        new = msg("33", "igor[bot]", body.format("New"), "2026-10-20T09:30:00Z", bot=True,
+                  url=f"{url}#issuecomment-33")
+        desc = msg("desc", "igor[bot]", "Adds caching.", "2026-10-20T08:00:00Z", bot=True, kind="description", url=url)
+        for before, re in (([], url), ([old], old["url"])):
+            with self.subTest(re=re), mock.patch.object(sources, "IGOR_ACCOUNTS", {"igor[bot]"}):
+                w = World(self)
+                w.lock()
+                asks = say("30", "relay", f"User asks: {'question 1: ' if before else ''}why?\n\nRe: {re}",
+                           "2026-10-20T09:00:00Z")
+                for msgs in ([desc, *before], [desc, *before, asks], [desc, *before, asks, new]):
+                    item = make(msgs)
+                    item.assignees.append("adam")
+                    self.poll_item(w, item)
+                self.assertIn("github:o/api#8:33#1", state.questions(state.load()))
+                # The relay reads a thread without knowing the Igors' accounts.
+                self.assertIn("github:o/api#8:33#1", [f.id for f in sources.threads.read_thread(
+                    "github:o/api#8", [desc, *before, asks, new], ME, set(), False, url)])
+                if not before:
+                    self.assertEqual((w.rec(qid).get("status"), len(w.rec(qid).get("replies", []))), ("open", 1))
+
     def test_a_numbered_post_is_not_about_the_item(self) -> None:
         w = World(self)
         w.lock()
@@ -2877,8 +2916,8 @@ class DiscordThreads(unittest.TestCase):
         q_thread = msg("77", "maya", "<@900> ship it?", "2026-10-20T09:00:00Z", surface="discord",
                        url="discord:77/77")
         reply = msg("92", "maya", "the blue one", "2026-10-20T09:40:00Z", surface="discord", url="discord:77/92")
-        f = th.Found("discord:77", th.asked(q_channel)[0], False, False, "me")
-        g = th.Found("discord:77", th.asked(q_thread)[0], False, False, "me", replies=[reply])
+        f = th.Found("discord:77", th.asked(q_channel)[0], False, False, False, "me")
+        g = th.Found("discord:77", th.asked(q_thread)[0], False, False, False, "me", replies=[reply])
         item = surfaces.Item("discord:111", "", [q_channel])
         lead, _, place = sources._joined((f, item, "111"), (g, item, "77"))  # pyright: ignore[reportPrivateUsage]
         self.assertEqual(([m["id"] for m in lead.replies], place, lead.asked.msg["url"]), (["92"], "111", q_channel["url"]))
@@ -4782,7 +4821,7 @@ class PairedInThread(MutationGaps6):
         r["place"] = "55"
         cases: list[tuple[bool, list[tuple[str, list[str]]]]] = [(True, [("open", ["3"])]), (False, [("waiting", [])])]
         for in_thread, want in cases:
-            found = sources.threads.read_thread("discord:55", [q, asks, r], ME, "", in_thread)
+            found = sources.threads.read_thread("discord:55", [q, asks, r], ME, set(), False, "", in_thread)
             self.assertEqual([(f.state, [x["id"] for x in f.replies]) for f in found], want, in_thread)
 
 

@@ -102,14 +102,20 @@ class SkillMd(unittest.TestCase):
         # @scenario inquisitor: A question goes through the picker
         # @scenario inquisitor: A subagent hands its question back
         # @scenario inquisitor: A headless session that can post posts its question
+        # @scenario inquisitor: An Igor worker asks in its handback comment
+        # (an Igor is an agent teammate that igor runs)
         # @scenario inquisitor: A headless session that cannot post asks nowhere
         self.states("**A person in the session**: ask through the picker, a post, or a message on "
                     "another service, never in your reply.",
                     "A subagent hands its surviving questions back instead of asking.",
-                    "**No person in the session**: no picker. Post in the repository the question concerns",
-                    "when you can post there. Where you cannot, or cannot read who would see the post, "
-                    "ask nowhere, stop only the work that needs the answer, and say so in the report "
-                    "you end with.")
+                    "**No person in the session**: no picker. An Igor's worker (see **Terms** above) "
+                    "reports its question to its Igor and posts nothing.",
+                    "Any other session posts in the repository the question concerns",
+                    "when it can post there. Where it cannot, or cannot read who would see the post, "
+                    "it asks nowhere, stops only the work that needs the answer, and says so in the "
+                    "report it ends with.",
+                    "Its worker, a second agent, does one issue or pull request and reports its "
+                    "questions to the Igor, which posts them in its handback comment.")
 
     def test_a_held_back_question(self) -> None:
         # @scenario inquisitor: A headless session doesn't ask a way-of-working question
@@ -162,6 +168,15 @@ class Categories(SkillText):
         self.states("With no person in the session, ask none, except a `vulnerability` one in "
                     "the advisory, and report only its category as blocking or waiting.",
                     "stop only the work that needs it")
+
+    def test_an_igor_worker_reports_categories_only_through_the_flag(self) -> None:
+        # @scenario inquisitor: A categorized question raises the flag whatever its verdict
+        # @scenario inquisitor: The flag lists each category once and marks the stopped questions' categories
+        # The flag names every category the run met, a decided question's category too; and each
+        # one time, so it gives no count and does not say which question had which category.
+        self.states("Its report instead holds igor's flag, which its Igor puts in the handback comment. "
+                    "The flag names every category the run met, each one time, and marks each "
+                    "category whose question stopped the work.")
 
 
 class Weakness(unittest.TestCase):
@@ -249,7 +264,8 @@ class Replies(SkillText):
                                said=said, question="Q?", said_by=said_by, repository="o/web",
                                asked_from="o/web"))
 
-        # No miss file, or one naming no said_by, leaves the reply input.
+        # No miss file, or one naming no said_by, leaves the reply input. A miss file an
+        # Igor's worker reports has no said_by.
         self.assertFalse(self.miss_check("github", "N1", []))
         self.assertFalse(self.miss_check("github", "N1", [readable("N1", None)]))
         # A miss file naming a said_by backs the reply, including the one a person's answer
@@ -427,8 +443,8 @@ class Rules(unittest.TestCase):
         self.states("Ask a question only where everyone who can read it may read what it concerns.",
                     "Where every audience but the picker is wider than who may read what the question "
                     "concerns, ask through the picker.",
-                    "Post in the repository the question concerns (a team's "
-                    "question: the one it was asked from) when you can post there.")
+                    "Any other session posts in the repository the question concerns (a team's "
+                    "question: the one it was asked from) when it can post there.")
         self.states("a Linear team or Discord channel is too wide when someone who can read it cannot "
                     "read the question's repository: ask through the picker instead.",
                     "**Outside any git repository**, ask a question about an organization only "
@@ -471,8 +487,10 @@ class Rules(unittest.TestCase):
 
     def test_a_vulnerability_question_and_its_answer(self) -> None:
         # @scenario inquisitor: A vulnerability's answer goes to its advisory
+        # @scenario inquisitor: An Igor worker's vulnerability or personal question is asked nowhere
         self.states("or a `vulnerability` one in the repository's private security advisory, which "
-                    "records its answer; use that answer in the fix.")
+                    "records its answer; use that answer in the fix.",
+                    "An Igor's worker asks none, not even in the advisory.")
 
     def test_a_declined_lore_entry_is_not_proposed(self) -> None:
         # @scenario inquisitor: A declined entry is not proposed

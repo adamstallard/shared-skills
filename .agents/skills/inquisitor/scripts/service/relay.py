@@ -385,7 +385,7 @@ def check_thread(store: state.Store, rec: state.QRec, cfg: config.Config, edit: 
         return "failed", f"the thread could not be read: {msgs}"
     person = _me(store)
     key = rec["id"].rsplit(":", 1)[0] if rec.get("kind") == "message" else rec["id"]
-    found = threads.read_thread(key, msgs, person, rec.get("re_url", ""))
+    found = threads.read_thread(key, msgs, person, set(), False, rec.get("re_url", ""))
     mine = next((f for f in found if f.id == rec["id"]), None)
     settled = mine is not None and mine.state in ("answered", "handled")
     if mine is not None and settled:
@@ -394,7 +394,8 @@ def check_thread(store: state.Store, rec: state.QRec, cfg: config.Config, edit: 
     moved = isinstance(msgs, surfaces.IssueThread) and msgs.team is not None and msgs.team.lower() != team.lower()
     if moved:
         from service import sources
-        # After the settle above, so an answered question stays answered.
+        # issue_moved closes this question too unless it is already settled,
+        # so it comes after the settle above.
         sources.issue_moved(store, rec.get("thread", {}).get("issue", ""), store.setdefault("notices", []))
     if settled:
         return "settled", "a relay post in the thread already answers or handles the question"
@@ -500,7 +501,7 @@ def _after_automatic(store: state.Store, rec: state.QRec, cfg: config.Config, se
         return False
     person = _me(store)
     key = rec["id"].rsplit(":", 1)[0]
-    found = threads.read_thread(key, msgs, person, rec.get("re_url", ""))
+    found = threads.read_thread(key, msgs, person, set(), False, rec.get("re_url", ""))
     me_at = next((m["at"] for m in msgs if m["id"] == sent.id), sent.at or "")
     posts = [threads.relay_post(m, person) for m in msgs if m["id"] != sent.id]
     mine = next((f for f in found if f.id == rec["id"]), None)
@@ -708,7 +709,11 @@ def preview(request: PreviewRequest) -> PreviewResponse | ErrorResponse:
         plans = record.answer_plans(work, login, text, revision, True)
         response["record"] = _record_view(work, plans)
         if rec.get("no_thread"):
-            warnings.append("the question has no thread here, so the asker gets nothing")
+            reach = _reaches_run(rec)
+            if reach:
+                response["reaches_run"] = reach
+            else:
+                warnings.append("the question has no thread here, so the asker gets nothing")
     elif action == "ask":
         if rec.get("no_thread"):
             return _error("the question has no thread here, so there is no asker to ask")
@@ -737,6 +742,19 @@ def preview(request: PreviewRequest) -> PreviewResponse | ErrorResponse:
         warnings.append(f"the record on the questions branch of {response['record']['place']} is more visible "
                         f"than {wider}; confirm the record or reword")
     return _store(store, response, rec, request)
+
+
+def _reaches_run(rec: state.QRec) -> str | None:
+    """The warning line when igor would also pass the answer to an Igor's run
+    on an item in a repository more visible than the one holding the answer
+    (answer-service spec: *The preview says when an answer also reaches a
+    more visible item's run*)."""
+    for f in rec.get("files", []):
+        if f["asked_in"] is None and f["asked_from"] and f["asked_from"].lower() != f["branch"].lower():
+            if github.more_visible(github.visibility(f["asked_from"]), github.visibility(f["branch"])):
+                return (f"the answer is also passed to an Igor's run on an item in {f['asked_from']}, "
+                        "and that run must not quote it in the item")
+    return None
 
 
 def _decline(store: state.Store, cfg: config.Config, rec: state.QRec, request: PreviewRequest,
@@ -843,7 +861,7 @@ def find_post(store: state.Store, rec: state.QRec, cfg: config.Config) -> state.
     if isinstance(msgs, str):
         return None
     key = rec["id"].rsplit(":", 1)[0]
-    found = threads.read_thread(key, msgs, _me(store), rec.get("re_url", ""))
+    found = threads.read_thread(key, msgs, _me(store), set(), False, rec.get("re_url", ""))
     mine = next((f for f in found if f.id == rec["id"]), None)
     if mine is None or mine.post is None:
         return None

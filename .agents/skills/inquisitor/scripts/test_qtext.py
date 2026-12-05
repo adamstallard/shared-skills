@@ -1138,6 +1138,17 @@ class Regions(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertIn("Why?", strays(body))
 
+    def test_an_igor_s_handback_lists_its_question_and_labels_a_quote(self) -> None:
+        # @scenario inquisitor: An Igor's handback lists its question and labels a quote
+        body = ("<!-- igor:handback -->\nThe worker stopped on one question.\n\n"
+                "> retry: should I back off? (y/n)\n\n(not a question)\n\n"
+                "Open questions:\n\n1. Should retries back off?\n   Concerns: o/api\n   @alice\n")
+        regions = read_regions(body)
+        self.assertEqual(regions.strays, ())
+        self.assertEqual([(q.item, question_text(q.question)) for q in regions.items],
+                         [(1, "Should retries back off?")])
+        self.assertEqual(regions.items[0].lines, ("   Concerns: o/api", "   @alice"))
+
     def test_items_read_as_find_questions_reads_them(self) -> None:
         # @scenario inquisitor: A question's text posted as a listed item is found with that text
         # @scenario inquisitor: Signing after vetting keeps the post vetted
