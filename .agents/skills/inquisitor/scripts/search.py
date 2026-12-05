@@ -622,7 +622,11 @@ def _worker_docs(work: Path, repo: str, wanted: set[str]) -> list[SearchHit]:
     ref = default_ref(work)
     branch = work_branch_docs(work, ref) if ref else None
     changed = set(files) if branch is None else set(branch)
-    dirty = _git(work, "status", "--porcelain", "-z", "-uall", "--no-renames", "--", *DOC_PREFIXES) or ""
+    # --ignored makes git status also list each document that .gitignore
+    # matches. No commit holds such a document, so it is input, like an
+    # uncommitted one. Without the flag it would be labelled a decision.
+    dirty = _git(work, "status", "--porcelain", "-z", "-uall", "--ignored", "--no-renames", "--",
+                 *DOC_PREFIXES) or ""
     changed |= {e[3:] for e in dirty.split("\0") if len(e) > 3}
     same = {p: t for p, t in files.items() if p not in changed}
     other = {p: t for p, t in files.items() if p in changed}

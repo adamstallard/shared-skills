@@ -85,8 +85,9 @@ skill in real work.
 - [ ] 1.9 When `igor lore-search` returns a miss, or a question no one has
       answered, the script's hit has an empty quote and the returned text is
       lost
-- [ ] 1.10 In a worker's working tree, the script counts a gitignored file
-      under `openspec/specs/` as a decision, though no commit holds it
+- [x] 1.10 In a worker's working tree, the script counts a document that
+      `.gitignore` matches, under any decision-document path, as input, since
+      no commit holds it
 
 ## 2. The answer service
 

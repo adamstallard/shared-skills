@@ -740,6 +740,20 @@ class WorkerChanges(Igor):
                          {"openspec/changes/archive/design.md": "input",
                           "openspec/changes/new/design.md": "input"})
 
+    def test_an_ignored_document_is_input(self) -> None:
+        # @scenario inquisitor: An Igor worker's search reports sources beyond its working tree as unsearched
+        # Of the documents in the working tree, one that .gitignore matches is in no
+        # commit, so it is input, as an uncommitted one is.
+        self.configure([])
+        clone = clone_of(self.tmp, "work", "o/api", {".gitignore": "openspec/specs/local/\n"})
+        write(clone, {"openspec/specs/local/spec.md": "Retries back off exponentially.\n"})
+        os.chdir(clone)
+        with mock.patch.dict(os.environ, {"IGOR_RUN": "worker"}), self.igor(None), \
+                mock.patch("sys.stderr", io.StringIO()):
+            r = search.filter1(q(repository="o/api"), False)
+        self.assertEqual({h["where"]: h["label"] for h in r["hits"]},
+                         {"openspec/specs/local/spec.md": "input"})
+
 
 class WorkerUnrelatedHistory(Igor):
     def test_failed_merge_base_makes_documents_input(self) -> None:
