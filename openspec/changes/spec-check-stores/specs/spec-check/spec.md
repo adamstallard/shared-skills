@@ -11,7 +11,8 @@ A store is a standalone OpenSpec root that a repository lists under
 `references:` in `openspec/config.yaml`. spec-check SHALL read each such
 store from the folder OpenSpec reports as its root on this machine, as the
 files stand, fetching nothing. An unregistered store SHALL get a `check`
-finding that names it, says the delta check and `records` skipped it, and
+finding that names it, says that `spec_check.py records` and the check of
+deltas for a store's capability skipped it, and
 gives the `openspec store register` command that `openspec doctor`
 suggests.
 
@@ -20,25 +21,29 @@ suggests.
 - **WHEN** `references:` lists `platform`, and `platform` is registered on
   this machine at `/work/platform`
 - **THEN** spec-check reads the specs and decision records under
-  `/work/platform`
+  `/work/platform` as they stand, and fetches nothing
 
 #### Scenario: An unregistered store is reported, not failed
 
 - **WHEN** `references:` lists `platform`, and `platform` is not registered
   on this machine
-- **THEN** spec-check reports a `check` finding naming `platform`, and
-  exits 0 when no other error is found
+- **THEN** spec-check reports a `check` finding that names `platform`,
+  says that `records` and the store delta check skipped it, and gives the
+  `openspec store register` command, and it exits 0 when no other error is
+  found
 
-### Requirement: A store's Rationale titles are not checked
+### Requirement: A store's decision records are not checked
 
-spec-check SHALL NOT report a Rationale entry in a store's decision record
-whose title names none of the store's requirements, because the change's
-author cannot fix it there: only a change in the store can.
+spec-check SHALL list a store's decision records for the consistency read
+but SHALL NOT check their form, neither their Rationale titles nor their
+evidence, because only a change in the store can fix them, and spec-check
+run in the store's repository checks them there.
 
-#### Scenario: A Rationale title naming no store requirement passes
+#### Scenario: A store's record entry with a stray title and no evidence passes
 
 - **WHEN** a decision record in the referenced store `platform` has a
-  Rationale entry whose title names none of `platform`'s requirements
+  Rationale entry whose title names none of `platform`'s requirements and
+  that has no Evidence line
 - **THEN** spec-check reports no finding about that entry
 
 ### Requirement: The consistency read covers each referenced store
@@ -60,8 +65,8 @@ repository but has one in a store the repository references, spec-check
 SHALL report a MODIFIED, RENAMED or REMOVED delta as an error, and an
 ADDED delta as a `check`, since an ADDED delta creates the repository's
 own spec of that name, which may be meant. Each finding SHALL name the
-store and say that the store's capability changes only through a change
-in the store's own root.
+store and suggest `openspec new change <name> --store <store>`, the
+command that makes a change in the store's own root.
 
 #### Scenario: A MODIFIED, RENAMED or REMOVED delta for a store's capability fails
 
@@ -75,4 +80,5 @@ in the store's own root.
 
 - **WHEN** a change adds a requirement to `billing`, the repository has no
   `billing` spec, and the referenced store `platform` has one
-- **THEN** spec-check reports a `check` naming `platform`, and no error
+- **THEN** spec-check reports a `check` naming `platform` and suggesting
+  `openspec new change <name> --store platform`, and no error

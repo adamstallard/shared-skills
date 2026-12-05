@@ -20,7 +20,7 @@
 
 - **Rationale: spec-check reads each store the repository references.**
   OpenSpec registers a store's root on each machine and never fetches one, so the store's root that OpenSpec reports is the only copy spec-check can read without fetching one itself. spec-check's GitHub workflow runs none of the checks that read specs, so no CI machine, where no store is registered, needs one.
-  Evidence: in OpenSpec 2.0.0, `openspec doctor --json` reports each reference's root, or a `reference_unresolved` warning for an unregistered one, measured on 2026-12-04 with a scratch store and repository, https://github.com/adamstallard/shared-skills/issues/71
+  Evidence: in OpenSpec 2.0.0, `openspec doctor --json` reports each reference's root, or a `reference_unresolved` warning for an unregistered one, measured on 2026-12-04 with a scratch store and repository, recorded in task 0.1, [tasks.md](../../changes/spec-check-stores/tasks.md)
   Evidence: OpenSpec's store code says "Nothing here clones, pulls, pushes, or syncs", https://unpkg.com/@fission-ai/openspec@2.0.0/dist/core/store/git.js
   Evidence: the workflow's only spec-check step runs `spec_check.py ci`, which checks only that no change is unread, [ci/spec-check.yml](../../../.agents/skills/spec-check/ci/spec-check.yml)
 
@@ -31,5 +31,5 @@
 
 - **Rationale: A delta for a capability only a referenced store holds is reported.**
   A change in the referencing repository never applies to the store's spec. `openspec archive` refuses a MODIFIED or RENAMED delta for a spec the repository lacks, ignores a REMOVED one, and turns an ADDED one into a second spec of the same name, linked to nothing, which an author may still mean. spec-check passed a REMOVED delta for a store's capability with no finding.
-  Evidence: `spec_check.py check` gave 0 errors and 0 checks on a change removing a requirement of a store's capability, while it reported a MODIFIED one as an error because `openspec archive` refused it, measured with OpenSpec 2.0.0 on 2026-12-04 with a scratch store and repository, https://github.com/adamstallard/shared-skills/issues/71
+  Evidence: `spec_check.py check` gave 0 errors and 0 checks on a change removing a requirement of a store's capability, while it reported a change modifying that requirement as an `archive` error, which it reports when `openspec archive`, run on a copy, refuses a change, measured with OpenSpec 2.0.0 on 2026-12-04 with a scratch store and repository, recorded in task 0.2, [tasks.md](../../changes/spec-check-stores/tasks.md)
   Evidence: `openspec archive` warns "REMOVED requirement(s) ignored for new spec" and builds a new spec, https://unpkg.com/@fission-ai/openspec@2.0.0/dist/core/specs-apply.js
