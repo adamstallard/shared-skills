@@ -386,6 +386,36 @@ class ArchiveRefusalTests(unittest.TestCase):
         self.assertIn("openspec archive (x): passed", r.stdout)
         self.assertIn("openspec archive (y): passed", r.stdout)
 
+    GHOST = "openspec/changes/x/specs/ghost/spec.md"
+
+    def test_removing_from_a_capability_with_no_spec_is_an_error(self):
+        # `openspec archive` only warns: "ghost - 1 REMOVED requirement(s)
+        # ignored for new spec (nothing to remove)."
+        self.repo.change("x", delta="## REMOVED Requirements\n\n### Requirement: Records are kept\n\n"
+                                    "**Reason**: gone\n**Migration**: none\n", cap="ghost")
+        r = self.repo.check("x")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        hits = [l for l in errors(r) if "[no-spec]" in l]
+        self.assertEqual(len(hits), 1, r.stdout)
+        self.assertTrue(hits[0].startswith(self.GHOST + ":3:"), hits[0])
+        self.assertIn('"Records are kept" in ghost', hits[0])
+        self.assertIn("no spec named ghost exists", hits[0])
+
+    def test_modifying_or_renaming_in_a_capability_with_no_spec_is_an_error(self):
+        for delta in ("## MODIFIED Requirements\n\n### Requirement: Records are kept\n\n" + MAIN_RULE +
+                      "\n\n#### Scenario: s\n\n- **WHEN** w\n- **THEN** t\n",
+                      "## RENAMED Requirements\n\n- FROM: `### Requirement: Records are kept`\n"
+                      "- TO: `### Requirement: Records last`\n"):
+            with self.subTest(delta=delta.split("\n", 1)[0]):
+                self.repo.change("x", delta=delta, cap="ghost")
+                r = self.repo.check("x")
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                hits = [l for l in errors(r) if "[archive]" in l or "[no-spec]" in l]
+                self.assertEqual(len(hits), 1, r.stdout)
+                self.assertTrue(hits[0].startswith(self.GHOST + ":3:"), hits[0])
+                self.assertIn("ghost: target spec does not exist", hits[0])
+                shutil.rmtree(self.repo.path / "openspec/changes/x")
+
     def test_the_tree_is_left_alone(self):
         self.repo.change("x")
         self.repo.check("x")
@@ -2848,6 +2878,23 @@ class StackedNewCapabilityTests(unittest.TestCase):
         self.assertIn("openspec/changes/lore-search/specs/audit/spec.md:1: check [purpose] audit already "
                       "exists", r.stdout)
         self.assertIn("edit it in the change this one builds on that creates it", r.stdout)
+
+    def test_removing_from_a_capability_neither_main_nor_the_dependency_has_is_one_error(self):
+        self.s.repo.change("lore-search", proposal=stacked_proposal("audit-log (acme/widgets#171)"),
+                           delta="## REMOVED Requirements\n\n### Requirement: Audit trail\n\n"
+                                 "**Reason**: gone\n**Migration**: none\n", cap="ghost")
+        r = self.s.check("lore-search")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        # check_drift reports the removal, and run_checks drops the no-spec error at the same line.
+        self.assertEqual(errors(r), ["openspec/changes/lore-search/specs/ghost/spec.md:3: error [drift] "
+                                     'removes "Audit trail" in ghost, which neither main nor its '
+                                     "dependencies define; write this change against what it builds on now"])
+
+    def test_removing_from_a_capability_the_dependency_creates_passes(self):
+        r = self.stacked("## REMOVED Requirements\n\n### Requirement: Audit trail\n\n"
+                         "**Reason**: gone\n**Migration**: none\n")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(kinds(r), [], r.stdout)
 
     def test_without_the_declaration_it_is_new(self):
         self.s.repo.change("lore-search", delta=self.later, cap="audit")
