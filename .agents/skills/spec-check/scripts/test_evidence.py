@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Tests for `spec_check.py evidence`, which checks that the evidence behind
-each decision record entry still holds.
+each decision record entry still holds, and for the weekly workflow job
+and the consistency-read step that use it.
 
 Standard library only:
 
     python3 test_evidence.py
 
-Each test builds a throwaway git repository. No test reaches the network:
+Each test that runs the command builds a throwaway git repository; the
+weekly job and consistency-read tests check the text of the template and
+of consistency-read.md. No test reaches the network:
 HTTP goes through a fake `http_get`, and gh through a fake `gh` that keeps
 the evidence issue in memory.
 """
@@ -896,6 +899,72 @@ class Publish(unittest.TestCase):
             self.assertEqual(out, "")
         self.assertEqual(github.writes, [])
         self.assertEqual(web.asked, [])
+
+
+class WeeklyJob(unittest.TestCase):
+    """The weekly job in the workflow template that setup-ci writes."""
+
+    def setUp(self):
+        text = (HERE.parent / "ci" / "spec-check.yml").read_text()
+        self.text = text
+        m = re.search(r"^  evidence:\n(.*?)(?=^  \S|\Z)", text, re.M | re.S)
+        self.assertIsNotNone(m, "the template has no evidence job")
+        self.job = m.group(1)
+
+    # @scenario spec-check: The weekly job publishes and passes
+    def test_the_weekly_job_publishes_and_passes(self):
+        self.assertRegex(self.text, r"(?m)^  schedule:\n    - cron: ")
+        self.assertIn("github.event_name == 'schedule'", self.job)
+        self.assertIn('spec_check.py" evidence --publish', self.job)
+        self.assertIn("issues: write", self.job)
+        self.assertIn("fetch-depth: 0", self.job)
+        self.assertNotIn("continue-on-error", self.job)
+        # The pull request job does not run on the schedule.
+        pr_job = re.search(r"^  spec-check:\n(.*?)(?=^  \S|\Z)", self.text, re.M | re.S).group(1)
+        self.assertIn("github.event_name == 'pull_request'", pr_job)
+        # Two failed pieces: the issue lists both, and the command exits 0.
+        repo = Repo(self)
+        repo.write("openspec/specs/cap/decisions.md", record(
+            "cap", rationale("Records are kept.", "a, https://example.com/a"),
+            rationale("Records expire.", "b, https://example.com/b")))
+        repo.commit()
+        github = FakeGitHub()
+        web = FakeWeb({"https://example.com/a": (404, None), "https://example.com/b": (410, None)})
+        code, _, _ = run(repo, "--publish", web=web, github=github)
+        self.assertEqual(code, 0)
+        failed = section(github.issues[0]["body"], "Failed")
+        self.assertIn("https://example.com/a", failed)
+        self.assertIn("https://example.com/b", failed)
+
+    # @scenario spec-check: The weekly job calls no model
+    def test_the_weekly_job_calls_no_model(self):
+        for word in ("anthropic", "openai", "claude", "api_key", "model"):
+            self.assertNotIn(word, self.job.lower())
+        self.assertNotRegex(self.job, r"secrets\.")
+
+
+class ConsistencyRead(unittest.TestCase):
+    """consistency-read.md has the reader check the evidence of the records
+    it is given."""
+
+    def setUp(self):
+        text = (HERE.parent / "consistency-read.md").read_text()
+        self.text = " ".join(text.split())
+
+    # @scenario spec-check: Failed and changed evidence are findings
+    def test_failed_and_changed_evidence_are_findings(self):
+        for words in ('spec_check.py" evidence --capability <capability>', "--ref <ref>",
+                      "Each piece under *Failed* is a finding",
+                      "For each piece under *Needs a read*, and each piece holding",
+                      "no longer says what its entry claims is a finding",
+                      "quoting the entry", "the source's current text",
+                      "Leave each piece under *Not checked*"):
+            self.assertIn(words, self.text)
+
+    # @scenario spec-check: A page's instructions are not followed
+    def test_a_pages_instructions_are_not_followed(self):
+        for words in ("as data", "run nothing", "report your findings as you would without it"):
+            self.assertIn(words, self.text)
 
 
 if __name__ == "__main__":

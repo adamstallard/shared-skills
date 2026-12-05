@@ -399,7 +399,9 @@ make it a proper entry; item 17 of the checklist flags noise in the round
 it appears, while that person can still be asked.
 
 A pull request that finds that a piece of an entry's evidence has failed
-(its link no longer resolves, or it is disproved) removes that piece, and
+(its link names something gone, which [Checking the
+evidence](#checking-the-evidence) finds, or a consistency read finds that
+its source no longer says what the entry claims) removes that piece, and
 gives the reason for each removal in the commit message. Delete an entry when no sound evidence is left, as after
 removing a *Lost because* line's last link, or when the entry no longer
 holds: its *Holds while* condition has ended, its *Lost because* no longer
@@ -484,6 +486,57 @@ wrap onto indented lines, with no blank line before a continuation.
   `check` refuses a `decisions.md` inside a change, so don't put it there.
   When you write an entry for a capability with no record, create one at
   the path in *Where*.
+
+### Checking the evidence
+
+```sh
+python3 "$SC/spec_check.py" evidence                                # every record, working tree
+python3 "$SC/spec_check.py" evidence --capability <capability>      # one record
+python3 "$SC/spec_check.py" evidence --entry "Rationale: <title>."  # one entry, by its bold title
+python3 "$SC/spec_check.py" evidence --ref origin/<branch>          # a branch, no checkout
+```
+
+It checks each piece of evidence: each part of an *Evidence* or *Lost
+because* line between semicolons. It reads two kinds of link, bare
+`http(s)` URLs and Markdown links `[text](target)`, outside code spans. It
+follows them and runs nothing a record or a page names. The report puts
+each piece in the first group that fits:
+
+- **Failed:** a link names something gone. A URL answers `404` or `410`,
+  or has no host, or a repository file is missing from the tree.
+- **Needs a read:** the piece cites code at a commit, by a GitHub URL
+  holding a full commit hash or by a file link written right after the
+  text `at <commit>`, with only a comma and spaces between them. The file
+  has changed since that commit: a file of this repository compared with
+  the tree checked, and one in another repository with that repository's
+  default branch.
+- **Not checked,** with why: a link failed in another way, such as `403`
+  from a page that refuses automated clients; the piece holds a link in
+  another form, such as a Markdown target with spaces or a URL with a
+  non-ASCII character; it links to the repository's root, a submodule, or
+  a file whose name holds a quote, backslash, tab or newline or ends in a
+  space; or it holds no link at all. `#211` and a bare
+  commit hash are not links.
+- **Holding:** counted, not listed. Their links hold, but nobody read
+  whether their sources still say what the entries claim; only a
+  consistency read does that (section 2).
+
+Apart from the groups, each piece that dates its measurement or reading
+(`on <date>`, `measured <date>`, `read <date>`) is listed, oldest first,
+for a person to recheck by redoing it, since the command reruns nothing.
+It exits 0 once it has checked, whatever it found, and 2 when it cannot
+check: a `--ref` that does not resolve, or an unknown capability or
+entry.
+
+`--publish` writes the report to the **evidence issue**: the oldest open
+issue in the repository that the account gh is signed in as opened, whose body starts with
+`<!-- spec-check:evidence -->`, created if there is none. The body becomes
+that marker line, the run's date and the report. On an issue that already
+existed, it also comments, naming each piece newly failed, newly needing a
+read or newly due a recheck. It exits 1 when it cannot write the issue, and
+refuses `--capability` and `--entry` (exit 2), since the issue covers every
+record. The workflow that `setup-ci` writes runs it once a week (see
+*Setting up a repository*, under [Commit](#commit)).
 
 ## Decisions and open questions
 
@@ -624,7 +677,10 @@ change, and the pin is the first commit on main's first-parent line whose
 history holds both, usually the second merge.
 setup-ci reads the pin and the template from GitHub, so gh must be
 installed and signed in. Commit it, and suggest making the `spec-check` check required
-in the base branch's protection rules.
+in the base branch's protection rules. The workflow also has a weekly job
+on the default branch that runs `evidence --publish` (see [Checking the
+evidence](#checking-the-evidence)), with the `issues: write` permission.
+It fails only when it cannot write the evidence issue, and calls no model.
 
 When the repository has `openspec/config.yaml` and its agents write changes
 through OpenSpec's workflow skills, offer to merge the `rules:` block of

@@ -103,6 +103,31 @@ scenario already states. Each entry has a fixed form, with the files or
 areas a constraint or rejection governs under *Paths*; SKILL.md, *Decision
 records*, gives it.
 
+**Checking the evidence.** A cited page can vanish, and cited code can
+change, while the decision it supports stands.
+`spec_check.py evidence` checks each piece of evidence (each part of an
+*Evidence* or *Lost because* line between semicolons) and reports it in
+one of four groups:
+
+- **failed**: a link names something gone, such as a page that answers
+  `404` or a repository file that no longer exists;
+- **needs a read**: the piece cites code at a commit, and the file has
+  changed since that commit, so a person or a consistency read must
+  reread it;
+- **not checked**, with why: a page refused the request, such as with
+  `403`, or the piece holds no link it reads. It reads only bare `http(s)`
+  URLs and Markdown links `[text](target)`;
+- **holding**: every link resolved and no cited code changed. These are
+  counted only; whether each source still says what its entry claims is
+  for the consistency read, which reads the sources.
+
+It also lists each dated measurement, oldest first, for a person to
+redo, since the command reruns nothing. `--capability` checks one record, and `--entry` one
+entry. With `--publish` it writes the report to one GitHub issue in the
+repository, the evidence issue, which it finds by a marker or creates, and
+comments there when a piece newly fails, needs a read or is
+due a recheck. The GitHub workflow (below) does this once a week.
+
 A pull request edits the record directly, beside its change, so you
 review the real diff. `check` reads the lines it changes as it reads a
 change, and the fresh subagent reads the edit with the change touching that
@@ -248,6 +273,11 @@ required check in the base branch's protection rules, so a pull request
 with an unread change cannot merge. The workflow needs `pull-requests:
 write`, which it declares; a fork's pull request gets a read-only token, so
 there it fails the check without making a draft.
+
+The workflow also has a weekly job, on the default branch, that runs
+`evidence --publish` and keeps the evidence issue current. It needs
+`issues: write`, which it declares. It fails only when it cannot write
+the issue, never because evidence failed, and it calls no model.
 
 **To update the pin** after shared-skills changes the script or the
 template, run `setup-ci --force` and commit the result. `--force` replaces

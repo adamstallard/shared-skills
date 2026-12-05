@@ -31,19 +31,21 @@
 
 ## 2. Workflow and consistency read
 
-- [ ] 2.1 The weekly job in the workflow template `ci/spec-check.yml`,
-      which `setup-ci` writes, with `issues: write`
+- [x] 2.1 The weekly job in the workflow template `ci/spec-check.yml`,
+      from which `setup-ci` writes a repository's workflow, with
+      `issues: write`
       (spec-check spec: *spec-check's workflow publishes the evidence report
       weekly*)
-- [ ] 2.2 consistency-read.md: run `evidence` for each decision record
-      the read is given, and read the pieces in each (spec-check spec: *The consistency read checks the
+- [x] 2.2 consistency-read.md: run `evidence` for each decision record
+      the read is given, and open what the pieces in its *Needs a read*
+      group, and its holding pieces, link (spec-check spec: *The consistency read checks the
       evidence of the records it reads*)
-- [ ] 2.3 spec-check's SKILL.md and README: the `evidence` command, the
+- [x] 2.3 spec-check's SKILL.md and README: the `evidence` command, the
       evidence issue and the weekly job
 
 ## 3. Tests
 
-- [ ] 3.1 Each test names the scenario it checks with an
+- [x] 3.1 Each test names the scenario it checks with an
       `@scenario spec-check: <Scenario name>` tag (spec-trace skill)
 
 ## 4. Archive
