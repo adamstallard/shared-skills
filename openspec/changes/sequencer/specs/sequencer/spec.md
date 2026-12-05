@@ -1217,9 +1217,8 @@ SHALL become the file's, none if it gives none. `publish` then writes
 ### Requirement: A pair split from one pull request is unchecked
 
 A run SHALL count as unchecked every pair whose two changes the record's
-legend gave the same pull request. Two changes of one pull request are no
-pair (Terms: *A pair of changes*), so no model step checked them; they
-become a pair when the pull request splits.
+legend maps to the same pull request, because no model step checks two
+changes of one pull request (Terms: *A pair of changes*).
 
 #### Scenario: A pair split from one pull request is unchecked
 
@@ -1517,8 +1516,8 @@ issue holds marker lines but not exactly one begin line followed by one
 end line, the script SHALL
 publish nothing and say so, since the order's issue holds the stored code
 edges and cycle marks that later runs read back. It SHALL do the same where
-the order's issue's body ends inside an unclosed code fence, which would
-fence the markers it writes.
+the order's issue has no markers and its body ends inside an unclosed code
+fence.
 
 #### Scenario: An order issue with broken markers stops the run
 
@@ -1526,6 +1525,13 @@ fence the markers it writes.
   `<!-- sequencer:begin -->` lines
 - **THEN** the script edits nothing and says the order's issue's markers
   do not match
+
+#### Scenario: An order issue ending inside a code fence stops the run
+
+- **WHEN** the order's issue has no markers and its body ends inside a
+  code fence that nothing closes
+- **THEN** the script edits nothing and says the order's issue's body
+  ends inside a code fence
 
 ### Requirement: An order's issue with no markers gets them
 
@@ -1702,9 +1708,11 @@ update, and SHALL say that the order's issue could not be edited.
 ### Requirement: An item the script cannot edit is named, not skipped silently
 
 Where the script cannot edit an item's body, or the body's marker lines,
-where it has any, are other than one begin line followed by one end line, the order's
-issue SHALL name the item as having no block, saying why, and the script
-SHALL leave the body as it is.
+where it has any, are other than one begin line followed by one end line,
+the script SHALL name the item in the order's issue as having no block,
+saying why, and SHALL leave the body as it is. The same SHALL hold for a
+body with no markers that ends inside a code fence nothing closes, since a
+block added at its end would sit inside that fence.
 
 #### Scenario: A body the token cannot edit is reported
 
@@ -1718,6 +1726,13 @@ SHALL leave the body as it is.
   #91's body
 - **THEN** the script leaves #91's body as it is, and the order's issue
   says #91 has no block because its markers are unmatched
+
+#### Scenario: A body ending inside a code fence is left as it is
+
+- **WHEN** #91's body has no block and ends inside a code fence that
+  nothing closes
+- **THEN** the script leaves #91's body as it is, and the order's issue
+  says #91 has no block because its body ends inside a code fence
 
 ### Requirement: Naming the items with no block never makes the order's issue full
 
@@ -1868,6 +1883,12 @@ nothing and naming the field.
 - **WHEN** `.github/sequencer.json` lists the reviewers `maya` and `li`
   with `reviews_needed` 1, and `li` submits a review of #97's head commit
 - **THEN** #97 awaits neither, until a push gives it a new head commit
+
+#### Scenario: An invalid reviews_needed makes order exit non-zero
+
+- **WHEN** `.github/sequencer.json` gives `reviews_needed` 0, or 2 with
+  one listed reviewer, or 1 with no `reviewers` list
+- **THEN** `order` exits non-zero, naming `reviews_needed`
 
 ### Requirement: Only a dry run takes a reviewer list
 

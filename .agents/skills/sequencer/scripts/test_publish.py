@@ -341,6 +341,7 @@ class Blocks(unittest.TestCase):
         self.assertTrue(r.pulls[91].body.endswith(render.END))
 
     def test_body_ending_inside_a_fence_gets_no_block(self) -> None:
+        # @scenario sequencer: A body ending inside a code fence is left as it is
         r = make_repo()
         order_issue(r, 40)
         r.add_pull(91, "Text\n```\nunclosed")
@@ -362,6 +363,7 @@ class Blocks(unittest.TestCase):
         self.assertTrue(body.startswith("Text\r\n" + render.BEGIN))
 
     def test_order_issue_ending_inside_a_fence_is_refused(self) -> None:
+        # @scenario sequencer: An order issue ending inside a code fence stops the run
         r = make_repo()
         r.add_issue(40, "Sequencer order\n```\nunclosed", author=person("li"), labels=("sequencer",), created=0)
         r.add_pull(82)
@@ -768,6 +770,7 @@ class ReviewsTests(unittest.TestCase):
         self.assertEqual(awaited(ctx.inputs, p, ctx.inputs.writers), ["maya", "li"])
 
     def test_bad_reviews_needed(self) -> None:
+        # @scenario sequencer: An invalid reviews_needed makes order exit non-zero
         for cfg in ({"reviewers": ["maya"], "reviews_needed": 0}, {"reviewers": ["maya"], "reviews_needed": 2},
                     {"reviews_needed": 1}):
             r = self.repo()
