@@ -2461,12 +2461,15 @@ def store_files(where: str) -> list[str]:
 
 def check_store_deltas(change: str, corpus: Corpus, stores: list[tuple[str, str]],
                        held: set[str], out: list[Finding]) -> None:
-    """A `store` finding for each delta section of change's delta for a
-    capability not in held but in a referenced store. held is the
+    """`store` findings for change's delta for a capability not in held
+    but in a referenced store: for each requirement, one per store holding
+    the capability. Each sits at the requirement's line, or a rename's FROM
+    line, which is where `openspec archive` puts any refusal of that
+    requirement, so run_checks can drop the refusal. held is the
     capabilities of the specs the change is checked against: main's, plus
     what its dependencies add. The finding is an error for a MODIFIED,
-    RENAMED or REMOVED section, which never reaches the store's spec, and a
-    check for an ADDED one, which creates this repository's own spec of
+    RENAMED or REMOVED requirement, which never reaches the store's spec,
+    and a check for an ADDED one, which creates this repository's own spec of
     that name and may be meant."""
     deltas = cast(dict[str, str], change_deltas(corpus, change))
     for cap, rel in deltas.items():
@@ -2479,12 +2482,23 @@ def check_store_deltas(change: str, corpus: Corpus, stores: list[tuple[str, str]
         text = cast(str, corpus.texts[rel])
         lines = normalize_line_endings(text.removeprefix("\ufeff")).split("\n")
         mask = cast(list[bool], openspec_fence_mask(lines))
+        section = None
         for n, (raw, fenced) in enumerate(zip(lines, mask), 1):
-            m = None if fenced else H2.match(raw)
-            section = m.group(1).strip(JS_SPACE).lower() if m else None
+            if fenced:
+                continue
+            m = H2.match(raw)
+            if m:
+                # OpenSpec drops a closing run of `#` from a section title.
+                section = CLOSING_HASHES.sub("", m.group(1)).strip(JS_SPACE).lower()
+                continue
             if section not in DELTA_SECTIONS:
                 continue
             kind = section.split()[0].upper()
+            title = (DELTA_FROM.match(raw) if kind == "RENAMED" else
+                     DELTA_TITLE.match(raw) or (REMOVED_BULLET.match(raw) if kind == "REMOVED"
+                                                else None))
+            if title is None:
+                continue
             for sid in holders:
                 command = f"`openspec new change <name> --store {sid}`"
                 if kind == "ADDED":
@@ -4014,10 +4028,13 @@ def run_checks(root, repo, base_ref, targets, validate, base_required=False, cha
         if stack is None or complete:
             held = set(stack.caps) if stack else {spec_cap(p) for p in corpus.specs}
             check_store_deltas(change, corpus, stores, held, findings)
+        # A store finding says more than a refusal `openspec archive` gives
+        # at the same line, so it replaces that refusal.
+        store_at = {(f.path, f.line) for f in findings if f.kind == "store" and f.line}
         if stack is None:
             check_duplicates(reqs, corpus, findings)
             refusals, archived = archive_alone(change, corpus)
-            findings += refusals
+            findings += [f for f in refusals if (f.path, f.line) not in store_at]
         elif not complete:
             archived = f"not run: {corpus.missing}" if corpus.missing else "not run: see the stack error"
         else:
@@ -4032,7 +4049,8 @@ def run_checks(root, repo, base_ref, targets, validate, base_required=False, cha
             # requirement, so nothing check_drift says covers it.
             said = {(f.path, f.line) for f in findings
                     if f.severity == "error" and f.kind == "drift"}
-            findings += [f for f in stack.refusals if not f.line or (f.path, f.line) not in said]
+            findings += [f for f in stack.refusals
+                         if not f.line or (f.path, f.line) not in said | store_at]
             archived = "refused" if any(f.kind == "archive" for f in stack.refusals) else "passed"
         archives.append((change, archived))
         check_citations(corpus.files_of(change), corpus, base, findings)

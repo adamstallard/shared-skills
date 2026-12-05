@@ -173,10 +173,13 @@ reads the files there as they stand. It fetches nothing.
 - spec-check never checks the form of a store's records, though the
   consistency read judges a change against them. Only a change in the
   store can fix their form, and spec-check run in the store checks it.
-- A delta for a capability that has no spec here but has one in a store is
-  a `store` finding. A MODIFIED, RENAMED or REMOVED delta is an error: it
-  never reaches the store's spec. An ADDED delta is a check: it creates this
-  repository's own spec of that name, which may be what you meant. To change
+- Each requirement in a delta for a capability that has no spec here but
+  has one in a store gets a `store` finding, at the requirement's line, or
+  a rename's FROM line. An `archive` refusal at that line is dropped, since
+  the `store` finding says more. The finding is an error for a MODIFIED,
+  RENAMED or REMOVED requirement, which never reaches the store's spec. It
+  is a check for an ADDED one, which creates this repository's own spec of
+  that name, which may be what you meant. To change
   the store's spec, make the change in the store with `openspec new change
   <name> --store <store>`.
 - A store spec-check cannot read, such as one not registered on this

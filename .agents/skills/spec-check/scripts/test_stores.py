@@ -246,6 +246,65 @@ class StoreTests(unittest.TestCase):
                 self.assertIn("platform", line)
                 self.assertIn("`openspec new change <name> --store platform`", line)
 
+    def test_a_store_error_replaces_the_archive_error_at_its_line(self) -> None:
+        # `openspec archive` refuses a MODIFIED delta for a spec the
+        # repository lacks. The store error at that requirement says more,
+        # so it is the only error there.
+        self.repo.register()
+        self.repo.billing_change(MODIFIED)
+        r = self.repo.check("x")
+        self.assertEqual(kinds(r), ["store"], r.stdout)
+        self.assertIn("openspec/changes/x/specs/billing/spec.md:3: error [store]", r.stdout)
+
+    def test_a_section_title_with_closing_hashes_is_read(self) -> None:
+        # Found by bug-hunter: OpenSpec reads `## REMOVED Requirements ##`
+        # as the REMOVED section, but the store check missed it.
+        self.repo.register()
+        self.repo.billing_change(REMOVED.replace("## REMOVED Requirements",
+                                                 "## REMOVED Requirements ##"))
+        r = self.repo.check("x")
+        (line,) = store_lines(r)
+        self.assertIn(": error [store]", line)
+
+    def test_a_removed_bullet_is_an_error(self) -> None:
+        # A REMOVED section may name its requirement as a bullet; reading
+        # only `### Requirement:` lines would miss it.
+        self.repo.register()
+        self.repo.billing_change("## REMOVED Requirements\n\n"
+                                 "- `### Requirement: Invoices are monthly`\n")
+        r = self.repo.check("x")
+        (line,) = store_lines(r)
+        self.assertIn(": error [store]", line)
+
+    def test_a_fenced_section_is_not_a_delta(self) -> None:
+        # A delta section inside a code fence is not one OpenSpec reads, so
+        # it gets no store finding.
+        self.repo.register()
+        fenced = ADDED.replace("#### Scenario:", "```\n## REMOVED Requirements\n\n"
+                               "### Requirement: Invoices are monthly\n```\n\n#### Scenario:")
+        self.repo.billing_change(fenced)
+        r = self.repo.check("x")
+        (line,) = store_lines(r)
+        self.assertIn(": check [store]", line)
+
+    def test_text_above_the_first_section_is_skipped(self) -> None:
+        # A line before the first section belongs to no section and is
+        # skipped; the REMOVED section after it still gets its error.
+        self.repo.register()
+        self.repo.billing_change("# billing changes\n\n" + REMOVED)
+        r = self.repo.check("x")
+        (line,) = store_lines(r)
+        self.assertIn(": error [store]", line)
+
+    def test_another_finding_at_a_refused_line_keeps_the_refusal(self) -> None:
+        # Only a store finding replaces a refusal at its line; a
+        # no-scenario error at the same requirement leaves the refusal.
+        self.repo.change("y", delta="## MODIFIED Requirements\n\n### Requirement: Nowhere\n\n"
+                                    "The store SHALL do a thing.\n")
+        r = self.repo.check("y")
+        self.assertIn("archive", kinds(r), r.stdout)
+        self.assertIn("no-scenario", kinds(r), r.stdout)
+
     # @scenario spec-check: An ADDED delta for a store's capability is a check
     def test_an_added_delta_is_a_check(self) -> None:
         self.repo.register()
