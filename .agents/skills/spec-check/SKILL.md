@@ -524,9 +524,10 @@ each piece in the first group that fits:
   whether their sources still say what the entries claim; only a
   consistency read does that (section 2).
 
-Apart from the groups, each piece that dates its measurement or reading
-(`on <date>`, `measured <date>`, `read <date>`) is listed, oldest first,
-for a person to recheck by redoing it, since the command reruns nothing.
+Apart from the groups, each piece that contains a date written
+`YYYY-MM-DD`, such as when a measurement ran or a page was read, goes on
+the **recheck list**, oldest first, for a person to redo or reread what it
+dates, since the command reruns nothing.
 It exits 0 once it has checked, whatever it found, and 2 when it cannot
 check: a `--ref` that does not resolve, or an unknown capability or
 entry.
@@ -535,8 +536,8 @@ entry.
 issue in the repository that the account gh is signed in as opened, whose body starts with
 `<!-- spec-check:evidence -->`, created if there is none. The body becomes
 that marker line, the run's date and the report. On an issue that already
-existed, it also comments, naming each piece newly failed, newly needing a
-read or newly due a recheck. It exits 1 when it cannot write the issue, and
+existed, it also comments, naming each piece newly failed or newly needing
+a read; the recheck list is never announced. It exits 1 when it cannot write the issue, and
 refuses `--capability` and `--entry` (exit 2), since the issue covers every
 record. The workflow that `setup-ci` writes runs it once a week (see
 *Setting up a repository*, under [Commit](#commit)).

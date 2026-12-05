@@ -128,10 +128,10 @@ with why, when the clone cannot read the cited version.
 ### Requirement: The evidence command reruns no measurement
 
 The evidence command SHALL NOT run a command named in a decision record or
-in a page it fetches. Each piece that gives the date of its
-measurement or reading, as `on <date>`, `measured <date>` or `read <date>`,
-SHALL also go in the report's recheck list, a list apart from the groups,
-which is ordered oldest date first.
+in a page it fetches. Each piece that contains a date written
+`YYYY-MM-DD`, which marks a reading or run that the command does not redo,
+SHALL also go in the report's recheck list, kept apart from the groups and
+ordered oldest date first.
 
 #### Scenario: A measurement is listed for a recheck, not rerun
 
@@ -146,10 +146,7 @@ which is ordered oldest date first.
 With `--publish`, the evidence command SHALL write its report to the
 evidence issue: the oldest open issue that the token's account opened
 whose body starts with `<!-- spec-check:evidence -->`, created if none.
-The new body SHALL be that marker line, the run's date and the report. On
-an issue that already existed, it SHALL also post there one comment naming
-each piece now failed, needing a read or due a recheck that the old body
-did not list that way.
+The new body SHALL be that marker line, the run's date and the report.
 
 #### Scenario: A second run replaces the issue's body
 
@@ -157,6 +154,13 @@ did not list that way.
   entry is fixed before the next `evidence --publish`
 - **THEN** that run rewrites the body, which starts with the marker line
   and the run's date and no longer lists the piece
+
+### Requirement: A publish names newly failed pieces in a comment
+
+On an issue that already existed, when any piece is now failed or needing a
+read that the old body did not list under the same group, `--publish`
+SHALL also post there one comment naming each such piece, and never the
+recheck list.
 
 #### Scenario: A newly failed piece is announced in a comment
 

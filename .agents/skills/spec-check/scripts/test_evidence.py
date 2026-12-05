@@ -891,6 +891,30 @@ class Recheck(unittest.TestCase):
         self.assertIn("security find-generic-password", recheck[1])
 
 
+class AnyDate(unittest.TestCase):
+
+    def test_any_iso_date_puts_a_piece_on_the_recheck_list(self):
+        repo = Repo(self)
+        repo.write("openspec/specs/cap/decisions.md", record("cap", rationale(
+            "Records are kept.", "the 2026-11-19 measurement, https://example.com/a")))
+        repo.commit()
+        out = run(repo)[1]
+        self.assertIn("- 2026-11-19 ", section(out, "Due a recheck"))
+
+
+class DateForms(unittest.TestCase):
+    """A date is ASCII YYYY-MM-DD and a real day, wherever it sits."""
+
+    def test_dates_are_read_from_timestamps_and_real_days_only(self):
+        self.assertEqual(spec_check.Piece("r", "e", "measured 2026-11-19T10:00Z, x").date,
+                         "2026-11-19")
+        self.assertEqual(spec_check.Piece("r", "e", "in 2026-11-19_run.csv, x").date,
+                         "2026-11-19")
+        self.assertIsNone(spec_check.Piece("r", "e", "printed 2026-13-45, x").date)
+        self.assertIsNone(spec_check.Piece("r", "e", "measured \uff12\uff10\uff12\uff16-"
+                                           "\uff11\uff11-\uff11\uff19, x").date)
+
+
 class Publish(unittest.TestCase):
 
     def setUp(self):
@@ -949,6 +973,17 @@ class Publish(unittest.TestCase):
         # The same failure again is not new.
         run(self.repo, "--publish", web=FakeWeb(self.WEB), github=github)
         self.assertEqual(len(github.issues[0]["comments"]), 1)
+
+    def test_a_piece_newly_due_a_recheck_adds_no_comment(self):
+        github = FakeGitHub()
+        self.write(gone=False)
+        run(self.repo, "--publish", web=FakeWeb(self.WEB), github=github)
+        self.repo.write("openspec/specs/cap/decisions.md", record(
+            "cap", rationale("Records are kept.", "measured 2026-11-02, https://example.com/here")))
+        self.repo.commit()
+        run(self.repo, "--publish", web=FakeWeb(self.WEB), github=github)
+        self.assertIn("2026-11-02", section(github.issues[0]["body"], "Due a recheck"))
+        self.assertEqual(github.issues[0]["comments"], [])
 
     def test_a_piece_newly_not_checked_adds_no_comment(self):
         github = FakeGitHub()

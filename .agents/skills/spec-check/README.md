@@ -130,8 +130,8 @@ It also lists each dated measurement, oldest first, for a person to
 redo, since the command reruns nothing. `--capability` checks one record, and `--entry` one
 entry. With `--publish` it writes the report to one GitHub issue in the
 repository, the evidence issue, which it finds by a marker or creates, and
-comments there when a piece newly fails, needs a read or is
-due a recheck. The GitHub workflow (below) does this once a week.
+comments there when a piece newly fails or newly needs a read. The GitHub
+workflow (see *The GitHub workflow*, below) runs `--publish` once a week.
 
 A pull request edits the record directly, beside its change, so you
 review the real diff. `check` reads the lines it changes as it reads a

@@ -48,11 +48,12 @@
 # report to one issue, the evidence issue: the oldest open issue the
 # workflow's account opened whose body starts with
 # `<!-- spec-check:evidence -->`, created if there is none. On each later
-# run it also comments there, naming each piece of evidence that is newly
-# failed, newly needs a read or is newly due a recheck. It needs its own
-# GH_TOKEN and the `issues: write` permission it declares; without either,
-# it cannot write the issue and fails. It fails only when it cannot
-# write the issue, never because evidence failed. It only follows links:
+# run it also comments there, naming each piece of evidence that newly
+# fails or newly needs a read. It needs the GH_TOKEN line in its own env,
+# set to the same workflow token, and the `issues: write` permission it
+# declares; without either, it cannot write the issue and fails. The
+# script fails the job only when it cannot write the issue, never because
+# evidence failed. It only follows links:
 # it calls no model and reads no API key.
 #
 # The script makes the draft and withdraws the request through gh, with the

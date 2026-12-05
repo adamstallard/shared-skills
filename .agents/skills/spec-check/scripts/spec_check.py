@@ -92,20 +92,20 @@ passing the value alone.
 Each capability's decision record (its constraints, rejected alternatives
 and rationale) is at the path openspec/spec-check.yaml gives as
 `decision-records: <path with <capability>>`, by default
-openspec/specs/<capability>/decisions.md. A pull request edits the record at that
-record directly; a decisions.md inside a change is refused. A record holds Rationale, Constraint and Rejected
-entries, in the form SKILL.md's "Decision records" gives. The check
-command gives each record format checks, reports a Rationale entry whose
-title names no requirement in force or in an open change, and runs the
-`evolution` check on the lines a branch changes in a record. It gives each
-requirement of a change a `rationale` finding when its text holds more
-than its SHALL statement and one *because* sentence: reasoning with
-evidence belongs in a Rationale entry of the decision record, and the
-author cuts any other added text. The records command prints the records a change's
-consistency read is given: the main record of each capability the change
-touches, and each main record holding a Constraint or Rejected entry
-that governs a file the branch changes (the entry's Paths line names the
-file).
+openspec/specs/<capability>/decisions.md. A pull request edits that record
+directly; a decisions.md inside a change is refused. A record holds
+Rationale, Constraint and Rejected entries, in the form SKILL.md's
+"Decision records" gives. The check command gives each record format
+checks, reports a Rationale entry whose title names no requirement in
+force or in an open change, and runs the `evolution` check on the lines a
+branch changes in a record. It gives each requirement of a change a
+`rationale` finding when its text holds more than its SHALL statement and
+one *because* sentence: reasoning with evidence belongs in a Rationale
+entry of the decision record, and the author cuts any other added text.
+The records command prints the records a change's consistency read is
+given: the main record of each capability the change touches, and each
+main record holding a Constraint or Rejected entry that governs a file the
+branch changes (the entry's Paths line names the file).
 
 The evidence command checks each piece of evidence in the decision
 records, as the record format separates them: each Evidence line of a
@@ -115,21 +115,22 @@ URLs and Markdown links [text](target), and follows each: a URL fails when
 it answers 404 or 410 or has no hostname, a file link when the tree lacks
 its file. Code cited at a commit (by a GitHub URL holding a commit hash,
 or by a file link right after `at <commit>`) needs a read, by a person or
-a consistency read, once the file differs from its current version (in the
-checked tree, or on another repository's default branch) or, cited by a
-GitHub URL, is gone today. Each piece goes in the first group that fits:
-failed, needs a read, not checked, holding. A piece is not checked when
-its links fail in any other way, or when it holds a link in another form,
-a link to the repository's root, a submodule or a file whose name holds a
-quote, a backslash or a control character or ends in a space, or no link.
-The report lists each piece by group, except holding pieces, which it
-counts, and lists each dated measurement or reading for a recheck; the
-command reruns nothing. It exits 0 once it has checked, whatever it found,
-and 2 when it cannot start: a `--ref` that does not resolve, an unknown
-capability or entry, or `--publish` with `--capability` or `--entry`.
-`--publish` writes the report to the evidence issue, the oldest open issue
-in the repository that was opened by the account gh runs as, whose body
-starts with `<!-- spec-check:evidence -->`, and exits 1 when it cannot.
+a consistency read, once its version at that commit differs from today's
+(in the checked tree, or on another repository's default branch) or, cited
+by a GitHub URL, is gone today. Each piece goes in the first group that
+fits: failed, needs a read, not checked, holding. A piece is not checked
+when its links fail in any other way, or when it holds a link in another
+form, a link to the repository's root, a submodule or a file whose name
+holds a quote, a backslash or a control character or ends in a space, or
+no link. The report lists each piece by group, except holding pieces,
+which it counts, and lists each piece that contains a date for a recheck;
+the command reruns nothing. It exits 0 once it has checked, whatever it
+found, and 2 when it cannot start: a `--ref` that does not resolve, an
+unknown capability or entry, or `--publish` with `--capability` or
+`--entry`. `--publish` writes the report to the evidence issue, the oldest
+open issue in the repository that was opened by the account gh runs as,
+whose body starts with `<!-- spec-check:evidence -->`, and exits 1 when it
+cannot.
 
 Standard library only.
 """
@@ -4914,16 +4915,24 @@ ISSUE_BODY_MAX = 65536
 FAILED, NEEDS_READ, UNCHECKED, HOLDING = "Failed", "Needs a read", "Not checked", "Holding"
 RECHECK = "Due a recheck"
 # `--publish` posts an issue comment naming each piece newly listed under one of these.
-ANNOUNCED = (FAILED, NEEDS_READ, RECHECK)
+ANNOUNCED = (FAILED, NEEDS_READ)
 CODE_SPAN = re.compile(r"(`+)(.+?)(?<!`)\1(?!`)")
 QUOTED = re.compile(r"\"[^\"]*\"|“[^”]*”")
-DATED = re.compile(r"\b(?:on|measured|read)\s+(\d{4}-\d{2}-\d{2})\b")
+DATED = re.compile(r"(?<![0-9])([0-9]{4}-[0-9]{2}-[0-9]{2})(?![0-9])")
 GITHUB_BLOB = re.compile(r"https?://(?:www\.)?github\.com/([\w.-]+)/([\w.-]+)/blob/([0-9a-f]{40})/([^#?]+)")
 MD_OPEN = re.compile(r"(?<!\\)\[[^\]\n]*\]\(")
 MD_LINK = re.compile(r"\[[^\]\n]*\]\(([^()\s<>]+)\)")
 MD_ODD = re.compile(r"\[[^\]\n]*\]\(\S*")
 BARE_URL = re.compile(r"https?://\S+")
 URL_TRAILER = ".,;:!?'\"*_`>]"
+
+
+def real_day(text: str) -> bool:
+    try:
+        datetime.date.fromisoformat(text)
+    except ValueError:
+        return False
+    return True
 
 
 class Piece:
@@ -4935,7 +4944,7 @@ class Piece:
         self.text = text
         self.group = HOLDING
         self.why: list[str] = []
-        dates = DATED.findall(text)
+        dates = [d for d in DATED.findall(text) if real_day(d)]
         self.date: str | None = min(dates) if dates else None
 
     def line(self) -> str:
@@ -5224,7 +5233,7 @@ def evidence_report(pieces: list[Piece], records: int, where: str) -> str:
             "read checks whether a source still says what its entry claims."]
     dated = sorted((p for p in pieces if p.date), key=lambda p: str(p.date))
     out += ["", f"## {RECHECK} ({len(dated)})", "",
-            "Pieces that give the date of a measurement or reading, oldest first. This command "
+            "Pieces holding a date, such as when a measurement ran, oldest first. This command "
             "reruns none of them."]
     if dated:
         out.append("")
