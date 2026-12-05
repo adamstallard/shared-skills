@@ -15,16 +15,16 @@
 
 ## 1. The evidence command
 
-- [ ] 1.1 `evidence` with `--capability` and `--entry`, its report and
+- [x] 1.1 `evidence` with `--capability` and `--entry`, its report and
       exit code (spec-check spec: *The evidence command reports what held,
       what failed and what it did not check*)
-- [ ] 1.2 Checking links, and `--ref` (spec-check spec: *A link fails
+- [x] 1.2 Checking links, and `--ref` (spec-check spec: *A link fails
       only when what it names is gone*)
-- [ ] 1.3 Comparing code cited at a commit (spec-check spec: *Code cited at
+- [x] 1.3 Comparing code cited at a commit (spec-check spec: *Code cited at
       a commit needs a read once it has changed*)
-- [ ] 1.4 Listing dated pieces for a recheck (spec-check spec: *The evidence
+- [x] 1.4 Listing dated pieces for a recheck (spec-check spec: *The evidence
       command reruns no measurement*)
-- [ ] 1.5 `--publish`, the evidence issue, and the comment naming newly
+- [x] 1.5 `--publish`, the evidence issue, and the comment naming newly
       listed pieces (spec-check spec: *The evidence command publishes its
       report to one issue*; *A publish fails when it cannot write the issue
       or covers part of the records*)

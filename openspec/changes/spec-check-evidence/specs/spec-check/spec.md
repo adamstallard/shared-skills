@@ -42,10 +42,10 @@ fits: failed, needs a read, not checked (with why), holding. It SHALL exit
 The evidence command SHALL check each bare `http` or `https` URL and each
 Markdown link `[text](target)` in a piece, outside code spans; a target
 with no scheme is a repository file, relative to the record. A piece SHALL
-fail when one of its links fails: a URL answering `404` or `410` or with no
-host, or a file missing from the checked tree. Otherwise, a link failing
-another way (such as `403`), a Markdown link in another form, or no link
-at all SHALL make it not checked, with why.
+fail for a URL answering `404` or `410` or with no host, or a file missing
+from the checked tree. Otherwise it SHALL be not checked, with why, when it
+has no link, or a link failing another way, in neither form, or naming the
+root, a submodule or a file whose name git quotes.
 
 #### Scenario: A page that refuses automated clients is not checked
 
