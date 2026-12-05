@@ -110,10 +110,13 @@ change, while the decision it supports stands.
 one of four groups:
 
 - **failed**: a link names something gone, such as a page that answers
-  `404` or a repository file that no longer exists;
-- **needs a read**: the piece cites code at a commit, and the file has
-  changed since that commit, so a person or a consistency read must
-  reread it;
+  `404`, or a file link whose file no longer exists;
+- **needs a read**: the piece cites code at a commit, by a GitHub URL or
+  by a file link right after `at <commit>`, and the file differs from
+  today's: in this repository's checked tree, or on the other repository's
+  default branch. A GitHub URL whose file is gone today also needs a read,
+  since the URL still shows the cited version. A person or a consistency
+  read must reread the piece;
 - **not checked**, with why: a page refused the request, such as with
   `403`, or the piece holds no link it reads. It reads only bare `http(s)`
   URLs and Markdown links `[text](target)`;

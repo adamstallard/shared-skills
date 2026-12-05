@@ -747,10 +747,65 @@ class CitedCode(unittest.TestCase):
         self.assertIn("pkg/cmd/api/api.go", read)
         self.assertIn("aec38089147a", read)
 
-    def test_code_gone_from_another_repositorys_default_branch_fails(self):
+    # @scenario spec-check: Code gone from the default branch needs a read
+    def test_code_gone_from_another_repositorys_default_branch_needs_a_read(self):
         web = FakeWeb({CLI_RAW_OLD: (200, b"x\n"), CLI_RAW_NOW: (404, None)})
         code, out, _ = self.check(f"gh fills placeholders, {CLI_BLOB}", web=web)
-        self.assertIn("pkg/cmd/api/api.go", section(out, "Failed"))
+        self.assertIn("pkg/cmd/api/api.go is gone", section(out, "Needs a read"))
+        self.assertIn("## Failed (0)", out)
+
+    def test_code_gone_from_this_repository_cited_by_url_needs_a_read(self):
+        self.repo.git("remote", "add", "origin", "https://github.com/me/proj.git")
+        self.repo.git("rm", "-q", ".agents/skills/github-app/scripts/github_app.py")
+        self.repo.commit()
+        code, out, _ = self.check(
+            f"https://github.com/me/proj/blob/{self.old}/.agents/skills/github-app/scripts/"
+            "github_app.py#L1")
+        self.assertIn("github_app.py is gone", section(out, "Needs a read"))
+        self.assertIn("## Failed (0)", out)
+
+    def test_this_repositorys_url_to_a_path_never_there_fails(self):
+        self.repo.git("remote", "add", "origin", "https://github.com/me/proj.git")
+        code, out, _ = self.check(f"https://github.com/me/proj/blob/{self.old}/a/nope.py")
+        self.assertIn("a/nope.py", section(out, "Failed"))
+
+    def test_this_repositorys_url_path_is_normalized(self):
+        self.repo.git("remote", "add", "origin", "https://github.com/me/proj.git")
+        base = f"https://github.com/me/proj/blob/{self.old}/"
+        code, out, _ = self.check(
+            base + "docs/../.agents/skills/github-app/scripts/github_app.py; "
+            + base + ".agents/skills/github-app/scripts/github_app.py/")
+        self.assertIn("## Failed (0)", out)
+
+    def test_a_partial_clone_missing_the_cited_version_is_not_checked(self):
+        self.repo.git("remote", "add", "origin", "https://github.com/me/proj.git")
+        self.repo.write("openspec/specs/github-app/decisions.md", record(
+            "github-app", rationale("The gh command runs gh.",
+                                    f"https://github.com/me/proj/blob/{self.old}/.agents/"
+                                    "skills/github-app/scripts/github_app.py")))
+        self.repo.write(".agents/skills/github-app/scripts/github_app.py", "print(9)\n")
+        self.repo.commit()
+        self.repo.git("config", "uploadpack.allowFilter", "true")
+        clone = pathlib.Path(tempfile.mkdtemp(prefix="spec-check-partial-"))
+        self.addCleanup(shutil.rmtree, clone, ignore_errors=True)
+        subprocess.run(["git", "clone", "-q", "--filter=blob:none", "--no-checkout",
+                        self.repo.path.as_uri(), str(clone / "r")], check=True)
+        subprocess.run(["git", "-C", str(clone / "r"), "checkout", "-q", "main"], check=True)
+        subprocess.run(["git", "-C", str(clone / "r"), "remote", "set-url", "origin",
+                        "https://github.com/me/proj.git"], check=True)
+        other = Repo.__new__(Repo)
+        other.path = clone / "r"
+        with mock.patch.dict("os.environ", {"GIT_NO_LAZY_FETCH": "1"}):
+            out = run(other)[1]
+        self.assertIn("## Failed (0)", out)
+
+    def test_a_file_link_cited_at_a_commit_whose_file_is_gone_fails(self):
+        self.repo.git("rm", "-q", ".agents/skills/github-app/scripts/github_app.py")
+        self.repo.commit()
+        code, out, _ = self.check(
+            f"read at {self.old[:7]}, "
+            "[github_app.py](../../../.agents/skills/github-app/scripts/github_app.py)")
+        self.assertIn("github_app.py is missing", section(out, "Failed"))
 
     def test_code_that_cannot_be_read_at_its_commit_is_not_checked(self):
         web = FakeWeb({CLI_RAW_OLD: (500, None), CLI_RAW_NOW: (200, b"x\n")})

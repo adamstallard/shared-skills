@@ -503,13 +503,15 @@ follows them and runs nothing a record or a page names. The report puts
 each piece in the first group that fits:
 
 - **Failed:** a link names something gone. A URL answers `404` or `410`,
-  or has no host, or a repository file is missing from the tree.
+  or has no hostname (such as `https:///x`), or a file link's file is
+  missing from the tree checked.
 - **Needs a read:** the piece cites code at a commit, by a GitHub URL
   holding a full commit hash or by a file link written right after the
   text `at <commit>`, with only a comma and spaces between them. The file
-  has changed since that commit: a file of this repository compared with
-  the tree checked, and one in another repository with that repository's
-  default branch.
+  differs today, or, cited by a GitHub URL, is gone today. A file of this
+  repository (a file link, or a GitHub URL naming the `origin` remote's
+  repository) is compared with the tree checked, and a file in another
+  repository with that repository's default branch.
 - **Not checked,** with why: a link failed in another way, such as `403`
   from a page that refuses automated clients; the piece holds a link in
   another form, such as a Markdown target with spaces or a URL with a

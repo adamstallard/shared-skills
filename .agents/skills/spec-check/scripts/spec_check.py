@@ -16,7 +16,7 @@
 The `evolution` check flags a line that records history instead of what
 holds now. A person keeps such a line by listing it in a committed
 `.spec-check-kept` file, in the change's folder or beside the decision
-record holding the line; check and sign both clear what it lists. It holds
+record holding the line; check and sign both stop reporting what it lists. It holds
 one entry per line,
 `<file>: «<line text>» kept (asked): <reason>`, with `kept (asked):` written
 as shown (SKILL.md, "Keeping a line the evolution check flags").
@@ -36,14 +36,14 @@ when a dependency cannot be read, cannot be found to be merged or open,
 or cannot be archived.
 
 With the OpenSpec CLI on PATH, every checked change is also archived into
-a scratch copy of the specs by `openspec archive`: alone, or for a stacked
-change, on top of its dependencies. Each refusal is an error.
+a scratch copy of the specs by `openspec archive`: alone, or, for a change
+with `Builds on:` lines, on top of its dependencies. Each refusal is an error.
 
 Specs and deltas are read only through the OpenSpec CLI, 1.16.1 or later:
 `openspec show --json` for their requirements, `openspec validate --strict
 --json` for what a delta drops, `openspec archive --json` for whether a
 change applies. Without it, every check that needs a requirement is
-reported as not run, and a stacked change gets an error.
+reported as not run, and a change with `Builds on:` lines gets an error.
 
 check exits 0 with no errors, 1 with errors, 2 when it cannot run. Each
 finding has a level, `error` or `check`. A `check`-level finding is a
@@ -61,22 +61,24 @@ sign runs check on the staged tree and, when no error remains, prints the
 records of the consistency read: `subagent` or `self` for a read done this
 round, `deferred` for a commit made during the round, before its read. sign searches the
 branch's git history for each change's last read to name the changes that
-are due, and ends the value with `no read due` when none is. `--amended N`
+are due (changed since that read), and ends the value with `no read due` when none is. `--amended N`
 records how many amendments the read led to, and `--open N` how many open
 questions are left in design.md.
 
 ci is the GitHub workflow's check of a pull request event ($GITHUB_EVENT_PATH):
-it fails when a change has changed since its last consistency read, which
-the `Spec-check:` trailers up to the pull request's head record, and, when the
-event is a hand-back, makes it a draft again and withdraws the review
+it fails when a change has changed since its last consistency read: the
+newest one a `Spec-check:` trailer records, among the commits up to the
+pull request's head. When it fails on a hand-back, it makes the pull
+request a draft again and withdraws the review
 request. setup-ci writes that workflow into a repository, from the
-workflow template (ci/spec-check.yml) as it stands at the commit it pins,
+workflow template (ci/spec-check.yml) as it stands at the commit setup-ci pins,
 so the workflow's steps match the spec_check.py each run downloads. The
-pin comes from two commits on shared-skills' main: the newest that changed
-this file, and the newest that changed the template. When one of them is
-an ancestor of the other, the pin is the later one. When neither is,
-because they came from branches merged separately, the pin is the first commit on
-main's first-parent line whose history holds both. setup-ci reads the pin and the template from GitHub,
+pin is chosen from two commits on shared-skills' main: the newest that
+changed this file, and the newest that changed the template. When one is
+an ancestor of the other, the pin is the descendant, whose history holds
+both. When neither is, because they came from branches merged separately,
+the pin is the first commit on main's first-parent line that has both in
+its history. setup-ci reads the pin and the template from GitHub,
 so gh must be installed and signed in.
 
 verify-staged and verify-commit check a `Spec-check:` value against the
@@ -106,16 +108,20 @@ file).
 The evidence command checks each piece of evidence in the decision records
 (each semicolon-separated part of an Evidence or Lost because line). It
 reads two link forms, bare http(s) URLs and Markdown links [text](target),
-and follows each: a URL fails when it answers 404 or 410, a repository
-file when the tree lacks it. Code cited at a commit is listed as needing
-a read, by a person or a consistency read, once the file has changed. A
-piece is not checked when its links fail in any other way, or when it
+and follows each: a URL fails when it answers 404 or 410 or has no
+hostname, a file link when the tree lacks its file. Code cited at a commit
+needs a read, by a person or a consistency read, once the file differs
+from today's (in the checked tree, or on another repository's default
+branch) or, cited by a GitHub URL, is gone today. Each piece goes in the
+first group that fits: failed, needs a read, not checked, holding. A piece
+is not checked when its links fail in any other way, or when it
 holds a link in another form, a link to the repository's root, a
-submodule or a file whose name git quotes, or no link. The report lists each piece by group, counts those that hold,
-and lists each dated measurement or reading for a recheck; the command
-reruns nothing. It exits 0 once it has checked, whatever it found.
+submodule or a file whose name holds a quote, a backslash or a control
+character or ends in a space, or no link. The report lists each piece by
+group, except holding pieces, which it counts, and lists each dated
+measurement or reading for a recheck; the command reruns nothing. It exits 0 once it has checked, whatever it found.
 `--publish` writes the report to the evidence issue, the oldest open issue
-the token's account opened whose body starts with
+in the repository that the account gh runs as opened, whose body starts with
 `<!-- spec-check:evidence -->`, and exits 1 when it cannot.
 
 Standard library only.
@@ -5107,7 +5113,9 @@ class EvidenceChecker:
         repository's default branch."""
         owner, name, sha, path = m.groups()
         if f"{owner}/{name}".lower() == self.slug:
-            return self.local_code(sha, urllib.parse.unquote(path))
+            # The path as GitHub resolves it, without `..`, `.` or extra slashes.
+            local = posixpath.normpath(urllib.parse.unquote(path))
+            return self.local_code(sha, local, by_url=True)
         status, old, why = self.get(f"https://raw.githubusercontent.com/{owner}/{name}/{sha}/{path}")
         if status in (404, 410):
             return FAILED, f"{url} answers {status}"
@@ -5115,20 +5123,32 @@ class EvidenceChecker:
             return UNCHECKED, f"cannot read {path} at {sha[:12]}: {why}"
         status, now, why = self.get(f"https://raw.githubusercontent.com/{owner}/{name}/HEAD/{path}")
         if status in (404, 410):
-            return FAILED, f"{path} is gone from {owner}/{name}'s default branch"
+            return NEEDS_READ, f"{path} is gone from {owner}/{name}'s default branch since {sha[:12]}"
         if now is None:
             return UNCHECKED, f"cannot read {path} on {owner}/{name}'s default branch: {why}"
         if now != old:
             return NEEDS_READ, f"{path} has changed on {owner}/{name}'s default branch since {sha[:12]}"
         return HOLDING, ""
 
-    def local_code(self, sha: str, path: str) -> tuple[str, str]:
+    def local_code(self, sha: str, path: str, by_url: bool = False) -> tuple[str, str]:
         """A repository file cited at a commit, compared with the checked
-        tree's."""
-        if not self.exists(path):
+        tree's. When the file is gone from the tree but the cited commit holds
+        it, a GitHub URL still shows that version, so only a file link fails."""
+        here = self.exists(path)
+        if not here and not by_url:
             return FAILED, f"{path} is missing from the checked tree"
         if git(self.repo, "cat-file", "-e", f"{sha}:{path}", check=False).returncode != 0:
+            # A URL to a path its commit lacks answers 404 on GitHub; a file
+            # link's file is in the tree, so it is just not checked. ls-tree
+            # distinguishes a path the commit lacks from one whose objects
+            # this clone lacks, as in a partial clone.
+            listed = git(self.repo, "ls-tree", "-z", "--name-only", sha, "--",
+                         f":(literal){path}", check=False)
+            if by_url and listed.returncode == 0 and not listed.stdout:
+                return FAILED, f"{path} is not in {sha}, so its URL answers 404"
             return UNCHECKED, f"cannot read {path} at {sha}"
+        if not here:
+            return NEEDS_READ, f"{path} is gone from the checked tree since {sha}"
         # git diff, not a byte comparison, so that a folder, and a file under
         # a filter such as eol=crlf, compare as git stores them.
         diff = git(self.repo, "diff", "--quiet", sha, *([self.ref] if self.ref else []),

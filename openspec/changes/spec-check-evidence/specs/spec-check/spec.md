@@ -75,12 +75,12 @@ root, a submodule or a file whose name git quotes.
 ### Requirement: Code cited at a commit needs a read once it has changed
 
 When a piece cites a file at a commit, by a GitHub URL holding a full
-commit hash or by a repository file link right after `at <commit>` (only a
-comma and spaces between), the evidence command SHALL compare that version
-of the whole file with today's: in the checked tree for this repository,
-else on the other repository's default branch. The piece SHALL need a read
-when they differ, fail when today's file is gone, and be not checked, with
-why, when the cited version cannot be read.
+commit hash or by a file link right after `at <commit>` (only a comma and
+spaces between), the command SHALL compare that version of the file with
+today's: in the checked tree for this repository (its origin remote), else
+on the URL's repository's default branch. The piece SHALL need a read when
+they differ or when a URL's file is gone from today's, and be not checked,
+with why, when the clone cannot read the cited version.
 
 #### Scenario: Changed code needs a read
 
@@ -88,6 +88,14 @@ why, when the cited version cannot be read.
   file differs from its version at `48370e0`
 - **THEN** the report lists the piece as needing a read, naming the commit
   and the file
+
+#### Scenario: Code gone from the default branch needs a read
+
+- **WHEN** a piece links to a file of another repository on GitHub at a
+  commit that holds it, and the file is gone from that repository's
+  default branch
+- **THEN** the report lists the piece as needing a read, naming the file,
+  and not as failed
 
 #### Scenario: A commit written apart from a file link is not compared
 
