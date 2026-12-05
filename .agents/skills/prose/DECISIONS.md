@@ -1422,7 +1422,9 @@ must answer the latest one. At signing, the script diffs the recorded text
 against the current one: a line of the item changed or removed, or a line
 added inside it or directly beside it, counts. An edit elsewhere that only
 moves its lines does not. The quote is for the person deciding, and is not
-checked.
+checked. For a doc passage, a change anywhere in the section it is read in
+counts: one sentence whose lines 3 and 5 changed is two items, and rewording
+line 5 is how a misreading of line 3 gets fixed.
 
 **Rejected: refusing `fixed` while the quoted words remain.** It was the most
 intricate code and held one of the two bugs bug-hunter found in its version;

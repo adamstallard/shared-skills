@@ -76,6 +76,22 @@ same file; standard input is refused. When Linear
 refuses, the output holds `"ok": false`, its HTTP `status` and its `errors`
 unchanged.
 
+## Reading without a token
+
+```bash
+python3 $L query --query 'query($k: String!) { teams(filter: { key: { eq: $k } }) { nodes { id } } }' \
+  --variables '{"k": "ENG"}'
+```
+
+It prints JSON with `ok` and Linear's `data`. It runs as any identity,
+a relay identity (below) included, and never writes: it sends only a
+document holding one query operation, and refuses a mutation, a
+subscription, a fragment definition or a second operation before sending
+anything. Pass values such as a team key or a search term in
+`--variables`, so they reach Linear as data and cannot change the query.
+When Linear refuses, the output holds `"ok": false`, its HTTP `status`
+and its `errors`.
+
 ## Relay identities
 
 The identity that `answer_service.linear.relay` names in
@@ -83,8 +99,8 @@ The identity that `answer_service.linear.relay` names in
 inquisitor's answer service posts your user's answers through it, as
 comments starting `User says: `. So is any identity holding the same client
 ID. For a relay identity, `token`, `headers` and `wire` refuse, since an
-agent holding its token could post such a comment: it posts only through
-`post`, `edit` and `delete`. Its credentials and cached token live only in the keychain, never
+agent holding its token could post such a comment. A relay identity posts
+only through `post`, `edit` and `delete`, and reads through `query`. Its credentials and cached token live only in the keychain, never
 in the environment or the state folder. If `inquisitor.json` exists but cannot be read, or
 a key on the way to `answer_service.linear.relay` has the wrong type, or
 the relay is no valid identity name, such as `a/b`, or the keychain gives

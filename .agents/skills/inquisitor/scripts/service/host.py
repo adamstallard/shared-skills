@@ -1,12 +1,13 @@
-"""The answer service's host commands and requests: the relay skills'
-scripts (github-app, linear-app, discord-bot), the inquisitor's own
-commands, the keychain, and requests to Linear's GraphQL API made with the
-person's key.
+"""The answer service's host commands: the relay skills' scripts
+(github-app, linear-app, discord-bot) and the inquisitor's own commands.
+The service also reads Linear through linear-app's script.
 
 run() takes an argument vector and uses no shell. Callers pass a command's
 text, such as a post body, on standard input or in a private file they
 write, never in its arguments (answer-service spec: *A relay post is posted
-by a host command, unvetted*). Tests replace run() and linear().
+by a host command, unvetted*). A Linear query and its variables are not
+such text: linear-app's `query` takes them as arguments. Tests replace
+run() and linear().
 
 Standard library only.
 """
@@ -14,16 +15,12 @@ Standard library only.
 import json
 import subprocess
 import sys
-import urllib.error
-import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
 SKILLS = Path(__file__).resolve().parents[3]
 SCRIPT = Path(__file__).resolve().parents[1] / "inquisitor.py"
-LINEAR_API = "https://api.linear.app/graphql"
-KEYCHAIN_SERVICE = "inquisitor-linear"
 
 
 @dataclass(frozen=True)
@@ -71,46 +68,20 @@ def inquisitor(args: list[str], stdin: str | None = None) -> Done:
     return run([sys.executable, "-I", str(SCRIPT), *args], stdin)
 
 
-def keychain_get(account: str) -> str | None:
-    """The person's Linear API key from the system keychain, held in memory
-    only (answer-service spec: *The person's Linear key reaches the service
-    only from the keychain*), or None when there is none."""
-    if sys.platform == "darwin":
-        done = run(["security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", account, "-w"])
-    else:
-        done = run(["secret-tool", "lookup", "service", KEYCHAIN_SERVICE, "account", account])
-    key = done.out.strip()
-    return key if done.code == 0 and key else None
-
-
-def keychain_command(account: str) -> str:
-    """The command the person runs in their own terminal to store their
-    Linear API key."""
-    if sys.platform == "darwin":
-        return f"security add-generic-password -s {KEYCHAIN_SERVICE} -a {account} -w"
-    return f"secret-tool store --label {KEYCHAIN_SERVICE} service {KEYCHAIN_SERVICE} account {account}"
-
-
-def linear(query: str, variables: dict[str, Any], key: str) -> tuple[dict[str, Any] | None, str]:
-    """One GraphQL request to Linear with the person's key, sent in a
-    header by this process, never in a command's arguments. Callers put any
-    text in variables, never in the query, so text cannot change the query
-    itself. Returns the data, or None and why."""
-    body = json.dumps({"query": query, "variables": variables}).encode()
-    req = urllib.request.Request(LINEAR_API, data=body, method="POST",
-                                 headers={"Content-Type": "application/json", "Authorization": key})
-    try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            value: Any = json.loads(resp.read().decode())
-    except urllib.error.HTTPError as e:
-        return None, f"Linear answered {e.code}"
-    except (urllib.error.URLError, OSError, ValueError) as e:
-        return None, f"Linear could not be reached: {e}"
-    if not isinstance(value, dict):
-        return None, "Linear's answer was not JSON"
-    obj = cast(dict[str, Any], value)
-    errors = obj.get("errors")
-    if errors:
-        return None, f"Linear refused the request: {json.dumps(errors)[:300]}"
-    data = obj.get("data")
+def linear(query: str, variables: dict[str, Any], relay: str | None) -> tuple[dict[str, Any] | None, str]:
+    """One GraphQL query to Linear as the Linear relay identity, through
+    linear-app's `query`, so the relay's token stays inside linear-app
+    (answer-service spec: *The answer service reads GitHub as the person,
+    and Linear and Discord as their relays*). Callers put values such as a
+    team key in variables, never in the query text, so no value can rewrite
+    the query.
+    Returns the data, or None and why."""
+    if not relay:
+        return None, "no Linear relay is configured"
+    result, why = skill_json("linear-app", "linear_app.py",
+                             ["--identity", relay, "query", "--query", query,
+                              "--variables", json.dumps(variables)])
+    if result is None:
+        return None, why
+    data = result.get("data")
     return (cast(dict[str, Any], data), "") if isinstance(data, dict) else (None, "Linear sent no data")

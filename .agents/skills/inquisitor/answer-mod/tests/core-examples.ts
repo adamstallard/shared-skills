@@ -229,8 +229,7 @@ export const EXAMPLES = {
           "name": "Engineering",
           "subscribed": false
         }
-      ],
-      "linear_key_command": "security add-generic-password -s inquisitor-linear -a alice -w"
+      ]
     }
   },
   "setup.save": {
@@ -267,7 +266,24 @@ export const EXAMPLES = {
       "command": "setup.guess-repos",
       "session_id": "sess-1",
       "surface": "linear",
-      "channel": "ENG"
+      "channel": "ENG",
+      "config": {
+        "github": {
+          "relay": "answers",
+          "subscriptions": [
+            "o/api"
+          ]
+        },
+        "linear": {
+          "relay": "eng-relay",
+          "user": "maya@example.com",
+          "subscriptions": [
+            {
+              "id": "ENG"
+            }
+          ]
+        }
+      }
     },
     "response": {
       "version": 1,

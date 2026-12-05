@@ -10,7 +10,7 @@ export type RecordedAnswer = { recorded_in: string; quote: string }
 export type QuestionView = {
   id: string
   surface: Surface
-  asker: 'person' | 'agent' | 'item' | 'questions-branch'
+  asker: 'person' | 'agent' | 'questions-branch'
   asked_by: string
   asked_at: string
   url: string
@@ -26,6 +26,7 @@ export type QuestionView = {
   suggested?: { filter: 2 | 3 | 4; why: string }
   relay?: string
   revision?: { text: string; summary: string; options?: { label: string; effect: string }[] }
+  place_fixed?: boolean
 }
 export type PendingView = { question: string; text: string; why: string }
 export type JudgeRequest = {
@@ -39,7 +40,7 @@ export type JudgeRequest = {
   hits?: Record<string, unknown>[]
   person_question: boolean
 }
-export type PreviewRecord = { place: string | null; visibility: Visibility | null; more_visible_than?: string; not_recorded?: string }
+export type PreviewRecord = { place: string | null; visibility: Visibility | null; more_visible_than?: string; unreadable_sources?: string[]; not_recorded?: string }
 export type PreviewResponse = {
   version: number
   ok: true
@@ -47,7 +48,6 @@ export type PreviewResponse = {
   post: string | null
   record: PreviewRecord
   warnings: string[]
-  reaches_run?: string
   reword?: string
 }
 export type SetupCheck = { surface: Surface | 'login' | 'lore'; channel?: string; name: string; ok: boolean | null; fix?: string; warnings?: string[] }
@@ -59,7 +59,6 @@ export type SetupStatusResponse = {
   config: Record<string, unknown>
   checks: SetupCheck[]
   candidates?: SetupCandidate[]
-  linear_key_command?: string
 }
 
 /** The inquisitor's filters: 1 already answered, 2 can wait, 3 only one option has merit, 4 cheap to reverse. */
@@ -115,6 +114,8 @@ export type Answer = {
   url?: string
   /** Why the answer waits as pending instead of posted (its channel is off or refused it). */
   pending?: string
+  /** On a kept answer: its question is back in the queue, so the person can decline the question as well as edit or drop the answer. */
+  returned?: boolean
 }
 
 /** One message in a question's discussion: the person's, the model's reply, or what failed. */
@@ -230,7 +231,7 @@ declare module 'claude-code' {
       /** The place the person picked for each question's record, by id. */
       places: Record<string, string>
       /** True while the person picks another place for the record of the question on screen. */
-      picking: boolean
+      picking: string | null
       /** Every place the code has listed for a record: the subscribed and lore repositories. */
       knownPlaces: string[]
       /** Answers kept pending, from the core. */

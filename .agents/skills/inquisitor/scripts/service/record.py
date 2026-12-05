@@ -96,7 +96,11 @@ def _run(owed: state.Owed) -> tuple[Literal["done", "retry", "refused"], str]:
 def push_owed(store: state.Store) -> list[Notice]:
     """Push every owed file not waiting for its post's URL. A push refused
     for good is dropped and the person told why; any other failure stays
-    owed for the next poll or opening."""
+    owed for the next poll or opening. Nothing is pushed while a
+    reset of either of GitHub's hourly budgets, found by a poll, is ahead,
+    since a file refused for a spent budget would be dropped."""
+    if state.github_limited(store):
+        return []
     notices: list[Notice] = []
     keep: list[state.Owed] = []
     for owed in store.get("owed", []):
@@ -166,26 +170,95 @@ def thread_visibility(rec: state.QRec) -> github.Visibility | None:
     cannot check. A question with no thread takes the least visible of the
     repositories its files name (branch, repository, asked_from), or None
     when any of them cannot be told."""
+    return thread_visibility_read(rec)[0]
+
+
+def thread_visibility_read(rec: state.QRec, skip: str = "") -> tuple[github.Visibility | None, list[str],
+                                                                     github.Visibility | None]:
+    """Three values. First, the thread's visibility, which thread_visibility
+    returns: None counts as private, and is also the value for a thread off
+    GitHub, one with no repository, or a question with no thread and no
+    files. Second,
+    the repositories whose visibility could not be read; when any is listed,
+    the first value is None. Third, the least visible of the visibilities
+    that were read (inquisitor spec: *An unreadable visibility that changes
+    an outcome is reported*). For a question with no thread, any of its
+    files' repositories named `skip` is left out."""
     thread = rec.get("thread", {})
     if rec.get("no_thread"):
+        order = {"private": 0, "internal": 1, "public": 2}
         ranks: list[github.Visibility] = []
+        unreadable: list[str] = []
         for f in rec.get("files", []):
             for repo in (f["branch"], f["repository"], f["asked_from"]):
-                if repo:
+                if repo and not _same_repo(repo, skip):
                     v = github.visibility(repo)
                     if v is None:
-                        return None
-                    ranks.append(v)
-        order = {"private": 0, "internal": 1, "public": 2}
-        return min(ranks, key=lambda v: order[v]) if ranks else None
+                        if not any(_same_repo(repo, u) for u in unreadable):
+                            unreadable.append(repo)
+                    else:
+                        ranks.append(v)
+        least = min(ranks, key=lambda v: order[v]) if ranks else None
+        return (None if unreadable else least), unreadable, least
     repo = thread.get("repository")
-    return github.visibility(repo) if rec["surface"] == "github" and repo else None
+    if rec["surface"] != "github" or not repo:
+        return None, [], None
+    v = github.visibility(repo)
+    return v, ([repo] if v is None else []), v
+
+
+def _same_repo(a: str, b: str) -> bool:
+    """GitHub matches a repository's owner and name without regard to case."""
+    return bool(a) and a.lower() == b.lower()
+
+
+def only_repository(rec: state.QRec, repo: str) -> bool:
+    """Whether every repository the question's source names (see _repos) is
+    repo, ignoring case; False when it names none. A caller then compares no
+    visibility between repo and the question's source, readable or not,
+    since a repository is never more visible than itself (inquisitor spec:
+    *An unreadable visibility counts against sharing*)."""
+    named = _repos(rec)
+    return bool(named) and all(_same_repo(r, repo) for r in named)
+
+
+def _repos(rec: state.QRec) -> list[str]:
+    """The repositories a question's source names: its GitHub thread's, or
+    with no thread its files' branch, repository and asked_from."""
+    if rec.get("no_thread"):
+        return [r for f in rec.get("files", [])
+                for r in (f["branch"], f["repository"], f["asked_from"]) if r]
+    repo = rec.get("thread", {}).get("repository")
+    return [repo] if rec["surface"] == "github" and repo else []
+
+
+def wider(place: str, visibility: github.Visibility | None,
+          rec: state.QRec) -> tuple[bool, list[str]]:
+    """Whether a record on the questions branch of `place`, whose
+    visibility is `visibility`, is more visible than the question's thread
+    or files, which the preview shows as a warning; and the repositories
+    whose unreadable visibility, counted as private, is what made it so.
+    The place's own repository is left out of the comparison
+    (answer-service spec: *A record in its source's own repository is not
+    more visible*)."""
+    repos = _repos(rec)
+    if repos and all(_same_repo(r, place) for r in repos):
+        return False, []
+    source, unreadable, read = thread_visibility_read(rec, skip=place)
+    if not github.more_visible(visibility, source):
+        return False, []
+    # The unread repositories are listed only when the visibilities that
+    # were read would not have raised the warning by themselves.
+    if unreadable and not (read and github.more_visible(visibility, read)):
+        return True, unreadable
+    return True, []
 
 
 def more_visible(branch: str, rec: state.QRec) -> bool:
     """Whether a record on the questions branch of repository `branch`
-    would be more visible than the question's thread (thread_visibility)."""
-    return github.more_visible(github.visibility(branch), thread_visibility(rec))
+    would be more visible than the question's thread or files, as the
+    function wider judges it."""
+    return wider(branch, github.visibility(branch), rec)[0]
 
 
 def asked_from(rec: state.QRec, branch: str, confirmed: bool) -> str:
@@ -236,8 +309,9 @@ def miss_plan(rec: state.QRec, login: str | None, filter_: str, said: str, confi
     (answer-service spec: *The answer service writes no miss it cannot place
     privately*; *A miss holds the repository its question concerns*; *A miss
     more visible than its thread is pushed as a hash-only file*). A miss
-    is named here by its message's URL, or, for a question with files and
-    no thread, by its first file's path. For a miss that justifies a posted
+    on a question with files and no thread is named here by the first file's
+    path. Any other is named by its message's URL and, when the message lists
+    its questions, the question's number. For a miss that justifies a posted
     reply, attach_url later replaces that name with the reply's id."""
     if rec.get("has_category"):
         return "the question has a category, so no miss file is written"
@@ -274,7 +348,8 @@ def miss_plan(rec: state.QRec, login: str | None, filter_: str, said: str, confi
     if files and rec.get("no_thread"):
         miss["name"] = {"kind": "file", "value": files[0]["path"]}
     else:
-        miss["name"] = {"kind": "message", "value": rec.get("url", "")}
+        miss["name"] = {"kind": "message", "value": rec.get("url", ""),
+                        **({"item": rec["item"]} if "item" in rec else {})}
     payload["miss"] = miss
     flags += ["--asked-from", asked_from(rec, repo, confirmed)]
     if confirmed and wider:

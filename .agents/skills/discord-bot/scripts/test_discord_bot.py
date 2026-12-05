@@ -421,6 +421,18 @@ class Read(unittest.TestCase):
         self.assertEqual(result["messages"][1]["attachments"], ["https://cdn/x.png"])
         self.assertEqual(api.calls[-1][3], {"limit": 10, "before": "9"})
 
+    def test_a_full_page_names_where_the_next_starts_whatever_it_leaves_out(self):
+        # @scenario answer-service: A Discord page with unreadable items is not the last
+        routes = guild_routes()
+        routes[("GET", "/channels/2/messages")] = [
+            {"id": "100", "type": 0, "timestamp": "t2", "author": {"username": "a"}, "content": "hi"},
+            {"id": "99", "type": 7, "timestamp": "t1", "author": {"username": "b"}, "content": ""},
+        ]
+        result = d.cmd_read(FakeApi(routes), {}, args(channel="agents", limit=2))
+        self.assertEqual(([m["messageId"] for m in result["messages"]], result["nextBefore"]), (["100"], "99"))
+        self.assertEqual(result["newest"], "100")
+        self.assertNotIn("nextBefore", d.cmd_read(FakeApi(routes), {}, args(channel="agents", limit=3)))
+
     # Hand-written in the form of Discord's API messages, newest first: a
     # person's reply to post 12 by the relay (this script's bot, BOT), a
     # webhook's (author.bot absent), another bot's, a forward, the relay's own,
@@ -515,6 +527,22 @@ class Roles(unittest.TestCase):
     def test_parses_its_options(self):
         parsed = d.parser().parse_args(["roles", "--channel", "agents", "--user", self.USER])
         self.assertEqual((parsed.command, parsed.channel, parsed.user), ("roles", "agents", self.USER))
+
+
+class Threads(unittest.TestCase):
+    def test_lists_the_channels_active_threads(self):
+        routes = guild_routes()
+        routes[("GET", f"/guilds/{GUILD}/threads/active")] = {"threads": [
+            {"id": "55", "name": "PR 47", "parent_id": "2"},
+            {"id": "56", "name": "elsewhere", "parent_id": "3"},
+        ], "members": []}
+        result = d.cmd_threads(FakeApi(routes), {}, args(channel="agents"))
+        self.assertEqual(result, {"channel": "#agents", "threads": [{"threadId": "55", "threadName": "PR 47"}]})
+
+    def test_the_command_line_takes_a_channel(self):
+        parsed = d.parser().parse_args(["threads", "--channel", "agents"])
+        self.assertEqual((parsed.command, parsed.channel), ("threads", "agents"))
+        self.assertIs(d.COMMANDS["threads"], d.cmd_threads)
 
 
 class ReadThread(unittest.TestCase):

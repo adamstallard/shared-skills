@@ -4,11 +4,11 @@ jobs:
   pyright:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       # pyright skips directories whose names start with a dot when it
@@ -19,8 +19,8 @@ jobs:
   tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Every skill's and library's tests
@@ -37,8 +37,8 @@ jobs:
   answer-mod:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       # Claude Code's own test runner runs the mod's TypeScript tests. CI
@@ -52,10 +52,10 @@ jobs:
   spec-check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Install OpenSpec
@@ -63,6 +63,8 @@ jobs:
       # spec-check's mechanical checks over every open change and spec, run
       # from this repository's own copy of the checker.
       - name: spec-check's checks
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python3 .agents/skills/spec-check/scripts/spec_check.py check --base origin/main
   tlc:
     runs-on: ubuntu-latest
@@ -73,9 +75,9 @@ jobs:
           distribution: temurin
           java-version: "17"
       # A model's <Name>.cfg needs a <Name>.tla beside it, or its run fails.
-      # Every model runs even after one fails, and the step then fails.
-      # -deadlock turns off TLC's deadlock check: the models bound their
-      # events, so every run stops once they are used up.
+      # Every model runs even after one fails; the step fails if any did.
+      # Each model caps its events, so a run ends when they are used up,
+      # and TLC reports such an end as a deadlock: -deadlock stops that check.
       - name: TLC on every model
         run: |
           jar="$RUNNER_TEMP/tla2tools.jar"

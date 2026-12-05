@@ -15,8 +15,8 @@ inquisitor's, or that spec's, *Title*:
 
 - **The skill** is the inquisitor skill, and its **script** the inquisitor
   script. **The `log` command** is the script's command that writes and
-  pushes every miss and log file except those an Igor writes itself, answer and handled files
-  being log files too (the inquisitor's terms and its *The log command
+  pushes every miss and log file, answer and handled files being
+  log files too (the inquisitor's terms and its *The log command
   takes its input in a private file*).
 - **Filters 1 to 4** stop a question before a person sees it: 1, already
   answered; 2, deferrable; 3, not a real question; 4, cheap to reverse
@@ -26,12 +26,6 @@ inquisitor's, or that spec's, *Title*:
   by itself*.
 - A question's **category** is `vulnerability`, `secret` or `personal` (the
   inquisitor's *Some questions are recorded by hash only*).
-- An **Igor** is one of the igor project's AI teammates, and an **Igor
-  worker** the agent an Igor starts to do an item (the inquisitor's *An
-  Igor is an igor teammate, and its worker does an item*). **An Igor's log
-  file** is an unanswered questions-branch log file whose `asked_in`
-  links a handback, as *A handback is an Igor's comment holding igor's
-  marker* defines one.
 - A **questions branch** is a repository's orphan branch `questions`,
   which holds its question and miss files (the inquisitor's Purpose).
 - A question's **concerns line** names the repository it concerns, and a
@@ -107,6 +101,25 @@ which the skill's instructions reserve for the answer service's posts.
 - **WHEN** an agent reads the skill's instructions on relay identities
 - **THEN** they say a relay identity may post for other work, but only
   the answer service's posts use the reserved prefixes
+
+### Requirement: The Discord relay is recognized by its user id
+
+The answer service SHALL recognize the Discord relay's account by the
+`userId` that discord-bot's `check` reports, never by its name. When
+`check` reports none, setup's check of the Discord relay SHALL fail.
+
+#### Scenario: A Discord account with the relay's name is not the relay
+
+- **WHEN** a Discord account other than the relay, whose name is the
+  relay's, replies to the person's question with `User says: yes`
+- **THEN** the reply is no relay post, and the question stays unanswered
+
+#### Scenario: A relay whose check gives no user id keeps Discord off
+
+- **WHEN** discord-bot's `check` reports no `userId` for the Discord
+  relay
+- **THEN** setup says to update discord-bot, and every subscribed Discord
+  channel is off, so it is neither read nor posted in
 
 ### Requirement: An automatic post's text is fixed by the answer service
 
@@ -186,13 +199,12 @@ question is from; the name proves nothing about who asked.
 
 ### Requirement: An agent's question comes from a bot account or a log file
 
-**The asker** is whoever asked the question: a person, or an agent such
-as an Igor's worker. Unless it is a relayed question, the answer service
-SHALL count as **an agent's question** a fourth-source log file (*A
-question asked of the person comes from one of four sources*) and a
-message by a bot account (a GitHub App, Linear app user, or Discord bot or
-webhook), except a Discord crosspost, flagged `IS_CROSSPOST`. Every other
-question SHALL count as **a person's question**.
+**The asker** is whoever asked the question: a person or an agent. These SHALL count as
+**an agent's question**, except a relayed question: a fourth-source log
+file (*A question asked of the person comes from one of four sources*), and
+a message by a bot account (a GitHub App, Linear app user, or Discord bot
+or webhook) that is no Discord crosspost, flagged `IS_CROSSPOST`. Every
+other question SHALL count as **a person's question**.
 
 #### Scenario: A Discord crosspost is a person's question
 
@@ -230,13 +242,13 @@ take the App's slug to be that login without `[bot]`.
 
 ### Requirement: The queue is ordered oldest asked first
 
-**The queue** is this machine's list of unanswered questions, other than
-those closed (*A decline with nothing posted closes a thread copy on this
-machine only*) and those whose answer is on the pending list (*An answer
-that cannot reach its thread is kept pending*). The answer service SHALL
-order the questions not set aside by their asked times, oldest first,
-and then, in no order among themselves, those **set aside for later**:
-moved by the person to the queue's end on this machine.
+**The queue** is this machine's list of the questions shown to the person,
+without those answered, handled, waiting for the asker, closed (*A decline
+with nothing posted closes a thread copy on this machine only*) or pending
+(*An answer that cannot reach its thread is kept pending*). The answer
+service SHALL order it by asked time, oldest first, and then, in no order,
+those **set aside for later**: moved by the person to the queue's end on
+this machine.
 
 #### Scenario: The question asked first comes first
 
@@ -253,8 +265,9 @@ moved by the person to the queue's end on this machine.
 ### Requirement: A question stays set aside until answered or declined
 
 A question set aside for later SHALL stay set aside until the person
-confirms an answer to it or a decline of it; nothing else, a reopen
-included, returns it to its place by asked time.
+confirms an answer to it or a decline of it, which takes it out of the
+queue. Nothing returns it to its place by asked time, not even closing the
+service and opening it again.
 
 #### Scenario: A question set aside stays at the queue's end
 
@@ -275,8 +288,8 @@ something is shown once*).
 
 #### Scenario: A message's asked time is its posting time
 
-- **WHEN** an Igor's handback that mentions no one was posted at 09:10 on
-  an issue assigned to the person at 08:00, and a poll found it at 09:30
+- **WHEN** an agent's question tagging the person was posted at 09:10 on
+  an issue, and a poll found it at 09:30
 - **THEN** that question's asked time is 09:10
 
 #### Scenario: A review request, assignment or file is asked when first found
@@ -420,8 +433,8 @@ writes no miss it cannot place privately*, or with no login configured.
 
 ### Requirement: The answer service reads an agent's post by its regions
 
-The answer service SHALL take the questions of a bot account's message,
-an Igor's handback included, only from the inquisitor's *An agent's post
+The answer service SHALL take the questions of a bot account's message
+only from the inquisitor's *An agent's post
 declares its questions in three regions*: each item under a question
 label is a question, and no other text is, so a bot's message with no
 such item asks nothing. From a person's message it SHALL take, outside
@@ -442,15 +455,22 @@ in `?`.
   in a fenced code block
 - **THEN** the answer service shows no question from it
 
+#### Scenario: A person's message with no question sentence asks nothing
+
+- **WHEN** a person's comment mentions the person and says `please approve
+  the release`, with no sentence ending in `?` and no open-questions item
+- **THEN** the answer service shows no question from it
+
 ### Requirement: Each item of an open-questions section is its own question
 
 The answer service SHALL treat each item of an open-questions section in
 a GitHub issue or pull request description, comment or review, whoever
 wrote it, since an agent may post on GitHub under its person's login, or
-in a bot account's Linear or Discord message, as its own question,
-numbered in order from 1. A relay post about an item SHALL hold
+in a bot account's Linear or Discord message, as its own question, numbered from 1. A relay post about an item SHALL hold
 `question <n>: ` right after its reserved prefix, never the item's words.
-Any other message SHALL be one question, whose relay posts name no item.
+Any other message that asks SHALL be one question, its relay posts unnumbered.
+
+
 
 #### Scenario: Each listed question is shown and answered by itself
 
@@ -476,28 +496,11 @@ Any other message SHALL be one question, whose relay posts name no item.
 
 #### Scenario: A bot's Linear message is split like a post
 
-- **WHEN** an Igor's Linear handback lists two questions under `Open
-  questions:`, each with a tag line mentioning the person and logged in
-  its own file whose `asked_in` links the handback
-- **THEN** the answer service shows them as questions 1 and 2, each
-  question's hash leaving its tag line out, so that its file holds it,
-  and a relay post answering the second holds `question 2: `
-
-### Requirement: A numbered relay post settles its item only while the items are unchanged
-
-A relay post holding `question <n>: ` SHALL settle its item only as the
-inquisitor spec's *A numbered reply stands only while its message's items
-are unchanged* lets a numbered `Inquisitor: ` reply stand; otherwise the
-item it answered, and any item now at its number, SHALL be shown again
-as unanswered.
-
-#### Scenario: A renumbered item is shown again
-
-- **WHEN** after the relay posted `User says: question 2: Use X`, the
-  agent edits its comment to add an item before the second
-- **THEN** the item now numbered 3, which the person answered, and the
-  item now numbered 2, which the person never saw, are both shown again
-  as unanswered
+- **WHEN** a Linear app user's comment lists two questions under `Open
+  questions:`, each with a line under it that only mentions the person, its
+  tag line
+- **THEN** the answer service shows them as questions 1 and 2, and a relay
+  post answering the second holds `question 2: `
 
 ### Requirement: A deferred item is numbered but not shown
 
@@ -535,9 +538,9 @@ The answer service SHALL read, of `inquisitor.json`, only the top-level
 `login` and `lore` and the `answer_service` section. That section holds
 an object per **surface** used, `github`, `linear` or `discord`, naming
 its relay identity, its **channels** (the person's subscriptions there, a
-Discord channel with its threads) and, on Discord only, the person's user
-id. The file SHALL hold no token or key, the Linear key staying in the
-keychain, and a save SHALL keep keys it does not write.
+Discord channel with its threads) and, on Linear and Discord, the
+person's user id there. The file SHALL hold no token or key, and a save
+SHALL keep keys it does not write.
 
 #### Scenario: The answer service reads only its keys of the configuration
 
@@ -560,35 +563,35 @@ keychain, and a save SHALL keep keys it does not write.
   (a channel's id covering its threads), and, once setup has set it,
   `repos` (*Setup guesses the repositories a Linear or Discord channel
   concerns*)
-- **AND** only the `discord` object also holds `user`, the person's
-  Discord user id
+- **AND** only the `linear` and `discord` objects also hold `user`, the
+  person's Linear or Discord user id
 
 #### Scenario: No token is written into the configuration
 
 - **WHEN** setup saves a Linear subscription
 - **THEN** `inquisitor.json` holds the team key and the relay's identity
-  name, and no token: linear-app holds the relay's token; the person's Linear
-  API key, which the answer service reads Linear with, is only in the
-  system keychain
+  name, and no token: linear-app holds the relay's token
 
-### Requirement: The person's Linear key reaches the service only from the keychain
+### Requirement: Setup finds the person's Linear user by email through the relay
 
-The answer service, setup included, SHALL take the person's Linear API
-key only from the system keychain, where a command the person runs in
-their own terminal stores it, never from the prompt box or the picker.
+When the person gives setup their Linear email, setup SHALL save as the
+`linear` object's `user` the id of the workspace user holding that email,
+found through the Linear relay. When no user holds the email or the relay
+cannot read the users, setup SHALL save every other change, leave a saved
+user id unchanged, and say why.
 
-#### Scenario: The person's Linear key never passes through the prompt
+#### Scenario: The person's Linear email becomes their user id
 
-- **WHEN** setup needs the person's Linear API key
-- **THEN** it shows a command the person runs in their own terminal,
-  which stores the key in the system keychain, such as `security
-  add-generic-password -s inquisitor-linear -a <github-login> -w` on macOS
-  or `secret-tool store --label inquisitor-linear service
-  inquisitor-linear account <github-login>` on Linux, `<github-login>`
-  being the configured `login`, and
-  reads the key from the keychain once the person says it is done
-- **AND** the key is never asked for in the prompt box or picker, and
-  appears in no prompt, model context or transcript
+- **WHEN** the person gives setup `maya@example.com`, and the Linear relay
+  reads the workspace user `u-7` holding that email
+- **THEN** setup saves `u-7` as the `linear` object's `user`, and no email
+
+#### Scenario: A Linear email that cannot be matched leaves the saved user unchanged
+
+- **WHEN** the person saves a new Discord channel together with an email
+  that no workspace user holds, or that the Linear relay cannot look up
+- **THEN** setup saves the Discord channel, leaves the saved user id as it
+  was, saves no email, and says why the Linear user was not changed
 
 ### Requirement: The person runs the service, and a relay identity posts for them
 
@@ -621,10 +624,10 @@ Setup SHALL check, showing failures and fixes: each relay identity with
 its skill; on Discord, that `messageContent` is `true`; and
 posting in each channel. A channel is **on** while its
 identity and posting checks last passed, else **off**, but one whose
-posting check could not run SHALL be on, shown not checked, until a
-post there is refused for lack of permission. An off channel SHALL NOT
-be read or posted in; each opening of the service SHALL rerun every
-check that failed or could not run.
+posting check could not run SHALL be on, shown not checked. A post
+refused for lack of permission fails the posting check. An off channel
+SHALL NOT be read or posted in; each opening SHALL rerun every check that
+failed or could not run.
 
 #### Scenario: Refused member search does not fail setup
 
@@ -675,6 +678,52 @@ check that failed or could not run.
   at the next opening that check passes
 - **THEN** the channel is on, and the answer service reads and posts in it
 
+### Requirement: A failed relay check is retried at each poll
+
+Each poll SHALL rerun each relay identity's own check that failed, GitHub's
+only outside a rate limit, and no check that passed. When the rerun check passes, the service SHALL rerun
+each posting check of that relay's channels that failed or could not run,
+and read and post in the relay's channels that are then on, without being
+reopened. A poll SHALL NOT rerun a posting check while its relay's own
+check stays passed.
+
+#### Scenario: A relay check that passes at a poll turns its channels on
+
+- **WHEN** the Linear relay's own check failed at opening, and passes at a
+  later poll
+- **THEN** that poll reads the subscribed Linear teams, whose questions are
+  shown again, and a pending answer that waited for the team to be on
+  returns to the queue
+- **AND** the next poll reruns none of the relay's checks, since its own
+  check has passed
+
+#### Scenario: A relay check that still fails keeps its channels off
+
+- **WHEN** the Discord relay's own check failed at opening, and fails again
+  at the next poll
+- **THEN** that poll reads no Discord channel, and the poll after it reruns
+  the check
+
+#### Scenario: A failed posting check alone waits for the next opening
+
+- **WHEN** the Discord relay's own check passed at opening, and the posting
+  check of one of its channels failed
+- **THEN** polls rerun neither check, and that channel stays off until the
+  next opening reruns its check
+
+#### Scenario: A relay that passes shows which of its channels stay off
+
+- **WHEN** the Discord relay's own check passes at a poll after failing,
+  and the bot still lacks `sendMessages` in one of its two channels
+- **THEN** the service reads the other channel, and tells the person why
+  this one is off
+
+#### Scenario: The GitHub relay's check waits for the rate limit's reset
+
+- **WHEN** the GitHub relay's own check failed, and a poll's request was
+  refused because the person's GitHub rate limit was reached
+- **THEN** no poll reruns the check until the reset time
+
 ### Requirement: A posting check reads what each surface grants
 
 Setup's **posting check** SHALL pass on GitHub when the repository is
@@ -711,13 +760,14 @@ The answer service SHALL run setup in place of the queue while `login` or
 `answer_service` is missing or no surface in it has both a `relay` and a
 subscription, and when the person asks for it. Setup SHALL not complete without
 the person's GitHub login, and SHALL offer the channels the person can
-read and save every channel the person chose, whatever its checks found.
+read, say why when it could not list Linear's teams, and save every channel
+the person chose, whatever its checks found.
 
 #### Scenario: Setup offers the person's channels
 
 - **WHEN** `gh` lists the repository `o/api` and the owner `o` for the
-  person, their Linear key can read the team `ENG`, and the Discord relay
-  has been added to a channel
+  person, the Linear relay reads the person as a member of the team `ENG`,
+  and the Discord relay has been added to a channel
 - **THEN** setup offers `o/api`, `o`, `ENG` and that Discord channel to
   subscribe to
 
@@ -735,6 +785,19 @@ read and save every channel the person chose, whatever its checks found.
   every answer file, and every miss file but a hash-only one, names the
   person by it
 
+#### Scenario: Setup offers the person's teams past the first page
+
+- **WHEN** the Linear relay sees more teams than one page holds, and the
+  person is a member of one on the second page
+- **THEN** setup offers that team
+
+#### Scenario: Setup says when the Linear teams could not be read
+
+- **WHEN** setup reads the teams the Linear relay sees, and Linear refuses
+  one of their pages
+- **THEN** setup offers no Linear team beyond the subscribed ones, and says
+  that the teams could not be read, and why
+
 #### Scenario: Setup runs again on request
 
 - **WHEN** the person asks for setup in an answer service with the
@@ -743,30 +806,44 @@ read and save every channel the person chose, whatever its checks found.
 
 ### Requirement: Setup guesses the repositories a Linear or Discord channel concerns
 
-When setup saves a Linear team or Discord channel with no `repos`, its
-code SHALL guess them from the channel's history: the subscribed
-repositories named by Linear's GitHub-integration links on the team's
-issues, or by GitHub URLs or `owner/repo` names, as in `o/web#12`, in
-its Discord messages. Setup SHALL show each repository beside the issues
-or messages naming it, save the guess when it names one or more, and
-otherwise ask the person. Only the person SHALL change a saved `repos`,
-in setup.
+When the person adds a Linear team or Discord channel in setup, setup's
+code SHALL guess its repositories from its history: the subscribed ones
+named by Linear's GitHub-integration links on the team's issues, or by
+GitHub URLs or `owner/repo` names, as in `o/web#12`, in the channel's
+messages. Setup SHALL show each repository beside the issues or messages
+naming it, keep the guess for the save, and ask the person when it is
+empty. Only the person SHALL change a saved `repos`, in setup.
 
 #### Scenario: A guess naming repositories is saved with its evidence
 
-- **WHEN** setup saves a Discord channel whose messages link pull
-  requests of `o/web` and name `o/api`, both subscribed
+- **WHEN** the person adds and saves a Discord channel whose messages link
+  pull requests of `o/web` and name `o/api`, both subscribed
 - **THEN** setup saves `repos: ["o/web", "o/api"]` and shows each
   repository beside the messages naming it, and later setups keep it
   unless the person changes it
 
 #### Scenario: A channel whose history names no repository is asked about
 
-- **WHEN** setup saves the Linear team `ENG`, whose issues carry no
+- **WHEN** the person adds the Linear team `ENG`, whose issues carry no
   GitHub link to a subscribed repository
 - **THEN** setup asks the person which subscribed repositories `ENG`
   concerns, and saves their answer, `repos: []` for none, which leaves
-  the team unmapped and is not guessed again
+  the team unmapped; a team with a saved answer is not guessed again
+
+### Requirement: A repository guess uses the settings on screen
+
+Setup SHALL guess a channel's repositories with the relay, the Linear user
+whose membership of the team it checks, and the subscribed repositories on
+its screen, saved or not, since the person can add a channel before their
+first save. Guessing SHALL save nothing.
+
+#### Scenario: A team added before the first save has its repositories guessed from the screen
+
+- **WHEN** nothing is saved yet, and the person gives setup a GitHub
+  repository `o/api`, a Linear relay and their Linear email, then adds the
+  team `ENG`, whose issues link pull requests of `o/api`
+- **THEN** setup guesses `o/api` for `ENG`, reading with the Linear relay
+  they gave, and nothing is saved until they save
 
 ### Requirement: Setup checks each questions branch takes the person's direct pushes
 
@@ -1034,6 +1111,22 @@ when unanswered:
   log file, with no `asked_in`, whose question tags the person
 - **THEN** it is shown as a question asked of the person
 
+### Requirement: A Linear issue's description asks nothing
+
+The answer service SHALL take no question from a Linear issue's
+description, whoever wrote it and whatever it mentions or lists, since
+people ask on Linear in comments. An
+assignment of the issue to the person SHALL still be a question.
+
+#### Scenario: A question in a Linear issue's description is not shown
+
+- **WHEN** the description of an issue in a subscribed Linear team holds a
+  person's question mentioning the person, or an agent's open-questions
+  item, tagged or not
+- **THEN** the answer service shows no question from it
+- **AND** when the issue is assigned to the person, the assignment alone
+  is shown, as an item question
+
 ### Requirement: A log file named only by input answers shows the newest beside it
 
 A log file named by answer files none of which can be its answer under
@@ -1060,12 +1153,15 @@ than the person's relays posts starting `User says: `.
 
 #### Scenario: Replies to the relay on each surface are questions
 
-- **WHEN** after a relay post, someone replies to it on Discord, comments
-  after it in the same Linear comment thread, or replies to it in a
-  GitHub review thread, or the asker comments next in the GitHub issue or
+- **WHEN** after a relay post, someone asks something in a reply to it on
+  Discord, or in a comment after it in the same
+  Linear comment thread, or in a reply to it in a
+  GitHub review thread, or the asker asks something in their next comment in the GitHub issue or
   pull request conversation
 - **THEN** the answer service shows each as a question asked of the
   person
+- **AND** a reply by anyone but a bot is shown even when it mentions only
+  someone else, on Linear and in a Discord thread with no reply link too
 
 #### Scenario: Only the asker's next comment replies in a GitHub conversation
 
@@ -1097,25 +1193,30 @@ any other reply SHALL be judged as a new message.
 - **AND** had a `User says: ` post naming the question come between
   them, `Large.` would be judged as a new message
 
+#### Scenario: An answer after the asker's reply leaves the reply with its question
+
+- **WHEN** the asker replies to a `User asks: ` post, the person then
+  answers the asker's question, and a poll reads the reply and the answer
+  together
+- **THEN** the asker's question shows as answered, and the reply is no new
+  question
+
 ### Requirement: Messages judged clearly not questions are ignored
 
-The answer service SHALL ignore a message of sources 1 or 2 (*A question
-asked of the person comes from one of four sources*), or a handback, that
-its model judges clearly not a question: it shows it nowhere, posts
-nothing on it and closes nothing. An unclear one SHALL be shown. The
-asker's reply to a `User asks: ` post SHALL never be ignored: whatever it
-says, it puts the question that post asked about back in the queue.
+When one of the sources (*A question asked of the person comes from one of
+four sources*) gives the answer service a message or a log file that its
+model judges clearly not a question, it SHALL ignore it: show it nowhere,
+post nothing on it and close nothing. One the model
+judges `unclear` SHALL be shown. The
+asker's reply to a `User asks: ` post about a question not ignored SHALL
+never be ignored: whatever it says, it puts that question back in the queue.
 
 #### Scenario: A message that is clearly not a question is ignored
 
 - **WHEN** a comment in a subscribed repository, by a person or an agent,
   mentions the person only to thank them, or asks a rhetorical question
 - **THEN** it is ignored
-- **AND** so is an Igor's handback that reaches the person as its issue's
-  assignee (*A handback's untagged question goes to the item's
-  assignee*) and says only that the work waits on a question recorded
-  elsewhere, or only that a question waits or stops the work, since it
-  holds no question the person could answer
+- **AND** so is a log file that tags the person and asks nothing
 
 #### Scenario: The asker's thanks after a clarifying question is not ignored
 
@@ -1123,15 +1224,26 @@ says, it puts the question that post asked about back in the queue.
   `User asks: `, and the asker replies to it only to thank the person
 - **THEN** the reply puts the question back in the queue with it
 
+### Requirement: An ignored question stays ignored on its machine
+
+Once the answer service on one machine ignores a question, it SHALL keep
+ignoring that question, and the asker's replies to `User asks: ` posts
+about it, whatever the person posts from another machine.
+
+#### Scenario: Another machine's relay post leaves an ignored question ignored
+
+- **WHEN** one machine ignored a question, the person asks its asker
+  something about it from another machine, and the asker replies
+- **THEN** on the first machine the question stays ignored throughout
+
 ### Requirement: Whom a message reaches is set by its mentions
 
-An item of a bot account's message (*An agent's question comes from a
-bot account or a log file*) with no tag line SHALL reach each subscriber
-with write access to what it concerns, and no one when placed `other`,
-except as *A bot's message to a relay reaches the relay's person* and *A
-handback's untagged question goes to the item's assignee* say. A
-person's message, or a relayed question, SHALL reach each person it
-mentions.
+Unless *A bot's message to a relay reaches the relay's person* applies, an
+item of a bot account's message (*An agent's question comes from a bot account
+or a log file*) with no tag line that mentions anyone SHALL reach each
+subscriber with write access to what the item concerns, or no one when the
+item has no place (*A question is placed by what it concerns*). A person's
+message, or a relayed question, SHALL reach each person it mentions.
 
 #### Scenario: A bot's message that mentions no one reaches whoever can decide it
 
@@ -1139,8 +1251,13 @@ mentions.
   about `o/web` that mentions no one, and the person and Maya subscribe
   to `o/web`, the person with write access there and Maya without
 - **THEN** the person's answer service shows it, and Maya's does not
-- **AND** one in a Linear team mapped to no repository, which the
-  service's model places `other`, reaches no answer service
+
+#### Scenario: A bot's untagged item with no place reaches no one
+
+- **WHEN** an agent's bot account asks a question that mentions no one in a
+  Linear team mapped to no repository, and the service's model places the
+  question `other`, or `none` because the model cannot tell
+- **THEN** the question reaches no answer service
 
 #### Scenario: A person's message reaches everyone it mentions
 
@@ -1152,7 +1269,7 @@ mentions.
 In a bot account's message (*Whom a message reaches is set by its
 mentions*), an item of an open-questions section with a tag line (the
 inquisitor's *A tag line names the person a posted question tags*)
-SHALL reach only the person that line mentions.
+that mentions someone SHALL reach only the person it mentions.
 
 #### Scenario: Each item of a bot's post reaches the person its tag line names
 
@@ -1161,12 +1278,12 @@ SHALL reach only the person that line mentions.
   with the tag line naming the person
 - **THEN** the person's answer service shows item 2 and not item 1, and
   Maya's shows item 1, if she subscribes to that repository
-- **AND** an untagged third item reaches each subscriber with write
-  access to what it concerns, or, in a handback, the assignee of the
-  handed-back issue or pull request
+- **AND** a third item, with no tag line or only the fixed line that says no
+  one could be tagged, reaches each subscriber with write access to what it
+  concerns
 - **AND** on Discord an item with the tag line `<@222>` reaches only the
-  person whose Discord user id is `222`, and in a Linear comment one with
-  the tag line `@maya`, Maya's Linear display name, or her profile link,
+  person whose Discord user id is `222`, and in a Linear comment one whose
+  tag line is Maya's profile link or `@maya`, for her Linear display name,
   reaches only Maya
 
 ### Requirement: A team or role mention reaches its members
@@ -1208,11 +1325,11 @@ theirs to look up.
 
 In a bot account's tag line, a mention of a person's relay identity, the
 bot account that posts for them, SHALL count as a mention of that person:
-on GitHub `@<slug>` for the App whose login is `<slug>[bot]`, and on
-Discord `<@id>` naming the relay bot's user id, which setup reads from
-discord-bot's check. An untagged item of a bot account's message
-replying to a relay post (*A reply to a relay post is read per surface*)
-SHALL reach that relay's person.
+on GitHub `@<slug>` for the App whose login is `<slug>[bot]`, on Linear a
+mention of the relay's account, and on Discord
+`<@id>` with the relay bot's id, which discord-bot's check reports. When a bot
+account's message replies to a relay post (*A reply to a relay post is
+read per surface*), each untagged item of it SHALL reach that relay's person.
 
 #### Scenario: A bot's reply to a relay post that mentions no one reaches that relay's person
 
@@ -1225,9 +1342,10 @@ SHALL reach that relay's person.
 - **WHEN** an agent's bot account asks a question whose tag line names
   the person's relay identity, and Maya also subscribes with write access
 - **THEN** the person's answer service shows it, and Maya's does not
-- **AND** so it does for the tag line `@relay-app` on GitHub, when the
-  person's relay App's login is `relay-app[bot]`, and for `<@555>` on
-  Discord, when the person's relay bot's user id is `555`
+- **AND** the same holds for the tag line `@relay-app` on GitHub, when the
+  person's relay App's login is `relay-app[bot]`, for `@relay` on Linear,
+  when the comment mentions the relay's account by that display name, and for
+  `<@555>` on Discord, when the person's relay bot's user id is `555`
 
 ### Requirement: A mention is read one way by the post hook and the answer service
 
@@ -1321,69 +1439,15 @@ one.
   tags `maya`
 - **AND** in a post to GitHub, the same text mentions no one
 
-### Requirement: A handback is an Igor's comment holding igor's marker
-
-The answer service SHALL count as a **handback** only a comment that an
-Igor wrote, as an Igor's GitHub App or Linear app user, and that holds
-igor's handback marker.
-
-#### Scenario: An Igor comment without the handback marker is not a handback
-
-- **WHEN** an Igor posts, on an issue assigned to the person, a comment
-  without the handback marker, after a handback no relay post names
-- **THEN** the answer service still shows the earlier handback, and does
-  not treat the new comment as one
-
-#### Scenario: An Igor's marked Linear comment is a handback
-
-- **WHEN** an Igor's Linear app user comments, on an issue in a
-  subscribed team assigned to the person, holding igor's handback marker
-  and mentioning no one
-- **THEN** the answer service shows it as that issue's handback, reaching
-  the person as the assignee
-
-#### Scenario: Another App's marked comment is not a handback
-
-- **WHEN** a GitHub App or a Linear app user that is not an Igor's,
-  even a GitHub App whose slug starts with `igor-`, comments on an issue assigned to
-  the person, holding igor's handback marker, mentioning no one and
-  replying to no relay post, either of which would reach the person by
-  another rule
-- **THEN** it is not a handback, so it does not reach the person as the
-  issue's assignee
-
-### Requirement: Only an item's newest handback is shown
-
-An issue or pull request an Igor handed back SHALL be shown only through
-the questions its newest handback asks. Older handbacks are **passed over**:
-each machine works this out from the thread alone, writes no file for
-them, and never shows them again, even once the newest is answered.
-
-#### Scenario: A newer handback passes over an older unanswered one
-
-- **WHEN** an issue assigned to the person holds an Igor's handback no
-  relay post names, and the Igor posts a newer handback on it
-- **THEN** every answer service that reads the issue shows only the newer
-  handback, never shows
-  the older one's log file again, and an answer to the newer names only
-  the newer one's log file
-
 ### Requirement: An item that asks the person something is shown once
 
-An issue or pull request shown through a question in its description
-or newest handback SHALL not also be shown for its review request or
-assignment. A request or assignment made after those questions were
+On GitHub, an issue or pull request shown through questions in its
+description SHALL not also be shown for its review request or
+assignment. One made after those questions were
 answered or closed SHALL be shown as an item question, answered only by
 a later relay post that names the item and answers no numbered question.
-A request or assignment is dated on GitHub
-by its newest `review_requested` or `assigned` event, on Linear by the
+Any request or assignment is dated on GitHub by its newest `review_requested` or `assigned` event, on Linear by the
 first poll that finds it.
-
-#### Scenario: A handed-back pull request is not also a review request
-
-- **WHEN** a handed-back pull request assigned to the person also requests
-  their review
-- **THEN** it is shown only through its newest handback
 
 #### Scenario: A review requested after the description's question is answered is a new question
 
@@ -1393,41 +1457,11 @@ first poll that finds it.
   description's question, and the request is then shown as an item
   question until a relay post naming the pull request answers it
 
-### Requirement: A handback's untagged question goes to the item's assignee
-
-A handback's question with no tag line, with the Igor's log file that
-follows the handback (*An Igor's log file follows its own handback
-comment*), SHALL reach the item's assignee as the third source (*A
-question asked of the person comes from one of four sources*), counting an
-assigned pull request as an assigned issue.
-
-#### Scenario: A handback that mentions no one reaches the assignee
-
-- **WHEN** an Igor's handback that mentions no one is on an issue or a
-  pull request assigned to the person
-- **THEN** it reaches the person's answer service under the third source
-
-#### Scenario: An Igor log file on someone else's item is not shown
-
-- **WHEN** an Igor's log file links a handback comment that mentions no
-  one, on an issue assigned to someone else
-- **THEN** this person's answer service shows neither the issue nor the
-  log file
-
-#### Scenario: An Igor log file on an unassigned item is shown to no one
-
-- **WHEN** an Igor's log file links a handback that mentions no one, on
-  an issue no one is assigned
-- **THEN** no answer service shows the handback or its log file until
-  someone is assigned the issue, and then only the assignee's
-
 ### Requirement: A log file follows the thread message its asked_in links
 
 A log file that holds a thread copy of a message this machine's polls
 have read SHALL follow that thread copy, taking whatever the answer
-service decides about it, and is never shown on its own; an Igor's log
-file instead follows its handback comment, as *An Igor's log file follows
-its own handback comment* says.
+service decides about the copy, and is never shown on its own.
 
 #### Scenario: A questions-branch file follows the message it links
 
@@ -1453,9 +1487,7 @@ its own handback comment* says.
 
 A log file that holds no thread copy (a term of this spec's Purpose) of a message this machine's polls
 have read SHALL be judged on its own, as a question of the fourth
-source, a questions-branch log file, save that an Igor's log file
-follows its handback comment as *An Igor's log file follows its own
-handback comment* says. The answer
+source, a questions-branch log file. The answer
 service SHALL NOT pair a file with a message by text similarity.
 
 #### Scenario: A log file linking a message this machine has not read is shown on its own
@@ -1476,54 +1508,6 @@ service SHALL NOT pair a file with a message by text similarity.
 - **THEN** the log file and the message are shown as two questions, and
   neither is paired with the other
 
-### Requirement: An Igor's log file follows its own handback comment
-
-When this machine reads the item of the handback comment an Igor's log
-file's `asked_in` links, the file SHALL follow its thread copy of that
-comment, so that the file is passed over (*Only an item's newest handback
-is shown*) when the comment is. Only a Linear issue, whatever the file's
-`asked_from`, or a GitHub issue or pull request in the repository its
-`asked_from` names, counts as that item. When this machine reads no such
-item, the file is judged on its own.
-
-#### Scenario: An Igor's log file follows its handback comment
-
-- **WHEN** an Igor's log file's `asked_in` is the URL of its
-  handback comment on an issue assigned to the person, and the person
-  answers that handback
-- **THEN** the answer service relays the answer on the issue and pushes
-  an answer file naming the log file
-
-#### Scenario: A later Igor question on an answered item follows its handback comment
-
-- **WHEN** the person answered an Igor's question on an assigned issue,
-  and a later run posts a new handback there with a new log file whose
-  `asked_in` is the new handback's URL, and the person answers it
-- **THEN** the new handback is shown as the issue's newest handback, the
-  answer is relayed on the issue, and an answer file naming the new log
-  file is pushed
-
-#### Scenario: An Igor question about another repository follows its handback
-
-- **WHEN** an Igor's log file has `repository: o/api` and `asked_from:
-  o/web`, and its `asked_in` links a handback on an issue in `o/web`, a
-  subscribed repository
-- **THEN** the answer service follows the link, and an answer to that
-  handback names the log file
-- **AND** a log file with `asked_from: o/web` whose `asked_in` links a
-  handback on an issue in the subscribed `o/api` is judged on its own,
-  not with that handback
-
-#### Scenario: An Igor's log file follows its Linear handback comment
-
-- **WHEN** an Igor's log file has as `asked_in` the URL of its Igor's
-  handback comment on a Linear issue in a subscribed team, and sits on a
-  private repository's questions branch, the only kind a Linear
-  `asked_in` may be written on, and the person answers that handback
-- **THEN** the answer service relays the answer on the Linear issue and
-  pushes an answer file naming the log file, and never shows the log file
-  on its own
-
 ### Requirement: Later messages after an answer or a decline are new questions
 
 Each later message in the thread of a question that was answered or
@@ -1538,8 +1522,7 @@ as it was.
 - **WHEN** a question in a GitHub issue is the asker's next comment after
   a relay post there, so it replies to that post; the person answered the
   question, or declined it with a reply posted, such as filter 2's; and
-  then the asker comments again without a mention, or someone
-  mentions the person there
+  then the asker comments again with a question and no mention, or anyone asks something in that issue, mentioning the person
 - **THEN** every machine shows the comment as a new question, the asker's
   as a reply to the relay post and a mention as a mention, and the earlier
   question stays as it was
@@ -1554,7 +1537,8 @@ The answer service SHALL poll only while it is open, and nothing SHALL
 poll while none is open. It SHALL poll each channel that is on, at
 opening and about 60 seconds after each poll ends, for everything since
 its **poll position**, the time of the newest message its last poll
-read, or, with none saved, the last 14 days, saving each poll position
+read (on Linear, the two times *A Linear poll's positions miss nothing written
+while it reads* gives), or, with none saved, the last 14 days, saving each poll position
 in the state folder.
 
 #### Scenario: Opening catches up
@@ -1585,7 +1569,9 @@ in the state folder.
 
 While open, at opening and about every 60 seconds, the answer service
 SHALL read every subscribed and lore repository's questions branch, and
-fetch every lore repository's default branch.
+fetch every lore repository's default branch. For a subscribed owner, it
+SHALL list which of the owner's own repositories have the branch, with one
+GraphQL request per 100 repositories, and read only those.
 
 #### Scenario: The questions branches are read about every minute
 
@@ -1593,6 +1579,45 @@ fetch every lore repository's default branch.
 - **THEN** it has read the questions branch of every subscribed and lore
   repository through GitHub's API about three times, and fetched every
   lore repository's default branch into its configured clone as often
+
+#### Scenario: A subscribed owner's questions branches are read
+
+- **WHEN** the person subscribes to an owner with 150 repositories, 2 of
+  them with a questions branch
+- **THEN** each poll lists the 150 with 2 requests and reads those 2
+  branches
+- **AND** if one of the 2 is subscribed by name too, the poll still reads
+  its branch only once
+- **AND** when the list fails for a reason other than a used-up limit, the
+  person is told, and the other branches are still read
+
+### Requirement: Questions-branch reads wait for a spent rate limit
+
+When a poll finds GitHub's hourly REST or GraphQL limit used up, the answer
+service SHALL read no questions branch, and push no owed file, until that
+limit resets, telling the person once. When `gh` cannot tell its login
+because the REST limit is used up, the service SHALL tell the person that
+reason once, not that `gh` is not logged in.
+
+#### Scenario: Questions-branch reads wait for the rate limit's reset
+
+- **WHEN** a questions-branch read fails while the GraphQL limit is used up
+  for 20 more minutes
+- **THEN** the person is told once that no questions branch is read for
+  those 20 minutes, and no poll reads one in them
+- **AND** the polls of issues and comments, which use the REST limit, go on
+
+#### Scenario: Owed files wait for the rate limit's reset
+
+- **WHEN** a poll finds either limit used up, and a file is still owed to
+  a questions branch
+- **THEN** no push of the file is tried before the reset
+
+#### Scenario: A spent rate limit is not told as a missing login
+
+- **WHEN** `gh` cannot tell its login while the REST limit is used up
+- **THEN** the person is told once that GitHub is not polled until the
+  reset, and not that `gh` is not logged in
 
 ### Requirement: The poll reads every GitHub question source
 
@@ -1631,16 +1656,150 @@ person once.
 - **THEN** the answer service shows all three as questions asked of the
   person
 
-### Requirement: The answer service reads with the person's credentials, except on Discord
+### Requirement: The poll reads every page of a Linear team's changes
 
-The answer service SHALL read GitHub with the person's `gh` login and
-Linear with the person's Linear API key, keeping that key only in memory
-and never in a command's arguments, and SHALL use the GitHub and
-Linear relay identities only for the checks of *Setup checks each relay
-identity before its channels are used*, and to post, edit and delete
-their own relay posts. On Discord, the Discord relay identity
-SHALL both read
-and post, in the channels it has been added to.
+At each Linear poll the answer service SHALL list, page after page, the
+team's issues and, apart from them, its comments, each by update time, and
+read whole each issue listed or holding a listed comment, with all its
+comments. Its pages SHALL be small enough to stay within the points Linear
+allows a query and an app an hour.
+
+#### Scenario: A question past the first page is shown
+
+- **WHEN** since the last poll more issues changed in a Linear team than
+  one page holds, and one of them has more comments than one page holds
+- **THEN** the answer service shows the questions in all the issues and
+  comments
+
+#### Scenario: A comment that leaves its issue's update time alone is found
+
+- **WHEN** someone asks the person a question in a new Linear comment, or by
+  editing one, and the issue's update time does not move
+- **THEN** the next poll reads that issue and shows the question
+
+#### Scenario: An unchanged Linear team costs few points
+
+- **WHEN** 20 teams are polled every minute for an hour, nothing changes in
+  that hour, and each poll of a team lists again 100 issues and 100 comments
+  that changed in the 60 seconds before the team's positions
+- **THEN** the polls of all the teams together cost less than the 2,000,000
+  points Linear allows an app an hour
+
+### Requirement: A Linear poll that Linear fails shows nothing and moves nothing
+
+When an issue's read fails for a reason other than Linear's rate limit, the
+answer service SHALL send Linear a request that names no issue. When that
+fails too, a list fails, or the rate limit stops a read, the service SHALL show no question that poll found in the team, move
+neither its positions nor its last-poll time, count no issue's failure, and
+tell the person.
+
+#### Scenario: A Linear page that fails is read again at the next poll
+
+- **WHEN** Linear answers the second page of a team's issues, or the read
+  of one of its issues, with HTTP 429
+- **THEN** the person is told that the team could not be read, and why, and
+  the next poll reads the team again from the same positions
+- **AND** no question that poll found is shown, and the team's last-poll
+  time stays as it was
+
+#### Scenario: No issue is blamed when Linear itself fails
+
+- **WHEN** Linear fails the read of an issue, and then a request that names
+  no issue
+- **THEN** the person is told that the team could not be read, and that
+  issue's failures are not counted
+
+### Requirement: A Linear poll reads only issues still in its team
+
+A Linear poll SHALL read whole only the issues that Linear gives for the
+poll's team when they are read. A stuck item that Linear no longer gives for
+the team, because it was moved or deleted, SHALL stop being a stuck item.
+
+#### Scenario: A Linear issue moved to another team is not read for its old one
+
+- **WHEN** an issue is moved to another team after a poll lists it and
+  before the poll reads it, or while it is a stuck item
+- **THEN** no poll of its old team reads it, and a stuck one is no stuck
+  item after its next retry
+
+#### Scenario: A deleted Linear issue stops being stuck
+
+- **WHEN** a stuck issue is deleted
+- **THEN** its next retry makes it no stuck item
+
+### Requirement: A question whose Linear issue moved to another team leaves the queue
+
+When a poll of the new team, or the read before a relay post, finds that a
+question's Linear issue moved to another team, the answer service SHALL close
+on this machine every question of that issue not answered or handled,
+assignments included, and drop their pending answers, even when the read
+also finds a reply that holds a post. It SHALL tell the person which issue moved, post nothing and push no
+handled file for those questions, and make no request just to look for a move.
+
+#### Scenario: A moved Linear issue's questions leave with a notice
+
+- **WHEN** an issue with two open questions, one of them with a pending
+  answer and held by a log file, and the person's assignment is moved to a
+  subscribed team, and the person is then a member of both teams
+- **THEN** at the next poll of the new team all three are closed and the
+  pending answer is dropped, a notice names the issue and says it moved, and
+  nothing is posted and no handled file pushed
+- **AND** the poll shows the issue's questions as new ones, those
+  answered before the move too, since a question's
+  id holds its issue's identifier, and makes no
+  request beyond those for an issue that has not moved
+
+#### Scenario: A post to a moved Linear issue is not made
+
+- **WHEN** an issue is moved to a team that is not subscribed, and the
+  person answers one of its questions
+- **THEN** nothing is posted, no answer is kept, every question of that
+  issue not answered or handled is closed, and the person is told that the issue moved
+- **AND** if an earlier answer to that question was pending, its text is
+  shown once, though never the text for a question with a category
+- **AND** the same holds when the thread read before the post also finds
+  a reply not shown with the question
+
+### Requirement: A Linear poll's positions miss nothing written while it reads
+
+A Linear team SHALL have a poll position for its issues and one for its
+comments: the newest update time on the first page of each list, or the old
+position when that is newer or the list is empty. Each list SHALL start 60 seconds
+before its position, in case Linear shows a write late. An issue or comment
+SHALL cause no read when the last poll to save its positions listed it with
+the same update time.
+
+#### Scenario: A change made while Linear's pages are read is not lost
+
+- **WHEN** while a poll reads a later page, someone asks the person a
+  question in an issue of a page it has already read
+- **THEN** the next poll reads that issue again and shows the question
+
+#### Scenario: A comment Linear shows late is found
+
+- **WHEN** a comment whose update time is 2 seconds before a poll's position
+  is shown by Linear only after that poll
+- **THEN** the next poll reads its issue and shows its question
+
+#### Scenario: An unchanged Linear issue is not read again
+
+- **WHEN** a poll has read an issue, and the next one lists it again because
+  of the 60 seconds
+- **THEN** the next poll reads it only if it or one of its comments changed
+
+#### Scenario: A Linear team with no change keeps its position
+
+- **WHEN** Linear lists no issue and no comment of a team
+- **THEN** the poll reads no issue and keeps both positions
+
+### Requirement: The answer service reads GitHub as the person, and Linear and Discord as their relays
+
+The answer service SHALL read GitHub with the person's `gh` login, and
+use the GitHub relay identity only for the checks of *Setup checks each
+relay identity before its channels are used*, and to post, edit and
+delete its own relay posts. It SHALL read Linear as the Linear relay
+identity, only through linear-app's `query`, and Discord as the Discord
+relay identity, each of which also posts.
 
 #### Scenario: Reading uses the person's gh login and posting the relay
 
@@ -1649,18 +1808,90 @@ and post, in the channels it has been added to.
 - **THEN** it reads through the person's `gh` login, and posts as the
   GitHub relay identity
 
-#### Scenario: The person's Linear key appears in no command's arguments
+#### Scenario: Linear is read by its relay through query
 
 - **WHEN** the answer service reads a subscribed Linear team
-- **THEN** the answer service's own code makes the HTTP request with the
-  person's Linear API key, and no command it runs holds the key in its
-  arguments
+- **THEN** it runs linear-app's `query` as the Linear relay identity, and
+  holds no Linear token of its own
 
 #### Scenario: Discord is read by its relay
 
 - **WHEN** a subscribed Discord channel is read
 - **THEN** it is read as the Discord relay identity, which also posts
   there
+
+### Requirement: A Linear team is read and posted in only while the person is its member
+
+Before each poll of a subscribed Linear team, and in setup, the answer
+service SHALL read through the Linear relay whether the person's Linear user, the
+`linear` object's `user`, is a member of the team. While the person is not
+a member, while that read fails or finds no such team, or while `user` is
+unset, the service SHALL show none of
+the team's questions except each with a pending answer, post nothing
+there, and say why in setup.
+
+#### Scenario: A team the person left is no longer shown
+
+- **WHEN** the person leaves the Linear team `ENG`, whose questions the
+  service showed, and the Linear relay stays in it and could still read it
+- **THEN** at the next poll of `ENG` the service shows none of its
+  questions and posts nothing there, and setup shows that the person is
+  not a member of `ENG`
+
+#### Scenario: The person's pending answer in a team they left stays shown
+
+- **WHEN** the person leaves the Linear team `ENG`, where one of its
+  questions has their pending answer and another has none
+- **THEN** the service still shows the first question, with the answer's
+  text and why it waits, so the person can drop the answer or pass it on
+  themselves
+- **AND** it does not show the second, and its relay does not post the
+  pending answer
+
+#### Scenario: A membership that cannot be read keeps the team hidden
+
+- **WHEN** the read of whether the person is a member of `ENG` fails, or
+  the `linear` object has no `user`
+- **THEN** the service shows none of `ENG`'s questions except each with a
+  pending answer, and posts nothing there, and setup says why
+
+### Requirement: A team the person left stays hidden when it is not subscribed
+
+When the answer service holds questions of a Linear team that is not
+subscribed, each poll SHALL also read whether the person's Linear user is a
+member of it. Once a read finds that they are not, the service SHALL show
+none of the team's questions except each with a pending answer, and tell
+the person why, until a read finds that they are. A read that fails SHALL
+change nothing, so it never hides a team the person is in.
+
+#### Scenario: Unsubscribing from a team the person left keeps it hidden
+
+- **WHEN** the person leaves the Linear team `ENG`, a poll reads that, and
+  they then unsubscribe from `ENG`
+- **THEN** the service still shows none of `ENG`'s questions except each
+  with a pending answer, which the person can still drop
+
+#### Scenario: A person who leaves an unsubscribed team no longer sees its questions
+
+- **WHEN** the person unsubscribes from `ENG`, whose questions the service
+  still shows, and then leaves `ENG`
+- **THEN** at the next poll the service hides `ENG`'s questions except each
+  with a pending answer, and tells the person why
+- **AND** it shows them again once a poll reads that the person is back in
+  `ENG`
+
+#### Scenario: A failed read hides no unsubscribed team
+
+- **WHEN** `ENG` is not subscribed, no read has found that the person left
+  it, and the read of their membership fails
+- **THEN** the service still shows `ENG`'s questions
+
+#### Scenario: Changing the Linear user ignores reads of the one before
+
+- **WHEN** a read found that the person is not a member of the unsubscribed
+  team `ENG`, and they then give setup another Linear user
+- **THEN** the service shows `ENG`'s questions until a read finds that the
+  new user is not a member
 
 ### Requirement: A Discord thread is read with its first message
 
@@ -1683,9 +1914,10 @@ holding only an embed.
 ### Requirement: A Discord poll reads the channel and the threads in play
 
 Each Discord poll SHALL read, past the last message seen in each, the
-channel, the channel's active threads, the threads started on its new
-messages, the threads of its questions not yet answered or handled,
-waiting ones included, and stuck threads due a retry.
+channel, the channel's active threads, the threads started on the messages
+it reads in the channel, the threads of the channel's questions not yet
+answered or handled, questions waiting for the asker included, and threads
+whose last read failed, stuck ones only when due a retry.
 
 #### Scenario: A question's thread is read though no longer active
 
@@ -1693,13 +1925,53 @@ waiting ones included, and stuck threads due a retry.
   lists as active, and the question is still open
 - **THEN** each poll still reads that thread for new messages
 
+#### Scenario: A thread started on an older message is read while active
+
+- **WHEN** someone asks the person a question in an active thread whose
+  first message is older than the last one a poll saw in the channel, or
+  was deleted
+- **THEN** the poll finds the question
+
+#### Scenario: A thread whose read failed is read at the next poll
+
+- **WHEN** one poll could not read an active thread, and Discord archives
+  the thread before the next poll
+- **THEN** the next poll still reads the thread
+
+#### Scenario: Active threads that cannot be listed are told
+
+- **WHEN** Discord refuses the list of a channel's active threads
+- **THEN** the poll tells the person, and still reads the channel and the
+  other threads named above
+
+### Requirement: A Discord poll reads back at most 1,000 messages in a place
+
+In each channel or thread, a Discord poll SHALL read back from the newest
+message until it reaches the last one it saw, 14 days ago if it has seen
+none, or 1,000 messages. It SHALL count the messages it skips, such as a
+notice that someone joined, toward the 1,000. When it stops at 1,000, it
+SHALL tell the person that older messages were not read.
+
+#### Scenario: A Discord gap over 1,000 messages is cut with a notice
+
+- **WHEN** a Discord channel got 1,200 messages since the last poll
+- **THEN** the poll reads the newest 1,000 and tells the person the older
+  ones were not read, and the next poll reads only newer messages
+
+#### Scenario: A Discord page with unreadable items is not the last
+
+- **WHEN** the latest 100 messages of a Discord channel include a notice
+  that someone joined, and older ones came since the last poll too
+- **THEN** the poll reads the older ones as well
+- **AND** the read just before a relay post reads them too
+
 ### Requirement: An item that fails three polls in a row is retried hourly
 
-When reading an item, such as a GitHub issue or a Discord thread, fails
-in three polls in a row, the answer service SHALL tell the person, move
-the poll position of the item's repository or channel past it, and try
-it again about every hour, as a stuck item, until a read succeeds; from
-then on, every poll reads it again.
+When reading an item, such as a GitHub or Linear issue or a Discord
+thread, fails in three polls in a row, the answer service SHALL tell the
+person, move the poll position of the item's repository or channel past
+it, and try it again about every hour, as a stuck item, until a read
+succeeds; from then on, polls treat it like any other item.
 
 #### Scenario: A thread the relay cannot read is retried hourly
 
@@ -1708,6 +1980,49 @@ then on, every poll reads it again.
 - **THEN** the person is told once, the channel's other messages are read
   as usual, and the thread is tried again about every hour
 - **AND** once a read of the thread succeeds, every poll reads it again
+
+#### Scenario: A Linear issue that cannot be read does not block its team
+
+- **WHEN** three polls in a row cannot read one of a Linear team's changed
+  issues, while Linear answers other requests
+- **THEN** each poll shows the questions of the team's other issues, the
+  third tells the person that the issue is skipped and moves the team's
+  positions past it, and the issue is tried again about every hour until a
+  read succeeds
+
+### Requirement: A stuck Discord thread keeps its questions' answers
+
+While a Discord thread is a stuck item and cannot be read just before a
+post, the answer service SHALL make no new post about a question in the
+thread, in it or in its channel. It SHALL keep the stopped answer pending. A stuck thread SHALL
+hold back no post about a question outside it, and no edit of a post made
+in the channel.
+
+#### Scenario: A stuck thread's answer is kept until a poll reads the thread
+
+- **WHEN** the person answers a question in a stuck thread, and the read
+  just before the post fails
+- **THEN** nothing is posted and the answer is kept pending
+- **AND** once a poll reads the thread, the question goes back into the
+  queue with the answer kept
+
+#### Scenario: A stuck thread takes a post once it can be read
+
+- **WHEN** the person answers a question in a stuck thread, and the read
+  just before the post succeeds
+- **THEN** the answer is posted
+
+#### Scenario: A stuck thread holds no other question's post
+
+- **WHEN** a channel's thread is stuck, and the person answers a question
+  asked in the channel outside that thread
+- **THEN** the answer is posted
+
+#### Scenario: A stuck thread holds no edit in its channel
+
+- **WHEN** the answer to a message was posted in its channel, the thread
+  started on that message is stuck, and the person edits the answer
+- **THEN** the post in the channel is edited
 
 ### Requirement: A question asked inside a deleted Discord thread leaves the queue
 
@@ -1771,9 +2086,8 @@ what a preview made for the question on screen showed, unchanged.
 Another question taking the screen, or an edit to the one shown, SHALL
 void that preview, so at the person's next confirmation the answer
 service posts nothing and shows the question then on screen, with any
-rephrasing, and the preview of the typed text as an answer to it. An
-automatic post, one the answer service makes without the person, needs
-no preview.
+rephrasing, and the preview of the typed text as an answer to it. A
+post the answer service makes by itself needs no preview.
 
 #### Scenario: A preview for another question posts nothing
 
@@ -1795,20 +2109,22 @@ no preview.
 
 A relay post on Linear or GitHub SHALL end with a `Re: ` line holding
 the URL of the comment holding the question it names or, for a question
-in a description, a review request or an assignment, the item's. In a
+in a GitHub description, a review request or an assignment, the item's. In a
 review thread it SHALL add the line only to name a comment other than
 the one starting the thread, which a post without it names. On Discord
 a relay post SHALL name its question by replying to it.
 
 #### Scenario: A relay post names its question in its Re line
 
-- **WHEN** the person answers a question in a comment on a Linear issue,
-  a Linear issue assigned to them, a GitHub pull request's review request,
-  and an Igor's handback
+- **WHEN** the person answers three questions: one that a Linear comment
+  asks, a Linear issue assigned to them, and a GitHub pull request's review
+  request
 - **THEN** the relay posts end with `Re: ` and, in turn, that comment's
-  URL, the Linear issue's, the pull request's, and the handback comment's
-- **AND** the Linear URLs take the form the inquisitor's scenario *Where
-  an asked_in may be written* gives, with no title slug
+  URL, the Linear issue's and the pull request's
+- **AND** the Linear comment's URL takes the form the inquisitor's
+  scenario *Where an asked_in may be written* gives, and the Linear
+  issue's takes that form without its `#comment-` part, so neither has a
+  title slug
 
 #### Scenario: A question in a description is named by its item
 
@@ -1936,7 +2252,7 @@ The answer service SHALL keep a confirmed answer that cannot be posted
 in its thread as **answered, not relayed**, on this machine's **pending
 list**, with the thread it must go to, when its channel is off or not
 subscribed on this machine, its post is refused or fails, or the fetch before
-posting failed or found a reply the person has not seen. It SHALL tell only the
+posting failed or found a reply not shown with the question. It SHALL tell only the
 person that the asker has not got such an answer, and show its text to
 relay by hand.
 
@@ -1950,13 +2266,13 @@ relay by hand.
 
 ### Requirement: A pending answer returns to the queue once its channel works again
 
-A pending answer SHALL return to the queue with its text kept, to be
-posted only once the person confirms it again: when setup's posting check
-passes, if a permission refusal turned its channel off; when a later poll
-of its channel succeeds, if the fetch before its post failed. Where the
-channel's posting check could not run, the next opening SHALL return it,
-and turn the channel on, if the relay identity's own check passed when
-last run.
+A pending answer SHALL return to the queue, its text kept, posted only
+once confirmed again. One kept because its channel was off, unsubscribed or
+refused the post for lack of permission returns once that channel is
+subscribed and on; one whose fetch before posting failed returns once a later
+poll of its channel succeeds and its thread is not stuck. For this, a channel whose posting check
+could not run turns on when the relay's own check passes: at opening, or
+at a poll if that check had failed.
 
 #### Scenario: A pending answer returns to the queue once its channel passes its check
 
@@ -1964,6 +2280,14 @@ last run.
   then passes
 - **THEN** the question goes back into the queue with the answer kept,
   and is posted once the person approves it again
+
+#### Scenario: A returned answer still shows after the service is reopened
+
+- **WHEN** a pending answer has returned to the queue, and the person closes
+  the answer service and opens it again
+- **THEN** its question shows the kept answer's text, and that the answer
+  returned to the queue and must be confirmed again, as before closing, and
+  not as a plain open question
 
 #### Scenario: Where no check reads posting rights, the identity's own check returns the answer
 
@@ -1978,16 +2302,16 @@ last run.
   limit, and the first poll of that channel after the reset succeeds
 - **THEN** the question goes back into the queue with the answer kept,
   and is posted once the person approves it again
+- **AND** while the answer's issue or thread is a stuck item, the answer
+  stays pending
 
 ### Requirement: A pending answer that no check returns waits for the person
 
-A pending answer SHALL stay pending unless *A pending answer returns to
-the queue once its channel works again* returns it, which happens only
-after a permission refusal or a failed fetch: never after a refusal for
-its text, or for a cause the service cannot tell, shown with the
-surface's error. From its question view, the person SHALL be able to
-edit it and post it after a preview, or drop it, which posts nothing and closes its question in
-their answer service for good.
+A pending answer SHALL stay pending unless *A pending answer returns to the
+queue once its channel works again* returns it, or its question is closed, answered or handled. That
+requirement never returns one after a refusal for
+its text, or for a cause the service cannot tell. The answer SHALL be shown
+with the surface's error.
 
 #### Scenario: A text refused for its length stays pending after a recheck
 
@@ -2003,14 +2327,48 @@ their answer service for good.
   cannot place, and the channel's check later passes
 - **THEN** the answer stays pending, shown with Discord's error
 
+### Requirement: A refused token request counts as lack of permission
+
+When a relay post fails and linear-app says the request that failed was
+the one for a new token, the answer service SHALL take the post as refused
+for lack of permission, never for its text, if Linear answered that request
+with any HTTP 4xx status but 408 and 429. With any other status, or when
+Linear could not be reached, it SHALL take the post as failed, not refused.
+
+#### Scenario: A refused token request is a refusal for lack of permission
+
+- **WHEN** Linear answers linear-app's request for a new token with HTTP
+  400, so a relay post in the team `ENG` fails
+- **THEN** the answer is kept pending and `ENG` is off
+- **AND** when a later opening finds the Linear relay's checks pass, `ENG`
+  is on and the answer returns to the queue, kept
+- **AND** when Linear gives the token but answers the comment with HTTP
+  400, that status alone does not turn `ENG` off
+
+#### Scenario: A failed or rate-limited token request is not a refusal
+
+- **WHEN** Linear answers linear-app's request for a new token with HTTP
+  408, 429 or 503, or can't be reached, so a relay post in the team `ENG`
+  fails
+- **THEN** the answer is kept pending and `ENG` stays on
+
+### Requirement: A person edits, posts or drops a pending answer from its question view
+
+From a pending answer's question view, the person SHALL be able to edit
+it, drop it, or, only where the service may post in the question's
+channel, post it after a preview. Dropping it SHALL post nothing, close
+its question in the person's answer service on this machine for good, and
+push a handled file for each *unanswered* questions-branch file holding it
+(*A handled file closes a questions-branch question*).
+
 #### Scenario: A dropped pending answer is never posted
 
 - **WHEN** the person drops a pending answer
 - **THEN** it leaves the pending list, nothing is posted for it, and its
-  question is closed in this person's answer service and never shown
-  there again, whatever its thread holds
-- **AND** each unanswered questions-branch file holding the question gets
-  its handled file, as for a decline
+  question is closed on this machine and never shown there again,
+  whatever its thread holds
+- **AND** the service pushes a handled file for each *unanswered*
+  questions-branch file holding the question
 
 #### Scenario: An edited pending answer is posted as edited
 
@@ -2024,10 +2382,54 @@ their answer service for good.
 - **AND** while its channel is off, the answer service offers no post,
   and the person may relay the text by hand and then drop the answer
 
+### Requirement: A settled question's kept answer is dropped at an opening
+
+Each opening of the answer service SHALL drop each kept (pending) answer, its
+question back in the queue or not, whose question is answered, handled, closed or
+ignored, whatever settled it, and tell the person once, in the transcript,
+showing the answer's text unless the question has a category. It SHALL drop none while a post is running, since
+that post may keep its answer again; the next opening drops them.
+
+#### Scenario: An answer kept for a question answered elsewhere is dropped
+
+- **WHEN** the question of a kept answer is back in the queue, and then the person's
+  other machine answers its question
+- **THEN** the next opening drops the kept answer and tells the person
+  once, in the transcript, with its text
+- **AND** when that question has a category, the message leaves out the
+  answer's text
+- **AND** a kept answer whose question is not settled stays
+
+#### Scenario: No kept answer is dropped while a post runs
+
+- **WHEN** the answer service opens while a post is running
+- **THEN** it drops no kept answer
+
+### Requirement: An answer's post that finds its question answered or handled drops the kept answer
+
+When the post of an answer finds its question already answered or handled,
+the answer service SHALL drop the question's kept answer, if it has one, and
+show that answer's text once, in the transcript. For a question with a
+category it SHALL show no text.
+
+#### Scenario: A post that finds its question answered tells the kept answer
+
+- **WHEN** the person posts an edit of a kept answer, and the thread holds
+  another machine's relay post answering the question
+- **THEN** nothing is posted, the kept answer is dropped, and the kept
+  answer's text, not the edit's, is shown in the transcript, and not again
+  at the next opening
+
+#### Scenario: A post that finds its question answered may have no text to tell
+
+- **WHEN** the post of an answer finds its question answered, and the
+  question has no kept answer, or has a category
+- **THEN** no answer's text is shown
+
 ### Requirement: A questions-branch answer's file is pushed after its post
 
-When an answer gets an answer file and a fetch of its thread just before
-its post finds no new message, the answer service SHALL record the
+When an answer gets an answer file and the fetch of its thread just before
+its post lets it go out, the answer service SHALL record the
 **owed push** in the state folder, post, add the post's URL to the
 record, and push the file with that URL as its `answer_link`, retrying a
 failed push at each poll and opening. The record of a post that fails
@@ -2085,7 +2487,8 @@ pushed as an owed push without fetching the thread, once the answer is confirmed
 
 - **WHEN** the person confirms an answer whose thread's channel is on, and
   the thread, fetched just before the relay post as *A questions-branch
-  answer's file is pushed after its post* says, holds a new message
+  answer's file is pushed after its post* says, holds a reply not shown with
+  the question
 - **THEN** nothing is posted or pushed, and the answer stays pending
 
 ### Requirement: An answer logged at once gets a new file only when posted edited
@@ -2179,11 +2582,10 @@ asker when the asker is a person. The question then waits for the asker.
 ### Requirement: A question's state is kept, never rebuilt from a page
 
 The answer service SHALL keep each question's state in the state folder.
-The newest of the person's relay posts naming the question, from any
-machine, sets the state: `User says: ` or `Recorded answer: ` to answered, `Inquisitor: ` to
-handled, `User asks: ` to waiting for the asker. A poll SHALL record
-only messages newer than the last it saw in each thread, never
-rebuilding a known state from a page.
+The newest of the person's relay posts naming a question this machine has
+not ignored, from any machine, sets the question's state: `User says: ` or `Recorded answer: ` to answered, `Inquisitor: ` to
+handled, `User asks: ` to waiting for the asker. A Discord poll SHALL record only messages newer than the last
+it saw, and no poll SHALL rebuild a known state from a page.
 
 #### Scenario: A relay reply marks the question answered on every machine
 
@@ -2199,6 +2601,12 @@ rebuilding a known state from a page.
 - **THEN** the question keeps the state it last had, and a question
   handled or answered on this machine stays so whatever a fetched page
   shows
+
+#### Scenario: Editing or deleting a Discord message leaves its question alone
+
+- **WHEN** someone edits or deletes a Discord message after a poll read it
+- **THEN** no later poll changes its question, or finds a new question
+  in the edited text
 
 #### Scenario: An answer to one question leaves another in the thread open
 
@@ -2222,6 +2630,24 @@ rebuilding a known state from a page.
   replies, whether or not with a question, and then the reply is shown
   with the question it answers
 
+#### Scenario: Asking back about an item question waits for the asker's reply
+
+- **WHEN** the person asks back about a review request, or about an issue
+  assigned to them on GitHub or Linear
+- **THEN** the item question shows as waiting for the item's author, who
+  asked it, and the author's reply brings it back to the queue, shown with
+  that reply
+- **AND** asking back again leaves it waiting again
+- **AND** the same holds after the review request or assignment is
+  withdrawn
+- **AND** the same holds after a newer review request or assignment is
+  made, and the newer one's item question is shown too
+- **AND** an earlier request's item question, or a question in a GitHub
+  item's description, that was answered before the newest request stays
+  answered
+- **AND** once the person declines the item question and nothing is
+  posted, the author's reply is judged as a new message
+
 ### Requirement: A questions-branch question's state is read from its branch
 
 A questions-branch file SHALL count as answered once it stops being *unanswered*, as the inquisitor's Purpose defines that word. Only a handled file naming it SHALL close it, on every machine and for good; closing takes it off the queue but does not make it answered. Its thread copy is a question of its own: answering
@@ -2234,21 +2660,21 @@ that copy on a machine where it is still open still pushes a log file.
 - **THEN** the answer is relayed, and a log file naming that
   questions-branch file is pushed
 
-### Requirement: The thread is read again before a question is shown and before a post
+### Requirement: The thread is read again before a post
 
-When a question comes on screen and its channel's last poll is over
-about a minute old, the answer service SHALL fetch and show every reply in
-its thread since the question. Before each relay post it SHALL fetch
+The answer service SHALL show with a question each reply that goes with it
+(*A reply pairs with the latest relay post to its asker in its thread*) and
+each one that held back a post to it. Before each relay post it SHALL fetch
 the thread again and post nothing if the fetch fails, a relay post there
-answers or handles the question, or a reply the person has not seen is
-there, telling the person why. An automatic post so held back leaves its
-question unanswered.
+makes the question answered or handled, or a reply not shown with the
+question is there, even the person's, telling them why. An automatic
+post so held back leaves its question unanswered.
 
 #### Scenario: Replies since the question are shown
 
-- **WHEN** a question comes on screen, its channel was last polled 3
-  minutes ago, and two people have replied in its thread since the question
-- **THEN** both replies are shown, and the question stays unanswered
+- **WHEN** one reply goes with a question, and another held back a post
+  to it
+- **THEN** both replies are shown with the question, which stays unanswered
 
 #### Scenario: An answer relayed elsewhere is not posted twice
 
@@ -2265,6 +2691,8 @@ question unanswered.
   is kept pending
 - **AND** had the service been about to post an automatic reply, nothing
   is posted, and the question is shown as unanswered with that reply
+- **AND** a reply the person themselves wrote there since the question
+  was shown has the same effects as the asker's
 
 #### Scenario: A failed fetch stops the post
 
@@ -2272,12 +2700,38 @@ question unanswered.
 - **THEN** nothing is posted, the person is told, and an answer the
   person confirmed is kept pending
 
+#### Scenario: A thread read that fails on a later page stops the post
+
+- **WHEN** the fetch just before a relay post reads the first page of a
+  Linear issue's comments, and Linear refuses the second
+- **THEN** it counts as a failed fetch, and nothing is posted
+
+### Requirement: Every later message in a question's comment thread holds its post
+
+Linear and GitHub link each reply in a comment thread or review thread to
+the thread's first message, so no link says which message it answers. When
+a question is in such a thread, the answer service SHALL therefore count
+every reply there after it as a reply to it that can hold back a post (*The
+thread is read again before a post*). It SHALL count no reply in another
+comment thread or review thread of the same issue or pull request.
+
+#### Scenario: A later message in the question's comment thread stops a post
+
+- **WHEN** a question is itself a reply in a Linear comment thread or a
+  GitHub review thread; after the question was shown, Maya replied in that
+  thread and Sam replied in another; and the person relays an answer
+- **THEN** Maya's reply stops the post and is shown with the question, and
+  Sam's does not stop it
+- **AND** when the person relays the answer again, Maya's reply does not
+  stop it
+
 ### Requirement: In a Discord channel only a linked or mentioning message holds a post
 
 In a Discord channel, outside its threads, only a message that is a
 Discord reply to the question's message or to any of the person's relay
 posts about it, or that mentions the asker and so may answer them, SHALL
-count as a reply that holds back a relay post.
+count as a reply that holds back a relay post. A reply to a relay post
+from another machine counts once this machine's poll has read that post.
 
 #### Scenario: In a Discord channel only a linked or mentioning message stops a post
 
@@ -2289,10 +2743,10 @@ count as a reply that holds back a relay post.
 
 ### Requirement: An automatic post is deleted when another relay post came first
 
-After each automatic post, the answer service SHALL fetch the thread once
-more. It SHALL delete its own post when another of the person's relay
-posts naming the question was posted before it, or at the same time, as
-the surface reports times, with an id that sorts before its own byte by
+After each post it makes by itself, the answer service SHALL fetch the
+thread again. It SHALL delete that post when another of the person's relay
+posts naming the question came first: at an earlier time, as the surface
+reports times, or at the same time with the id that sorts first byte by
 byte. It then shows the question as the earlier post leaves it.
 Deleting takes back no push made or owed for the deleted post, such as
 its miss file. If the fetch or the delete fails, both posts stay.
@@ -2342,26 +2796,26 @@ closed; a pending answer outlives it.
 ### Requirement: Reopening shows the question last on screen
 
 On opening, the answer service SHALL show the question last on screen,
-even after Claude Code restarted, unless it has since been answered or has
-a category; then it SHALL show the next in the queue.
+even after Claude Code restarted, unless it has since left the queue or has
+a category; then it SHALL show the first in the queue.
 
 #### Scenario: Reopening lands on the same question unless it was answered or has a category
 
 - **WHEN** the person closes Claude Code with a question on screen, starts
   it again, and opens the answer service
-- **THEN** the answer service shows that question, or the next in the
-  queue if it was since answered from another machine, or has a category
-  and so was kept only in memory
+- **THEN** the answer service shows that question, or the first in the
+  queue if it was since answered or handled from another machine, or has a
+  category
 
 ### Requirement: A question with a category keeps no file of its own
 
 For a question with a category, as the inquisitor's *Some questions are
-recorded by hash only* requires, the answer service SHALL write no
-discussion record or other file of the service's holding its question's or answer's text, keep its question on screen and pending
-answer only in memory, and name it in the state folder only by its hash,
-the surface's ids for its thread and message, and the name of any
-questions-branch file already holding it, since that name is already
-pushed.
+recorded by hash only* requires, the answer service SHALL write the answer's
+text to none of its files, nor, once the question is judged, the question's.
+It SHALL hold a pending answer, and which question is on screen, only in
+memory. Its state folder SHALL identify the question only by hash, by thread
+and message ids, and by the name of any questions-branch file holding the
+question, since that name is already pushed.
 
 #### Scenario: A discussed question holding a secret leaves nothing readable
 
@@ -2372,23 +2826,44 @@ pushed.
   question's or the answer's text, and the question returns unanswered,
   with no pending answer
 
+### Requirement: A message judged to have a category leaves the service's files
+
+When the model judges that a message has a category, whether or not it is a
+question, the answer service SHALL remove from its state folder every saved
+text of the message, of the replies saved with it, and of relay posts about
+it, except those posts' reserved prefix, and save no such text
+later. But a copy of such a reply saved with another question, or as a
+question, keeps its text. Claude Code's session transcript is outside this
+rule.
+
+#### Scenario: A judged secret's text is in none of the service's files
+
+- **WHEN** the model judges that a Discord message holds a password, whether
+  or not the message is a question, and the service had saved the message,
+  replies with it and a copy of it as a reply to another question
+- **THEN** once judged, no text of the message is in the state folder, and
+  no text of those replies is saved with it
+- **AND** no text of a later reply is saved with that message
+
 ### Requirement: A relay post's file is deleted once its command returns
 
-The answer service SHALL delete the private file it passes a relay
-post's command once that command returns. For a question with a
-category, it SHALL write that file when the preview is made, so the post
-sends exactly the text previewed, and SHALL delete the file when the
-preview is voided, and at an opening when it finds one an earlier
-session left. Such a file SHALL be exempt from *A question with a
-category keeps no file of its own*'s ban on files holding the
-text.
+Where a relay post's command takes its text in a private file, the answer
+service SHALL delete that file once the command returns. A question with a
+category's previewed text SHALL be kept in a private file of the service's
+own, so the post sends exactly that text, until the post is done or the
+preview is voided. An opening SHALL delete any of these files an earlier
+session left. The two requirements before this one do not cover these
+files.
 
 #### Scenario: A secret question's previewed answer is on disk only until posted
 
 - **WHEN** the person previews an answer to a question with the category
   `secret`, and confirms it
 - **THEN** the answer's text is in a private file from the preview until
-  the relay's command returns, and in no file after
+  the post is done, and in no file after
+- **AND** on GitHub the relay's command gets the text on standard input; on
+  Linear and Discord it gets a second private file, deleted once the command
+  returns
 - **AND** such a file that an earlier session left is deleted when the
   answer service next opens
 
@@ -2590,7 +3065,7 @@ from choosing what the code does beyond a closed set.
   `personal` and `none`; `filter`, the filter that clearly stops the
   question, `1` to `4`, or `none`, its set for a person's question being
   only `1` and `none`; `hit`, only with `filter` `1`: the
-  position, counting from 1, in `search`'s `hits` of the hit that answers
+  position, counting from 1, in filter 1's `hits` of the hit that answers
   the question with authority, as the inquisitor's *Only an answer with
   authority stops a question* defines it; `place`, unless the question's
   concerns line (*A concerns line settles what an agent's question
@@ -2625,10 +3100,10 @@ from choosing what the code does beyond a closed set.
 
 #### Scenario: A message with no accepted verdict goes to the person
 
-- **WHEN** the model makes no accepted `record_verdict` call for a Discord
-  message
-- **THEN** the code searches for it on the machine only, as for a
-  question with a category, posts nothing by itself, and shows it to the
+- **WHEN** the model makes no accepted `record_verdict` call for a
+  Discord message that mentions the person
+- **THEN** the code searches nothing for it, as for a question with a
+  category other than `none`, posts nothing by itself, and shows it to the
   person as unclear
 
 ### Requirement: The model judges a message in two turns
@@ -2645,10 +3120,10 @@ accepted call in its turn set counting as its cautious value.
 - **WHEN** the model judges a message
 - **THEN** in the first turn it sets `question`, `category` and whichever
   of `place` and `place_sure` apply to the question (*record_verdict's
-  fields are a closed list*); the code then runs
-  `search` with those, unless `place` is `other`, and puts `search`'s
-  `hits`, if any, before the model; in the second, which follows even
-  with no search or no hits, unless the first set `question` to `no`, the
+  fields are a closed list*); unless `question` is
+  `no`, the code then runs filter 1 where *Filter 1 runs before a
+  question is shown* has it run, and puts filter 1's `hits`, if any, before the model; in
+  the second, which follows even with no search or no hits, unless the first set `question` to `no`, the
   model, after considering any hits, sets
   `filter`, and also `hit` when `filter` is `1`
 - **AND** a field that no accepted call in its turn set counts as the
@@ -2872,15 +3347,16 @@ none (*An item question is recorded only by its comment on the item*).
 ### Requirement: An item question is recorded only by its comment on the item
 
 A review request or an assigned issue shown as a question in its own
-right, not through a handback or a question in its description, is an **item question**. The answer service SHALL record
-an answer to one only by the comment it posts on the item, and SHALL
-write no log file or miss for it and run no filter 1 on it, since the
-item has no question text to hash or search.
+right, not through a question in its description, is an **item question**,
+whose asker is the item's author.
+The answer service SHALL record an answer to one only by the comment it
+posts on the item, and SHALL write no log file or miss for it and run no
+filter 1 on it, since the item has no question text to hash or search.
 
 #### Scenario: An answer to a review request is recorded only on the item
 
 - **WHEN** the person answers, or declines, a pull request requesting
-  their review that no handback is on
+  their review
 - **THEN** filter 1 does not run on it, the relay posts any confirmed
   comment on the pull request, and no log file or miss is pushed for it
 - **AND** the answer's preview says that comment is the only record
@@ -2892,8 +3368,7 @@ preview SHALL show which questions branch will hold the record and its
 visibility, or that nothing will be recorded and why. For an item
 question, it SHALL show that its comment is the only record. If the
 question has no thread, the preview SHALL also say that the asker gets
-nothing, unless *The preview says when an answer also reaches a more
-visible item's run* applies.
+nothing.
 
 #### Scenario: The preview names the branch and its visibility
 
@@ -2952,13 +3427,22 @@ SHALL confirm the record too.
   branch of `o/web`, so the preview warns of it, and nothing is edited or
   pushed until the person confirms
 
-#### Scenario: A decline's preview shows where its miss will be recorded
+### Requirement: A record in its source's own repository is not more visible
 
-- **WHEN** the person is about to decline, for filter 3, an agent's
-  question about the public `o/web` asked in a Linear thread
-- **THEN** the preview warns that the miss on the questions branch of
-  `o/web` is public and that Linear thread is not, and offers confirming
-  the miss or declining with a hash-only miss file
+When the answer service compares a record's questions branch with the
+question's thread or files, it SHALL leave out the branch's own
+repository. A record in the thread's repository, or in the one repository
+all the question's files name, is then not more visible than its source,
+even where an unreadable visibility would count that repository as
+private as the source and public as the branch.
+
+#### Scenario: A record in its thread's own repository gets no warning
+
+- **WHEN** the person is about to confirm an answer, given in an issue of
+  `o/web`, whose visibility cannot be read, to a question placed on
+  `o/web`'s questions branch
+- **THEN** the preview shows no warning that the record is more visible,
+  and does not say `o/web` was treated as public and as private
 
 ### Requirement: The person can pick another place in the preview
 
@@ -2988,24 +3472,6 @@ shows any hit first, and posts nothing by itself.
 - **THEN** the answer's preview lets them pick another place for its
   record, and the decline's preview lets them pick none, so the miss
   goes to `o/web`'s questions branch
-
-### Requirement: The preview says when an answer also reaches a more visible item's run
-
-When the person is about to confirm an answer to a log file that has no
-`asked_in`, and whose `asked_from` names a repository more visible than
-the one whose questions branch holds the file, the preview SHALL add one
-line: the answer is also passed to an Igor's run on an item in the
-repository `asked_from` names, and that run must not quote it in the
-item.
-
-#### Scenario: The preview says an answer also reaches a more visible item's run
-
-- **WHEN** the person is about to confirm an answer to the log file an
-  Igor pushed, for its worker on an issue of the public `o/web`, to the
-  questions branch of the private `o/api`, with no `asked_in` and with
-  `asked_from: "o/web"`
-- **THEN** the preview adds one line saying the answer is also passed to
-  the Igor's run on that issue, and that the run must not quote it there
 
 ### Requirement: A questions-branch answer file records the answer as given
 
@@ -3071,7 +3537,7 @@ itself; for Linear or Discord the service SHALL pass it the relayed text.
 
 ### Requirement: A handled file closes a questions-branch question
 
-When a decline, a dropped pending answer, a `Recorded answer: ` post, an
+When a decline, the person's drop of a pending answer, a `Recorded answer: ` post, an
 `Inquisitor: ` reply or an answer to a question with a category takes a
 question off the queue, the
 service SHALL push a **handled file** for each unanswered
@@ -3116,7 +3582,7 @@ retried* stops it.
 
 - **WHEN** a questions-branch file holds a question, the person declines
   its thread copy for the inquisitor, and the decline's post fails or a
-  reply the person has not seen holds it back
+  reply not shown with the question holds it back
 - **THEN** no handled file is pushed
 
 #### Scenario: An answer to a question with a category pushes only a handled file
@@ -3199,6 +3665,17 @@ giving one of two reasons:
   under the first reason
 - **THEN** the question closes, nothing is posted, and no miss file is
   logged
+
+### Requirement: A decline drops the question's pending answer
+
+A decline under either reason SHALL drop the question's pending answer.
+
+#### Scenario: Declining a question drops its kept answer
+
+- **WHEN** the person declines, under either reason, a question that has
+  their pending answer, whether or not it has returned to the queue
+- **THEN** the answer leaves the list of answers not yet relayed, and is
+  never posted
 
 ### Requirement: Declining for the inquisitor posts the picked filter's reply
 
@@ -3367,15 +3844,14 @@ editing that post.
 - **THEN** a handled file is pushed for it, and no way to reopen it is
   offered
 
-### Requirement: Filter 1 runs on every incoming question not placed `other`
+### Requirement: Filter 1 runs before a question is shown
 
 Before the answer service shows a question, whoever asked it, it SHALL
-run filter 1 on it, unless it is an item question or placed `other`,
-through the inquisitor script's `search` command, which reads issues
-with the person's credentials, as the inquisitor's *Filter 1 searches
-every place an answer is recorded* and *Only an answer with authority stops a question* say. The service's
-model judges whether a hit with authority answers the question; a hit
-that is only input stops nothing.
+run filter 1 on it, unless it is an item question, has a category or is
+placed `other`. It SHALL search with the person's credentials, as the inquisitor's *Filter 1 searches every place an answer is
+recorded* and *Only an answer with authority stops a question* say. The
+service's model judges whether a hit with authority answers the question; a
+hit that is only input stops nothing.
 
 #### Scenario: Input does not answer by itself
 
@@ -3385,13 +3861,13 @@ that is only input stops nothing.
 
 ### Requirement: The answer service's filter 1 reads only subscribed and lore repositories
 
-The service SHALL fetch a subscribed repository's default branch only
-just before filter 1 checks a question placed in it. A question placed
-`other` SHALL go unsearched, and the service SHALL say so, because a
-`global` lore entry shown as an answer may contradict an unread
-repository's rules. A question with no place because its `place` is `none` (*A question is
-placed by what it concerns*), naming no repository whose rules could
-go unread, SHALL be searched in `global` lore alone.
+Filter 1 SHALL read only the service's clones of subscribed and lore
+repositories, and those repositories' questions branches and issues. The service SHALL fetch a
+subscribed repository's default branch only just before filter 1 checks a
+question placed in it. A question placed `other` SHALL go unsearched, and the
+service SHALL say so, because a `global` lore entry may contradict the unread
+repository's rules. A question with no place SHALL be searched in `global`
+lore alone.
 
 #### Scenario: A question about an unsubscribed repository is not searched
 
@@ -3403,29 +3879,26 @@ go unread, SHALL be searched in `global` lore alone.
 - **AND** a question about subscribed `o/web` has its clone's default
   branch fetched then, not at each poll, and the decision documents there,
   its questions branch and its issues searched
-- **AND** a question about the organization has its configured lore
-  repository's entries, questions branch and decision records searched
+- **AND** a question about the organization `o` is searched for in each
+  configured lore repository serving `o`: in its `global` entries and its
+  questions branch, but in no spec, since a lore repository keeps none
 - **AND** a Linear question for a collective whose lore repository the
   model cannot tell, which so has no place, has only `global` lore
   searched
 
-### Requirement: A question with a category reaches filter 1 on standard input
+### Requirement: A question with a category is searched for nowhere
 
 The service's model SHALL first judge whether the question has a
 category, as the inquisitor's *Some questions are recorded by hash only*
-defines one. The answer service SHALL pass a question with a category to
-the `search` command on standard input, which keeps its search on the
-machine under the inquisitor's *The search command takes its question as
-the first call does*, and SHALL post nothing by itself on it; it SHALL
-pass any other question in a private file.
+defines one. For a question with a category, the answer service SHALL search
+nothing and post nothing by itself.
 
-#### Scenario: A question with a category is searched on the machine only
+#### Scenario: A question with a category is searched for nowhere
 
 - **WHEN** a Discord message that holds a password reaches the answer
   service
-- **THEN** it is passed to the script on standard input, the search
-  reaches no source off the machine, and nothing is posted by itself
-- **AND** a message with no category is passed in a private file
+- **THEN** nothing is searched for it, on the machine or off it, and nothing
+  is posted by itself
 
 ### Requirement: Filter 1 posts a recorded answer by itself in the question's thread
 
@@ -3499,9 +3972,9 @@ The answer service SHALL post a recorded answer by itself only when the
 record is no more private than the question's thread: on GitHub, when the
 record's repository is at least as visible as the thread's; on Linear and
 Discord, whose readers it cannot check, only when the record's repository
-is public. When the record is a log file, the file's own
-visibility, as the inquisitor's *A log or miss file is as private as its
-more private repository* defines it, stands in for its repository's.
+is public. A log file counts as its branch's repository or the one its
+`asked_from` names, whichever is more private; no other key counts, as its
+`asked_in` is written only where it leaks nothing.
 
 #### Scenario: A more private record is shown, not posted
 
@@ -3525,6 +3998,16 @@ more private repository* defines it, stands in for its repository's.
 - **WHEN** a public repository's decision document answers a question
   asked in a Discord thread
 - **THEN** the answer service posts the recorded answer by itself
+
+#### Scenario: A record in the thread's own repository is posted by itself
+
+- **WHEN** a question in an issue of `o/api`, whose visibility cannot be
+  read, is answered by a decision document in `O/API`, the same
+  repository since GitHub ignores case in names, or by a log file on
+  `o/api`'s questions branch about `o/api` and asked from `o/api`
+- **THEN** the answer service posts the recorded answer by itself, since
+  a repository is no more visible than itself (the inquisitor's *An
+  unreadable visibility counts against sharing*)
 
 ### Requirement: A recorded answer not posted by itself is shown beside its question
 
@@ -3716,20 +4199,21 @@ with a miss file* bars it.
 
 - **WHEN** an agent's question in a subscribed repository, followed by
   its concerns line, clearly can wait until its pull request is reviewed
-- **THEN** the answer service posts through the relay, naming the
-  question, `Inquisitor: filter 2, deferrable. Carry on without an
-  answer, list this question as not done in the current work, and file
-  an issue for it if it outlives the work.`, logs a miss against filter
-  2, and lists the question as handled for the person
+- **THEN** the answer service posts through the relay
+  `Inquisitor: question 1: filter 2, deferrable. Carry on without an answer,
+  list this question as not done in the current work, and file an issue for
+  it if it outlives the work.`, logs a miss against filter 2, and lists the
+  question as handled for the person
 
 #### Scenario: Filters 3 and 4 post their fixed texts
 
-- **WHEN** one agent's question in a thread clearly fails filter 3, and
-  another filter 4, each followed by a concerns line that settles it
-- **THEN** the relay posts `Inquisitor: filter 3, not a real question.
-  Take the option that has merit, and record what you chose and why.` on
-  the first, and `Inquisitor: filter 4, cheap to reverse. Pick one, and
-  record what you chose and why.` on the second
+- **WHEN** an agent's comment lists two questions, the first clearly failing
+  filter 3 and the second filter 4, each followed by a concerns line that
+  settles its place
+- **THEN** the relay posts `Inquisitor: question 1: filter 3, not a real
+  question. Take the option that has merit, and record what you chose and
+  why.` on the first, and `Inquisitor: question 2: filter 4, cheap to
+  reverse. Pick one, and record what you chose and why.` on the second
 
 #### Scenario: A thread's text cannot choose the words posted
 
@@ -3987,13 +4471,13 @@ agent checks its `Recorded in: ` link instead.
 - **WHEN** an agent's question about a public repository, which its
   concerns line settles, is asked in a private repository's GitHub
   thread, or on Linear or Discord, and the service posts an
-  `Inquisitor: ` reply by itself or the person declines with one without
-  confirming the miss
+  `Inquisitor: ` reply there on its own, with no one confirming the miss
 - **THEN** the reply goes out as it would with a readable miss, and the
   service pushes a hash-only miss file to the public repository's
   questions branch
-- **AND** for a `Recorded answer: ` post there, by itself or for a filter
-  1 decline, no miss file is pushed
+- **AND** when the service instead posts a `Recorded answer: ` reply in
+  that thread on its own, it pushes no miss file, hash-only or readable,
+  since that reply's asking agent checks its `Recorded in: ` link instead
 
 ### Requirement: An automatic Inquisitor reply goes out only with a miss file
 

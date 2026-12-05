@@ -216,10 +216,14 @@ class Http(unittest.TestCase):
         sent = dict(x.split("=", 1) for x in req.data.decode().split("&"))
         self.assertEqual(sent["grant_type"], "client_credentials")
         self.assertEqual(sent["scope"], "read%2Cwrite")
+        self.assertEqual(req.get_header("Content-type"), "application/x-www-form-urlencoded")
 
     def test_mint_without_a_token_is_an_error(self):
         with self.assertRaisesRegex(la.Failure, "no access token"):
             la.mint("c", "s", "read", mock.Mock(return_value=response({})))
+        for token in ("", 123):
+            with self.subTest(token=token), self.assertRaisesRegex(la.Failure, "no access token"):
+                la.mint("c", "s", "read", mock.Mock(return_value=response({"access_token": token})))
 
     def test_oauth_error_is_reported_with_its_description(self):
         opener = mock.Mock(side_effect=http_error(401, {"error": "invalid_client", "error_description": "bad secret"}))
@@ -757,6 +761,7 @@ class FakeLinear:
         self.revoked = set()
         self.revoke_every_token = False
         self.refusal = None  # (status, body) for every mutation
+        self.mint_refusal = None  # (status, body) for every token request
         self.teams = ["ENG"]
         self.team_pages = None  # lists of keys, served one per request
         self.teams_after = []  # the `after` of each teams request
@@ -766,6 +771,8 @@ class FakeLinear:
     def __call__(self, req, timeout=None):
         if req.full_url == la.TOKEN_URL:
             self.mints += 1
+            if self.mint_refusal:
+                raise http_error(*self.mint_refusal)
             return response({"access_token": f"tok{self.mints}", "expires_in": 30 * DAY, "scope": self.scope})
         token = req.get_header("Authorization")[len("Bearer "):]
         payload = json.loads(req.data)
@@ -1122,6 +1129,47 @@ class PostEditDelete(RelayEnv):
         self.assertEqual((code, json.loads(out)), (0, {"ok": True, "identity": "answers-bot", "id": "c1"}))
         self.assertEqual(self.linear.comments, {})
 
+    def test_a_relay_reads_through_query_without_its_token(self):
+        # @scenario linear-app: A relay identity reads through query, and its token stays inside linear-app
+        code, out, _ = self.run_main(["--identity", "answers-bot", "query", "--query",
+                                      "query($t: String) { viewer { id } }", "--variables", '{"t": "ENG"}'])
+        result = json.loads(out)
+        self.assertEqual((code, result["ok"], result["data"]["viewer"]["id"]), (0, True, "user-1"))
+        self.assertNotIn("tok1", out)
+        self.assertEqual(self.linear.requests[-1][1]["variables"], {"t": "ENG"})
+
+    def test_query_refuses_anything_but_one_query(self):
+        # @scenario linear-app: query refuses anything but one query operation
+        for text in ('mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success } }',
+                     "subscription { issueUpdated { id } }", "query { viewer { id } } mutation { x }",
+                     "{ viewer { id } } { viewer { id } }", "fragment F on User { id }",
+                     "query { viewer { id } } fragment F on User { id }", "query { viewer { id }",
+                     'query { viewer(s: "unterminated) { id } }', "", "query"):
+            with self.subTest(text=text):
+                before = len(self.linear.requests)
+                code, out, _ = self.run_main(["--identity", "answers-bot", "query", "--query", text])
+                result = json.loads(out)
+                self.assertEqual((code, result["ok"]), (1, False))
+                self.assertIn("one query operation", result["error"])
+                self.assertEqual(len(self.linear.requests), before)
+        # Braces and keywords inside a string or a comment are text, not structure.
+        code, out, _ = self.run_main(["--identity", "answers-bot", "query", "--query",
+                                      '# mutation {\n{ viewer(s: "} mutation {", b: """ } """) { id } }'])
+        self.assertEqual(code, 0, out)
+
+    def test_query_accepts_strings_directives_and_a_last_comment(self):
+        for text in ('{ viewer(s: "abc") { id } }', '{ viewer(s: "a\\"} b") { id } }',
+                     "query @cached { viewer { id } }", "{ viewer { id } } # note"):
+            with self.subTest(text=text):
+                code, out, _ = self.run_main(["--identity", "answers-bot", "query", "--query", text])
+                self.assertEqual(code, 0, out)
+
+    def test_query_refuses_variables_that_are_not_an_object(self):
+        for raw in ("[1]", "not json"):
+            code, out, _ = self.run_main(["--identity", "answers-bot", "query", "--query", "{ viewer { id } }",
+                                          "--variables", raw])
+            self.assertEqual((code, json.loads(out)["ok"]), (1, False))
+
     def test_post_edit_and_delete_work_for_any_identity(self):
         code, out, _ = self.post(identity="default")
         self.assertEqual((code, json.loads(out)["id"]), (0, "c1"))
@@ -1149,6 +1197,44 @@ class PostEditDelete(RelayEnv):
         result = json.loads(out)
         self.assertEqual((code, result["ok"], result["status"], result["errors"]), (1, False, 403, errors))
         self.assertNotIn("tok1", out)
+
+    def test_a_refused_token_request_is_told_from_a_refused_post(self):
+        # @scenario linear-app: A refused token request is told from a refused post
+        self.linear.mint_refusal = (400, {"error": "invalid_client",
+                                          "error_description": "Invalid client: client is invalid"})
+        code, out, _ = self.post()
+        result = json.loads(out)
+        self.assertEqual((code, result["ok"], result["status"], result.get("tokenRequest")), (1, False, 400, True))
+        self.assertEqual(result["error"], "Linear answered 400: Invalid client: client is invalid")
+        # A token request Linear fails, or that never reaches it.
+        self.linear.mint_refusal = (503, {})
+        result = json.loads(self.post()[1])
+        self.assertEqual((result["status"], result.get("tokenRequest")), (503, True))
+        with mock.patch.object(la, "post", side_effect=la.Failure("cannot reach Linear: timed out")):
+            result = json.loads(self.post()[1])
+        self.assertEqual((result.get("status"), result.get("tokenRequest")), (None, True))
+        # Linear no longer takes the cached token, and refuses the request
+        # for a new one.
+        self.linear.mint_refusal = None
+        self.run_main(["--identity", "answers-bot", "check"])
+        self.linear.revoke_every_token = True
+        self.linear.mint_refusal = (400, {"error": "invalid_client"})
+        result = json.loads(self.post()[1])
+        self.assertEqual((result["status"], result.get("tokenRequest")), (400, True))
+        # Linear gives a token but refuses the post with the same status: the JSON holds no tokenRequest.
+        self.linear.revoke_every_token, self.linear.mint_refusal = False, None
+        self.linear.refusal = (400, {"errors": [{"message": "Bad input"}]})
+        result = json.loads(self.post()[1])
+        self.assertEqual((result["ok"], result["status"]), (False, 400))
+        self.assertNotIn("tokenRequest", result)
+
+    def test_an_unexpected_exception_is_reported_as_json(self):
+        # Linear's token response holds a lifetime that is not a number.
+        with mock.patch.object(la, "post", return_value={"access_token": "t", "expires_in": "abc"}):
+            code, out, _ = self.run_main(["--identity", "answers-bot", "check"])
+        result = json.loads(out)
+        self.assertEqual((code, result["ok"]), (1, False))
+        self.assertIn("unexpected error: ValueError", result["error"])
 
     def test_text_on_stdin_or_an_abbreviated_option_is_refused(self):
         # @scenario linear-app: Text on standard input or an abbreviated option is refused

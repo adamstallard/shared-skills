@@ -242,12 +242,39 @@ for `post` and `edit` its `url`, and never the token. When Linear answers
 - **THEN** the command mints a new token, posts once with it, and reports
   a second 401 as an error
 
+### Requirement: query reads as an identity without printing its token
+
+linear-app SHALL have a `query --query <document> [--variables <JSON
+object>]` command, for any identity, relay identities included, that
+sends the document to Linear's GraphQL API with the identity's token and
+prints JSON holding `"ok": true` and Linear's `data`, never the token. It
+SHALL send only a document holding one query operation and nothing else,
+refusing anything else before any request, since a mutation sent through
+it would write as the identity.
+
+#### Scenario: A relay identity reads through query, and its token stays inside linear-app
+
+- **WHEN** the answer service runs `query` for the relay identity with a
+  query and its variables
+- **THEN** linear-app sends them to Linear with the relay's token and
+  prints `"ok": true` and Linear's `data`, and no token
+
+#### Scenario: query refuses anything but one query operation
+
+- **WHEN** `query` runs with a `commentCreate` mutation, a subscription,
+  a second operation after a query, a fragment definition, or an
+  unterminated string
+- **THEN** it exits non-zero, saying it runs only one query operation,
+  and sends Linear nothing
+
 ### Requirement: post, edit and delete pass on Linear's refusal
 
 When Linear refuses a `post`, `edit` or `delete`, the command SHALL exit
 non-zero and print JSON holding `"ok": false`, Linear's HTTP status and
 the errors Linear returned, unchanged, so its caller reads the cause as
-Linear reports it.
+Linear reports it. When the request that failed was the one for a new
+token, not the one for the comment, and whether Linear refused it, failed
+or could not be reached, the JSON SHALL also hold `"tokenRequest": true`.
 
 #### Scenario: A refusal for lack of permission is passed on
 
@@ -255,6 +282,17 @@ Linear reports it.
   in that team
 - **THEN** the command exits non-zero and prints `"ok": false`, the HTTP
   status and Linear's errors as Linear returned them, and no token
+
+#### Scenario: A refused token request is told from a refused post
+
+- **WHEN** a `post` needs a new token, and Linear answers the request for
+  it with HTTP 400
+- **THEN** the command exits non-zero and prints `"ok": false`, the status
+  400 and `"tokenRequest": true`
+- **AND** when Linear gives a token but refuses the comment with HTTP 400,
+  the printed JSON holds no `tokenRequest`
+- **AND** when Linear answers the request for a token with HTTP 503, or
+  can't be reached for it, the JSON holds `"tokenRequest": true`
 
 ### Requirement: check reports the identity's user id, scopes and teams
 

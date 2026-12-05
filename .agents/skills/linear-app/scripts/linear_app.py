@@ -66,13 +66,15 @@ class Failure(Exception):
 
     `status` is Linear's HTTP status, when there was one; `errors` is the
     `errors` list Linear returned, kept unchanged so a caller reads the cause
-    as Linear reports it.
+    as Linear reports it. `token_request` is True when the failed request
+    was the one for a new token.
     """
 
     def __init__(self, message: str, status: int | None = None, errors: object = None):
         super().__init__(message)
         self.status = status
         self.errors = errors
+        self.token_request = False
 
 
 def as_dict(value: Any) -> dict[str, Any]:
@@ -487,7 +489,11 @@ def mint(client_id: str, secret: str, scopes: str,
         "client_secret": secret,
         "scope": scopes,
     }).encode()
-    body = post(TOKEN_URL, data, {"Content-Type": "application/x-www-form-urlencoded"}, opener)
+    try:
+        body = post(TOKEN_URL, data, {"Content-Type": "application/x-www-form-urlencoded"}, opener)
+    except Failure as e:
+        e.token_request = True
+        raise
     token: object = body.get("access_token")
     if not token or not isinstance(token, str):
         raise Failure("Linear returned no access token; check that client credentials are enabled on the application")
@@ -1018,6 +1024,120 @@ def cmd_delete(args: argparse.Namespace, config: Config) -> dict[str, Any]:
     return {"identity": args.identity, "id": args.comment}
 
 
+# --- reading ----------------------------------------------------------------------
+
+NOT_A_QUERY = ("query runs only a GraphQL document holding one query operation and nothing else; "
+               "it refuses a mutation, a subscription, a fragment definition and any text it cannot read")
+_PUNCT = set("!$&()[]{}:=@|")
+
+
+def graphql_tokens(text: str) -> list[str] | None:
+    """The tokens of a GraphQL document, its strings kept whole and its
+    comments, commas and white space dropped; None when a string is left
+    open or a character can start no token. It is looser than GraphQL's
+    grammar elsewhere, such as taking `1.2.3` as one token: Linear refuses
+    such a document whole, so nothing runs."""
+    tokens: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c in " \t\r\n,\ufeff":
+            i += 1
+        elif c == "#":
+            while i < n and text[i] not in "\r\n":
+                i += 1
+        elif text.startswith('"""', i):
+            end = i + 3
+            while True:
+                end = text.find('"""', end)
+                if end < 0:
+                    return None
+                if text[end - 1] != "\\":
+                    break
+                end += 3
+            tokens.append(text[i:end + 3])
+            i = end + 3
+        elif c == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                if text[j] in "\r\n":
+                    return None
+                j += 2 if text[j] == "\\" else 1
+            if j >= n:
+                return None
+            tokens.append(text[i:j + 1])
+            i = j + 1
+        elif text.startswith("...", i):
+            tokens.append("...")
+            i += 3
+        elif c in _PUNCT:
+            tokens.append(c)
+            i += 1
+        elif c == "_" or c.isascii() and (c.isalnum() or c in "-+."):
+            j = i + 1
+            while j < n and (text[j] == "_" or text[j].isascii() and (text[j].isalnum() or text[j] in "-+.")):
+                j += 1
+            tokens.append(text[i:j])
+            i = j
+        else:
+            return None
+    return tokens
+
+
+def query_refusal(text: str) -> str | None:
+    """NOT_A_QUERY unless the document is one query operation alone, then
+    None. It accepts only `query`, an optional name, any parenthesised
+    groups and directives, then one selection set, or the shorthand
+    `{ ... }`, with nothing after the selection set, so no mutation or
+    subscription can run through query."""
+    tokens = graphql_tokens(text)
+    if not tokens:
+        return NOT_A_QUERY
+    i = 0
+    if tokens[0] == "query":
+        i = 1
+        if i < len(tokens) and tokens[i] not in _PUNCT:
+            i += 1
+        while i < len(tokens) and tokens[i] in ("(", "@"):
+            if tokens[i] == "@":
+                i += 2
+                if i < len(tokens) and tokens[i] != "(":
+                    continue
+            depth = 0
+            while i < len(tokens):
+                depth += {"(": 1, ")": -1}.get(tokens[i], 0)
+                i += 1
+                if depth == 0:
+                    break
+            if depth:
+                return NOT_A_QUERY
+    if i >= len(tokens) or tokens[i] != "{":
+        return NOT_A_QUERY
+    depth = 0
+    for j in range(i, len(tokens)):
+        depth += {"{": 1, "}": -1}.get(tokens[j], 0)
+        if depth < 0:
+            return NOT_A_QUERY
+        if depth == 0:
+            return None if j == len(tokens) - 1 else NOT_A_QUERY
+    return NOT_A_QUERY
+
+
+def cmd_query(args: argparse.Namespace, config: Config) -> dict[str, Any]:
+    refusal = query_refusal(args.query)
+    if refusal:
+        raise Failure(refusal)
+    try:
+        variables: object = json.loads(args.variables) if args.variables is not None else {}
+    except ValueError:
+        raise Failure("--variables is not JSON")
+    if not isinstance(variables, dict):
+        raise Failure("--variables is not a JSON object")
+    data, _ = with_token(args, config, lambda token: graphql(token, args.query,
+                                                              variables=as_dict(variables)))
+    return {"identity": args.identity, "data": data}
+
+
 # --- command line ------------------------------------------------------------------
 
 
@@ -1047,6 +1167,10 @@ def parser() -> argparse.ArgumentParser:
     ed.add_argument("--body-file", help="the regular file holding the comment's new text")
     de = sub.add_parser("delete", help="delete a comment", allow_abbrev=False)
     de.add_argument("--comment", required=True, help="the comment's id")
+    qu = sub.add_parser("query", help="run one GraphQL query and print its data; refuses anything else",
+                        allow_abbrev=False)
+    qu.add_argument("--query", required=True, help="the GraphQL document, one query operation")
+    qu.add_argument("--variables", help="the query's variables, as a JSON object")
     return p
 
 
@@ -1060,6 +1184,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace, Config], Any]] = {
     "post": cmd_post,
     "edit": cmd_edit,
     "delete": cmd_delete,
+    "query": cmd_query,
 }
 RAW_OUTPUT = {"token", "headers"}  # printed bare, for $(...) and headersHelper
 PRINTS_TOKEN = {"token", "headers"}
@@ -1115,6 +1240,8 @@ def main(argv: list[str] | None = None) -> int:
                 failed["status"] = e.status
             if e.errors is not None:
                 failed["errors"] = e.errors
+            if e.token_request:
+                failed["tokenRequest"] = True
             print(json.dumps(with_relay_warning(args, failed)))
         return 1
     except Exception as e:  # callers parse stdout, so even a bug answers predictably

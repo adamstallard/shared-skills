@@ -1160,25 +1160,21 @@ class Regions:
     strays: tuple[Stray, ...]
 
 
-def read_regions(body: str, sections: bool = True) -> Regions:
+def read_regions(body: str) -> Regions:
     """An agent's post by its three regions: the items under a question
     label, the items under a deferral label (find_questions reads both the
     same way), and the text each `(not a question)` line covers. That line
     covers the lines above it back to the previous such line, or to a
     heading, bold label or plain label line ending in `:`, which it covers
-    too, or else to the body's start; it covers no item's line (*A not-a-question line covers the text
+    too, or else to the body's start. A question's item stays an item under it (*A not-a-question line covers the text
     above it*). A `(not a question)` line inside an item, code, an HTML
     comment or a `>` line covers nothing. Every line outside those regions
     holding a `?` outside a URL is a stray, code, `>` lines and HTML
-    comments included, since each `?` there needs a region too.
-
-    Without sections, as for Linear summary text, no item is a region:
-    only covered text and URLs hold a `?` that is no stray (*A question in
-    Linear summary text is refused*)."""
+    comments included, since each `?` there needs a region too."""
     lines = _post_lines(body)
     hidden: set[int] = set()
     starts: dict[int, int] = {}
-    found = _read(lines, hidden, starts, sections)
+    found = _read(lines, hidden, starts)
     items = tuple(q for _, q in found if q.item is not None)
     in_item = {i for q in items for i in q.at}
 
@@ -1228,11 +1224,10 @@ def _comment_ends(lines: list[str]) -> list[int]:
 
 
 def _read(lines: list[str], hidden: set[int] | None = None,
-          starts: dict[int, int] | None = None, sections: bool = True) -> list[_Found]:
+          starts: dict[int, int] | None = None) -> list[_Found]:
     """The questions in a post's lines, as find_questions finds them: each
     open-questions section's items, and the sentences ending in `?` outside
-    them, none in code or comments. Without sections, a section's list
-    items are read as sentences too.
+    them, none in code or comments.
 
     hidden, when given, gets the index of each line this skips: a backtick
     or tilde fence's lines from its opening line up to its closing line,
@@ -1247,7 +1242,7 @@ def _read(lines: list[str], hidden: set[int] | None = None,
     comments: set[int] = set()
     section: Section | None = None
     item: _Item | None = None
-    paragraph: list[tuple[int, str]] = []
+    paragraph = list[tuple[int, str]]()
     blank_before = False
     fence: str | None = None
     # An indented code block: lines indented 4 or more after a blank line
@@ -1255,7 +1250,7 @@ def _read(lines: list[str], hidden: set[int] | None = None,
     code_block = False
     in_list = False
     # The text columns of the open list items, innermost last.
-    columns: list[int] = []
+    columns = list[int]()
     # A fence hides lines only when both hold:
     # - it is placed under 4 columns into its context: the top level, or a
     #   list item's text;
@@ -1448,7 +1443,7 @@ def _read(lines: list[str], hidden: set[int] | None = None,
             blank_before = False
             continue
         listed = kind.type == "item"
-        if section is not None and sections:
+        if section is not None:
             if listed and (item is None or _width(line) < item.column):
                 end_paragraph()
                 end_item()

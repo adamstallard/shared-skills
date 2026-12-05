@@ -4,6 +4,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { dropped, leaveBox, putBackOf } from '../hooks/actions'
 import { questionOf } from '../hooks/questions'
+import { noticeForms } from '../hooks/actions'
 import { BAND, POSTED, enterAsTyped, previewOf, question, polled, session, shown, typeInBox } from './harness'
 
 const AGENT_Q = 'Should retries back off?\n\n1. Yes, exponentially: calls spread out under load\n2. No, retry at once: simpler'
@@ -67,18 +68,75 @@ test('a preview warning a more visible record is shown first; the next Enter pos
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await shown(ui, /RECORDED IN o\/web · public/)).toBeDefined()
   expect(await shown(ui, /more visible than/)).toBeDefined()
+  // The core read o/web's visibility as public, so the band shows no line saying it could not read it.
+  expect(await shown(ui, /Could not read the visibility/)).toBeUndefined()
+  // The question is unanswered, so the band offers to record the answer somewhere else.
+  expect(await ui.find({ key: 'elsewhere' })).toBeDefined()
   expect(await s.enter($, 'Yes, back off.')).toBe('Relayed.')
   expect(s.of('post').length).toBe(1)
 })
 
-test('the preview says when an answer also reaches a more visible item’s run, and when nothing is recorded', async ($, on) => {
-  // @scenario answer-service: The preview says an answer also reaches a more visible item's run
+test('a preview whose branch visibility could not be read says it was treated as public, and still warns', async ($, on) => {
+  // @scenario answer-service: The preview reports a branch visibility it could not read
+  // The record goes on the questions branch of o/lore, whose visibility the core could not read.
+  const s = open(on, { preview: () => previewOf('User says: Yes, back off.', { record: { place: 'o/lore', visibility: null, more_visible_than: 'https://github.com/o/api/pull/12#issuecomment-1001' } }) })
+  await s.start($)
+  expect(await s.enter($, 'Yes, back off.')).toContain('check the preview first')
+  await s.clock.advance(500)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /RECORDED IN o\/lore/)).toBeDefined()
+  expect(await shown(ui, /Could not read the visibility of o\/lore/)).toBeDefined()
+  // At the harness's width the warning wraps after "treated as", leaving "public." on a line of its own.
+  expect(await shown(ui, /so it was treated as$/)).toBeDefined()
+  expect(await shown(ui, /^public\.$/)).toBeDefined()
+  expect(await shown(ui, /o\/lore is more visible than/)).toBeDefined()
+  expect(s.of('post')).toEqual([])
+})
+
+test('a preview whose thread visibility could not be read says it was treated as private', async ($, on) => {
+  // No scenario covers this case. It checks the inquisitor spec's requirement *An unreadable visibility that changes an outcome is reported* for the thread's or source files' visibility, not for the visibility of the repository that holds the record.
+  const s = open(on, { preview: () => previewOf('User says: Yes, back off.', { record: { place: 'o/web', visibility: 'public', more_visible_than: 'https://github.com/o/api/pull/12#issuecomment-1001', unreadable_sources: ['o/api'] } }) })
+  await s.start($)
+  expect(await s.enter($, 'Yes, back off.')).toContain('check the preview first')
+  await s.clock.advance(500)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /Could not read the visibility of o\/api/)).toBeDefined()
+  // At the harness's width the warning wraps after "treated as", leaving "private." on a line of its own.
+  expect(await shown(ui, /so it was treated as$/)).toBeDefined()
+  expect(await shown(ui, /^private\.$/)).toBeDefined()
+  // The warning does not say how the repository relates to the question: a listed repository may be where the question was asked from, or the one it concerns, so naming either could be wrong.
+  expect(await shown(ui, /where the question/)).toBeUndefined()
+  expect(await shown(ui, /o\/web is more visible than/)).toBeDefined()
+})
+
+test('three unread repositories are listed with commas', async ($, on) => {
+  // No scenario covers this case. It checks the inquisitor spec's requirement *An unreadable visibility that changes an outcome is reported* for the thread's or source files' visibility, not for the visibility of the repository that holds the record.
+  const s = open(on, { preview: () => previewOf('User says: Yes.', { record: { place: 'o/web', visibility: 'public', more_visible_than: 'questions/a.md', unreadable_sources: ['o/lib', 'o/api', 'o/x'] } }) })
+  await s.start($)
+  expect(await s.enter($, 'Yes.')).toContain('check the preview first')
+  await s.clock.advance(500)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /o\/lib, o\/api and o\/x/)).toBeDefined()
+})
+
+test('a question whose place is fixed offers no other place', async ($, on) => {
+  // No scenario covers this case. It checks the answer-service requirement *The person can pick another place in the preview*: the core refuses another place for an item question or one a questions-branch file holds, so the band offers none.
+  const s = open(on, {}, [question('q1', { text: AGENT_Q, asker: 'agent', place_fixed: true })])
+  await s.start($)
+  expect(await s.enter($, 'Yes, back off.')).toContain('check the preview first')
+  await s.clock.advance(500)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /RECORDED IN o\/api/)).toBeDefined()
+  expect(await ui.find({ key: 'elsewhere' })).toBeUndefined()
+  expect(await s.enter($, 's')).toContain('not a command')
+})
+
+test('the preview says when nothing is recorded', async ($, on) => {
   // @scenario answer-service: The preview says when nothing will be recorded
   const s = open(on, {
     preview: () =>
       previewOf(null, {
         record: { place: null, visibility: null, not_recorded: 'the question has a category, and the asker will not receive the answer' },
-        reaches_run: "The answer is also passed to the Igor's run on o/web #4, which must not quote it there.",
       }),
   })
   await s.start($)
@@ -87,7 +145,6 @@ test('the preview says when an answer also reaches a more visible item’s run, 
   await s.clock.advance(500)
   await ui.redraw()
   expect(await shown(ui, /Not recorded: the question has a category/)).toBeDefined()
-  expect(await shown(ui, /also passed to the Igor's run on o\/web #4/)).toBeDefined()
 })
 
 test('the person picks another place for the record, and the next preview records it there', async ($, on) => {
@@ -101,6 +158,74 @@ test('the person picks another place for the record, and the next preview record
   expect(await s.enter($, '2')).toContain('recorded in o/web')
   await s.enter($, 'Yes, back off.')
   expect(s.of('preview').at(-1)).toMatchObject({ action: 'answer', place: 'o/web' })
+})
+
+test('a place picked before a questions-branch file fixed the place is not sent', async ($, on) => {
+  // No scenario covers this case. It checks the answer-service requirement *The person can pick another place in the preview*: once a poll's question view marks the place fixed, the mod sends no earlier pick, which the core would refuse.
+  const q = question('q1', { text: AGENT_Q })
+  const s = open(on, {}, [q])
+  await s.start($)
+  await s.enter($, 's')
+  expect(await s.enter($, '2')).toContain('recorded in o/web')
+  q['place_fixed'] = true
+  await s.clock.advance(61_000)
+  await s.enter($, 'Yes, back off.')
+  expect(s.of('preview').at(-1)).not.toHaveProperty('place')
+})
+
+test('a poll that fixes the place closes the picking screen', async ($, on) => {
+  // No scenario covers this case. It checks the answer-service requirement *The person can pick another place in the preview*: when a poll marks the place fixed while the picking screen is open, the screen goes away and the next preview carries no place.
+  const q = question('q1', { text: AGENT_Q })
+  const s = open(on, {}, [q])
+  await s.start($)
+  await s.enter($, 's')
+  q['place_fixed'] = true
+  await s.clock.advance(61_000)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /WHERE SHOULD THE ANSWER BE RECORDED\?/)).toBeUndefined()
+  expect(await s.enter($, 'Yes, back off.')).toContain('check the preview first')
+  expect(s.of('preview').at(-1)).not.toHaveProperty('place')
+})
+
+test('a picking screen a poll closed stays closed when the place unfixes', async ($, on) => {
+  // No scenario covers this case. It checks the answer-service requirement *The person can pick another place in the preview*, which fixes the place while a questions-branch file holds the question. The core drops such a file from the question when someone other than the person answers the file, so the place can unfix. The picking screen the poll shut must not reopen then: the person's next typed answer would be read as a place.
+  const q = question('q1', { text: AGENT_Q })
+  const s = open(on, {}, [q])
+  await s.start($)
+  await s.enter($, 's')
+  q['place_fixed'] = true
+  await s.clock.advance(61_000)
+  delete q['place_fixed']
+  await s.clock.advance(61_000)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /WHERE SHOULD THE ANSWER BE RECORDED\?/)).toBeUndefined()
+  expect(await s.enter($, 'Yes, back off.')).toContain('check the preview first')
+})
+
+test('a poll that fixes another question leaves the picking screen open', async ($, on) => {
+  // No scenario covers this case. It checks the answer-service requirement *The person can pick another place in the preview*, which lets the person pick while the place is not fixed: q1, shown first because it was asked first, keeps its picking screen when a poll fixes only q2's place.
+  const q1 = question('q1', { text: AGENT_Q })
+  const q2 = question('q2', { text: AGENT_Q, asked_at: '2099-01-01T00:00:00Z' })
+  const s = open(on, {}, [q1, q2])
+  await s.start($)
+  await s.enter($, 's')
+  q2['place_fixed'] = true
+  await s.clock.advance(61_000)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /WHERE SHOULD THE ANSWER BE RECORDED\?/)).toBeDefined()
+})
+
+test('a poll that fixes the place clears the flash naming the pick', async ($, on) => {
+  // No scenario covers this case. It checks the answer-service requirement *The person can pick another place in the preview*: once a poll fixes the place, the pick is not sent, so the band no longer names it.
+  const q = question('q1', { text: AGENT_Q })
+  const s = open(on, {}, [q])
+  await s.start($)
+  await s.enter($, 's')
+  await s.enter($, '2')
+  q['place_fixed'] = true
+  await s.clock.advance(61_000)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /will be recorded in o\/web/)).toBeUndefined()
 })
 
 test('an answer the core asks to reword is not posted', async ($, on) => {
@@ -129,6 +254,175 @@ test('a post the core holds for a reply the person has not seen shows the reply,
   expect(await shown(ui, /1 REPLY SINCE IT WAS ASKED · 1 NEW/)).toBeDefined()
   expect(await shown(ui, /only on 429s/)).toBeDefined()
 })
+
+test('a kept answer that a post removed is told in the transcript', async ($, on) => {
+  // @scenario answer-service: A post that finds its question answered tells the kept answer
+  const logged: string[] = []
+  on('ui.log', (_, e, next) => {
+    if (e.to !== 'debug') logged.push(e.text)
+    return next(e)
+  })
+  const s = session(on, {
+    core: {
+      poll: () => polled([question('q1', { text: AGENT_Q })]),
+      preview: () => previewOf('User says: Yes.'),
+      post: () => ({ version: 1, ok: true, status: 'held', warnings: [], why: 'answered', dropped: 'Your answer: Yes, hourly.' }),
+    },
+  })
+  await s.start($)
+  await s.enter($, 'Yes.')
+  expect(logged).toEqual([])
+  await s.enter($, 'Yes.')
+  expect(logged).toEqual(['Your answer: Yes, hourly.'])
+  expect(s.toasts).not.toContain('Your answer: Yes, hourly.')
+})
+
+for (const replies of [[], [{ author: 'api-bot[bot]', text: 'Only on 429s.', at: '2026-10-20T10:04:00Z', url: 'https://github.com/o/api/pull/12#issuecomment-1002' }]])
+  test(`a held answer the core kept says to press e, which puts it in the box to post, after ${replies.length ? 'a reply' : 'no reply shown'}`, async ($, on) => {
+    let held = false
+    const s = session(on, {
+      core: {
+        poll: () => polled([question('q1', held ? { replies, state: 'pending', kept: { text: 'Yes, back off.', why: 'a reply arrived.' } } : {})]),
+        preview: () => previewOf('User says: Yes, back off.'),
+        post: () => (held ? POSTED : ((held = true), { version: 1, ok: true, status: 'held', warnings: [], why: 'a reply arrived.' })),
+      },
+    })
+    await s.start($)
+    await s.enter($, 'Yes, back off.')
+    const note = await s.enter($, 'Yes, back off.')
+    expect(note).toContain('Read it, then clear the box and press e to change or post it.')
+    expect(note).not.toContain('⏎')
+    expect(noticeForms(note ?? '').slice(1)).toEqual(
+      replies.length
+        ? ['Not posted: api-bot[bot] replied. Read it, then clear the box and press e to change or post it.', 'Not posted: api-bot[bot] replied. Clear the box and press e.', 'Not posted: api-bot[bot] replied', 'Not posted: a new reply']
+        : ['Not posted: read the thread, then clear the box and press e to change or post it.'],
+    )
+    const empty = noticeForms(note ?? '', true)
+    expect(empty.join()).not.toMatch(/clear the box/i)
+    expect(empty[1]).toContain('then press e to change or post it.')
+    if (replies.length) expect(empty[2]).toBe('Not posted: api-bot[bot] replied. Press e to post it.')
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal', viewport: { columns: 200, rows: 40 } })
+    await typeInBox($, 'Yes, back off.')
+    expect(await shown(ui, /clear the box, then \(e\)dit it/)).toBeDefined()
+    await typeInBox($, '')
+    expect(await shown(ui, /press e/i)).toBeDefined()
+    expect(await shown(ui, /clear the box/i)).toBeUndefined()
+    await s.enter($, 'e')
+    expect(s.filled).toContain('Yes, back off.')
+    await s.enter($, 'Yes, back off.')
+    await s.enter($, 'Yes, back off.')
+    expect(s.of('post').length).toBe(2)
+  })
+
+test('the shorter notices of a new reply name one person by first name, and two by both names', () => {
+  const forms = (who: string) => noticeForms(`Not posted: ${who} replied since you last read the thread. Read it, then ⏎ again.`).slice(1)
+  expect(forms('Maya Lee')).toEqual(['Not posted: Maya Lee replied. Read it, then ⏎ again.', 'Not posted: Maya Lee replied. ⏎ again to post.', 'Not posted: Maya Lee replied', 'Not posted: Maya replied', 'Not posted: a new reply'])
+  expect(forms('Maya and Sam')).toEqual(['Not posted: Maya and Sam replied. Read it, then ⏎ again.', 'Not posted: Maya and Sam replied. ⏎ again to post.', 'Not posted: Maya and Sam replied', 'Not posted: a new reply'])
+})
+
+test('a post the core answers with an error says the error', async ($, on) => {
+  const s = open(on, { post: () => ({ version: 1, ok: false, error: 'the lock was lost' }) })
+  await s.start($)
+  await s.enter($, 'Yes.')
+  expect(await s.enter($, 'Yes.')).toBe('Not posted: the lock was lost')
+})
+
+test('a held decline of a question with a kept answer says to press Enter again', async ($, on) => {
+  let posts = 0
+  const s = session(on, {
+    core: {
+      poll: () => polled([question('q1', { state: 'open', kept: { text: 'Yes.', why: 'returned to the queue' } })]),
+      preview: () => previewOf('Inquisitor: no.'),
+      post: () => (++posts === 1 ? { version: 1, ok: true, status: 'held', warnings: [], why: 'a reply arrived' } : POSTED),
+    },
+  })
+  await s.start($)
+  for (const line of ['w', 'w', '2', '4', 'p', 'p']) await s.enter($, line)
+  expect(posts).toBe(1)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /a reply arrived\. Read it, then ⏎ again\.$/)).toBeDefined()
+  await s.enter($, 'p')
+  expect(posts).toBe(2)
+})
+
+test('clicking edit on a kept answer clears the notice that says to press e', async ($, on) => {
+  let held = false
+  const s = session(on, {
+    core: {
+      poll: () => polled([question('q1', held ? { state: 'pending', kept: { text: 'Yes.', why: 'a reply arrived.' } } : {})]),
+      preview: () => previewOf('User says: Yes.'),
+      post: () => ((held = true), { version: 1, ok: true, status: 'held', warnings: [], why: 'a reply arrived.' }),
+    },
+  })
+  await s.start($)
+  await s.enter($, 'Yes.')
+  expect(await s.enter($, 'Yes.')).toContain('press e to change')
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const before = s.filled.length
+  await ui.press({ key: 'cmd:e' })
+  await ui.redraw()
+  expect(s.filled.length).toBeGreaterThan(before)
+  expect(await shown(ui, /press e to change/)).toBeUndefined()
+})
+
+for (const status of ['held', 'failed'] as const)
+  test(`a ${status} answer to a question with a category, which keeps nothing, names no e`, async ($, on) => {
+    const s = session(on, {
+      core: {
+        poll: () => polled([question('q1', { has_category: true })]),
+        preview: () => previewOf('User says: Yes.'),
+        post: () => ({ version: 1, ok: true, status, warnings: [], why: 'no' }),
+      },
+    })
+    await s.start($)
+    await s.enter($, 'Yes.')
+    const note = await s.enter($, 'Yes.')
+    expect(note).toContain('Not posted: no')
+    expect(note).not.toContain('press e')
+  })
+
+test('an answer held while it is being edited says to press Enter again, which posts it', async ($, on) => {
+  // @scenario answer-service: An edited pending answer is posted as edited
+  let posts = 0
+  const s = session(on, {
+    core: {
+      poll: () => polled([question('q1', { state: 'pending', kept: { text: 'Yes.', why: 'a reply arrived.' } })]),
+      preview: () => previewOf('User says: Yes!'),
+      post: () => (++posts === 1 ? { version: 1, ok: true, status: 'held', warnings: [], why: 'a reply arrived.' } : POSTED),
+    },
+  })
+  await s.start($)
+  await s.enter($, 'e')
+  await s.enter($, 'e')
+  await s.enter($, 'Yes!')
+  expect(await s.enter($, 'Yes!')).toContain('Read it, then ⏎ again.')
+  await s.enter($, 'Yes!')
+  expect(posts).toBe(2)
+})
+
+for (const why of ['GitHub answered 502', 'GitHub answered 502.', 'Really?'])
+  test(`a failed answer says to press e once it shows as kept, after the reason "${why}"`, async ($, on) => {
+    let failed = false
+    const s = session(on, {
+      core: {
+        poll: () => polled([question('q1', failed ? { state: 'pending', kept: { text: 'Yes.', why } } : {})]),
+        preview: () => previewOf('User says: Yes.'),
+        post: () => ((failed = true), { version: 1, ok: true, status: 'failed', warnings: [], why }),
+      },
+    })
+    await s.start($)
+    await s.enter($, 'Yes.')
+    const note = await s.enter($, 'Yes.')
+    const said = why.endsWith('2') ? `${why}.` : why
+    expect(note).toBe(`Not posted: ${said} If it shows as kept, clear the box and press e to change or post it.`)
+    expect(noticeForms(note ?? '')).toEqual([note, `Not posted: ${said}`])
+    await s.clock.advance(61_000)
+    await s.enter($, 'e')
+    expect(s.filled).toContain('Yes.')
+    // While it is being edited, Enter previews and then tries the post again.
+    await s.enter($, 'Yes.')
+    expect(await s.enter($, 'Yes.')).toBe(`Not posted: ${why}`)
+  })
 
 test('a failed question to the asker says why, and leaves the question unanswered', async ($, on) => {
   // @scenario answer-service: A failed question to the asker or automatic post leaves its question unanswered
@@ -203,6 +497,11 @@ test('a relayed answer is edited in place: e puts the post in the box, Enter pre
   await s.enter($, 'e')
   expect(s.filled.at(-1)).toBe('Yes, back off.')
   expect(await s.enter($, 'Yes, back off, capped at a minute.')).toContain('check the preview first')
+  // An edit's preview offers no other place for the record: the core takes a picked place only for an answer or a decline.
+  await s.clock.advance(500)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /RECORDED IN o\/api · private/)).toBeDefined()
+  expect(await ui.find({ key: 'elsewhere' })).toBeUndefined()
   expect(await s.enter($, 'Yes, back off, capped at a minute.')).toBe('Edited.')
   expect(s.of('preview').at(-1)).toMatchObject({ action: 'edit', text: 'Yes, back off, capped at a minute.' })
   expect(s.of('post').length).toBe(2)
@@ -246,6 +545,24 @@ test('a recorded answer held back by a visibility the core could not read says s
   expect(await shown(ui, /Not posted by itself/)).toBeDefined()
   expect(await shown(ui, /o\/zed/)).toBeDefined()
   expect(await shown(ui, /treated/)).toBeDefined()
+})
+
+test('a post that is not made still shows what the core told with it', async ($, on) => {
+  // @scenario answer-service: A post to a moved Linear issue is not made
+  const told = 'Linear issue ENG-1 moved to another team, so its questions left the queue'
+  const statuses = ['held', 'failed'] as const
+  let posts = 0
+  const s = open(on, { post: () => ({ version: 1, ok: true, status: statuses[posts++ % 2]!, warnings: [told], why: 'the issue moved' }) }, [
+    question('q1', { text: AGENT_Q }),
+  ])
+  await s.start($)
+  for (const n of [1, 2]) {
+    await s.enter($, 'Yes, back off.')
+    await s.enter($, 'Yes, back off.')
+    expect(posts).toBe(n)
+    expect(s.toasts.filter(t => t === told).length).toBe(n)
+    await s.clock.advance(1000)
+  }
 })
 
 test('a question that leaves the queue while an answer is typed takes the answer with it', async ($, on) => {
@@ -327,6 +644,109 @@ test('typing on after a poll takes the question away still stops the first Enter
   await s.clock.advance(500)
   expect(await s.enter($, 'Answer meant for the first.')).toContain('check the preview first')
   expect(s.of('post')).toEqual([])
+})
+
+for (const left of [['q1', 'q2'], ['q2'], []]) {
+  test(`a poll that leaves ${left.join(' and ') || 'no question'} ${left[0] === 'q1' ? 'keeps' : 'removes'} the notice that an answer to q1 was not posted`, async ($, on) => {
+    const all = [question('q1', { text: 'First question?', asked_at: '2026-10-20T09:00:00Z' }), question('q2', { text: 'Second question?', asked_at: '2026-10-20T09:30:00Z' })]
+    let polls = 0
+    const s = open(on, {
+      poll: () => polled(++polls === 1 ? all : all.filter(q => left.includes(String(q['id'])))),
+      post: () => ({ version: 1, ok: true, status: 'failed', warnings: [], why: 'GitHub answered 502.' }),
+    })
+    await s.start($)
+    await typeInBox($, 'Answer.')
+    await s.clock.advance(500)
+    await s.enter($, 'Answer.')
+    expect(await s.enter($, 'Answer.')).toContain('GitHub answered 502.')
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    expect(await shown(ui, /GitHub answered 502/)).toBeDefined()
+    await s.clock.advance(70_000)
+    if (left[0] === 'q1') expect(await shown(ui, /GitHub answered 502/)).toBeDefined()
+    else expect(await shown(ui, /GitHub answered 502/)).toBeUndefined()
+  })
+}
+
+for (const when of ['its post is held', 'its preview is made'])
+  test(`a question a poll takes away while ${when} leaves no notice on the next one`, async ($, on) => {
+    const all = [question('q1', { text: 'First question?', asked_at: '2026-10-20T09:00:00Z' }), question('q2', { text: 'Second question?', asked_at: '2026-10-20T09:30:00Z' })]
+    let gone = false
+    let wait: Promise<unknown> | undefined
+    const held = when === 'its post is held'
+    const s = open(on, {
+      poll: () => polled(gone ? all.slice(1) : all),
+      preview: async () => {
+        await wait
+        return previewOf('User says: Answer.')
+      },
+      post: () => ((gone = true), { version: 1, ok: true, status: 'held', warnings: [], why: 'a reply arrived' }),
+    })
+    await s.start($)
+    if (held) {
+      await s.enter($, 'Answer.')
+      expect(await s.enter($, 'Answer.')).toContain('Not posted: ')
+    } else {
+      let release = () => {}
+      wait = new Promise<void>(done => (release = done))
+      const entered = s.enter($, 'Answer.')
+      await s.clock.settle()
+      gone = true
+      await s.clock.advance(70_000)
+      release()
+      expect(await entered).toContain('Not posted: ')
+    }
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    expect(await shown(ui, /Second question/)).toBeDefined()
+    expect(await shown(ui, /Not posted/)).toBeUndefined()
+  })
+
+test("a stop that ends after a poll took its question away keeps the next question's notice", async ($, on) => {
+  const all = [question('q1', { text: 'First question?', asked_at: '2026-10-20T09:00:00Z' }), question('q2', { text: 'Second question?', asked_at: '2026-10-20T09:30:00Z' })]
+  let gone = false
+  let release = () => {}
+  const slow = new Promise<void>(done => (release = done))
+  const s = open(on, {
+    poll: () => polled(gone ? all.slice(1) : all),
+    preview: async req => {
+      if (req['question'] === 'q1') await slow
+      return previewOf('User says: Answer.')
+    },
+  })
+  await s.start($)
+  const first = s.enter($, 'Answer.')
+  await s.clock.settle()
+  gone = true
+  await s.clock.advance(70_000)
+  expect(await s.enter($, 'Second.')).toContain('Not posted: ')
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /Not posted/)).toBeDefined()
+  release()
+  await first
+  expect(await shown(ui, /Not posted/)).toBeDefined()
+})
+
+test('a notice about a question still in the queue stays when a poll takes the question now on screen away', async ($, on) => {
+  const all = [question('q1', { text: 'First question?', asked_at: '2026-10-20T09:00:00Z' }), question('q2', { text: 'Second question?', asked_at: '2026-10-20T09:30:00Z' })]
+  let polls = 0
+  let release = () => {}
+  const posting = new Promise<void>(done => (release = done))
+  const s = open(on, {
+    poll: () => polled(++polls === 1 ? all : all.slice(0, 1)),
+    post: async () => {
+      await posting
+      return { version: 1, ok: true, status: 'failed', warnings: [], why: 'GitHub answered 502.' }
+    },
+  })
+  await s.start($)
+  await s.enter($, 'Answer.')
+  const entered = s.enter($, 'Answer.')
+  await s.clock.settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.press({ key: 'dot:1' })
+  release()
+  expect(await entered).toContain('GitHub answered 502.')
+  await s.clock.advance(70_000)
+  expect(await shown(ui, /GitHub answered 502/)).toBeDefined()
 })
 
 test('after discussing the question that took the place of one a poll took away, the draft posts once its preview is shown', async ($, on) => {
@@ -960,10 +1380,10 @@ test('a preview that changed since the Enter that showed it is shown again, not 
   expect(await s.enter($, 'Yes, back off.')).toBe('Relayed.')
 })
 
-test('an answer that posts in no thread but reaches a run, or a more visible record, is still shown before it goes', async ($, on) => {
+test('an answer that posts in no thread is shown before it goes, as is one with a more visible record', async ($, on) => {
   // @scenario answer-service: The preview warns before a record more visible than its thread
   const views = [
-    previewOf(null, { record: { place: null, visibility: null, not_recorded: 'category' }, reaches_run: "The answer is also passed to the Igor's run on o/web #4." }),
+    previewOf(null, { record: { place: null, visibility: null, not_recorded: 'category' } }),
     previewOf(null, { record: { place: 'o/web', visibility: 'public', more_visible_than: 'the file it came from' }, warnings: ['the record is public'] }),
   ]
   let at = 0
@@ -980,17 +1400,16 @@ test('an answer that posts in no thread but reaches a run, or a more visible rec
   expect(s.of('post')).toHaveLength(1)
 })
 
-test('an agree that posts nothing goes on one Enter, unless its preview has a warning, a run it reaches or a more visible record', async ($, on) => {
+test('an agree that posts nothing goes on one Enter, unless its preview has a warning or a more visible record', async ($, on) => {
   // @scenario answer-service: A filter 1 reply with a more private record is posted only after a warning
   const recorded = { recorded_in: 'https://github.com/o/priv/blob/main/d.md', quote: 'Back off exponentially.' }
   const views = [
     previewOf(null),
     previewOf(null, { warnings: ['Posting it shows the private record exists.'] }),
-    previewOf(null, { reaches_run: "The answer is also passed to the Igor's run on o/web #4." }),
     previewOf(null, { record: { place: 'o/web', visibility: 'public', more_visible_than: 'the file it came from' } }),
   ]
   let at = 0
-  const s = open(on, { preview: () => views[at]! }, ['q1', 'q2', 'q3', 'q4'].map((id, i) => question(id, { text: AGENT_Q, asked_at: `2026-10-20T09:0${i}:00Z`, recorded })))
+  const s = open(on, { preview: () => views[at]! }, ['q1', 'q2', 'q3'].map((id, i) => question(id, { text: AGENT_Q, asked_at: `2026-10-20T09:0${i}:00Z`, recorded })))
   await s.start($)
   expect(await s.enter($, 'a')).toContain('just come on screen')
   expect(await s.enter($, 'a')).toBe('Posted.')

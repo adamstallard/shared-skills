@@ -1,6 +1,6 @@
 """Tests for search: filter 1 over decision documents, issues, questions
-branches and lore clones, its scope, labels, ranking and cap, what it says
-it did not search, Igor runs, and the `search` command's input."""
+branches and lore clones, its scope, labels, ranking and cap, and what it says
+it did not search."""
 
 import io
 import json
@@ -19,10 +19,9 @@ import calls
 import branches
 import github
 import search
-from common import Refused
 from contracts import QuestionIn, SearchResult
 from formats import Answer, LogFile, render
-from test_branch_search import BF, Fake, more_visible
+from test_branch_search import BF, Fake
 
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
            "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_NOSYSTEM": "1"}
@@ -79,17 +78,14 @@ class Base(unittest.TestCase):
         for p in (mock.patch.dict(os.environ, env),):
             p.start()
             self.addCleanup(p.stop)
-        os.environ.pop("IGOR_RUN", None)
         self.fake = Fake()
         self.issues: Any = []
         self.pr: Any = None
         self.branch_files: dict[str, list[BF] | None] = {}
         self.read: list[str] = []
-        self.igor_input: list[str] = []
         patches = [
             mock.patch.object(github, "write_access", self.fake.write_access),
             mock.patch.object(github, "visibility", self.fake.visibility),
-            mock.patch.object(github, "more_visible", more_visible),
             mock.patch.object(github, "session_login", self.session_login),
             mock.patch.object(search, "gh_json", self.gh_json),
             mock.patch.object(search, "_gh_in", self.gh_in),
@@ -139,15 +135,12 @@ class Lore(Base):
         # @scenario inquisitor: Out-of-scope lore entries are hidden
         # @scenario inquisitor: A role entry is hidden outside that role
         # @scenario inquisitor: Two lore repositories serving one owner are both searched
-        # @scenario inquisitor: A headless session without IGOR_RUN searches lore
-        # @scenario inquisitor: Only the exact name and value of IGOR_RUN mark a run
         a = self.lore("lore", {"entries/g.md": entry("global"), "entries/api.md": entry("project:api"),
                                "entries/web.md": entry("project:web"),
                                "entries/role.md": entry("role:reviewer")}, owners=["o"])
         b = self.lore("lore2", {"entries/other.md": entry("global")}, owners=["o"])
         self.configure([a, b])
-        with mock.patch.dict(os.environ, {"IGOR_RUN_TOKEN": "x", "IGOR_RUN": "yes"}):
-            r = search.filter1(q(repository="o/api"), service=False)
+        r = search.filter1(q(repository="o/api"), service=False)
         self.assertEqual(sorted(self.where(r)), ["entries/api.md", "entries/g.md", "entries/other.md"])
         self.assertNotIn("web.md", json.dumps(r))
         self.assertEqual({h["label"] for h in r["hits"]}, {"decision"})
@@ -155,7 +148,8 @@ class Lore(Base):
     def test_collective_and_nothing_see_only_global(self) -> None:
         # @scenario inquisitor: A collective's question sees only global entries
         # @scenario inquisitor: A question outside any repository is answered only from global lore
-        # @scenario inquisitor: The search command given no repository searches only global lore
+        # @scenario answer-service: A question about an unsubscribed repository is not searched
+        # (that scenario's line on a question with no place)
         a = self.lore("lore", {"entries/g.md": entry("global"), "entries/api.md": entry("project:api")},
                       owners=["o"])
         b = self.lore("lore2", {"entries/g2.md": entry("global"), "entries/api2.md": entry("project:api")},
@@ -240,7 +234,6 @@ class Lore(Base):
         r = search.filter1(q(repository="o/lore"), False)
         hits = [(h["label"], h.get("reason")) for h in r["hits"] if h["source"] == "questions-branch"]
         self.assertEqual(hits, [("decision", None)])
-        self.assertFalse(any(search.IGOR_NOTE in s for s in r["not_searched"]))
         # o/lore is both the question's repository and a lore repository. Its questions branch is
         # searched once, in the lore loop, so not_searched never names it.
         self.assertFalse(any(s.startswith("questions branch of o/lore") for s in r["not_searched"]))
@@ -444,9 +437,9 @@ class Repository(Base):
             self.assertEqual((hit["label"], hit.get("why")), want)
 
     def test_category_reads_no_pull_request(self) -> None:
-        # @scenario inquisitor: The search command takes a question with a category only on standard input
-        # (that scenario's question with a category is searched on the machine only, so no pull
-        # request is read, and the work-branch document stays input)
+        # @scenario inquisitor: A question holding a secret is not searched for on GitHub
+        # The pull request's author could make the work-branch document an answer, but a
+        # question with a category is searched on the machine only, so it stays input.
         self.work({"README.md": "x\n"}, {"openspec/changes/retry/specs/r/spec.md": "Retries back off.\n"})
         self.configure([], login="alice")
         asked: list[list[str]] = []
@@ -470,7 +463,7 @@ class Repository(Base):
         self.assertEqual(len(hits), 1)
 
     def test_category_work_branch_is_input(self) -> None:
-        # @scenario inquisitor: The search command takes a question with a category only on standard input
+        # @scenario inquisitor: A question holding a secret is not searched for on GitHub
         self.work({"README.md": "x\n"}, {"openspec/changes/retry/specs/r/spec.md": "Retries back off.\n"})
         self.configure([], login="alice")
         self.pr = {"author": {"login": "alice"}, "isCrossRepository": False}
@@ -586,154 +579,6 @@ class Repository(Base):
                          ("input", "superseded"))
 
 
-class Igor(Base):
-    def igor(self, out: str | None) -> Any:
-        real: Any = subprocess.run
-
-        def run(args: list[str], **kw: Any) -> "subprocess.CompletedProcess[str]":
-            if args[:2] != ["igor", "lore-search"]:
-                done: subprocess.CompletedProcess[str] = real(args, **kw)
-                return done
-            self.igor_input.append(kw["input"])
-            return subprocess.CompletedProcess(args, 0 if out is not None else 1, out or "", "")
-        return mock.patch.object(search.subprocess, "run", run)
-
-    def test_run_searches_lore_through_igor(self) -> None:
-        # @scenario inquisitor: A run is told by IGOR_RUN
-        # @scenario inquisitor: The question reaches igor's command on standard input
-        self.configure([self.lore("lore", {"entries/g.md": entry("global")}, owners=["o"])])
-        out = json.dumps({"hits": [{"label": "decision", "repository": "o/lore",
-                                    "where": "entries/x.md", "quote": "Retries back off."}]})
-        err = io.StringIO()
-        with mock.patch.dict(os.environ, {"IGOR_RUN": "igor"}), self.igor(out), \
-                mock.patch("sys.stderr", err):
-            r = search.filter1(q(repository="o/api"), False)
-        self.assertEqual(self.igor_input, ["Should retries back off?"])
-        self.assertEqual(self.where(r), ["entries/x.md"])
-        self.assertEqual(r["hits"][0]["source"], "igor-lore-search")
-        self.assertIn(search.IGOR_NOTE, err.getvalue())
-        self.assertTrue(any(search.IGOR_NOTE in s for s in r["not_searched"]))
-        # With no checkout there is no origin, so nothing shows that o/api is the run's item's
-        # repository, and not_searched names its questions branch.
-        self.assertTrue(any(s.startswith("questions branch of o/api: igor lore-search covers")
-                            for s in r["not_searched"]))
-        self.assertEqual(r["clones"], [])
-        self.assertEqual(self.read, [])
-
-    def test_questions_branch_named_unless_the_checkout_is_the_item(self) -> None:
-        # @scenario inquisitor: An unsearched source is named
-        # The script takes the checkout's origin as the run's item's repository, whose questions
-        # branch igor lore-search covers.
-        self.configure([])
-        out = json.dumps({"hits": []})
-        # GitHub names ignore case, so an origin of O/Api is o/api.
-        for i, (origin, named) in enumerate((("o/api", False), ("O/Api", False), ("o/web", True))):
-            clone = clone_of(self.tmp, f"work-{i}", origin, {"README.md": "x\n"})
-            os.chdir(clone)
-            with mock.patch.dict(os.environ, {"IGOR_RUN": "igor"}), self.igor(out), \
-                    mock.patch("sys.stderr", io.StringIO()):
-                r = search.filter1(q(repository="o/api"), False)
-            self.assertEqual(any(s.startswith("questions branch of o/api") for s in r["not_searched"]),
-                             named, origin)
-
-    def test_failed_igor_search_names_the_questions_branch(self) -> None:
-        # @scenario inquisitor: An unsearched source is named
-        # When igor lore-search fails, nothing searched o/api's questions branch, so not_searched names it.
-        self.configure([self.lore("lore", {"entries/g.md": entry("global")}, owners=["o"])])
-        with mock.patch.dict(os.environ, {"IGOR_RUN": "igor"}), self.igor(None), \
-                mock.patch("sys.stderr", io.StringIO()):
-            r = search.filter1(q(repository="o/api"), False)
-        self.assertTrue(any(s.startswith("questions branch of o/api") for s in r["not_searched"]))
-
-    def test_worker(self) -> None:
-        # @scenario inquisitor: An Igor worker whose igor search fails searches no lore
-        # @scenario inquisitor: An Igor worker's search reports sources beyond its working tree as unsearched
-        self.configure([])
-        clone = clone_of(self.tmp, "work", "o/api", {"openspec/specs/r/spec.md": "Retries back off.\n"})
-        os.chdir(clone)
-        self.issues = [{"url": "u1", "title": "Retries back off", "author": {"login": "alice"},
-                        "body": "Retries back off.", "comments": []}]
-        with mock.patch.dict(os.environ, {"IGOR_RUN": "worker"}), self.igor(None), \
-                mock.patch("sys.stderr", io.StringIO()):
-            r = search.filter1(q(repository="o/api"), False)
-        self.assertEqual(self.where(r), ["openspec/specs/r/spec.md"])
-        self.assertTrue(any("igor lore-search failed" in s for s in r["not_searched"]))
-        self.assertTrue(any(s.startswith("issues of o/api") for s in r["not_searched"]))
-        self.assertEqual(self.read, [])
-
-
-class WorkerOtherRepository(Igor):
-    def test_worker_tree_of_another_repository_is_no_decision(self) -> None:
-        # @scenario inquisitor: A decision on the work's branch does not answer a question about another repository
-        self.configure([])
-        clone = clone_of(self.tmp, "work", "o/api",
-                         {"openspec/specs/retry/spec.md": "Retries back off exponentially.\n"})
-        os.chdir(clone)
-        with mock.patch.dict(os.environ, {"IGOR_RUN": "worker"}), self.igor(None), \
-                mock.patch("sys.stderr", io.StringIO()):
-            r = search.filter1(q(repository="o/web"), False)
-        self.assertEqual([h for h in r["hits"] if h["label"] == "decision"], [])
-
-    def test_worker_tree_matches_ignoring_case(self) -> None:
-        # @scenario inquisitor: An Igor worker's search reports sources beyond its working tree as unsearched
-        # A worker's working tree whose origin reads O/Api is o/api's, so a question about o/api
-        # searches it rather than reporting its decision documents as not searched.
-        self.configure([])
-        clone = clone_of(self.tmp, "work", "O/Api",
-                         {"openspec/specs/retry/spec.md": "Retries back off exponentially.\n"})
-        os.chdir(clone)
-        with mock.patch.dict(os.environ, {"IGOR_RUN": "worker"}), self.igor(None), \
-                mock.patch("sys.stderr", io.StringIO()):
-            r = search.filter1(q(repository="o/api"), False)
-        self.assertIn("openspec/specs/retry/spec.md", self.where(r))
-        self.assertFalse(any(s.startswith("decision documents of o/api") for s in r["not_searched"]))
-
-
-class WorkerChanges(Igor):
-    def test_uncommitted_and_renamed_documents_are_input(self) -> None:
-        # @scenario inquisitor: An Igor worker's search reports sources beyond its working tree as unsearched
-        # The worker searches only its working tree, where only documents
-        # unchanged from the default branch are decisions.
-        lines = "".join(f"Line {i} of the design.\n\n" for i in range(20))
-        self.configure([])
-        clone = clone_of(self.tmp, "work", "o/api", {"openspec/changes/retry/design.md": lines})
-        git(clone, "checkout", "-q", "-b", "work")
-        git(clone, "mv", "openspec/changes/retry", "openspec/changes/archive")
-        write(clone, {"openspec/changes/archive/design.md": lines + "Retries back off.\n"})
-        git(clone, "add", "-A")
-        git(clone, "commit", "-q", "-m", "rename")
-        write(clone, {"openspec/changes/new/design.md": "Retries back off exponentially.\n"})
-        os.chdir(clone)
-        with mock.patch.dict(os.environ, {"IGOR_RUN": "worker"}), self.igor(None), \
-                mock.patch("sys.stderr", io.StringIO()):
-            r = search.filter1(q(repository="o/api"), False)
-        self.assertEqual({h["where"]: h["label"] for h in r["hits"]},
-                         {"openspec/changes/archive/design.md": "input",
-                          "openspec/changes/new/design.md": "input"})
-
-
-class WorkerUnrelatedHistory(Igor):
-    def test_failed_merge_base_makes_documents_input(self) -> None:
-        # @scenario inquisitor: An Igor worker's search reports sources beyond its working tree as unsearched
-        # The worker searches only its working tree; with no merge base to
-        # tell what its branch changed, none of the tree's documents decide.
-        self.configure([])
-        clone = clone_of(self.tmp, "work", "o/api", {"openspec/specs/retry/spec.md": "Retries never back off.\n"})
-        git(clone, "checkout", "-q", "-b", "work")
-        write(clone, {"openspec/specs/retry/spec.md": "Retries back off exponentially.\n"})
-        git(clone, "commit", "-q", "-am", "worker")
-        tree = git(clone, "write-tree").strip()
-        orphan = subprocess.run(["git", "-C", str(clone), "commit-tree", tree, "-m", "orphan"], check=True,
-                                capture_output=True, text=True).stdout.strip()
-        git(clone, "update-ref", "refs/remotes/origin/main", orphan)
-        git(clone, "checkout", "-q", "HEAD~0")
-        os.chdir(clone)
-        with mock.patch.dict(os.environ, {"IGOR_RUN": "worker"}), self.igor(None), \
-                mock.patch("sys.stderr", io.StringIO()):
-            r = search.filter1(q(repository="o/api"), False)
-        self.assertEqual({h["where"]: h["label"] for h in r["hits"]}, {"openspec/specs/retry/spec.md": "input"})
-
-
 class Landing(unittest.TestCase):
     def test_a_merged_record_lands_with_its_merge(self) -> None:
         # @scenario answer-service: A merged record lands with its merge
@@ -760,30 +605,19 @@ class Landing(unittest.TestCase):
         self.assertIsNone(search.committed_at(repo, "main", "missing.md"))
 
 
-class Command(Base):
-    def private(self, data: object, mode: int = 0o600) -> str:
-        d = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, d, True)
-        p = d / "q.json"
-        p.write_text(json.dumps(data))
-        os.chmod(p, mode)
-        return str(p)
-
-    def test_prints_results_only(self) -> None:
-        # @scenario inquisitor: The search command prints filter 1's results and nothing more
+class Service(Base):
+    def test_the_service_reads_only_its_clones_and_writes_nothing(self) -> None:
+        # @scenario answer-service: A question about an unsubscribed repository is not searched
+        # (that scenario's line on subscribed o/web; o/zzz has no clone)
         self.configure([])
         clone = clone_of(self.tmp, "sub", "o/web", {"openspec/specs/r/spec.md": "Retries back off.\n"})
         target = search.subscribed_clone("o/web")
         target.parent.mkdir(parents=True)
         clone.rename(target)
         before = set(self.home.rglob("*"))
-        out = io.StringIO()
-        with redirect_stdout(out):
-            search.run(search.SearchArgs(self.private({"version": 1, "question": q(repository="o/web")})))
-        r = json.loads(out.getvalue())
+        r = search.filter1(q(repository="o/web"), True)
         self.assertEqual(set(r), {"version", "hits", "not_searched", "clones", "left_out"})
         self.assertEqual(self.where(r), ["openspec/specs/r/spec.md"])
-        self.assertEqual(r["clones"][0]["repository"], "o/web")
         self.assertEqual(self.read, ["o/web"])  # through GitHub's API, writing nothing
         self.assertEqual(set(self.home.rglob("*")), before)
         f = LogFile(name="2026-10-01-should-retries-back-off-000001.md", asked="2026-10-01",
@@ -838,24 +672,15 @@ class Command(Base):
         self.assertTrue(all("committed" not in h for h in hits.values()))
         self.assertEqual(asked, [])
 
-    def test_refuses_readable_file(self) -> None:
-        # @scenario inquisitor: The search command refuses a file others can read
-        with self.assertRaises(Refused):
-            search.run(search.SearchArgs(self.private({"version": 1, "question": q()}, 0o644)))
-
-    def test_category_only_on_stdin(self) -> None:
-        # @scenario inquisitor: The search command takes a question with a category only on standard input
-        self.configure([])
-        question = {**q(repository="o/api"), "category": "secret"}
-        with self.assertRaises(Refused):
-            search.run(search.SearchArgs(self.private({"version": 1, "question": question})))
-        out = io.StringIO()
-        with mock.patch("sys.stdin", io.StringIO(json.dumps({"version": 1, "question": question}))), \
-                redirect_stdout(out):
-            search.run(search.SearchArgs("-"))
-        r = json.loads(out.getvalue())
-        self.assertTrue(any(s.startswith("issues of o/api") for s in r["not_searched"]))
-        self.assertEqual(self.fake.calls, [])
+    def test_no_search_reads_a_lore_repositorys_documents(self) -> None:
+        # @scenario answer-service: A question about an unsubscribed repository is not searched
+        # Checks that scenario's line on a question about an organization.
+        self.configure([self.lore("lore", {"entries/g.md": entry("global"),
+                                           "openspec/specs/r/spec.md": "Retries back off.\n"}, owners=["o"])])
+        for service in (True, False):
+            with self.subTest(service=service):
+                hits = search.filter1(q(lore="o/lore"), service)["hits"]
+                self.assertEqual([h["where"] for h in hits], ["entries/g.md"])
 
 
 if __name__ == "__main__":

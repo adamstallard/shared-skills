@@ -4,7 +4,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, ToolInfo } from 'claude-code'
 
 import type { Answer } from '../types'
-import { arrive } from './actions'
+import { arrive, closePickingOffScreen, dropStale, placesFixed, sending, sends } from './actions'
 import type { JudgeRequest, Notice, QuestionView, VerdictFields } from './core-protocol'
 import { PROPOSE_TOOL, SURFACE_NAME, VERDICT_TOOL, ageOf, cut, sourceOf, whereOf } from './questions'
 import { ask, holdsLock, lost, stopTimers, timers } from './service-core'
@@ -149,6 +149,7 @@ export async function openService($: EngineInterface, takeover: boolean): Promis
     const i = (await read($, orderAtom)).indexOf(res.screen)
     if (i >= 0) await update($, cursorAtom, () => i)
   }
+  await closePickingOffScreen($)
   await arrive($, await read($, cursorAtom))
 }
 
@@ -192,10 +193,14 @@ async function refresh($: EngineInterface): Promise<void> {
 
 const NOTICE_WARNS: Notice['kind'][] = ['check-failed', 'channel-off', 'rate-limit', 'relay-warning', 'push-failed', 'login', 'lock-lost']
 
-/** The core's notices: each a toast, the last one in the band. */
+/**
+ * The core's notices. Each is a toast, and the last is also in the band, but
+ * a dropped answer's is a transcript line instead: it may be the text's only
+ * copy, and the line stays.
+ */
 async function showNotices($: EngineInterface, notices: readonly Notice[]): Promise<void> {
-  for (const n of notices) $.ui.toast(n.text)
-  const last = notices[notices.length - 1]
+  for (const n of notices) n.kind === 'kept-dropped' ? $.ui.log(n.text) : $.ui.toast(n.text)
+  const last = notices.filter(n => n.kind !== 'kept-dropped').at(-1)
   if (last) await update($, flashAtom, () => (NOTICE_WARNS.includes(last.kind) ? `Notice: ${last.text}` : last.text))
 }
 
@@ -205,10 +210,11 @@ export async function pollNow($: EngineInterface, first: boolean): Promise<void>
   delete timers.poll
   if ((await read($, serviceAtom)).status !== 'open') return
   const ends = (await update($, judgedAtom, v => v)).ends
+  const sent = sends()
   const res = await ask($, { command: 'poll', session_id: await $.session.id() })
   if ((await read($, serviceAtom)).status !== 'open') return
   if (res.ok) {
-    await merge($, res.questions, first)
+    await merge($, res.questions, first, sent)
     await update($, knownPlacesAtom, k => [...new Set([...k, ...res.judge.flatMap(j => j.places)])])
     // The core tells the person of a rate limit once, in a notice on the first poll of the wait.
     await update($, rateLimitAtom, () => res.rate_limited_until)
@@ -225,19 +231,26 @@ export async function pollNow($: EngineInterface, first: boolean): Promise<void>
 
 /**
  * The questions a poll shows replace those the band holds, oldest asked
- * first; one the poll does not show stays only if the person acted on it
- * here. The cursor stays on its question. When the poll took that question
- * away, the cursor stays at its place, on the next question, where
- * nothing posts before an Enter shows its own preview (send in actions.ts).
+ * first. One the poll does not show stays only if its post is still going
+ * out, or the person did something here about it other than set it aside.
+ * An answer still shown as pending keeps it only when a post's reply came
+ * during the poll. The cursor stays on its question. When the poll took that
+ * question away, the cursor keeps its position, and the first Enter on the
+ * next question, now there, posts nothing (send in actions.ts).
  */
-async function merge($: EngineInterface, views: readonly QuestionView[], first: boolean): Promise<void> {
+async function merge($: EngineInterface, views: readonly QuestionView[], first: boolean, sent: number): Promise<void> {
   const before = await read($, questionsAtom)
   const order = await read($, orderAtom)
   const answers = await read($, answersAtom)
   const atId = order[await read($, cursorAtom)]
   const onSummary = order.length > 0 && (await read($, cursorAtom)) >= order.length
   const next: Record<string, QuestionView> = {}
-  for (const id of order) if (before[id] && answers[id]) next[id] = before[id]
+  for (const id of order) {
+    const was = before[id]
+    // The core lists every question whose answer it keeps, so one it stops listing was settled outside this session, as by another person's answer.
+    const settled = !!answers[id]?.pending && sends() === sent
+    if (was && (sending.has(id) || (answers[id] && answers[id].kind !== 'defer' && !settled))) next[id] = was
+  }
   for (const v of views) next[v.id] = v
   const ids = Object.keys(next).sort((a, b) => Date.parse(next[a]!.asked_at) - Date.parse(next[b]!.asked_at) || a.localeCompare(b))
   await update($, questionsAtom, () => next)
@@ -245,14 +258,29 @@ async function merge($: EngineInterface, views: readonly QuestionView[], first: 
   // What the core keeps of each question across sessions: set aside, answered
   // but not yet posted, or the rephrasing its confirmed answer carried.
   const pending = await read($, pendingAtom)
-  const kept = views.flatMap((v): [string, Answer][] => {
-    if (answers[v.id]) return []
-    if (v.state === 'set-aside') return [[v.id, { kind: 'defer', text: '' }]]
-    if (v.state !== 'pending') return []
-    const p = pending.find(x => x.question === v.id)
-    return [[v.id, { kind: 'answer', text: p?.text ?? '', pending: p?.why ?? 'not posted yet' }]]
+  const keptOf = (v: QuestionView) => v.kept ?? pending.find(x => x.question === v.id) ?? { text: '', why: 'not posted yet' }
+  await update($, answersAtom, a => {
+    const out = { ...a }
+    for (const id of order) if (!next[id] && out[id]?.pending) delete out[id]
+    for (const v of views) {
+      const x = a[v.id]
+      if (!x && v.state === 'set-aside') out[v.id] = { kind: 'defer', text: '' }
+      // The poll may list questions as they were before a post whose reply
+      // came while it ran, or that is still going out: the next poll decides.
+      if (sends() !== sent || sending.has(v.id)) continue
+      if (x?.pending) {
+        if (v.state === 'set-aside') out[v.id] = { kind: 'defer', text: '' }
+        else if (v.kept) out[v.id] = { ...x, text: v.kept.text, pending: v.kept.why, returned: v.state === 'open' }
+      } else if ((v.state === 'pending' || (v.state === 'open' && v.kept)) && (!x || x.kind === 'defer')) {
+        const k = keptOf(v)
+        out[v.id] = { kind: 'answer', text: k.text, pending: k.why, returned: v.state === 'open' }
+      }
+    }
+    return out
   })
-  if (kept.length) await update($, answersAtom, a => ({ ...a, ...Object.fromEntries(kept) }))
+  await update($, pendingAtom, p =>
+    sends() === sent ? p.filter(x => next[x.question] || !order.includes(x.question)).map(x => ({ ...x, ...(views.find(v => v.id === x.question)?.kept ?? {}) })) : p,
+  )
   const revised = views.filter(v => v.revision)
   if (revised.length) {
     await update($, rephrasedAtom, r => ({
@@ -263,9 +291,12 @@ async function merge($: EngineInterface, views: readonly QuestionView[], first: 
   const keep = onSummary ? ids.length : atId ? ids.indexOf(atId) : 0
   const at = keep < 0 ? Math.min(order.indexOf(atId ?? ''), ids.length) : keep
   await update($, cursorAtom, () => at)
+  await closePickingOffScreen($)
+  await placesFixed($, views.filter(v => v.place_fixed).map(v => v.id))
   // Another question on screen: the next Enter only shows it.
   if (ids[at] !== atId) await update($, arrivedAtom, () => ids[at] ?? null)
-  const arrived = views.filter(v => !before[v.id])
+  await dropStale($)
+  const arrived = views.filter(v => !before[v.id] && v.state !== 'set-aside')
   if (!first && arrived.length) await alert($, arrived)
 }
 

@@ -5,7 +5,7 @@ import { expect, test } from 'claude-code/testing'
 import { blocked, strip, stripListed, toolsMessage } from '../hooks/service'
 import { applySetup, channelsOf, setupIntent } from '../hooks/setup'
 import { EXAMPLES } from './core-examples'
-import { BAND, OPENED, question, polled, session, shown, typeInBox } from './harness'
+import { BAND, OPENED, POSTED, previewOf, question, polled, session, shown, typeInBox } from './harness'
 
 const OWN = ['mcp__inquisitor-answer-mod__propose_reply', 'mcp__inquisitor-answer-mod__record_verdict']
 const OTHER = { plugin: 'other', tier: 'user' } as const
@@ -223,6 +223,108 @@ test('taking over from the lock shows the open service\'s line, not the lock scr
   expect(await shown(ui, /Answer service open/)).toBeDefined()
 })
 
+test('after setup fails to read the configuration, r reads it again', async ($, on) => {
+  let error: string | undefined = 'bad JSON'
+  const s = session(on, {
+    core: {
+      open: () => ({ version: 1, ok: true, status: 'setup', notices: [] }),
+      'setup.status': () => (error ? { version: 1, ok: false, error } : { version: 1, ok: true, complete: false, config: {}, checks: [] }),
+    },
+  })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /bad JSON/)).toBeDefined()
+  expect(await s.enter($, 'add github o/api')).toContain('r and Enter read it again')
+  error = 'still bad'
+  expect(await s.enter($, 'r')).toContain('still bad')
+  await ui.redraw()
+  expect(await shown(ui, /still bad/)).toBeDefined()
+  error = undefined
+  expect(await s.enter($, ' R ')).toBe('Checked again.')
+  await ui.redraw()
+  expect(await shown(ui, /SETUP · THE ANSWER SERVICE · NOT COMPLETE YET/)).toBeDefined()
+  expect(await s.enter($, 'login alice')).toContain('alice')
+})
+
+test('r in setup whose configuration is on screen reads it again', async ($, on) => {
+  let config: Record<string, unknown> = {}
+  const s = session(on, {
+    core: {
+      open: () => ({ version: 1, ok: true, status: 'setup', notices: [] }),
+      'setup.status': () => ({ version: 1, ok: true, complete: false, config, checks: [] }),
+    },
+  })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /handfix/i)).toBeUndefined()
+  config = { github: { relay: 'handfix' } }
+  expect(await s.enter($, 'r')).toBe('Checked again.')
+  await ui.redraw()
+  expect(await shown(ui, /handfix/i)).toBeDefined()
+})
+
+test('r after a failed setup read is refused while a guess runs, whose result would replace what r read', async ($, on) => {
+  let bad = false
+  let file: Record<string, unknown> = {}
+  let finish!: () => void
+  const held = new Promise<void>(r => (finish = r))
+  const s = session(on, {
+    core: {
+      open: () => ({ version: 1, ok: true, status: 'setup', notices: [] }),
+      'setup.status': () => (bad ? { version: 1, ok: false, error: 'bad JSON' } : { version: 1, ok: true, complete: false, config: file, checks: [] }),
+      'setup.guess-repos': async () => {
+        await held
+        return { version: 1, ok: true, repos: ['o/api'] }
+      },
+      'setup.save': req => ({ version: 1, ok: true, complete: false, config: req['config'], checks: [] }),
+    },
+  })
+  await s.start($)
+  const add = s.enter($, 'add linear ENG')
+  for (let i = 0; i < 50 && s.of('setup.guess-repos').length === 0; i++) await s.clock.settle()
+  bad = true
+  await s.slash($, 'answer', 'setup')
+  bad = false
+  file = { github: { relay: 'handfix' } }
+  expect(await s.enter($, 'add github o/api')).toContain('r and Enter read it again')
+  expect(await s.enter($, 'r')).toContain('Type that again when it is done')
+  finish()
+  await add
+  expect(await s.enter($, 'r')).toBe('Checked again.')
+  await s.enter($, 'login alice')
+  await s.enter($, 's')
+  expect(JSON.stringify(s.of('setup.save')[0]?.['config'])).toContain('handfix')
+})
+
+for (const ok of [true, false])
+  test(`a setup read that ${ok ? 'succeeds' : 'fails'} after the queue opened leaves the queue's line`, async ($, on) => {
+    let reads = 0
+    let setup = true
+    let finish!: () => void
+    const held = new Promise<void>(r => (finish = r))
+    const s = session(on, {
+      core: {
+        open: () => (setup ? { version: 1, ok: true, status: 'setup', notices: [] } : OPENED),
+        'setup.status': async () => {
+          const read = ++reads
+          if (read === 2) await held
+          return read === 1 || (read === 2 && !ok) ? { version: 1, ok: false, error: 'bad JSON' } : { version: 1, ok: true, complete: true, config: {}, checks: [] }
+        },
+      },
+    })
+    await s.start($)
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    const r = s.enter($, 'r')
+    for (let i = 0; i < 50 && reads < 2; i++) await s.clock.settle()
+    setup = false
+    await s.slash($, 'answer')
+    finish()
+    await r
+    await ui.redraw()
+    expect(await shown(ui, /Answer service open/)).toBeDefined()
+    expect(await shown(ui, /Checked again|could not read/)).toBeUndefined()
+  })
+
 test('saving setup opens the service with its own line, not setup\'s last note', async ($, on) => {
   // @scenario answer-service: Setup opens in place of the queue on an incomplete configuration
   let complete = false
@@ -393,6 +495,25 @@ test("a notice in the core's open reply shows over the open queue", async ($, on
   expect(await shown(ui, /Answer service open/)).toBeUndefined()
 })
 
+test('a dropped answer is told in the transcript, in full', async ($, on) => {
+  // @scenario answer-service: An answer kept for a question answered elsewhere is dropped
+  const logged: string[] = []
+  on('ui.log', (_, e, next) => {
+    if (e.to !== 'debug') logged.push(e.text)
+    return next(e)
+  })
+  const told = ['One: yes.', 'Two: no.']
+  const s = session(on, {
+    core: { open: () => ({ ...OPENED, notices: [{ kind: 'check-failed', text: 'Posting in o/api is off' }, ...told.map(text => ({ kind: 'kept-dropped' as const, text }))] }) },
+  })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /Posting in o\/api is off/)).toBeDefined()
+  expect(await shown(ui, /Two: no/)).toBeUndefined()
+  expect(logged).toEqual(told)
+  for (const text of told) expect(s.toasts).not.toContain(text)
+})
+
 test('a core error saying the lock is lost closes the answer service too', async ($, on) => {
   // @scenario answer-service: Taking over stops the old session
   const s = session(on, { core: { poll: () => ({ version: 1, ok: false, error: 'another session holds the lock', lock_lost: true }) } })
@@ -454,17 +575,752 @@ test('setup saves the person’s channels and guesses a Linear team’s reposito
   await s.enter($, 'relay github answers')
   await s.enter($, 'add github o/api')
   await s.enter($, 'relay linear eng-relay')
+  await s.enter($, 'user maya@example.com')
   expect(await s.enter($, 'add linear ENG')).toContain('names o/api')
+  // The guess gets the settings on screen, which nothing has saved yet.
+  expect(s.of('setup.guess-repos')[0]!['config']).toEqual({
+    keep: 1,
+    github: { relay: 'answers', subscriptions: ['o/api'] },
+    linear: { relay: 'eng-relay', user: 'maya@example.com', subscriptions: [{ id: 'ENG' }] },
+  })
   await s.enter($, 's')
   const saved = s.of('setup.save')[0]!
   expect(saved['login']).toBe('alice')
   expect(saved['config']).toEqual({
     keep: 1,
     github: { relay: 'answers', subscriptions: ['o/api'] },
-    linear: { relay: 'eng-relay', subscriptions: [{ id: 'ENG', repos: ['o/api'] }] },
+    linear: { relay: 'eng-relay', user: 'maya@example.com', subscriptions: [{ id: 'ENG', repos: ['o/api'] }] },
   })
   expect(s.of('open').length).toBe(2)
   expect(s.of('poll').length).toBe(1)
+})
+
+test('a set-aside question the core no longer lists leaves the screen', async ($, on) => {
+  // @scenario answer-service: A team the person left is no longer shown
+  const q1 = question('q1', { text: 'Should retries back off?\n\n1. Yes\n2. No', state: 'set-aside' })
+  const q2 = question('q2', { text: 'Second one?\n\n1. A\n2. B' })
+  let qs = [q1, q2]
+  const s = session(on, { core: { poll: () => polled(qs) } })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  qs = [q2]
+  await s.clock.advance(61_000)
+  await s.clock.advance(61_000)
+  await s.enter($, '1')
+  await ui.redraw()
+  expect(await shown(ui, /Should retries back off\?/)).toBeUndefined()
+})
+
+test('a question set aside just before its team is hidden leaves the screen', async ($, on) => {
+  // @scenario answer-service: A team the person left is no longer shown
+  const q1 = question('q1', { text: 'Should retries back off?\n\n1. Yes\n2. No', asked_at: '2026-10-20T09:00:00Z' })
+  const q2 = question('q2', { text: 'Second one?\n\n1. A\n2. B', asked_at: '2026-10-20T09:10:00Z' })
+  let qs = [q1, q2]
+  const s = session(on, { core: { poll: () => polled(qs) } })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await s.enter($, 'l')
+  await s.enter($, 'l')
+  expect(s.of('set-aside').length).toBe(1)
+  qs = [q2]
+  await s.clock.advance(61_000)
+  await s.clock.advance(61_000)
+  await s.enter($, 'b')
+  await ui.redraw()
+  expect(await shown(ui, /Should retries back off\?/)).toBeUndefined()
+})
+
+test('a set-aside question that comes back raises no alert', async ($, on) => {
+  // No scenario: the mod's rule for which questions count as new.
+  const q1 = question('q1', { state: 'set-aside', asked_at: '2026-10-20T09:00:00Z' })
+  const q2 = question('q2', { asked_at: '2026-10-20T09:10:00Z' })
+  let qs = [q1, q2]
+  const s = session(on, { core: { poll: () => polled(qs) } })
+  await s.start($)
+  qs = [q2]
+  await s.clock.advance(61_000)
+  qs = [q1, q2]
+  await s.clock.advance(61_000)
+  expect(s.toasts).toEqual([])
+})
+
+test('a pending answer the core returns to the queue shows as returned', async ($, on) => {
+  // @scenario answer-service: A pending answer returns to the queue once its channel passes its check
+  const q2 = question('q2', { asked_at: '2026-10-20T09:10:00Z' })
+  const off = { text: 'Yes.', why: 'its channel is off' }
+  const back = { text: 'Yes.', why: 'returned to the queue; confirm it again to post it' }
+  let qs = [question('q1', { state: 'pending', kept: off, asked_at: '2026-10-20T09:00:00Z' }), q2]
+  let why = off.why
+  const s = session(on, {
+    core: {
+      poll: () => polled(qs),
+      'pending.list': () => ({ version: 1, ok: true, answers: [{ question: 'q1', text: 'Yes.', why }] }),
+    },
+  })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /its channel is off/)).toBeDefined()
+  qs = [question('q1', { state: 'open', kept: back, asked_at: '2026-10-20T09:00:00Z' }), q2]
+  why = back.why
+  await s.clock.advance(61_000)
+  await ui.redraw()
+  expect(await shown(ui, /its channel is off/)).toBeUndefined()
+  expect(await shown(ui, /returned to the queue/)).toBeDefined()
+  // The summary's list of answers not yet relayed says so too.
+  await s.enter($, 'n')
+  await s.enter($, 'n')
+  await ui.redraw()
+  expect(await shown(ui, /NOT YET RELAYED/)).toBeDefined()
+  expect(await shown(ui, /its channel is off/)).toBeUndefined()
+  // The core makes the answer pending again, as when the person leaves the team.
+  qs = [question('q1', { state: 'pending', kept: { text: 'Yes.', why: 'its channel is off or not subscribed here; relay it by hand' }, asked_at: '2026-10-20T09:00:00Z' }), q2]
+  await s.clock.advance(61_000)
+  await ui.redraw()
+  expect(await shown(ui, /returned to the queue/)).toBeUndefined()
+  expect(await shown(ui, /relay it by hand/)).toBeDefined()
+})
+
+test('an answer kept pending and returned before any poll listed it pending shows as returned', async ($, on) => {
+  // @scenario answer-service: A pending answer returns to the queue once its channel passes its check
+  let extra = {}
+  const s = session(on, {
+    core: {
+      poll: () => polled([question('q1', { asked_at: '2026-10-20T09:00:00Z', ...extra }), question('q2', { asked_at: '2026-10-20T09:10:00Z' })]),
+      preview: () => previewOf('User says: Yes.'),
+      post: () => ({ version: 1, ok: true, status: 'pending', warnings: [], why: 'its channel is off here', returns: 'check' }),
+    },
+  })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await s.enter($, 'Yes.')
+  expect(await s.enter($, 'Yes.')).toContain('Kept pending')
+  await s.enter($, 'b')
+  await ui.redraw()
+  expect(await shown(ui, /its channel is off here/)).toBeDefined()
+  extra = { kept: { text: 'Yes.', why: 'returned to the queue; confirm it again to post it' } }
+  await s.clock.advance(61_000)
+  await ui.redraw()
+  expect(await shown(ui, /its channel is off here/)).toBeUndefined()
+  expect(await shown(ui, /returned to the queue/)).toBeDefined()
+})
+
+test('a returned answer shows as kept when the service opens', async ($, on) => {
+  // @scenario answer-service: A returned answer still shows after the service is reopened
+  const back = { text: 'My kept words.', why: 'returned to the queue; confirm it again to post it' }
+  const s = session(on, {
+    core: {
+      poll: () => polled([question('q1', { state: 'open', kept: back })]),
+      'pending.list': () => ({ version: 1, ok: true, answers: [{ question: 'q1', ...back }] }),
+      preview: () => previewOf('User says: My kept words.'),
+    },
+  })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.redraw()
+  expect(await shown(ui, /Kept pending/)).toBeDefined()
+  expect(await shown(ui, /returned to the queue/)).toBeDefined()
+  expect(await shown(ui, /My kept words\./)).toBeDefined()
+  await s.enter($, 'e')
+  await s.enter($, 'e')
+  expect(s.filled).toContain('My kept words.')
+  await s.enter($, 'My kept words.')
+  await s.enter($, 'My kept words.')
+  expect(s.of('post').length).toBe(1)
+})
+
+for (const [how, keys] of [['with nothing to answer', ['w', 'w', '1']], ['for the inquisitor', ['w', 'w', '2', '4', 'p', 'p']]] as const)
+  test(`a returned answer's question can be declined ${how} after the service is reopened`, async ($, on) => {
+    // @scenario answer-service: Declining a question drops its kept answer
+    const back = { text: 'Yes.', why: 'returned to the queue; confirm it again to post it' }
+    const s = session(on, {
+      core: {
+        poll: () => polled([question('q1', { asker: 'agent', state: 'open', kept: back })]),
+        'pending.list': () => ({ version: 1, ok: true, answers: [{ question: 'q1', ...back }] }),
+        preview: () => (how === 'with nothing to answer' ? { ...previewOf(''), post: null } : previewOf('Inquisitor: easily reversible.')),
+      },
+    })
+    await s.start($)
+    for (const key of keys) await s.enter($, key)
+    expect(s.of('post').length).toBe(1)
+    expect(s.of('preview').at(-1)).toMatchObject({ action: 'decline' })
+  })
+
+test('an answer the core still keeps pending offers no decline', async ($, on) => {
+  // @scenario answer-service: A refused answer is kept pending
+  const s = session(on, { core: { poll: () => polled([question('q1', { state: 'pending', kept: { text: 'Yes.', why: 'its channel is off' } })]) } })
+  await s.start($)
+  for (const key of ['w', 'w', '1']) await s.enter($, key)
+  expect(s.of('preview').length).toBe(0)
+})
+
+test('a returned answer whose question the core stops listing leaves the queue and the list', async ($, on) => {
+  // No scenario covers this. The core stops listing a question another person's answer settled.
+  const back = { text: 'My kept words.', why: 'returned to the queue; confirm it again to post it' }
+  const q2 = question('q2', { asked_at: '2026-10-20T09:10:00Z' })
+  let qs = [question('q1', { state: 'open', kept: back, asked_at: '2026-10-20T09:00:00Z' }), q2]
+  const s = session(on, {
+    core: { poll: () => polled(qs), 'pending.list': () => ({ version: 1, ok: true, answers: [{ question: 'q1', ...back }] }) },
+  })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  qs = [q2]
+  await s.clock.advance(61_000)
+  await ui.redraw()
+  expect(await shown(ui, /My kept words/)).toBeUndefined()
+  await s.enter($, 'n')
+  await ui.redraw()
+  expect(await shown(ui, /NOT YET RELAYED/)).toBeUndefined()
+})
+
+test('an answer that returns during a session can be declined, until it is pending again', async ($, on) => {
+  // @scenario answer-service: Declining a question drops its kept answer
+  const at = { asked_at: '2026-10-20T09:00:00Z' }
+  const off = question('q1', { ...at, state: 'pending', kept: { text: 'Yes.', why: 'its channel is off' } })
+  const back = question('q1', { ...at, state: 'open', kept: { text: 'Yes.', why: 'returned to the queue; confirm it again to post it' } })
+  let qs = [off]
+  const s = session(on, { core: { poll: () => polled(qs) } })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const offered = async () => {
+    await ui.redraw()
+    return !!(await shown(ui, /\(w\)on't answer/))
+  }
+  expect(await offered()).toBe(false)
+  qs = [back]
+  await s.clock.advance(61_000)
+  expect(await offered()).toBe(true)
+  qs = [off]
+  await s.clock.advance(61_000)
+  expect(await offered()).toBe(false)
+})
+
+test('a poll a post ended during does not remove the question the post kept', async ($, on) => {
+  // No scenario covers this. The poll read the thread before the post.
+  let land: () => void = () => {}
+  const held = new Promise<void>(r => {
+    land = r
+  })
+  let polls = 0
+  const s = session(on, {
+    core: {
+      poll: async () => {
+        if (++polls !== 2) return polled([question('q1')])
+        await held
+        return polled([])
+      },
+      preview: () => previewOf('User says: Yes.'),
+      post: () => ({ version: 1, ok: true, status: 'pending', warnings: [], why: 'its channel is off here', returns: 'check' }),
+    },
+  })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await s.enter($, 'Yes.')
+  const advanced = s.clock.advance(61_000)
+  for (let i = 0; i < 50 && polls < 2; i++) await s.clock.settle()
+  expect(await s.enter($, 'Yes.')).toContain('Kept pending')
+  land()
+  await advanced
+  await s.enter($, 'b')
+  await ui.redraw()
+  expect(await shown(ui, /its channel is off here/)).toBeDefined()
+})
+
+test('a question whose kept answer is gone shows as open when the core lists it again', async ($, on) => {
+  // No scenario covers this. Another person's answer settled the
+  // question, the person's held post dropped the kept answer, then the other
+  // answer was deleted.
+  let qs = [question('q1', { state: 'open', kept: { text: 'Yes.', why: 'returned to the queue; confirm it again to post it' } })]
+  const s = session(on, { core: { poll: () => polled(qs) } })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  qs = []
+  await s.clock.advance(61_000)
+  qs = [question('q1', { state: 'open' })]
+  await s.clock.advance(61_000)
+  await ui.redraw()
+  expect(await shown(ui, /Kept pending/)).toBeUndefined()
+})
+
+test('a declined question leaves the list of answers not yet relayed', async ($, on) => {
+  // @scenario answer-service: Declining a question drops its kept answer
+  const back = { text: 'Yes.', why: 'returned to the queue; confirm it again to post it' }
+  const s = session(on, {
+    core: {
+      poll: () => polled([question('q1', { asked_at: '2026-10-20T09:00:00Z' }), question('q2', { asked_at: '2026-10-20T09:10:00Z' })]),
+      'pending.list': () => ({ version: 1, ok: true, answers: [{ question: 'q1', ...back }] }),
+      preview: () => ({ ...previewOf(''), post: null }),
+    },
+  })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  for (const key of ['w', 'w', '1']) await s.enter($, key)
+  await s.enter($, 'n')
+  await ui.redraw()
+  expect(s.of('post').length).toBe(1)
+  expect(await shown(ui, /NOT YET RELAYED/)).toBeUndefined()
+})
+
+test('a question set aside keeps its answer in the list of answers not yet relayed', async ($, on) => {
+  // No scenario says that setting a question aside keeps its answer.
+  const back = { text: 'Yes.', why: 'returned to the queue; confirm it again to post it' }
+  const s = session(on, {
+    core: {
+      poll: () => polled([question('q1', { asked_at: '2026-10-20T09:00:00Z' }), question('q2', { asked_at: '2026-10-20T09:10:00Z' })]),
+      'pending.list': () => ({ version: 1, ok: true, answers: [{ question: 'q1', ...back }] }),
+    },
+  })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await s.enter($, 'l')
+  await s.enter($, 'l')
+  await s.enter($, 'n')
+  await ui.redraw()
+  expect(await shown(ui, /NOT YET RELAYED/)).toBeDefined()
+})
+
+test('a poll a post ended during does not call its kept answer returned', async ($, on) => {
+  // No scenario: the poll lists the question as it was before the post.
+  let land: () => void = () => {}
+  const held = new Promise<void>(r => {
+    land = r
+  })
+  const qs = [question('q1', { asked_at: '2026-10-20T09:00:00Z' }), question('q2', { asked_at: '2026-10-20T09:10:00Z' })]
+  let polls = 0
+  const s = session(on, {
+    core: {
+      poll: async () => {
+        if (++polls === 2) await held
+        return polled(qs)
+      },
+      preview: () => previewOf('User says: Yes.'),
+      post: () => ({ version: 1, ok: true, status: 'pending', warnings: [], why: 'its channel is off here', returns: 'check' }),
+    },
+  })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await s.enter($, 'Yes.')
+  const advanced = s.clock.advance(61_000)
+  for (let i = 0; i < 50 && polls < 2; i++) await s.clock.settle()
+  expect(await s.enter($, 'Yes.')).toContain('Kept pending')
+  land()
+  await advanced
+  await s.enter($, 'b')
+  await ui.redraw()
+  expect(await shown(ui, /its channel is off here/)).toBeDefined()
+})
+
+test('a poll ending after a post does not replace what the post kept with an older kept answer', async ($, on) => {
+  // No scenario: the poll lists the question as it was before the post.
+  let landPoll: () => void = () => {}
+  let landPost: () => void = () => {}
+  const pollHeld = new Promise<void>(r => {
+    landPoll = r
+  })
+  const postHeld = new Promise<void>(r => {
+    landPost = r
+  })
+  const q2 = question('q2', { asked_at: '2026-10-20T09:10:00Z' })
+  const q1 = (o = {}) => question('q1', { asked_at: '2026-10-20T09:00:00Z', ...o })
+  const back = { text: 'Old.', why: 'returned to the queue; confirm it again to post it' }
+  let qs = [q1({ state: 'pending', kept: { text: 'Old.', why: 'its channel is off' } }), q2]
+  let polls = 0
+  const s = session(on, {
+    core: {
+      poll: async () => {
+        if (++polls === 3) await pollHeld
+        return polled(qs)
+      },
+      preview: () => previewOf('User says: New.'),
+      post: async () => {
+        await postHeld
+        return { version: 1, ok: true, status: 'pending', warnings: [], why: 'its channel is off here', returns: 'check' }
+      },
+    },
+  })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  qs = [q1({ kept: back }), q2]
+  await s.clock.advance(61_000)
+  await s.enter($, 'e')
+  await s.enter($, 'e')
+  await s.enter($, 'New.')
+  const advanced = s.clock.advance(61_000)
+  for (let i = 0; i < 50 && polls < 3; i++) await s.clock.settle()
+  const posted = s.enter($, 'New.')
+  for (let i = 0; i < 50 && !s.of('post').length; i++) await s.clock.settle()
+  landPost()
+  await posted
+  landPoll()
+  await advanced
+  expect(await posted).toContain('Kept pending')
+  await s.enter($, 'b')
+  await ui.redraw()
+  expect(await shown(ui, /its channel is off here/)).toBeDefined()
+  expect(await shown(ui, /returned to the queue/)).toBeUndefined()
+})
+
+test('a poll ending inside a post does not show the answer as kept', async ($, on) => {
+  // No scenario: the poll lists the question as pending before the post's reply comes.
+  let landPost: () => void = () => {}
+  const postHeld = new Promise<void>(r => {
+    landPost = r
+  })
+  const why = 'a reply arrived in the thread'
+  let qs = [question('q1')]
+  const s = session(on, {
+    core: {
+      poll: () => polled(qs),
+      preview: () => previewOf('User says: Maybe.'),
+      post: async () => {
+        qs = [question('q1', { state: 'pending', kept: { text: 'Maybe.', why } })]
+        await postHeld
+        return POSTED
+      },
+    },
+  })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await s.enter($, 'Maybe.')
+  const posted = s.enter($, 'Maybe.')
+  for (let i = 0; i < 50 && !s.of('post').length; i++) await s.clock.settle()
+  await s.clock.advance(61_000)
+  await ui.redraw()
+  expect(await shown(ui, /Kept pending/)).toBeUndefined()
+  landPost()
+  await posted
+})
+
+test('a returned answer whose question the core sets aside again shows as set aside', async ($, on) => {
+  // @scenario answer-service: A question set aside stays at the queue's end
+  const back = { text: 'Yes.', why: 'returned to the queue; confirm it again to post it' }
+  const q2 = question('q2', { asked_at: '2026-10-20T09:10:00Z' })
+  const q1 = (o = {}) => question('q1', { asked_at: '2026-10-20T09:00:00Z', ...o })
+  let qs = [q1({ state: 'set-aside', kept: back }), q2]
+  const s = session(on, { core: { poll: () => polled(qs), preview: () => previewOf('User says: No.') } })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  qs = [q1({ state: 'pending', kept: { text: 'Yes.', why: 'its channel is off' } }), q2]
+  await s.clock.advance(61_000)
+  qs = [q1({ state: 'set-aside', kept: back }), q2]
+  await s.clock.advance(61_000)
+  await ui.redraw()
+  expect(await shown(ui, /Kept pending/)).toBeUndefined()
+  expect(await s.enter($, 'No.')).toContain('check the preview first')
+})
+
+test('a returned answer set aside shows as kept again once the core holds it', async ($, on) => {
+  // @scenario answer-service: The person's pending answer in a team they left stays shown
+  let qs = [question('q1', { asked_at: '2026-10-20T09:00:00Z' }), question('q2', { asked_at: '2026-10-20T09:10:00Z' })]
+  const s = session(on, {
+    core: {
+      poll: () => polled(qs),
+      'pending.list': () => ({ version: 1, ok: true, answers: [{ question: 'q1', text: 'Kept words.', why: 'returned to the queue; confirm it again to post it' }] }),
+    },
+  })
+  await s.start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await s.enter($, 'l')
+  await s.enter($, 'l')
+  qs = [{ ...qs[0]!, state: 'pending', kept: { text: 'Kept words.', why: 'its channel is off or not subscribed here; relay it by hand' } }, qs[1]!]
+  await s.clock.advance(61_000)
+  await s.enter($, 'b')
+  await ui.redraw()
+  expect(await shown(ui, /Kept pending/)).toBeDefined()
+  expect(await shown(ui, /its channel is off/)).toBeDefined()
+  await s.enter($, 'd')
+  await s.enter($, 'd')
+  expect(s.of('pending.drop').length).toBe(1)
+})
+
+for (const [status, why] of [['held', 'a reply arrived in the thread'], ['failed', 'the thread could not be read']] as const) {
+  test(`a returned answer whose new post is ${status} shows the core's reason`, async ($, on) => {
+    // @scenario answer-service: A refused answer is kept pending
+    // The band does not say the channel is off.
+    const q2 = question('q2', { asked_at: '2026-10-20T09:10:00Z' })
+    const q1 = (o = {}) => question('q1', { asked_at: '2026-10-20T09:00:00Z', ...o })
+    let qs = [q1({ state: 'pending', kept: { text: 'Yes.', why: 'its channel is off' } }), q2]
+    const s = session(on, {
+      core: {
+        poll: () => polled(qs),
+        preview: () => previewOf('User says: Yes!'),
+        post: () => {
+          qs = [q1({ state: 'pending', kept: { text: 'Yes!', why } }), q2]
+          return { version: 1, ok: true, status, warnings: [], why }
+        },
+      },
+    })
+    await s.start($)
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    qs = [q1({ kept: { text: 'Yes.', why: 'returned to the queue; confirm it again to post it' } }), q2]
+    await s.clock.advance(61_000)
+    await s.enter($, 'e')
+    await s.enter($, 'e')
+    await s.enter($, 'Yes!')
+    await s.enter($, 'Yes!')
+    expect(s.of('post').length).toBe(1)
+    await s.clock.advance(61_000)
+    await s.enter($, 'k')
+    await ui.redraw()
+    expect(await shown(ui, /Kept pending/)).toBeDefined()
+    expect(await shown(ui, /its channel is off or not/)).toBeUndefined()
+    expect(await shown(ui, new RegExp(why))).toBeDefined()
+    await s.enter($, 'e')
+    await s.enter($, 'e')
+    expect(s.filled.slice(-2)).toContain('Yes!')
+  })
+
+  test(`a ${status} answer to a question set aside shows as kept, with its text, after a poll`, async ($, on) => {
+    // @scenario answer-service: A refused answer is kept pending
+    const q2 = question('q2', { asked_at: '2026-10-20T09:10:00Z' })
+    const q1 = (o = {}) => question('q1', { asked_at: '2026-10-20T09:00:00Z', ...o })
+    let qs = [q1(), q2]
+    const s = session(on, {
+      core: {
+        poll: () => polled(qs),
+        preview: () => previewOf('User says: Maybe.'),
+        post: () => {
+          qs = [q1({ state: 'pending', kept: { text: 'Maybe.', why } }), q2]
+          return { version: 1, ok: true, status, warnings: [], why }
+        },
+      },
+    })
+    await s.start($)
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    await s.enter($, 'l')
+    await s.enter($, 'l')
+    qs = [q1({ state: 'set-aside' }), q2]
+    await s.enter($, 'b')
+    await s.enter($, 'Maybe.')
+    await s.enter($, 'Maybe.')
+    expect(s.of('post').length).toBe(1)
+    await s.clock.advance(61_000)
+    await ui.redraw()
+    expect(await shown(ui, /Kept pending/)).toBeDefined()
+    await s.enter($, 'e')
+    await s.enter($, 'e')
+    expect(s.filled).toContain('Maybe.')
+  })
+}
+
+for (const gap of [-60, 0, 20])
+  test(`a posted answer is not shown as kept when a poll that held it ends with the post: gap ${gap}`, async ($, on) => {
+    // No scenario: the order in which a poll's reply and a post's reply arrive.
+    // The poll lists q1's kept answer as pending, as it was before the post.
+    let landPoll: () => void = () => {}
+    let landPost: () => void = () => {}
+    const heldPoll = new Promise<void>(r => {
+      landPoll = r
+    })
+    const heldPost = new Promise<void>(r => {
+      landPost = r
+    })
+    const q2 = question('q2', { asked_at: '2026-10-20T09:10:00Z' })
+    let polls = 0
+    const s = session(on, {
+      core: {
+        poll: async () => {
+          if (++polls === 1) return polled([question('q1', { asked_at: '2026-10-20T09:00:00Z' }), q2])
+          if (polls === 2) await heldPoll
+          return polled([question('q1', { state: 'pending', asked_at: '2026-10-20T09:00:00Z' }), q2])
+        },
+        preview: () => previewOf('User says: Yes.'),
+        post: async () => {
+          await heldPost
+          return POSTED
+        },
+      },
+    })
+    await s.start($)
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    await s.enter($, 'Yes.')
+    const advanced = s.clock.advance(61_000)
+    for (let i = 0; i < 50 && polls < 2; i++) await s.clock.settle()
+    const last = s.enter($, 'Yes.')
+    for (let i = 0; i < 50 && s.of('post').length === 0; i++) await s.clock.settle()
+    expect(s.of('post').length).toBe(1)
+    const [first, second] = gap < 0 ? [landPost, landPoll] : [landPoll, landPost]
+    first()
+    for (let i = 0; i < Math.abs(gap); i++) await Promise.resolve()
+    second()
+    await last
+    await advanced
+    await s.enter($, 'b')
+    await ui.redraw()
+    expect(await shown(ui, /Kept pending/)).toBeUndefined()
+  })
+
+for (const gap of [-40, 0, 24])
+  test(`a poll and a post ending together do not call the kept answer returned: gap ${gap}`, async ($, on) => {
+    // No scenario: the poll lists the question as it was before the post.
+    // A negative gap releases the post first; its size is in promise steps.
+    let landPoll: () => void = () => {}
+    let landPost: () => void = () => {}
+    const heldPoll = new Promise<void>(r => {
+      landPoll = r
+    })
+    const heldPost = new Promise<void>(r => {
+      landPost = r
+    })
+    let polls = 0
+    const s = session(on, {
+      core: {
+        poll: async () => {
+          if (++polls === 2) await heldPoll
+          return polled([question('q1', { asked_at: '2026-10-20T09:00:00Z' }), question('q2', { asked_at: '2026-10-20T09:10:00Z' })])
+        },
+        preview: () => previewOf('User says: Yes.'),
+        post: async () => {
+          await heldPost
+          return { version: 1, ok: true, status: 'pending', warnings: [], why: 'its channel is off here', returns: 'check' }
+        },
+      },
+    })
+    await s.start($)
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    await s.enter($, 'Yes.')
+    const advanced = s.clock.advance(61_000)
+    for (let i = 0; i < 50 && polls < 2; i++) await s.clock.settle()
+    const last = s.enter($, 'Yes.')
+    for (let i = 0; i < 50 && s.of('post').length === 0; i++) await s.clock.settle()
+    expect(s.of('post').length).toBe(1)
+    const [first, second] = gap < 0 ? [landPost, landPoll] : [landPoll, landPost]
+    first()
+    for (let i = 0; i < Math.abs(gap); i++) await Promise.resolve()
+    second()
+    await last
+    await advanced
+    await s.enter($, 'b')
+    await ui.redraw()
+    expect(await shown(ui, /its channel is off here/)).toBeDefined()
+    expect(await shown(ui, /returned to the queue/)).toBeUndefined()
+  })
+
+for (const [deferred, post] of [[true, 'User says: Yes.'], [false, 'User says: Yes.'], [true, null]] as const)
+  test(`a question whose post is going out stays when a poll leaves it out${deferred ? ', set aside before' : ''}${post ? '' : ', only logged'}`, async ($, on) => {
+    // No scenario: a question whose post is going out stays in the list, so the person can go back to it.
+    const q1 = question('q1', { text: 'First one?', asked_at: '2026-10-20T09:00:00Z' })
+    const q2 = question('q2', { text: 'Second one?', asked_at: '2026-10-20T09:10:00Z' })
+    let land: () => void = () => {}
+    const held = new Promise<void>(r => {
+      land = r
+    })
+    let qs = [q1, q2]
+    const s = session(on, {
+      core: {
+        poll: () => polled(qs),
+        preview: () => previewOf(post),
+        post: async () => {
+          await held
+          return POSTED
+        },
+      },
+    })
+    await s.start($)
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    await s.enter($, 'x')
+    if (deferred) {
+      await s.enter($, 'l')
+      await s.enter($, 'l')
+      await s.enter($, 'b')
+      await ui.redraw()
+    }
+    await s.enter($, 'Yes.')
+    const last = s.enter($, 'Yes.')
+    for (let i = 0; i < 50 && s.of('post').length === 0; i++) await s.clock.settle()
+    expect(s.of('post').length).toBe(1)
+    qs = [q2]
+    await s.clock.advance(61_000)
+    land()
+    await last
+    await s.enter($, 'b')
+    await ui.redraw()
+    expect(await shown(ui, /First one/)).toBeDefined()
+  })
+
+test('a save whose Linear email was not matched says why and stays in setup', async ($, on) => {
+  // @scenario answer-service: A Linear email that cannot be matched leaves the saved user unchanged
+  let unsaved: string | undefined = 'no Linear user has the email nobody@example.com'
+  const s = session(on, {
+    core: {
+      open: () => ({ version: 1, ok: true, status: 'setup', notices: [] }),
+      'setup.status': () => ({ version: 1, ok: true, complete: false, config: {}, checks: [] }),
+      'setup.save': () => ({ version: 1, ok: true, complete: true, config: { linear: { relay: 'r', user: 'u-7' } }, checks: [], ...(unsaved ? { unsaved } : {}) }),
+    },
+  })
+  await s.start($)
+  const opened = s.of('open').length
+  await s.enter($, 'user nobody@example.com')
+  const said = await s.enter($, 's')
+  expect(said).toContain('nobody@example.com')
+  expect(said).toContain('Notice: Saved, but no Linear user has the email')
+  expect(s.of('open').length).toBe(opened)
+  unsaved = undefined
+  await s.enter($, 's')
+  // The second save sends the user that stayed saved, not the email.
+  expect(s.of('setup.save')[1]!['config']).toEqual({ linear: { relay: 'r', user: 'u-7' } })
+  expect(s.of('open').length).toBe(opened + 1)
+})
+
+for (const line of ['user maya@example.com', 's', '1', 'r', 'add linear OPS'])
+  test(`a setup line typed while a guess runs is refused, and works after it: ${line}`, async ($, on) => {
+    // No scenario: setup refuses every line but quit while a guess runs.
+    let land: () => void = () => {}
+    const held = new Promise<void>(r => {
+      land = r
+    })
+    const s = session(on, {
+      core: {
+        open: () => ({ version: 1, ok: true, status: 'setup', notices: [] }),
+        'setup.status': () => ({ version: 1, ok: true, complete: false, config: {}, checks: [] }),
+        'setup.guess-repos': async () => {
+          await held
+          return { version: 1, ok: true, repos: ['o/api'] }
+        },
+        'setup.save': req => ({ version: 1, ok: true, complete: false, config: req['config'], checks: [] }),
+      },
+    })
+    await s.start($)
+    await s.enter($, 'relay linear r')
+    const added = s.enter($, 'add linear ENG')
+    for (let i = 0; i < 50 && s.of('setup.guess-repos').length === 0; i++) await s.clock.settle()
+    const calls = s.of('setup.save').length + s.of('setup.status').length
+    expect(await s.enter($, line)).toContain('Type that again when it is done')
+    expect(s.of('setup.save').length + s.of('setup.status').length).toBe(calls)
+    expect(s.of('setup.guess-repos').length).toBe(1)
+    land()
+    expect(await added).toContain('names o/api')
+    await s.enter($, 'user maya@example.com')
+    await s.enter($, 's')
+    expect(s.of('setup.save')[0]!['config']).toEqual({ linear: { relay: 'r', user: 'maya@example.com', subscriptions: [{ id: 'ENG', repos: ['o/api'] }] } })
+  })
+
+test('a guess whose reply says the lock is lost says the channel was not added', async ($, on) => {
+  // No scenario: setup closed before the guess ended.
+  const s = session(on, {
+    core: {
+      open: () => ({ version: 1, ok: true, status: 'setup', notices: [] }),
+      'setup.status': () => ({ version: 1, ok: true, complete: false, config: {}, checks: [] }),
+      'setup.guess-repos': () => ({ version: 1, ok: false, error: 'lost', lock_lost: true }),
+    },
+  })
+  await s.start($)
+  expect(await s.enter($, 'add linear ENG')).toBe('Setup closed before ENG was added.')
+})
+
+test('a refused repository guess shows its reason', async ($, on) => {
+  // No scenario: the mod shows why setup could not guess a team's repositories.
+  const s = session(on, {
+    core: {
+      open: () => ({ version: 1, ok: true, status: 'setup', notices: [] }),
+      'setup.status': () => ({ version: 1, ok: true, complete: false, config: {}, checks: [] }),
+      'setup.guess-repos': () => ({ version: 1, ok: false, error: 'Linear team ENG is not read: setup has no Linear user for you' }),
+    },
+  })
+  await s.start($)
+  await s.enter($, 'relay linear eng-relay')
+  const said = await s.enter($, 'add linear ENG')
+  expect(said).toContain('setup has no Linear user for you')
+  expect(said).not.toContain('names no subscribed repository')
 })
 
 test('setup runs again on request, showing the saved subscriptions', async ($, on) => {
@@ -612,8 +1468,7 @@ test('a hot reload keeps setup asked for over the open service on screen, its lo
   expect(await shown(ui, /SETUP · THE ANSWER SERVICE/)).toBeDefined()
 })
 
-test('setup shows the keychain command for the Linear key, never takes the key in the prompt box, and offers channels', async ($, on) => {
-  // @scenario answer-service: The person's Linear key never passes through the prompt
+test('setup offers channels, and takes a Linear email or a Discord user id as the person\'s user', async ($, on) => {
   // @scenario answer-service: Setup offers the person's channels
   const s = session(on, {
     core: {
@@ -628,7 +1483,6 @@ test('setup shows the keychain command for the Linear key, never takes the key i
           { surface: 'github', id: 'o/api', name: 'o/api', subscribed: false },
           { surface: 'linear', id: 'ENG', name: 'Engineering', subscribed: false },
         ],
-        linear_key_command: 'security add-generic-password -s inquisitor-linear -a alice -w',
       }),
       'setup.save': req => ({ version: 1, ok: true, complete: false, config: req['config'], checks: [] }),
     },
@@ -646,10 +1500,12 @@ test('setup shows the keychain command for the Linear key, never takes the key i
   }
   within(/add github o\/api/, github, linear)
   within(/add linear ENG/, linear, discord)
-  within(/security add-generic-password -s inquisitor-linear -a alice -w/, linear, discord)
-  expect(await s.enter($, 'linear-key lin_api_secret')).toContain('never takes the Linear key')
+  await s.enter($, 'user maya@example.com')
+  await s.enter($, 'user 222')
   await s.enter($, 's')
-  expect(JSON.stringify(s.of('setup.save'))).not.toContain('lin_api_secret')
+  const saved = s.of('setup.save').at(-1)!['config'] as Record<string, Record<string, unknown>>
+  expect([saved['linear']!['user'], saved['discord']!['user']]).toEqual(['maya@example.com', '222'])
+  expect(await s.enter($, 'user maya')).toContain('Linear email')
 })
 
 test('setup shows a relay check\'s warning under its result, and the check still passes', async ($, on) => {
@@ -678,4 +1534,145 @@ test('setup shows a relay check\'s warning under its result, and the check still
   expect(check).toBeGreaterThan(-1)
   expect(warned).toBeGreaterThan(check)
   expect(lines.slice(check, warned).join(' ')).not.toContain('not checked')
+})
+
+test('taking the service back onto another question closes the picking screen', async ($, on) => {
+  // No scenario covers this case. It checks the answer-service requirement *The person can pick another place in the preview*: the picking screen belongs to the question it was opened on, so a takeover that shows another question shows that question and no picking screen, even though that question's place is not fixed (a later test covers a fixed one).
+  const AGENT_Q = 'Should retries back off?\n\n1. Yes, exponentially: calls spread out under load\n2. No, retry at once: simpler'
+  const q1 = question('q1', { text: AGENT_Q, asked_at: '2026-10-20T09:00:00Z' })
+  const q2 = question('q2', { text: 'Second one?\n\n1. A\n2. B', asked_at: '2026-10-20T09:30:00Z' })
+  let mode: 'ok' | 'lost' | 'locked' = 'ok'
+  const s = session(on, {
+    core: {
+      open: req => (req['takeover'] === true ? { ...OPENED, screen: 'q2' } : mode === 'locked' ? { version: 1, ok: true, status: 'locked', lock: { session_id: 'sess-0', session_name: 'Answers', started: 'x', refreshed: 'y' }, notices: [] } : OPENED),
+      poll: () => (mode === 'lost' ? { version: 1, ok: false, error: 'another session holds the lock', lock_lost: true } : polled([q1, q2])),
+    },
+  })
+  await s.start($)
+  await s.enter($, 's')
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /WHERE SHOULD THE ANSWER BE RECORDED\?/)).toBeDefined()
+  mode = 'lost'
+  await s.clock.advance(61_000)
+  mode = 'locked'
+  await s.slash($, 'answer')
+  await s.clock.settle()
+  mode = 'ok'
+  await s.enter($, 't')
+  await ui.redraw()
+  expect(await shown(ui, /Second one\?/)).toBeDefined()
+  expect(await shown(ui, /WHERE SHOULD THE ANSWER BE RECORDED\?/)).toBeUndefined()
+})
+
+test('a second takeover back onto the question the picking screen was opened on keeps it closed', async ($, on) => {
+  // No scenario covers this case. It checks the answer-service requirement *The person can pick another place in the preview*: the picking screen closes when the service reopens on another question, so a second takeover, back onto the first question, shows that question and no picking screen.
+  const AGENT_Q = 'Should retries back off?\n\n1. Yes, exponentially: calls spread out under load\n2. No, retry at once: simpler'
+  const q1 = question('q1', { text: AGENT_Q, asked_at: '2026-10-20T09:00:00Z' })
+  const q2 = question('q2', { text: 'Second one?\n\n1. A\n2. B', asked_at: '2026-10-20T09:30:00Z' })
+  let mode: 'ok' | 'lost' | 'locked' = 'ok'
+  let screen = 'q2'
+  const s = session(on, {
+    core: {
+      open: req => (req['takeover'] === true ? { ...OPENED, screen } : mode === 'locked' ? { version: 1, ok: true, status: 'locked', lock: { session_id: 'sess-0', session_name: 'Answers', started: 'x', refreshed: 'y' }, notices: [] } : OPENED),
+      poll: () => (mode === 'lost' ? { version: 1, ok: false, error: 'another session holds the lock', lock_lost: true } : polled([q1, q2])),
+    },
+  })
+  await s.start($)
+  await s.enter($, 's')
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /WHERE SHOULD THE ANSWER BE RECORDED\?/)).toBeDefined()
+  for (const next of ['q2', 'q1']) {
+    screen = next
+    mode = 'lost'
+    await s.clock.advance(61_000)
+    mode = 'locked'
+    await s.slash($, 'answer')
+    await s.clock.settle()
+    mode = 'ok'
+    await s.enter($, 't')
+  }
+  await ui.redraw()
+  expect(await shown(ui, /Should retries back off\?/)).toBeDefined()
+  expect(await shown(ui, /WHERE SHOULD THE ANSWER BE RECORDED\?/)).toBeUndefined()
+})
+
+test('a second takeover back onto the first question keeps the picking screen closed even when the polls fail', async ($, on) => {
+  // No scenario covers this case. It checks the answer-service requirement *The person can pick another place in the preview*: a reopened service that shows another question closes the picking screen without waiting for a poll, so it stays closed when every poll after the takeover fails.
+  const q1 = question('q1', { text: 'Should retries back off?\n\n1. Yes\n2. No', asked_at: '2026-10-20T09:00:00Z' })
+  const q2 = question('q2', { text: 'Second one?\n\n1. A\n2. B', asked_at: '2026-10-20T09:30:00Z' })
+  let mode: 'ok' | 'lost' | 'locked' | 'fail' = 'ok'
+  let screen = 'q2'
+  const s = session(on, {
+    core: {
+      open: req => (req['takeover'] === true ? { ...OPENED, screen } : mode === 'locked' ? { version: 1, ok: true, status: 'locked', lock: { session_id: 'sess-0', session_name: 'Answers', started: 'x', refreshed: 'y' }, notices: [] } : OPENED),
+      poll: () => (mode === 'lost' ? { version: 1, ok: false, error: 'another session holds the lock', lock_lost: true } : mode === 'fail' ? { version: 1, ok: false, error: 'network down' } : polled([q1, q2])),
+    },
+  })
+  await s.start($)
+  await s.enter($, 's')
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /WHERE SHOULD THE ANSWER BE RECORDED\?/)).toBeDefined()
+  for (const next of ['q2', 'q1']) {
+    screen = next
+    mode = 'lost'
+    await s.clock.advance(61_000)
+    mode = 'locked'
+    await s.slash($, 'answer')
+    await s.clock.settle()
+    mode = 'fail'
+    await s.enter($, 't')
+  }
+  await ui.redraw()
+  expect(await shown(ui, /Should retries back off\?/)).toBeDefined()
+  expect(await shown(ui, /WHERE SHOULD THE ANSWER BE RECORDED\?/)).toBeUndefined()
+})
+
+test('a poll that drops the question then brings it back under the cursor keeps the picking screen closed', async ($, on) => {
+  // No scenario covers this case. It checks the answer-service requirement *The person can pick another place in the preview*: a poll that shows another question closes the picking screen, so it stays closed when a later poll puts the first question back on screen.
+  const q1 = question('q1', { text: 'Should retries back off?\n\n1. Yes\n2. No', asked_at: '2026-10-20T09:00:00Z' })
+  const q2 = question('q2', { text: 'Second one?\n\n1. A\n2. B', asked_at: '2026-10-20T09:30:00Z' })
+  let qs = [q1, q2]
+  const s = session(on, { core: { poll: () => polled(qs) } })
+  await s.start($)
+  await s.enter($, 's')
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /WHERE SHOULD THE ANSWER BE RECORDED\?/)).toBeDefined()
+  qs = [q2]
+  await s.clock.advance(61_000)
+  await ui.redraw()
+  expect(await shown(ui, /WHERE SHOULD THE ANSWER BE RECORDED\?/)).toBeUndefined()
+  qs = [q1]
+  await s.clock.advance(61_000)
+  await ui.redraw()
+  expect(await shown(ui, /Should retries back off\?/)).toBeDefined()
+  expect(await shown(ui, /WHERE SHOULD THE ANSWER BE RECORDED\?/)).toBeUndefined()
+})
+
+test('taking the service back onto a question whose place is fixed shows no picking screen', async ($, on) => {
+  // No scenario covers this case. It checks the answer-service requirement *The person can pick another place in the preview*, which offers no pick while the place is fixed: a takeover shows q2 only after the poll that fixed q2's place has run, and q2 still shows no picking screen.
+  const AGENT_Q = 'Should retries back off?\n\n1. Yes, exponentially: calls spread out under load\n2. No, retry at once: simpler'
+  const q1 = question('q1', { text: AGENT_Q, asked_at: '2026-10-20T09:00:00Z' })
+  const q2 = question('q2', { text: 'Second one?\n\n1. A\n2. B', asked_at: '2026-10-20T09:30:00Z' })
+  let mode: 'ok' | 'lost' | 'locked' = 'ok'
+  const s = session(on, {
+    core: {
+      open: req => (req['takeover'] === true ? { ...OPENED, screen: 'q2' } : mode === 'locked' ? { version: 1, ok: true, status: 'locked', lock: { session_id: 'sess-0', session_name: 'Answers', started: 'x', refreshed: 'y' }, notices: [] } : OPENED),
+      poll: () => (mode === 'lost' ? { version: 1, ok: false, error: 'another session holds the lock', lock_lost: true } : polled([q1, q2], { judge: [{ message: 'm9', turn: 1, text: 'x', needs_place: true, needs_place_sure: false, places: ['o/api', 'o/web'], defaults: [], person_question: false }] })),
+    },
+  })
+  await s.start($)
+  await s.enter($, 's')
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await shown(ui, /WHERE SHOULD THE ANSWER BE RECORDED\?/)).toBeDefined()
+  mode = 'lost'
+  await s.clock.advance(61_000)
+  expect(s.toasts.some(t => /took over/.test(t))).toBe(true)
+  mode = 'locked'
+  q2['place_fixed'] = true
+  await s.slash($, 'answer')
+  await s.clock.settle()
+  mode = 'ok'
+  await s.enter($, 't')
+  await ui.redraw()
+  expect(await shown(ui, /WHERE SHOULD THE ANSWER BE RECORDED\?/)).toBeUndefined()
 })

@@ -4,13 +4,16 @@ discussion records, the question on screen, set-aside and reopening.
 World, the faked machine and surfaces every answer-service test uses,
 lives here."""
 
+import contextlib
 import datetime
+import fcntl
 import json
 import os
 import re
 import stat
 import tempfile
 import unittest
+from collections.abc import Generator
 from pathlib import Path
 from typing import Any, cast
 from unittest import mock
@@ -33,7 +36,7 @@ CONFIG: dict[str, Any] = {
         "discord": {"relay": "dbot", "subscriptions": [{"id": "111", "repos": ["o/web"]},
                                                        {"id": "222", "repos": ["o/web", "o/api"]}],
                     "user": "900"},
-        "linear": {"relay": "lbot", "subscriptions": [{"id": "ENG"}]},
+        "linear": {"relay": "lbot", "user": "lin-adam", "subscriptions": [{"id": "ENG"}]},
     },
 }
 
@@ -58,6 +61,16 @@ ME = threads.Me(login="adam", linear="lin-adam", discord="900",
                 relays={"github": "answers[bot]", "linear": "lin-relay", "discord": "dbot"})
 
 
+@contextlib.contextmanager
+def linear_read(*items: surfaces.Item) -> Generator[mock.Mock]:
+    """Polls of Linear teams that find and read these issues."""
+    changes = surfaces.LinearChanges({f"i{n}": i.key for n, i in enumerate(items)},
+                                     ("2026-10-20T09:00:00Z", "2026-10-20T09:00:00Z"), {})
+    with mock.patch.object(surfaces, "linear_changes", return_value=changes) as read, \
+            mock.patch.object(surfaces, "linear_items", return_value=(list(items), {})):
+        yield read
+
+
 class World:
     """A faked machine: a temporary home and state folder, a configuration,
     and fakes for GitHub, the relay skills, the `log` command and filter 1.
@@ -71,6 +84,7 @@ class World:
         self.login: str | None = "adam"
         self.visibility: dict[str, github.Visibility | None] = {"o/api": "private", "o/web": "public"}
         self.write: dict[str, bool | None] = {"o/api": True, "o/web": True}
+        self.members: set[str] | None = None
         self.posts: list[tuple[str, state.Thread, str]] = []
         self.edits: list[tuple[str, str]] = []
         self.deletes: list[str] = []
@@ -105,7 +119,8 @@ class World:
             mock.patch.object(github, "run_gh", self.run_gh),
             mock.patch.object(host, "skill_json", self.skill_json),
             mock.patch.object(host, "inquisitor", self.inquisitor),
-            mock.patch.object(host, "keychain_get", self.keychain_get),
+            mock.patch.object(host, "linear", self.linear),
+            mock.patch.object(surfaces, "linear_member", self.linear_member),
             mock.patch.object(surfaces, "relay_api", self.relay_api),
             mock.patch.object(surfaces, "post", self.post),
             mock.patch.object(surfaces, "edit", self.edit),
@@ -115,6 +130,7 @@ class World:
             mock.patch.object(surfaces, "github_item", self.github_item),
             mock.patch.object(surfaces, "gh_get", self.gh_get),
             mock.patch.object(branches, "list_files", self.list_files),
+            mock.patch.object(branches, "with_branch", self.with_branch),
             mock.patch.object(search, "filter1", self.filter1),
             mock.patch("service.judge._clone", self.clone),
         ]
@@ -137,14 +153,22 @@ class World:
     def visible(self, repository: str) -> github.Visibility | None:
         return self.visibility.get(repository)
 
-    def keychain_get(self, account: str) -> str | None:
-        return None
+    def linear(self, query: str, variables: dict[str, Any], relay: str | None) -> tuple[dict[str, Any] | None, str]:
+        return None, "this world has no Linear"
+
+    def linear_member(self, relay: str | None, team: str, user: str) -> bool | str:
+        """Whether the person is a member of a Linear team: self.members
+        names the teams, every team when it is None."""
+        return self.members is None or team in self.members
 
     def github_item(self, repository: str, number: int) -> surfaces.Item:
         return self.items[number]
 
     def list_files(self, repository: str) -> list[branches.BranchFile] | None:
         return self.branch_files.get(repository, [])
+
+    def with_branch(self, owner: str) -> list[str] | None:
+        return []
 
     def clone(self, repository: str) -> None:
         return None
@@ -203,7 +227,7 @@ class World:
         self.deletes.append(post_id)
         return surfaces.Sent(True, post_id)
 
-    def read_thread(self, thread: state.Thread, relay: str | None, key: str | None) -> list[threads.Msg] | str:
+    def read_thread(self, thread: state.Thread, relay: str | None) -> list[threads.Msg] | str:
         if self.fetch_fails is not None:
             return self.fetch_fails
         return self.threads_by_channel.get(str(thread.get("channel")), self.thread)
@@ -242,7 +266,9 @@ class World:
         checks = store.setdefault("checks", {})
         for surface in ("github", "linear", "discord"):
             checks[f"{surface}:"] = {"surface": surface, "name": "relay", "ok": True}
-        store["relay_accounts"] = {"github": "answers[bot]", "linear": "lin-relay", "discord": "dbot"}
+        checks["linear-member:ENG"] = {"surface": "linear", "channel": "ENG", "name": "your membership", "ok": True}
+        store["relay_accounts"] = {"github": "answers[bot]", "linear": "lin-relay", "discord": "dbot",
+                                   "discord-id": "800"}
         state.save(store)
 
     def question(self, qid: str = "github:o/api#7:11", **fields: Any) -> state.QRec:
@@ -582,7 +608,11 @@ class SlowRequests(unittest.TestCase):
         self.assertEqual(state.load().get("pending", {}), {})
 
     def test_a_turn_end_keeps_its_turn_two_first_in_the_judge_queue(self) -> None:
-        # @scenario answer-service: A message awaits judgement until its turn ends
+        # @scenario answer-service: A judging prompt that never reaches the model is put before it again
+        # "judge" lists each message awaiting judgement with the turn it awaits.
+        # A turn end moving A to turn 2 and a poll adding C save at once: both
+        # changes survive, and A stays first, the next message the mod puts
+        # before the model.
         World(self)
         store = state.load()
         raw = cast(dict[str, Any], store)
@@ -749,6 +779,22 @@ class Reopen(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StateTurn(unittest.TestCase):
+    def test_a_save_holds_the_state_lock_while_it_writes(self) -> None:
+        World(self)
+        tried: list[str] = []
+        real = state.write_json
+
+        def write(path: Any, value: Any) -> None:
+            with self.assertRaises(BlockingIOError), state.holding("state.mutex", fcntl.LOCK_EX | fcntl.LOCK_NB):
+                pass
+            tried.append("held")
+            real(path, value)
+        with mock.patch.object(state, "write_json", write):
+            state.save(state.load())
+        self.assertEqual(tried, ["held"])
 
 
 class LockRace(unittest.TestCase):

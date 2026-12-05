@@ -1,9 +1,9 @@
-"""Reading an input file only when it is private, and writing records at
-mode 0600 in a private directory (inquisitor spec: *The two calls' files and
+"""Reading standard input, or a named file only when it is private, and
+writing files at mode 0600 in a private directory (inquisitor spec: *The two calls' files and
 records stay private*; *The log command takes its input in a private
-file*; *The search command takes its question as the first call does*).
+file*).
 
-Owned by build part P2 of the implementation plan. Standard library only.
+Standard library only.
 """
 
 import os

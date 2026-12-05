@@ -46,9 +46,8 @@ class LogFile:
     """A question or answer file, `questions/<date>-<slug>-<hex>.md`.
 
     question holds the question's lines as logged, its tag, related-decision,
-    person-required and concerns lines included. repository is None on a
-    collective's file; asked_from is None only in a file written during an
-    Igor's run, before the Igor sets it.
+    person-required and concerns lines included. repository is None on the
+    file of a question about a team.
     """
 
     name: str
@@ -73,9 +72,8 @@ class HandledFile:
 @dataclass(frozen=True)
 class MissFile:
     """A readable miss file, `misses/<hash>.md`. filter is "1" to "4".
-    said_by is None in a miss reported by an Igor's worker or by
-    the Igor's own inquisitor run; asked_by
-    is None for a question with no thread, and in a worker's miss."""
+    said_by is None only in a file read without one; asked_by is None for a
+    question with no thread."""
 
     hash: str
     asked: str
@@ -99,13 +97,11 @@ class HashOnlyMiss:
 
 @dataclass(frozen=True)
 class CitationFile:
-    """`citations/<date>-<hex>` on a lore repository's questions branch.
-    run is set only when an Igor pushes it from a run."""
+    """`citations/<date>-<hex>` on a lore repository's questions branch."""
 
     name: str
     entry: str
     date: str
-    run: str | None = None
 
 
 @dataclass(frozen=True)
@@ -152,7 +148,8 @@ def miss_hash(kind: Literal["github", "linear", "discord", "file", "message"], v
     value the reply's id (on GitHub, its node_id). For any other miss whose
     question has a log file on the branch, kind is `file` and value that
     file's path; with no log file, kind is `message` and value the URL of
-    the message that asked it."""
+    the message that asked it, then, when that message lists its
+    questions, an LF and the question's number."""
     return hashlib.sha256(f"{kind}\n{value}".encode("utf-8")).hexdigest()
 
 
@@ -183,7 +180,6 @@ _GITHUB_ISSUE = re.compile(rf"https://github\.com/({_LOGIN})/({_REPO_NAME})/issu
 _DISCORD = re.compile(r"https://discord\.com/channels/[0-9]+/[0-9]+/[0-9]+")
 _LINEAR_ISSUE = r"https://linear\.app/[a-z0-9](?:[a-z0-9-]*[a-z0-9])?/issue/[A-Z][A-Z0-9]*-[0-9]+"
 _LINEAR_COMMENT = re.compile(_LINEAR_ISSUE + r"#comment-[0-9a-f]{8}")
-_LINEAR_BODY = re.compile(_LINEAR_ISSUE)
 _PINNED = re.compile(r"(.+)@[0-9a-f]{40}")
 
 
@@ -223,11 +219,9 @@ def is_answer_link(value: str) -> bool:
 
 def is_asked_in(value: str) -> bool:
     """An `asked_in` in the forms *Where an asked_in may be written* gives:
-    an answer_link form; or, for a question in an item's own body, the URL
-    of that GitHub issue or pull request, or that Linear issue's slugless
-    URL."""
-    return (is_answer_link(value) or _github_ok(_GITHUB_BODY, value)
-            or _LINEAR_BODY.fullmatch(value) is not None)
+    an answer_link form; or, for a question in an issue's or pull
+    request's own body, that item's GitHub URL."""
+    return is_answer_link(value) or _github_ok(_GITHUB_BODY, value)
 
 
 def is_recorded_in(value: str) -> bool:
@@ -314,7 +308,7 @@ def render(file: QuestionsBranchFile) -> str:
 def _render(file: QuestionsBranchFile) -> str:
     if isinstance(file, CitationFile):
         return "".join(line + "\n" for line in _frontmatter(
-            [("entry", file.entry), ("date", file.date), ("run", file.run)]))
+            [("entry", file.entry), ("date", file.date)]))
     if isinstance(file, HashOnlyMiss):
         return "---\n---\n"
     if isinstance(file, HandledFile):
@@ -524,12 +518,12 @@ def _parse_citation(name: str, date: str, content: str) -> CitationFile:
     if content.startswith("\ufeff") or "\r" in content or not content.endswith("\n"):
         raise _Bad("it is not UTF-8 text with LF line ends")
     keys = _keys(content[:-1].split("\n"))
-    _only(keys, {"entry", "date", "run"}, {"entry", "date"})
+    _only(keys, {"entry", "date"}, {"entry", "date"})
     if keys["date"] != date:
         raise _Bad("its date is not the date in its name")
-    if not keys["entry"] or not keys.get("run", "x"):
-        raise _Bad("its entry or run is empty")
-    return CitationFile(name=name, entry=keys["entry"], date=keys["date"], run=keys.get("run"))
+    if not keys["entry"]:
+        raise _Bad("its entry is empty")
+    return CitationFile(name=name, entry=keys["entry"], date=keys["date"])
 
 
 def parse(path: str, content: str, lore_branch: bool) -> QuestionsBranchFile | Unreadable:

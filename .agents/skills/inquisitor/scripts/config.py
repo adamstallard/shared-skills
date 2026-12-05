@@ -44,10 +44,11 @@ class Channel(TypedDict, total=False):
 
 class SurfaceConfig(TypedDict, total=False):
     """One surface's object in `answer_service`. relay names the surface's
-    relay identity, the bot that posts for the person, as its skill takes
-    it with `--identity`. On GitHub, subscriptions
+    relay identity, the bot that posts for the person, by the name its
+    relay skill takes with `--identity`. On GitHub, subscriptions
     are `owner/repo` or `owner` strings; on Linear and Discord, Channel
-    objects. `user` is the person's Discord user id, on Discord only."""
+    objects. `user` is the person's Linear or Discord user id, on those
+    surfaces only."""
 
     relay: str
     subscriptions: list[Any]
@@ -137,6 +138,10 @@ _CHANNEL_KEYS = {"id", "repos"}
 _NAME = re.compile(r"[A-Za-z0-9_.-]{1,100}")
 
 
+def is_linear_user(text: str) -> bool:
+    return re.fullmatch(r"[A-Za-z0-9-]{1,64}", text) is not None
+
+
 def _check_section(section: Any) -> AnswerServiceConfig:
     """Returns section when every key in it is one the answer-service spec
     names and every value is well formed; otherwise refuses it. With only
@@ -152,15 +157,18 @@ def _check_section(section: Any) -> AnswerServiceConfig:
             raise Refused(f"answer_service.{surface} must be a JSON object")
         obj = cast(dict[str, Any], value)
         extra = set(obj) - _SURFACE_KEYS
-        if surface != "discord" and "user" in obj:
+        if surface == "github" and "user" in obj:
             extra.add("user")
         if extra:
             raise Refused(f"answer_service.{surface} holds keys it may not: {', '.join(sorted(extra))}")
         relay = obj.get("relay")
         if relay is not None and (not isinstance(relay, str) or not _NAME.fullmatch(relay)):
             raise Refused(f"answer_service.{surface}.relay must be an identity name")
-        if "user" in obj and not (isinstance(obj["user"], str) and obj["user"].isdigit()):
+        if surface == "discord" and "user" in obj and not (isinstance(obj["user"], str) and obj["user"].isdigit()):
             raise Refused("answer_service.discord.user must be a Discord user id")
+        if surface == "linear" and "user" in obj and not (
+                isinstance(obj["user"], str) and is_linear_user(obj["user"])):
+            raise Refused("answer_service.linear.user must be a Linear user id")
         subs: Any = obj.get("subscriptions", [])
         if not isinstance(subs, list):
             raise Refused(f"answer_service.{surface}.subscriptions must be a list")

@@ -1,5 +1,4 @@
-"""`log`, which writes and pushes every log and miss file but those an Igor
-writes itself, and `misses`, which lists misses for a review (inquisitor
+"""`log`, which writes and pushes every log and miss file, and `misses`, which lists misses for a review (inquisitor
 spec: *A log file and a miss file have one format* and the `log` command's
 requirements).
 
@@ -19,7 +18,7 @@ from typing import Any, Callable, Literal, cast
 import branches
 import config
 import github
-from common import NotBuilt, Refused, VERSION, igor_run, print_json
+from common import Refused, VERSION, print_json
 from contracts import LogResult, MissesResult, MissOut
 from credentials import matches_credentials
 from formats import (Answer, HandledFile, HashOnlyMiss, LogFile, MissFile, QuestionsBranchFile,
@@ -105,6 +104,11 @@ class Visibility:
         return value if value else "visibility unreadable"
 
 
+def _same_repository(a: str | None, b: str) -> bool:
+    """GitHub matches a repository's owner and name without regard to case."""
+    return a is not None and a.lower() == b.lower()
+
+
 def link_repository(url: str) -> str | None:
     """The repository a github.com issue or pull request URL points into;
     None for any other URL, such as a Linear or Discord one, which callers
@@ -114,23 +118,26 @@ def link_repository(url: str) -> str | None:
 
 
 def file_rank(branch_repository: str, file: QuestionsBranchFile | Unreadable,
-              vis: Visibility) -> int:
+              vis: Visibility, skip: str | None = None) -> int:
     """A questions-branch file's visibility rank: that of the most private
     of the branch's repository, the file's `repository` and `asked_from`, and the
     repository a GitHub `asked_in` points into; a Linear or Discord
-    `asked_in`, or an unreadable file, counts as private (inquisitor spec:
-    *A log or miss file is as private as its more private repository*)."""
+    `asked_in`, which names no repository, and an unreadable file count as
+    private (inquisitor spec: *A log or miss file is as private as its more
+    private repository*). Wherever the caller sends something built from
+    the file, it passes that repository as `skip`, which is left out; a file
+    naming only `skip` ranks public (inquisitor spec: *An unreadable
+    visibility counts against sharing*)."""
     if isinstance(file, Unreadable):
         return 0
-    ranks = [vis.source_rank(branch_repository)]
+    named: list[str | None] = [branch_repository]
     if isinstance(file, (LogFile, MissFile)):
-        for repository in (file.repository, file.asked_from):
-            if repository is not None:
-                ranks.append(vis.source_rank(repository))
+        named += [r for r in (file.repository, file.asked_from) if r is not None]
         if file.asked_in is not None:
-            linked = link_repository(file.asked_in)
-            ranks.append(vis.source_rank(linked) if linked else 0)
-    return min(ranks)
+            named.append(link_repository(file.asked_in))
+    ranks = [vis.source_rank(r) for r in named
+             if skip is None or not _same_repository(r, skip)]
+    return min(ranks, default=_RANK["public"])
 
 
 def _git_top(cwd: Path) -> Path | None:
@@ -373,6 +380,9 @@ class _Log:
             raise Refused("miss has no name")
         kind = req_str(name, "kind", "miss's name")
         value = req_str(name, "value", "miss's name")
+        item = name.get("item")
+        if item is not None and (kind != "message" or type(item) is not int or item < 1):
+            raise Refused("a miss name's item is a question's number from 1, only with kind message")
         if kind in ("github", "linear", "discord"):
             if not self.args.service:
                 raise Refused("a miss file is named by a reply's id only through the answer "
@@ -387,7 +397,8 @@ class _Log:
         else:
             raise Refused(f"miss name kind {kind!r} is none of github, linear, discord, file "
                           "and message")
-        return f"misses/{miss_hash(cast(Any, kind), value)}.md", value
+        hashed = value if item is None else f"{value}\n{item}"
+        return f"misses/{miss_hash(cast(Any, kind), hashed)}.md", value
 
     def hash_only(self, plan: _Plan) -> _Plan:
         miss = opt_obj(self.data, "miss", "the input")
@@ -477,7 +488,14 @@ class _Log:
             if url is not None and all(url != what for what, _ in plan.sources):
                 plan.sources.append((url, link_repository(url)))
         destination = self.vis.destination_rank(self.branch)
-        wider = [what for what, repo in plan.sources if self.vis.source_rank(repo) < destination]
+        # A source in the branch's own repository is left out: a repository
+        # is never more visible than itself. Without this, an unreadable one
+        # would count as private as the source and public as the branch
+        # (inquisitor spec: *An unreadable visibility counts against
+        # sharing*).
+        wider = [what for what, repo in plan.sources
+                 if not _same_repository(repo, self.branch)
+                 and self.vis.source_rank(repo) < destination]
         confirmed = False
         if wider:
             if not args.confirm_visible or kind == "question":
@@ -498,6 +516,8 @@ class _Log:
             linked = link_repository(url)
             if linked is None:
                 return url if self.vis.of(self.branch) == "private" else None
+            if _same_repository(linked, self.branch):
+                return url
             return url if destination <= self.vis.source_rank(linked) else None
 
         if kind == "miss":
@@ -664,9 +684,6 @@ def push(repository: str, path: str, file: QuestionsBranchFile,
 def run(args: LogArgs) -> int:
     """Plan one file and push it, printing a contracts.LogResult. A miss
     file whose name is taken prints "taken" and pushes nothing."""
-    if igor_run() is not None:
-        raise NotBuilt("P5", "log in an Igor's run, which waits on what igor issue #247 lists "
-                       "(tasks.md task 0.12)")
     log = _Log(args, load_json(args.input))
     plan = log.plan()
     assert plan.file is not None

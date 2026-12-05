@@ -3,12 +3,12 @@
 ### Requirement: The reader reads the github-app skill's api command as gh api
 
 The shared post reader SHALL read a github-app `api` call as the `gh api`
-call with the same arguments, under every rule of this spec for a `gh
-api` call, so a github-app `api` call is a canonical post exactly when
-that `gh api` call is one. The reader finds such a call in one form:
-`python` or `python3`, then github-app's script by its path or by a
-variable assigned it earlier in the line, then any `--identity` options,
-each as `--identity <value>` or `--identity=<value>`, then `api`.
+call with the same arguments, under every rule of this spec for a `gh api`
+call, and report any post it makes as sent through the github-app skill. The form
+read so is `python` or `python3`, then github-app's script by its path or by
+a variable assigned that path earlier in the line, then
+any `--identity` options, each as `--identity <value>` or
+`--identity=<value>`, then `api`.
 
 #### Scenario: A canonical post through the api command is read
 
@@ -38,16 +38,15 @@ each as `--identity <value>` or `--identity=<value>`, then `api`.
 
 ### Requirement: An api word is an api after a word that may name github-app
 
-An **api word** SHALL be an `api` following, with only `--identity`
-options between, as `--identity <value>` or `--identity=<value>`,
-a word that:
+An **api word** SHALL be an `api` after the script or module that a simple
+command runs, itself or with python. Only `--identity` options may stand
+between the two. The script or module's word SHALL fit one of these:
 
-- ends in `github_app.py`, github-app's script;
-- names github-app's module: with any leading `-m` dropped, is
-  `github_app` or `github_app.__main__`, or ends in `.github_app` or
-  `.github_app.__main__`; or
-- the shell expands, standing as the script in a simple command run by
-  `python`, `python3`, `python3.<n>` or a path ending in one.
+- it ends in `github_app.py`, github-app's script;
+- it is github-app's module: without a leading `-m` or a trailing
+  `.__main__`, `github_app` or a name ending in `.github_app`; or
+- it is a script that the shell expands, run by `python`, `python3`,
+  `python3.<n>` or a path to one.
 
 #### Scenario: Four commands each hold an api word
 
@@ -56,7 +55,44 @@ a word that:
   repos/o/r/pulls/5`, `python3 -mpkg.github_app.__main__ api
   repos/o/r/pulls/5`, and `python3.12 -u "$G" api repos/o/r/pulls/5`
 - **THEN** each holds an api word, so the reader judges it as `gh api
-  repos/o/r/pulls/5`, a read and no post
+  repos/o/r/pulls/5`, which sends no post
+- **AND** with `-X POST -f body=x` added, each is unreadable
+
+#### Scenario: A github-app api call run through another command passes unread
+
+- **WHEN** a hook asks about `python3 /abs/github_app.py api
+  repos/o/r/issues/5/comments -f body=x` after `env`, `xargs`, `echo`,
+  `timeout 9` or `time`, or inside `bash -c '…'`
+- **THEN** the reader reports that each sends no post
+
+### Requirement: A command run by a variable may hold an api word
+
+An `api` SHALL be an api word too after a simple command's first word, when
+that word is a variable alone, or after its second, when both are, since
+the first may be python, with only `--identity` options between. This holds
+on a line that names `gh` or github-app's script or module, or, after the
+first word, where such an option stands between. This `api` is github-app's
+post word, listed below. A command such as `"$PY" -u "$G" api` holds no api
+word.
+
+#### Scenario: A github-app api call run by a variable clearly posts
+
+- **WHEN** a hook asks about `"$G" --identity b api
+  repos/o/r/issues/5/comments -X POST --input c.json`, alone or after
+  `G=/abs/github_app.py;`
+- **AND** about `PY=python3; G=/abs/github_app.py; "$PY" "$G" api
+  repos/o/r/issues/5/comments -X POST --input c.json`
+- **THEN** the reader reports each line as unreadable
+- **AND** it reports that `"$G" --identity b api repos/o/r/pulls/5` sends
+  no post
+
+#### Scenario: A command run by a variable with no sign of github-app holds no api word
+
+- **WHEN** a hook asks about `"$ROOT/dev.sh" api -f compose.yml`, whose
+  first word is not a variable alone, and about `G=/x/glab; "$G" api p -f
+  a=b`, on a line with no `--identity` that names neither `gh` nor
+  github-app's script or module
+- **THEN** the reader reports that each sends no post
 
 ## MODIFIED Requirements
 
@@ -68,10 +104,10 @@ that is not an option the script takes or its value, as
 when its subcommand is a **discord-bot post word**: `post`, `edit` or
 `thread`, and linear-app's when it is `post` or `edit`. Any other script
 or module, run alone or by python, SHALL clearly post when followed, past
-any `--identity` options, by a `gh` command that posts, alone or after
-`run [--]`. A command holding an api word (*An api word is an api after
-a word that may name github-app*) SHALL clearly post when the api word
-and the words after it, read as a `gh api` call, clearly post.
+any `--identity` options, by a `gh` command that clearly posts, or by `run
+[--]` and any command that does. A command holding an api word, as the two
+requirements above define one, SHALL clearly post when that word and the
+words after it, read as a `gh api` call, clearly post.
 
 #### Scenario: A discord-bot post outside the reader's form is unreadable
 
@@ -121,13 +157,16 @@ and the words after it, read as a `gh api` call, clearly post.
 ### Requirement: A command mentions a gh post verb by one of a closed list of word sequences
 
 A line the reader cannot split SHALL be unreadable when its text
-**mentions** a gh post verb by holding one of these word sequences,
-each word anywhere after the one before it:
+**mentions** a gh post verb by holding one of these sequences, each
+part anywhere after the one before it:
 
 - `gh`, then `pr` or `issue`, then a post verb listed for that word;
 - `gh`, then `api`;
-- a word naming github-app's script or module, or a word starting
-  `python` and then a word the shell expands, then `api`;
+- a word naming github-app's script or module, then `api`, github-app's
+  post word;
+- a python word, then a word holding a `$` or backtick, which may stand
+  for github-app's script, then `api`, which is github-app's post word
+  here too;
 - a word naming discord-bot's script or module, then a discord-bot post
   word;
 - a word naming linear-app's script or module, then `post` or `edit`;
@@ -155,7 +194,7 @@ and otherwise the reader SHALL report that it sends no post.
   is `discord_bot` or `discord_bot.__main__`, or ends in `.discord_bot` or
   `.discord_bot.__main__`, and names linear-app's or github-app's script
   or module by the same rule with `linear_app` or `github_app` in place of
-  `discord_bot`; and a word starting `python` is `python`, `python3`,
+  `discord_bot`; and a python word is `python`, `python3`,
   `python3.<n>` or a path ending in one
 
 #### Scenario: A line the reader can't split is judged by what it mentions
@@ -168,4 +207,5 @@ and otherwise the reader SHALL report that it sends no post.
 - **AND** it reports that `git commit -F msg.txt`, ``echo `date`; gh pr
   view 5`` and `gh pr merge 5 --body "$(cat c)"` send no post
 - **AND** it reports ``echo `date`; python3 /abs/github_app.py api
-  repos/o/r/issues/5/comments -X POST --input c.json`` as unreadable
+  repos/o/r/issues/5/comments -X POST --input c.json``, and the same line
+  with `"$G"` as the script, as unreadable

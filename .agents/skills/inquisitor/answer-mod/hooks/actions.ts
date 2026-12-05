@@ -167,8 +167,10 @@ export async function snapshot($: EngineInterface): Promise<Ctx> {
     replies: base.replies,
     ...(seen?.fresh !== undefined ? { fresh: seen.fresh } : {}),
     ...(viewing?.id === base.id ? { viewing: viewing.page } : {}),
-    picking: await read($, pickingAtom),
-    ...(place ? { place } : {}),
+    // pickingAtom names the question the picking screen was opened on, so a takeover, a poll or anything else that shows another question shows no picking screen. A question with a fixed place never counts as picking.
+    picking: (await read($, pickingAtom)) === base.id && !q.placeFixed,
+    // While the question's place is fixed, the context carries no picked place, so no preview sends one: the core would refuse it. The pick stays in placesAtom and is sent again if the place unfixes.
+    ...(place && !q.placeFixed ? { place } : {}),
     pending,
   }
 }
@@ -224,8 +226,8 @@ export function commands(c: Ctx): Command[] {
   }
   const kind = c.answer?.kind
   const viewAll: Command[] = others(c.replies).length || q.record ? [{ key: 'v', what: '(v)iew all', aside: true }] : []
-  // Another place where the answer will be recorded: offered on an open question that is not a questions-branch file.
-  const elsewhere: Command[] = c.open && !q.branch ? [{ key: 's', what: 'record (s)omewhere else', aside: true }] : []
+  // The command to record the answer somewhere else: offered on an open question that is not a questions-branch file and whose place the core has not fixed.
+  const elsewhere: Command[] = c.open && !q.branch && !q.placeFixed ? [{ key: 's', what: 'record (s)omewhere else', aside: true }] : []
   const own: Command[] = c.editing
     ? [
         { key: 'h', what: '(h)elp me edit' },
@@ -237,6 +239,7 @@ export function commands(c: Ctx): Command[] {
         : [
             { key: 'e', what: '(e)dit the answer' },
             { key: 'd', what: '(d)rop it', posts: true as const },
+            ...(c.answer.returned ? [{ key: 'w', what: "(w)on't answer" }] : []),
           ]
     : kind === 'wont'
       ? q.branch
@@ -302,7 +305,7 @@ export async function runCommand($: EngineInterface, c: Ctx, key: string): Promi
     case 'v':
       return viewAll($, q)
     case 's':
-      return startPicking($)
+      return startPicking($, q.id)
     case 'g':
       return q.suggested && isAgents(q) && c.open ? agreeSuggested($, q, q.suggested.filter) : ''
     case 'w':
@@ -395,7 +398,7 @@ export function intent(c: Ctx, draft: string, places: string[] = []): Intent {
       kind: 'refused',
       why:
         c.answer?.pending
-          ? `Your answer waits to be relayed: ${c.answer.pending}. (e)dit it to change and post it, or (d)rop it.`
+          ? `Your answer is kept: clear the box, then (e)dit it to change and post it, or (d)rop it. It waits: ${c.answer.pending}`
           : q.branch && (kind === 'answer' || kind === 'recorded')
             ? 'This question is answered, in a log file on the questions branch, which takes no edits.'
             : c.answer?.auto
@@ -594,22 +597,33 @@ export async function boxChanged($: EngineInterface, text: string): Promise<void
   await update($, flashAtom, f => (f?.startsWith(NOT_POSTED) ? null : f))
 }
 
-/** Shorter forms of a stopped post's notice, longest first, for the key row to take the longest that fits. */
-export function noticeForms(note: string): string[] {
+/** How a notice says to post again: with Enter. For an answer the question shows as kept, e puts it back in the box, and Enter posts it from there; the box is cleared first, since e typed after other text is only a letter. */
+const AGAIN = '⏎ again.'
+const EDIT_KEPT = 'clear the box and press e to change or post it.'
+const IF_KEPT = ` If it shows as kept, ${EDIT_KEPT}`
+const READ_IT = ' Read it, then '
+const sentence = (why: string) => (/[.?!]$/.test(why) ? why : `${why}.`)
+
+/** A stopped post's notice, then any shorter forms, longest first, for the key row to take the longest that fits. When `empty` says the box is empty, none says to clear it. */
+export function noticeForms(note: string, empty = false): string[] {
+  if (empty) return noticeForms(note).map(form => form.replace('clear the box and press e', 'press e').replace('Clear the box and press e.', 'Press e to post it.'))
+  if (note.endsWith(IF_KEPT)) return [note, note.slice(0, -IF_KEPT.length)]
   const replied = /^Not posted: (.+?) replied since/.exec(note)
   if (replied) {
     const who = replied[1]!
     const first = who.includes(' and ') ? undefined : who.split(' ')[0]
+    const kept = note.endsWith(EDIT_KEPT)
     return [
       note,
-      `${NOT_POSTED}${who} replied. Read it, then ⏎ again.`,
-      `${NOT_POSTED}${who} replied. ⏎ again to post.`,
+      `${NOT_POSTED}${who} replied. Read it, then ${kept ? EDIT_KEPT : AGAIN}`,
+      `${NOT_POSTED}${who} replied. ${kept ? 'Clear the box and press e.' : '⏎ again to post.'}`,
       `${NOT_POSTED}${who} replied`,
       ...(first && first !== who ? [`${NOT_POSTED}${first} replied`] : []),
       `${NOT_POSTED}a new reply`,
     ]
   }
-  return [note]
+  const read = note.lastIndexOf(READ_IT)
+  return read < 0 ? [note] : [note, `${NOT_POSTED}read the thread, then ${note.slice(read + READ_IT.length)}`]
 }
 
 // ── moving through the queue ────────────────────────────────────────────
@@ -619,7 +633,7 @@ export async function go($: EngineInterface, i: number, note: string, moved?: bo
   await update($, editingAtom, () => ({}))
   await update($, decliningAtom, () => null)
   await update($, viewingAtom, () => null)
-  await update($, pickingAtom, () => false)
+  await update($, pickingAtom, () => null)
   await update($, previewedAtom, () => null)
   const was = (await read($, orderAtom))[await read($, cursorAtom)]
   await update($, cursorAtom, () => i)
@@ -776,12 +790,13 @@ export async function previewOf($: EngineInterface, a: Act): Promise<PreviewResp
 type Done = (post: PostResponse & { status: 'posted' | 'pending' }, pv: PreviewResponse) => Promise<string>
 
 /**
- * Whether act `a`, previewed as `pv`, needs no confirming: an agree, or a
- * decline with no note, that posts nothing, records nowhere more visible,
- * reaches no run and carries no warning. Everything else is shown first.
+ * Whether act `a`, previewed as `pv`, needs no confirming. It must be an
+ * agree, or a decline with no note. It must also post nothing, carry no
+ * warning, and be recorded nowhere more visible than the question's source.
+ * Everything else is shown first.
  */
 const quiet = (a: Act, pv: PreviewResponse) =>
-  pv.post === null && !pv.warnings.length && !pv.record.more_visible_than && !pv.reaches_run && (a.action === 'agree' || (a.action === 'decline' && !a.note))
+  pv.post === null && !pv.warnings.length && !pv.record.more_visible_than && (a.action === 'agree' || (a.action === 'decline' && !a.note))
 
 /** The stop for an Enter that would act on a question that has just come on screen. */
 const JUST_ON_SCREEN = `${NOT_POSTED}this question has just come on screen: check it, then ⏎ again.`
@@ -800,6 +815,12 @@ async function firstLook($: EngineInterface, id: string): Promise<boolean> {
 export async function looked($: EngineInterface, c: Ctx): Promise<void> {
   if (c.q && (await read($, arrivedAtom)) === c.q.id) await update($, arrivedAtom, () => null)
 }
+
+/** The questions whose post is going out now. */
+export const sending = new Set<string>()
+let replied = 0
+/** How many posts the core has replied to. */
+export const sends = () => replied
 
 /** A preview as the person reads it: everything but the core's id for it. */
 const shownAs = (pv: PreviewResponse) => JSON.stringify({ ...pv, id: undefined })
@@ -820,53 +841,93 @@ async function send($: EngineInterface, one: Question, a: Act, verb: PlacedRow['
   // A preview confirmed before this question came on screen never posts.
   if (look) await update($, confirmAtom, () => null)
   const got = await previewOf($, a)
-  if (typeof got === 'string') return stop($, `${NOT_POSTED}${got}`)
-  if (got.reword) return stop($, `${NOT_POSTED}${got.reword}`)
+  if (typeof got === 'string') return stop($, `${NOT_POSTED}${got}`, one.id)
+  if (got.reword) return stop($, `${NOT_POSTED}${got.reword}`, one.id)
   const pv = got
   // The question as it reads on screen now, rephrased or as asked.
   const asked = JSON.stringify([(await snapshot($)).q?.text, (await read($, rephrasedAtom))[one.id] ?? null, !!(await read($, originalAtom))[one.id]])
   const confirmed = await read($, confirmAtom)
-  if (look && quiet(a, pv)) return stop($, JUST_ON_SCREEN)
+  if (look && quiet(a, pv)) return stop($, JUST_ON_SCREEN, one.id)
   if (!quiet(a, pv) && (look || !(confirmed?.key === key && confirmed.asked === asked && shownAs(confirmed.res) === shownAs(pv)))) {
     await update($, confirmAtom, () => ({ key, res: pv, asked }))
-    return stop($, `${NOT_POSTED}check the preview first: it answers ${one.asker.name} in ${one.where}. ⏎ again to post.`)
+    return stop($, `${NOT_POSTED}check the preview first: it answers ${one.asker.name} in ${one.where}. ⏎ again to post.`, one.id)
   }
+  sending.add(one.id)
+  try {
+    return await sendNow($, one, a, verb, pv, done)
+  } finally {
+    sending.delete(one.id)
+  }
+}
+
+/** Posts the preview that `send` let through. */
+async function sendNow($: EngineInterface, one: Question, a: Act, verb: PlacedRow['verb'], pv: PreviewResponse, done: Done): Promise<string> {
   const rowId = pv.post !== null ? await placeRow($, one, verb, pv.post, true) : undefined
   const res = await ask($, { command: 'post', session_id: await $.session.id(), preview: pv.id })
+  // Logged, since a toast goes away and the core has deleted the kept answer: this may be the last copy of its text.
+  if (res.ok && res.dropped) $.ui.log(res.dropped)
+  // Shown whether or not the post was made, since the core tells each of them once.
+  if (res.ok) for (const w of res.warnings) $.ui.toast(w)
+  // Counted before the post's answer is written, so a poll's merge that sees the answer also sees the new count.
+  replied++
   await update($, previewedAtom, () => null)
   // A post the core holds for a reply keeps its preview, so the next Enter posts it.
   if (!res.ok || res.status !== 'held') await update($, confirmAtom, () => null)
   if (!res.ok || res.status === 'held' || res.status === 'failed') {
+    sending.delete(one.id)
     if (rowId) await dropRow($, rowId)
-    if (!res.ok) return stop($, `${NOT_POSTED}${res.error}`)
-    if (res.status === 'failed') return stop($, `${NOT_POSTED}${res.why ?? 'the surface refused it.'}`)
-    return held($, one, res.why)
+    if (!res.ok) return stop($, `${NOT_POSTED}${res.error}`, one.id)
+    // Whether the next Enter may be refused: the core keeps an answer that was not posted, except to a question with a
+    // category, and once a poll shows it as kept the person must press e to edit it before Enter works again.
+    const keeps = a.action === 'answer' && !one.hasCategory && !(await snapshot($)).revising
+    if (res.status === 'failed') {
+      const why = res.why ?? 'the surface refused it.'
+      return stop($, `${NOT_POSTED}${keeps ? sentence(why) + IF_KEPT : why}`, one.id)
+    }
+    return held($, one, keeps, res.why)
   }
   if (rowId) await landRow($, rowId, res.status === 'pending', res.url)
   else if (res.status === 'posted') await placeRow($, one, verb, a.text ?? '', false)
-  for (const w of res.warnings) $.ui.toast(w)
   return done(res as PostResponse & { status: 'posted' | 'pending' }, pv)
 }
 
-/** A post stopped: the notice, in the warning's colour, and what was typed kept for a second Enter. */
-async function stop($: EngineInterface, note: string): Promise<string> {
+/** The question the last "Not posted" notice shown is about. */
+let stoppedOn = ''
+
+/** A post to question `id` stopped: keeps what was typed for a second Enter, and shows and returns the notice. When a poll took the question away meanwhile, only returns it. */
+async function stop($: EngineInterface, note: string, id: string): Promise<string> {
   keepTyped()
+  if (!(await queued($, id))) return note
+  stoppedOn = id
   await update($, flashAtom, () => note)
   return note
+}
+
+/** Clears the "Not posted" notice on show once its question has left the queue. */
+export async function dropStale($: EngineInterface): Promise<void> {
+  if (!(await queued($, stoppedOn))) await update($, flashAtom, f => (f?.startsWith(NOT_POSTED) ? null : f))
+}
+
+/** Whether question `id` is in the queue now. A handler's reads of an atom all give its first value, and a poll may have written the order since; an update gives the latest. */
+async function queued($: EngineInterface, id: string): Promise<boolean> {
+  return (await update($, orderAtom, o => o)).includes(id)
 }
 
 /**
  * The core held the post: someone replied since the person last saw the
  * thread. A poll brings the replies, which are shown marked new.
  */
-async function held($: EngineInterface, one: Question, why?: string): Promise<string> {
+async function held($: EngineInterface, one: Question, keeps: boolean, why?: string): Promise<string> {
   const before = (await read($, seenAtom))[one.id]?.shown ?? one.replies.length
   await pollNow($, false)
   const now = (await queueOf($)).find(x => x.id === one.id)
   const fresh = others((now?.replies ?? []).slice(before))
   if (now) await update($, seenAtom, s => ({ ...s, [one.id]: { shown: now.replies.length, fresh: before } }))
   const names = [...new Set(fresh.map(r => r.who))].join(' and ')
-  return stop($, names ? `${NOT_POSTED}${names} replied since you last read the thread. Read it, then ⏎ again.` : `${NOT_POSTED}${why ?? 'a reply arrived in the thread.'} Read it, then ⏎ again.`)
+  // The poll above wrote this after the handler had first read it, so a read would give the old value; an update gives the latest.
+  const kept = (await update($, answersAtom, v => v))[one.id]?.pending
+  const next = keeps && kept ? EDIT_KEPT : AGAIN
+  return stop($, `${NOT_POSTED}${names ? `${names} replied since you last read the thread.` : sentence(why ?? 'a reply arrived in the thread')}${READ_IT}${next}`, one.id)
 }
 
 
@@ -874,10 +935,11 @@ async function held($: EngineInterface, one: Question, why?: string): Promise<st
 export async function settle($: EngineInterface, one: Question, answer: Answer, note: string): Promise<string> {
   let after: Record<string, Answer> = {}
   await update($, answersAtom, a => (after = { ...a, [one.id]: answer }))
+  if (!answer.pending && answer.kind !== 'defer') await update($, pendingAtom, p => p.filter(x => x.question !== one.id))
   await update($, talkingAtom, () => null)
   await update($, decliningAtom, () => null)
   await update($, viewingAtom, () => null)
-  await update($, pickingAtom, () => false)
+  await update($, pickingAtom, () => null)
   await update($, previewedAtom, () => null)
   const queue = await queueOf($)
   const next = nextFresh(queue.findIndex(x => x.id === one.id), after, queue)
@@ -949,6 +1011,8 @@ async function stopEdit($: EngineInterface, one: Question, pending = false): Pro
 /** Puts a pending answer in the prompt box to change. Enter then previews it as a newly typed answer is previewed, and a second Enter sends the post, which can be refused again. */
 async function startPendingEdit($: EngineInterface, one: Question, a?: Answer): Promise<string> {
   if (!a?.pending) return ''
+  // Clears a notice that says to press e: they have pressed it, and the box may hold the same text, which would leave the notice up.
+  await update($, flashAtom, () => null)
   await update($, editingAtom, () => ({ [one.id]: true as const }))
   await putInBox($, a.text)
   return 'Your pending answer is in the prompt box: change it, then ⏎ to preview it'
@@ -956,9 +1020,9 @@ async function startPendingEdit($: EngineInterface, one: Question, a?: Answer): 
 
 /** Drops a pending answer, unless its question has just come on screen, when it only shows the question. The core posts nothing and closes the question in this answer service for good, and the mod removes the question from its queue. */
 async function dropPending($: EngineInterface, c: Ctx, one: Question): Promise<string> {
-  if (await firstLook($, one.id)) return stop($, JUST_ON_SCREEN)
+  if (await firstLook($, one.id)) return stop($, JUST_ON_SCREEN, one.id)
   const res = await ask($, { command: 'pending.drop', session_id: await $.session.id(), question: one.id })
-  if (!res.ok) return stop($, `${NOT_POSTED}${res.error}`)
+  if (!res.ok) return stop($, `${NOT_POSTED}${res.error}`, one.id)
   await update($, editingAtom, e => without(e, one.id))
   await update($, pendingAtom, p => p.filter(x => x.question !== one.id))
   await update($, answersAtom, a => without(a, one.id))
@@ -1029,23 +1093,51 @@ export async function proposeReply($: EngineInterface, draft: string): Promise<{
 
 // ── another place for the record ────────────────────────────────────────
 
-async function startPicking($: EngineInterface): Promise<string> {
-  await update($, pickingAtom, () => true)
+async function startPicking($: EngineInterface, id: string): Promise<string> {
+  await update($, pickingAtom, () => id)
   await update($, flashAtom, () => null)
   return 'Choose where the answer is recorded'
 }
 
 async function stopPicking($: EngineInterface): Promise<string> {
-  await update($, pickingAtom, () => false)
+  await update($, pickingAtom, () => null)
   return 'Back to the question'
+}
+
+const RECORDED_IN = 'The answer will be recorded in '
+
+/**
+ * Called with the ids of the questions a poll returned with their place now
+ * fixed. If the question shown is one of them, this clears pickingAtom, so the picking
+ * screen stays shut even if a later poll unfixes the place, and clears a
+ * flash naming that question's picked place, since no preview sends the
+ * pick while the place stays fixed.
+ */
+export async function placesFixed($: EngineInterface, ids: readonly string[]): Promise<void> {
+  const onScreen = (await read($, orderAtom))[await read($, cursorAtom)]
+  if (onScreen === undefined || !ids.includes(onScreen)) return
+  await update($, pickingAtom, () => null)
+  const place = (await read($, placesAtom))[onScreen]
+  if (place !== undefined) await update($, flashAtom, f => (f === RECORDED_IN + place ? null : f))
+}
+
+/**
+ * Closes the picking screen when the question on screen is not the one it
+ * was opened on: a poll or a reopened service moved the cursor. Without
+ * this, the screen would come back once the cursor returned to that
+ * question.
+ */
+export async function closePickingOffScreen($: EngineInterface): Promise<void> {
+  const onScreen = (await read($, orderAtom))[await read($, cursorAtom)]
+  if ((await read($, pickingAtom)) !== onScreen) await update($, pickingAtom, () => null)
 }
 
 async function pickPlace($: EngineInterface, one: Question, place: string): Promise<string> {
   await update($, placesAtom, p => ({ ...p, [one.id]: place }))
   await update($, knownPlacesAtom, k => (k.includes(place) ? k : [...k, place]))
-  await update($, pickingAtom, () => false)
+  await update($, pickingAtom, () => null)
   await update($, previewedAtom, () => null)
-  const note = `The answer will be recorded in ${place}`
+  const note = RECORDED_IN + place
   await update($, flashAtom, () => note)
   return note
 }
@@ -1129,9 +1221,9 @@ async function answerForInquisitor($: EngineInterface, _c: Ctx, one: Question, d
 async function reopen($: EngineInterface, one: Question): Promise<string> {
   const was = (await read($, answersAtom))[one.id]
   if (was?.kind !== 'wont' || one.branch) return ''
-  if (await firstLook($, one.id)) return stop($, JUST_ON_SCREEN)
+  if (await firstLook($, one.id)) return stop($, JUST_ON_SCREEN, one.id)
   const res = await ask($, { command: 'reopen', session_id: await $.session.id(), question: one.id })
-  if (!res.ok) return stop($, `Not reopened: ${res.error}`)
+  if (!res.ok) return stop($, `Not reopened: ${res.error}`, one.id)
   await update($, answersAtom, a => without(a, one.id))
   const note = `Reopened ${one.asker.name}'s question: ${CLOSED.undo}`
   await update($, flashAtom, () => note)
@@ -1280,7 +1372,7 @@ export function parseRevision(text: string, hasOptions: boolean): { text: string
 
 /** Sets a question aside for later; the core keeps that, and later polls give it as the question's state. */
 async function setAside($: EngineInterface, one: Question): Promise<string> {
-  if (await firstLook($, one.id)) return stop($, JUST_ON_SCREEN)
+  if (await firstLook($, one.id)) return stop($, JUST_ON_SCREEN, one.id)
   void ask($, { command: 'set-aside', session_id: await $.session.id(), question: one.id })
   return settle($, one, { kind: 'defer', text: '' }, `Later: ${one.asker.name}'s question comes back after the unanswered ones`)
 }

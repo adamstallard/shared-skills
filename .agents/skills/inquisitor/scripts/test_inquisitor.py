@@ -1,6 +1,6 @@
 """Tests for inquisitor.py, the command line: each command reaches its
-module's function with its flags, a refusal and an unbuilt command exit
-as documented, and the script runs as `python3 -I` from any folder."""
+module's function with its flags, a refusal exits 1, and the script
+runs as `python3 -I` from any folder."""
 
 import contextlib
 import io
@@ -23,7 +23,6 @@ import inquisitor
 import install_mod
 import log_command
 import lore
-import search
 import tagging
 
 SCRIPT = Path(__file__).resolve().parent / "inquisitor.py"
@@ -76,25 +75,20 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(a, log_command.MissesArgs(repository="o/api", lore=None, filter="2"))
 
     # No scenario: as above.
-    def test_cite_lore_and_search(self) -> None:
+    def test_cite_and_lore(self) -> None:
         a = self.called(cite, "run", ["cite", "--lore", "o/lore", "--entry", "e1", "--service"])
         self.assertEqual(a, cite.CiteArgs(lore="o/lore", entry="e1", service=True))
         a = self.called(lore, "run", ["lore", "--input", "f", "--confirm-visible"])
         self.assertEqual(a, lore.LoreArgs(input="f", confirm_visible=True))
-        self.assertEqual(self.called(search, "run", ["search", "--input", "-"]), search.SearchArgs(input="-"))
 
-    # No scenario: as above; igor runs these three, and their JSON is a
-    # contract with igor.
-    def test_branch_search_miss_check_and_file_answer(self) -> None:
+    # No scenario: how the commands' flags become their arguments.
+    def test_branch_search_and_miss_check(self) -> None:
         a = self.called(branch_search, "run_branch_search",
-                        ["branch-search", "--repository", "o/api", "--item", "o/web", "--linear"])
-        self.assertEqual(a, branch_search.BranchSearchArgs(repository="o/api", item="o/web", linear=True))
+                        ["branch-search", "--repository", "o/api"])
+        self.assertEqual(a, branch_search.BranchSearchArgs(repository="o/api"))
         a = self.called(branch_search, "run_miss_check",
                         ["miss-check", "--repository", "o/api", "--surface", "discord", "--id", "9"])
         self.assertEqual(a, branch_search.MissCheckArgs(repository="o/api", surface="discord", id="9"))
-        a = self.called(branch_search, "run_file_answer",
-                        ["file-answer", "--repository", "o/api", "--date", "2026-10-20", "--suffix", "a1b2c3"])
-        self.assertEqual(a, branch_search.FileAnswerArgs(repository="o/api", date="2026-10-20", suffix="a1b2c3"))
 
     # No scenario: the mod and hook commands take no flags; the hooks get
     # standard input as is.
@@ -111,18 +105,11 @@ class Dispatch(unittest.TestCase):
 
     # No scenario: the exit code is the function's.
     def test_the_function_s_exit_code_is_returned(self) -> None:
-        with mock.patch.object(search, "run", return_value=4):
-            self.assertEqual(run(["search", "--input", "-"]), (4, ""))
+        with mock.patch.object(branch_search, "run_branch_search", return_value=4):
+            self.assertEqual(run(["branch-search", "--repository", "o/api"]), (4, ""))
 
 
 class Exits(unittest.TestCase):
-    # No scenario: an unbuilt command exits 3 and names the build part that
-    # owns it.
-    def test_not_built_exits_3(self) -> None:
-        with mock.patch.object(lore, "run", side_effect=common.NotBuilt("P5", "lore")):
-            self.assertEqual(run(["lore", "--input", "f"]),
-                             (common.EXIT_NOT_BUILT, "inquisitor: lore is not built (owned by P5)\n"))
-
     # No scenario: a refusal exits 1 with its message on standard error.
     def test_refused_exits_1(self) -> None:
         with mock.patch.object(cite, "run", side_effect=common.Refused("no such entry")):

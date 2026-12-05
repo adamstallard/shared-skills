@@ -326,6 +326,22 @@ command and writing down what it printed: **run it yourself**. Never start a
 sub-agent to run a command; starting one costs more than reading its output.
 Keep only the summary lines of a long output.
 
+**Every test, typecheck or build command this skill runs, here and in every
+later step, goes through `scripts/timed-run.py`**, with a limit below your
+shell tool's own timeout by 15 seconds or more. Where the tool cannot wait
+that long, run the command in the background and wait for it to end.
+
+```bash
+python3 -I "<base directory>/scripts/timed-run.py" <seconds> -- <command>
+```
+
+`<base directory>` is the directory holding this SKILL.md. The runner kills
+the command's whole process group at the limit, and its `timed-run:` line
+says what it killed. A timeout on the shell tool kills only the shell, and
+the test processes it started keep running, unseen. The runner runs `<command>` with no shell, so a command
+holding `&&`, `;`, a pipe or a variable assignment goes inside
+`sh -c '<command>'`.
+
 ## Step 3 — Find candidates
 
 Delegate to a subagent using the **strongest available model**. Its job is to
@@ -1160,6 +1176,7 @@ no options under it, is the same thing one hop later.
   green on the real code and red on the mutant (Step 4). A test that asserts
   nothing still stays: it catches crashes.
 - Mutate source in the real tree. Mutants live only in a throwaway copy.
+- Run a test command except through `scripts/timed-run.py` (Step 2).
 - Leave a failing or discarded test in the tree.
 - Report a bug with no failing test, or a style opinion of any kind.
 - Apply a refactor larger than the change under review.

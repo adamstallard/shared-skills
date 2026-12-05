@@ -13,11 +13,11 @@ answer-mod/hooks/core-protocol.ts mirrors these types; fixtures/service/
 holds one example of each request and response, which both sides' tests
 read. Change all three together.
 
-Terms such as filter, miss, category, place, relay, the two calls and
-an Igor's run are the inquisitor and answer-service specs' terms
+Terms such as filter, miss, category, place, relay and the two
+calls are the inquisitor and answer-service specs' terms
 (openspec/changes/inquisitor/specs/, or openspec/specs/ once archived).
 
-Owned by P0. Standard library only.
+Standard library only.
 """
 
 from typing import Literal, NotRequired, TypedDict
@@ -43,7 +43,7 @@ class Notice(TypedDict):
     rate-limit wait, discord-bot's warnings, why no miss was logged. kind
     is a closed list the mod renders; text is shown as is."""
 
-    kind: Literal["check-failed", "channel-off", "rate-limit", "relay-warning",
+    kind: Literal["check-failed", "channel-off", "rate-limit", "relay-warning", "kept-dropped",
                   "no-miss", "push-failed", "login", "lock-lost"]
     text: str
 
@@ -100,18 +100,23 @@ class Revision(TypedDict):
     options: NotRequired[list[Option]]
 
 
+class KeptView(TypedDict):
+    text: str
+    why: str
+
+
 class QuestionView(TypedDict):
     """A question as the mod shows it. id is the core's own key for it,
-    stable across polls. asker: "person" (including a relayed question),
-    "agent", "item" (an Igor handback's item question) or
-    "questions-branch". text is null only for a question with a category
-    (has_category), whose text the core never stores and so cannot show.
-    item: its number in the Igor handback's open-questions section.
+    stable across polls. asker: "person" (also when a bot relayed
+    the person's question), "agent" or "questions-branch". text is null only for a question with a category
+    (has_category: a secret, personal or vulnerability question), whose
+    text the core keeps only as a hash and so cannot show.
+    item: its number in its message's open-questions section.
     concerns: the repository or organization it concerns. related: an
-    earlier decision it names. recorded: the earlier answer that filter 1,
-    the search for one, found. replies: its thread's messages after it.
-    new: found by the poll that returned it. state: "open", or absent, for
-    an open question. "set-aside": the person set it aside for later, and
+    earlier decision it names. recorded: an earlier answer found by
+    filter 1, which searches for one. replies: its thread's messages after it.
+    new: found by the poll that returned it. state: absent or "open" for
+    an open question; "set-aside": the person set it aside for later, and
     the mod lists it after the open ones. "pending": the person confirmed
     an answer that is not yet posted in its thread. suggested: the model's
     Suggestion of a filter 2 to 4 verdict, never on a person's question.
@@ -119,11 +124,16 @@ class QuestionView(TypedDict):
     question's surface, such as `answers[bot]`; absent for a
     questions-branch question, since nothing is posted for one. revision:
     the rephrasing carried by the answer the person confirmed for this
-    question, whether posted or kept pending."""
+    question, whether posted or kept pending. place_fixed: true when the
+    person cannot change where the answer is recorded: only for a question
+    a questions-branch file holds, and for a review request or an
+    assignment shown as a question. kept: the person's kept answer, and why it is not posted;
+    present for every pending question, and for one back in the queue with
+    its kept answer."""
 
     id: str
     surface: Surface
-    asker: Literal["person", "agent", "item", "questions-branch"]
+    asker: Literal["person", "agent", "questions-branch"]
     asked_by: str
     asked_at: str
     url: str
@@ -139,6 +149,8 @@ class QuestionView(TypedDict):
     suggested: NotRequired[Suggestion]
     relay: NotRequired[str]
     revision: NotRequired[Revision]
+    place_fixed: NotRequired[bool]
+    kept: NotRequired[KeptView]
 
 
 class PendingView(TypedDict):
@@ -182,12 +194,20 @@ class VerdictFields(TypedDict, total=False):
 
 
 class PreviewRecord(TypedDict):
-    """Where an answer will be recorded: the place, its visibility, and the
-    thread's or source's place when the record is more visible."""
+    """Where an answer will be recorded. place and visibility: the
+    repository whose questions branch holds the record, and its visibility.
+    more_visible_than: present when the record is more visible than the
+    question's thread or source files, naming the thread's URL or the
+    files' paths. unreadable_sources: the thread's or source files'
+    repositories whose visibility could not be read, and so counted as
+    private; present only with more_visible_than, and only when the
+    visibilities that were read would not have raised that warning by
+    themselves."""
 
     place: str | None
     visibility: Literal["private", "internal", "public"] | None
     more_visible_than: NotRequired[str]
+    unreadable_sources: NotRequired[list[str]]
     not_recorded: NotRequired[str]
 
 
@@ -211,10 +231,10 @@ class SessionRequest(TypedDict):
 class SetupSaveRequest(TypedDict):
     """Save setup's answers. config is inquisitor.json's answer_service
     section; login, the person's GitHub login, goes to inquisitor.json's
-    top-level `login`. The
-    person's Linear key never passes through this protocol: the person
-    stores it in the keychain with the command setup.status gives, and the
-    core reads it from there."""
+    top-level `login`. When the linear object's `user` is an email, the save
+    replaces it with the id of the Linear workspace user who has that email;
+    when no user has it or the lookup fails, a saved user id stays and the
+    response's `unsaved` says why."""
 
     command: Literal["setup.save"]
     session_id: str
@@ -223,10 +243,15 @@ class SetupSaveRequest(TypedDict):
 
 
 class SetupGuessRequest(TypedDict):
+    """Guess a channel's repositories. config is the answer_service section
+    on screen, saved or not; config's linear object's `user` is a Linear user
+    id or an email."""
+
     command: Literal["setup.guess-repos"]
     session_id: str
     surface: Literal["linear", "discord"]
     channel: str
+    config: dict[str, object]
 
 
 class SetupCreateLoreRequest(TypedDict):
@@ -459,11 +484,8 @@ class Candidate(TypedDict):
 
 
 class SetupStatusResponse(TypedDict):
-    """candidates: the channels setup offers. linear_key_command: present
-    only when Linear is configured as a surface and the keychain holds no
-    key for it; the
-    command the person runs in their own terminal to store their Linear
-    API key."""
+    """candidates: the channels setup offers. unsaved: after a save
+    whose Linear email was matched to no user, why not."""
 
     version: int
     ok: Literal[True]
@@ -471,7 +493,7 @@ class SetupStatusResponse(TypedDict):
     config: dict[str, object]
     checks: list[SetupCheck]
     candidates: NotRequired[list[Candidate]]
-    linear_key_command: NotRequired[str]
+    unsaved: NotRequired[str]
 
 
 class GuessResponse(TypedDict):
@@ -522,9 +544,8 @@ class ContextResponse(TypedDict):
 
 
 class PreviewResponse(TypedDict):
-    """post is the exact text, or null when nothing is posted (a decline
-    with no thread or with a category). reaches_run: the line saying the
-    answer also reaches the run of an Igor working on a more visible item. reword: why the text
+    """post is the exact text, or null when nothing is posted (a decline,
+    when the question has no thread or has a category). reword: why the text
     must be reworded (an answer whose last line starts `Re: `)."""
 
     version: int
@@ -533,17 +554,21 @@ class PreviewResponse(TypedDict):
     post: str | None
     record: PreviewRecord
     warnings: list[str]
-    reaches_run: NotRequired[str]
     reword: NotRequired[str]
 
 
 class PostResponse(TypedDict):
     """status "posted", "pending" (not posted, and kept as a pending
-    answer), "held" (a reply arrived since the preview) or "failed".
+    answer), "held" (not posted, because a reply arrived since the
+    preview, or the question was already settled or left the queue) or "failed".
+    dropped: the message to show the person once, which holds the text of
+    the kept answer the core removed because its question was already
+    settled or left the queue. Not set when the question has a category.
     returns, with "pending": what puts the answer back in the person's
     queue: "check" (its channel's posting check passing), "poll" (a later
-    poll reading its channel without error) or "never" (only the person
-    editing or dropping it)."""
+    poll reading its channel without error) or "never" (nothing does, so it
+    stays pending until the person drops it, or edits it and posts it
+    again)."""
 
     version: int
     ok: Literal[True]
@@ -551,6 +576,7 @@ class PostResponse(TypedDict):
     url: NotRequired[str]
     warnings: list[str]
     why: NotRequired[str]
+    dropped: NotRequired[str]
     returns: NotRequired[Literal["check", "poll", "never"]]
 
 

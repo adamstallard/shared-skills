@@ -101,8 +101,7 @@ class FileRef(TypedDict):
     asked_in: str | None
 
 
-Status = Literal["judging", "open", "answered", "handled", "waiting", "ignored", "passed", "closed",
-                 "pending"]
+Status = Literal["judging", "open", "answered", "handled", "waiting", "ignored", "closed", "pending"]
 
 
 class _QKey(TypedDict):
@@ -113,12 +112,11 @@ class _QKey(TypedDict):
 class QRec(_QKey, total=False):
     """One question the answer service knows of. text is absent for a question with a
     category, and hash, the inquisitor's question hash, stands in for it.
-    status: "open" (in the queue), "answered" (by the person or for them),
+    status: "open" (in the queue), "answered",
     "handled" (an `Inquisitor: ` reply), "waiting" (for the asker),
-    "ignored" (judged clearly not a question), "passed" (an older handback,
-    passed over), "closed" (declined with nothing posted, closed by a
+    "ignored" (judged clearly not a question), "closed" (declined with nothing posted, closed by a
     handled file, or asked in a Discord thread since deleted), "pending"
-    (answered, not relayed). kind: "message", "item" (an item question),
+    (the person answered, and the answer is not yet posted). kind: "message", "item" (an item question),
     "file" (a questions-branch log file). agent: an agent's question.
     relayed: a relayed question. concerns: the place named by the
     question's Concerns line or by a questions-branch file holding it;
@@ -131,11 +129,15 @@ class QRec(_QKey, total=False):
     its place not yet shown, each of which holds back a post until the
     person has seen it; asker_id, the asker's user
     id; answered_at, when the asker last answered a `User asks: ` post.
-    handled_for: the keys (record.file_key) of the files whose handled
-    file is owed or pushed, so no later answer or decline owes it again."""
+
+    handled_for, on any surface: the keys (record.file_key) of the files
+    that need no handled file, because their handled file is pushed or
+    waiting to be, or because an answer file already answered them. That
+    file was pushed for a kept answer, which has since been dropped or
+    posted."""
 
     kind: Literal["message", "item", "file"]
-    asker: Literal["person", "agent", "item", "questions-branch"]
+    asker: Literal["person", "agent", "questions-branch"]
     agent: bool
     relayed: bool
     asked_by: str
@@ -212,20 +214,23 @@ class DiscordPost(TypedDict):
 
 class Pending(TypedDict):
     """An answer the person gave that was not relayed. why: what to tell the
-    person. returns: what returns it to the queue: "check" (its channel's
+    person. returns: what returns the question to the queue: "check" (its channel's
     posting check passing), "poll" (a good poll of its channel), or
-    "never" (refused for its text, or held for an unseen reply: no event
+    "never" (refused for its text, or held for a reply not shown with the question: no event
     returns it, and it stays pending until the person edits or drops it).
     pushed: an answer file holding this text was pushed while the answer
     was kept, before any relay post (answer-service spec: *An answer
     logged at once gets a new file only when posted edited*). named: the
-    keys (branch, lore and path) of the question's files named by the
-    answer files pushed so far, for this text or an earlier one."""
+    keys (branch, lore and path) of the question's files that the answer
+    files pushed so far, for this text or an earlier one, name. set_aside:
+    the question was set aside when hold_returned made this answer pending
+    again; the question is set aside again when it returns to the queue."""
 
     question: str
     text: str
     why: str
     returns: Literal["check", "poll", "never"]
+    set_aside: NotRequired[bool]
     pushed: NotRequired[bool]
     named: NotRequired[list[str]]
     revision: NotRequired[Revision]
@@ -264,9 +269,11 @@ class JudgeEntry(TypedDict):
 
 
 class Check(TypedDict):
-    """A setup check's last result."""
+    """A setup check's last result. relay: on a posting check, the relay identity
+    it checked."""
 
     surface: str
+    relay: NotRequired[str]
     channel: NotRequired[str]
     name: str
     ok: bool | None
@@ -275,16 +282,18 @@ class Check(TypedDict):
 
 
 class Stuck(TypedDict):
-    """A GitHub item or a Discord thread whose read failed on polls in a
-    row. repository: the item's repository, or "discord:<channel>" for a
-    thread, whose id is then the number. retry_at: once it has failed
-    STUCK_AFTER times, when it is next tried; until then it holds its place's
-    poll position back."""
+    """A GitHub item, a Linear issue or a Discord thread whose read failed
+    on polls in a row. repository: the item's repository, "linear:<team>" for
+    an issue, whose id is then `issue`, or "discord:<channel>" for a thread,
+    whose id is then the number. retry_at: when it is next
+    tried, once it has failed STUCK_AFTER times. Before it has, its place's
+    poll position does not move."""
 
     repository: str
     number: int
     failures: int
     retry_at: str | None
+    issue: NotRequired[str]
 
 
 class Store(TypedDict, total=False):
@@ -292,10 +301,17 @@ class Store(TypedDict, total=False):
     judge: list[JudgeEntry]
     verdicts: dict[str, dict[str, Any]]
     positions: dict[str, str]
+    # Each hidden Linear team the person was told of, with the reason given.
+    named_teams: dict[str, str]
+    # Each Linear team whose last good read found that the person is not a
+    # member, with the Linear user id whose membership was checked.
+    left_teams: dict[str, str]
     first_polled: dict[str, str]
     etags: dict[str, str]
     rate_limited_until: str | None
     rate_told: bool
+    # When GitHub's GraphQL budget, found used up by a failed read, resets.
+    graphql_limited_until: str | None
     checks: dict[str, Check]
     relay_posts: dict[str, RelayPost]
     pending: dict[str, Pending]
@@ -306,6 +322,7 @@ class Store(TypedDict, total=False):
     notices: list[Notice]
     relay_accounts: dict[str, str]
     stuck: dict[str, Stuck]
+    linear_seen: dict[str, dict[str, str]]
     discord_seen: dict[str, str]
     discord_posts: dict[str, DiscordPost]
 
@@ -340,17 +357,22 @@ _MISSING = object()
 
 
 @contextlib.contextmanager
-def _state_turn() -> Generator[None, None, None]:
-    """Hold an exclusive flock on `state.mutex` while the block runs.
-    Callers hold it for one read or one read-merge-write of state.json, and
-    never while waiting on the network."""
+def holding(name: str, how: int = fcntl.LOCK_EX) -> Generator[None, None, None]:
+    """Hold a flock on a file in the state folder while the block runs."""
     os.makedirs(folder(), mode=0o700, exist_ok=True)
-    fd = os.open(folder() / "state.mutex", os.O_RDWR | os.O_CREAT, 0o600)
+    fd = os.open(folder() / name, os.O_RDWR | os.O_CREAT, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        fcntl.flock(fd, how)
         yield
     finally:
         os.close(fd)
+
+
+def _state_turn() -> contextlib.AbstractContextManager[None]:
+    """Hold an exclusive flock on `state.mutex` while the block runs.
+    Callers hold it for one read or one read-merge-write of state.json, and
+    never while waiting on the network."""
+    return holding("state.mutex")
 
 
 def _read_store() -> Store:
@@ -383,7 +405,7 @@ def _merge_list(base: list[Any], mine: list[Any], theirs: list[Any]) -> list[Any
 # Statuses that take a question out of the queue for good. On a status
 # both sides changed, one of these on mine's side beats any other on
 # theirs. SETTLED differs: it holds "pending", whose answer may return.
-_FINAL = ("answered", "handled", "closed", "waiting", "ignored", "passed")
+_FINAL = ("answered", "handled", "closed", "waiting", "ignored")
 
 
 def _merge_queue(base: list[Any], mine: list[Any], theirs: list[Any]) -> list[Any]:
@@ -425,7 +447,8 @@ def _merge(base: Any, mine: dict[str, Any], theirs: Any) -> None:
     pending answer are deleted once used; a status in _FINAL on mine's
     side beats one outside _FINAL on theirs; otherwise theirs wins, since
     mine computed its value from a copy theirs had already moved past. Two
-    dicts merge key by key, and two lists by _merge_list."""
+    dicts merge key by key, and two lists by _merge_list; but a record in
+    `checks` is one value, so that no result lands on another relay's check."""
     b = cast(dict[str, Any], base) if isinstance(base, dict) else {}
     t = cast(dict[str, Any], theirs) if isinstance(theirs, dict) else {}
     for key in set(b) | set(mine) | set(t):
@@ -446,6 +469,14 @@ def _merge(base: Any, mine: dict[str, Any], theirs: Any) -> None:
             continue
         elif tv is _MISSING:
             del mine[key]
+        elif key == "checks":
+            old, new = cast(dict[str, Any], bv if isinstance(bv, dict) else {}), cast(dict[str, Any], tv)
+            kept = cast(dict[str, Any], mv)
+            for k in set(old) | set(new):
+                if k not in new:
+                    kept.pop(k, None)
+                elif new[k] != old.get(k):
+                    kept[k] = copy.deepcopy(new[k])
         elif isinstance(mv, dict) and isinstance(tv, dict):
             _merge(bv, cast(dict[str, Any], mv), tv)
         elif isinstance(mv, list) and isinstance(tv, list):
@@ -455,16 +486,47 @@ def _merge(base: Any, mine: dict[str, Any], theirs: Any) -> None:
             mine[key] = copy.deepcopy(cast(object, tv))
 
 
+def github_limited(store: Store) -> bool:
+    """Whether a poll found one of GitHub's hourly budgets used up, and it
+    has not reset yet."""
+    resets = [parse_iso(store.get(k) or "") for k in ("rate_limited_until", "graphql_limited_until")]
+    return any(t is not None and t > now() for t in resets)
+
+
+RESERVED_PREFIXES = ("User says: ", "User asks: ", "Recorded answer: ", "Inquisitor: ")
+
+
+def prefix_of(text: str) -> str:
+    """The reserved prefix a relay post's text starts with, or ""."""
+    return next((p for p in RESERVED_PREFIXES if text.startswith(p)), "")
+
+
 def _tidy(store: Store) -> None:
-    """Restore three rules a merge can break. A question with a category
-    keeps neither its text nor its replies' text on disk (answer-service
-    spec: *A question with a category keeps no file of its own*). A settled
-    question is not set aside. A reply both sides changed, which the list
-    merge keeps twice, is kept once: the first copy, which is theirs."""
-    for rec in store.get("questions", {}).values():
-        if rec.get("has_category"):
+    """Enforce three rules on what is saved. On disk, a question with
+    a category has no text of its own or of its replies, its relay posts
+    keep only their reserved prefix, and a copy of its message kept as
+    another question's reply has no text (answer-service spec: *A message
+    judged to have a category leaves the service's files*). A settled
+    question loses its set-aside mark. When _merge keeps a reply twice,
+    because this request and another both changed it, only the first copy,
+    the other request's, stays."""
+    qs = store.get("questions", {})
+    urls = {rec.get("url") for rec in qs.values() if rec.get("has_category")}
+    for rec in qs.values():
+        if rec.get("kind") == "item" and rec.get("url") in urls:
+            # An item question's text is the description, which another
+            # question found to have a category.
+            rec["has_category"] = True
+    private = {qid for qid, rec in qs.items() if rec.get("has_category")}
+    for post in [*store.get("relay_posts", {}).values(), *store.get("discord_posts", {}).values()]:
+        if post.get("question") in private:
+            post["text"] = prefix_of(post["text"])
+    for qid, rec in qs.items():
+        if qid in private:
             rec.pop("text", None)
-            rec["replies"] = [{**r, "text": ""} for r in rec.get("replies", [])]
+        for r in [*rec.get("replies", []), *rec.get("thread_replies", [])]:
+            if qid in private or r["url"] in urls:
+                r["text"] = ""
         if rec.get("status") in SETTLED:
             rec.pop("set_aside", None)
         if "replies" in rec:
@@ -513,18 +575,11 @@ def _lock_path() -> Path:
     return folder() / "lock"
 
 
-@contextlib.contextmanager
-def _lock_turn() -> Generator[None, None, None]:
+def _lock_turn() -> contextlib.AbstractContextManager[None]:
     """Make each read-check-write of the lock file run whole, by holding an
     exclusive flock on `lock.mutex` beside it, so a refresh cannot write back
     a lock another session just took over."""
-    os.makedirs(folder(), mode=0o700, exist_ok=True)
-    fd = os.open(folder() / "lock.mutex", os.O_RDWR | os.O_CREAT, 0o600)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        yield
-    finally:
-        os.close(fd)
+    return holding("lock.mutex")
 
 
 def read_lock() -> LockInfo | None:
@@ -567,6 +622,15 @@ def visible_state(rec: QRec) -> Literal["open", "set-aside", "pending"] | None:
     return "open" if rec.get("status") == "open" else None
 
 
+def place_fixed(rec: QRec) -> bool:
+    """Whether the core refuses any other place for the answer's record
+    (answer-service spec: *The person can pick another place in the
+    preview*). It does for a question a questions-branch file holds, whose
+    answer goes on the branch holding that file, and for an item question,
+    whose answer's comment on the item is its only record."""
+    return bool(rec.get("files")) or rec.get("kind") == "item"
+
+
 def view(rec: QRec, relay: str | None) -> QuestionView:
     """A question as the mod shows it."""
     v: QuestionView = {
@@ -595,6 +659,8 @@ def view(rec: QRec, relay: str | None) -> QuestionView:
         v["relay"] = relay
     if "revision" in rec:
         v["revision"] = rec["revision"]
+    if place_fixed(rec):
+        v["place_fixed"] = True
     return v
 
 
@@ -693,7 +759,7 @@ def open_service(request: OpenRequest) -> OpenResponse:
     configuration, show setup in place of the queue. Otherwise clear the
     previews and private input files, rerun every check, retry owed pushes
     and land on the question last on screen."""
-    from service import record, setup
+    from service import record, relay, setup
     with _lock_turn():
         lock = read_lock()
         if (lock is not None and fresh(lock) and lock["session_id"] != request["session_id"]
@@ -717,6 +783,12 @@ def open_service(request: OpenRequest) -> OpenResponse:
     screen = _shown_screen(store)
     store["screen"] = screen
     save(store)
+    # A running post may keep its answer again, so while one runs nothing is
+    # dropped: the next opening does it.
+    with contextlib.suppress(BlockingIOError), holding("post.mutex", fcntl.LOCK_EX | fcntl.LOCK_NB):
+        store = load()
+        notices += relay.drop_settled(store)
+        save(store)
     return {"version": VERSION, "ok": True, "status": "opened", "screen": screen, "notices": notices}
 
 

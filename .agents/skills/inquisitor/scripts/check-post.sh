@@ -33,7 +33,9 @@ warn() {
 # The hook's modules need 3.11: they import typing.NotRequired.
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' >/dev/null 2>&1 \
   || warn "python3 3.11 or newer is missing, so this post was not checked; the inquisitor needs python3 3.11 or newer: install it."
-here=$(CDPATH= cd -P -- "$(dirname -- "$0")" 2>/dev/null && pwd -P) \
+# dash takes `cd ""` as the current folder, so cd runs only after dirname
+# succeeds.
+here=$({ dir=$(dirname -- "$0") && CDPATH= cd -P -- "$dir"; } 2>/dev/null && pwd -P) \
   || warn "the post hook cannot find its folder, so this post was not checked."
 python3 -I "$here/post_hook.py"
 status=$?

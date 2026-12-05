@@ -1,13 +1,13 @@
 """The model's judgements of incoming messages: record_verdict's checks,
 the model's two judging turns for each message, the first filter (a
-`search` of the recorded answers, called filter 1), and the automatic
+search of the recorded answers, called filter 1), and the automatic
 replies the code posts by itself
 (answer-service spec: *The model's judgements reach the service's code
 only through record_verdict*).
 
 In turn 1 the model sets `question`, `category`, `place` and
-`place_sure`. The code then runs filter 1 and queues turn 2, in which the
-model sets `filter` and `hit`. The code acts on a turn's accepted fields
+`place_sure`. Unless the message is no question, the code then calls
+run_search and queues turn 2, in which the model sets `filter` and `hit`. The code acts on a turn's accepted fields
 once that turn ends. A field that no accepted call set counts as its
 cautious value.
 
@@ -142,12 +142,10 @@ def _clone(repo: str) -> None:
 
 def run_search(rec: state.QRec, cfg: config.Config) -> list[dict[str, Any]]:
     """Filter 1's hits for a question (answer-service spec: *Filter 1 runs
-    on every incoming question not placed `other`*). A question placed
-    `other`, and an item question, are searched for nothing; one with no
-    place is searched in `global` lore alone. One whose turn-1 category is
-    anything but `none` is searched as `secret`, which `search` keeps to
-    this machine's sources, and no clone is fetched for it."""
-    if rec.get("kind") == "item" or rec.get("place") == "other":
+    before a question is shown*). Nothing is searched for a question placed
+    `other`, an item question or a question with a category. Any other
+    question with no place is searched in `global` lore alone."""
+    if rec.get("kind") == "item" or rec.get("place") == "other" or rec.get("has_category"):
         return []
     concerns: Concerns = {}
     where = record.place(rec)
@@ -157,12 +155,9 @@ def run_search(rec: state.QRec, cfg: config.Config) -> list[dict[str, Any]]:
             concerns["lore"] = repo
         else:
             concerns["repository"] = repo
-            if not rec.get("has_category"):
-                _clone(repo)
+            _clone(repo)
         concerns["asked_from"] = record.asked_from(rec, repo, False)
     question: QuestionIn = {"kind": "text", "question": rec.get("text", ""), "concerns": concerns}
-    if rec.get("has_category"):
-        question["category"] = "secret"
     result = search.filter1(question, service=True)
     return [cast(dict[str, Any], dict(h)) for h in result["hits"]]
 
@@ -237,7 +232,7 @@ def _decide(store: state.Store, cfg: config.Config, rec: state.QRec) -> list[Pos
         # (inquisitor spec: *An unreadable visibility that changes an
         # outcome is reported*).
         asked_from = hit.get("asked_from")
-        if isinstance(asked_from, str) and not private:
+        if isinstance(asked_from, str) and not private and not record.only_repository(rec, asked_from):
             seen = github.visibility(asked_from)
             # True when the thread is more visible than the asking repository.
             private = github.more_visible(record.thread_visibility(rec), seen)
@@ -292,14 +287,12 @@ def turn_end(request: TurnEndRequest) -> TurnEndResponse | ErrorResponse:
     posted: list[PostedItem] = []
     nxt = None
     if rec is not None and request["turn"] == 1:
+        if _field(store, rec["id"], "category") != "none":
+            rec["has_category"] = True
+            state.drop_discussion(rec["id"])
         if _field(store, rec["id"], "question") == "no":
             state.settle(store, rec["id"], "ignored")
         else:
-            if _field(store, rec["id"], "category") != "none":
-                rec["has_category"] = True
-                rec.pop("text", None)
-                rec["replies"] = [{**r, "text": ""} for r in rec.get("replies", [])]
-                state.drop_discussion(rec["id"])
             _place(store, cfg, rec)
             if rec.get("reach_writers"):
                 where = record.place(rec)

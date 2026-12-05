@@ -2,10 +2,10 @@
 and deletes of each surface's relay identity: the bot account its skill
 posts as for the person.
 
-GitHub is read with the person's `gh` login and Linear with the person's
-key from the keychain, held in memory; Discord is read and posted on by the
-Discord relay (answer-service spec: *The answer service reads with the
-person's credentials, except on Discord*). Relay posts go out through the
+GitHub is read with the person's `gh` login; Linear is read by the
+Linear relay through linear-app's `query`, and Discord by the Discord
+relay, each of which also posts (answer-service spec: *The answer service
+reads GitHub as the person, and Linear and Discord as their relays*). Relay posts go out through the
 relay skills' scripts, which the service runs itself through service.host,
 their text in a private file (*A relay post is posted by a host command,
 unvetted*). On Linear the script is linear-app, run with `post`, `edit` or
@@ -97,6 +97,7 @@ class Item:
     request_at: dict[str, str] = field(default_factory=lambda: {})
     repository: str | None = None
     number: int | None = None
+    issue_id: str | None = None  # a Linear issue's id, kept when it moves to another team
 
 
 def _list(answer: GhAnswer) -> list[dict[str, Any]]:
@@ -166,11 +167,31 @@ def github_item(repository: str, number: int) -> Item | GhAnswer:
 # -- Linear ---------------------------------------------------------------------------------
 
 _LINEAR_COMMENT = "id body bodyData createdAt url user { id name app } botActor { id name } parent { id }"
-_LINEAR_ISSUES = """query($team: String!, $since: DateTimeOrDuration!) {
-  issues(first: 50, filter: {team: {key: {eq: $team}}, updatedAt: {gt: $since}}) {
+# Linear refuses a query of over 10,000 points, counting a connection's
+# fields once for each item its page may hold, whatever it returns, and allows
+# 2,000,000 points an hour. By its published formula, a page of 50 issues, each
+# with 10 comments, is under 5,000 points, a page of 100 comments under 800,
+# and a page of either list below under 350.
+_LINEAR_PAGE = "pageInfo { hasNextPage endCursor }"
+_LINEAR_LIST = 50  # the lists' page size, and how many issues one query reads
+_LINEAR_CHANGED = """query($team: String!, $since: DateTimeOrDuration!, $after: String) {
+  issues(first: 50, after: $after, orderBy: updatedAt,
+         filter: {team: {key: {eq: $team}}, updatedAt: {gte: $since}}) { """ + _LINEAR_PAGE + """
+    nodes { id identifier updatedAt } } }"""
+# A comment on the issue's description has no issue of its own.
+_LINEAR_WRITTEN = """query($team: String!, $since: DateTimeOrDuration!, $after: String) {
+  comments(first: 50, after: $after, orderBy: updatedAt,
+           filter: {updatedAt: {gte: $since}, or: [{issue: {team: {key: {eq: $team}}}},
+                    {documentContent: {issue: {team: {key: {eq: $team}}}}}]}) { """ + _LINEAR_PAGE + """
+    nodes { id updatedAt issue { id identifier } documentContent { issue { id identifier } } } } }"""
+_LINEAR_ISSUES = """query($ids: [ID!], $team: String!, $size: Int!) {
+  issues(first: $size, filter: {id: {in: $ids}, team: {key: {eq: $team}}}) {
     nodes { id identifier url description createdAt
       creator { id name app } assignee { id }
-      comments(first: 100) { nodes { """ + _LINEAR_COMMENT + """ } } } } }"""
+      comments(first: 10) { """ + _LINEAR_PAGE + " nodes { " + _LINEAR_COMMENT + """ } } } } }"""
+_LINEAR_COMMENTS = ("query($id: String!, $after: String) { issue(id: $id) { comments(first: 100, after: $after) { "
+                    + _LINEAR_PAGE + " nodes { " + _LINEAR_COMMENT + " } } } }")
+_LINEAR_THREAD = _LINEAR_COMMENTS.replace("issue(id: $id) { ", "issue(id: $id) { team { key } ", 1)
 
 _LINEAR_SLUG = re.compile(r"(https://linear\.app/[^/]+/issue/[A-Z][A-Z0-9]*-[0-9]+)(?:/[^#?]*)?((?:#comment-[0-9a-f]{8})?)")
 
@@ -263,28 +284,178 @@ def _linear_comment(com: dict[str, Any]) -> Msg:
             "kind": "comment", "labels": linear_labels(com.get("bodyData"))}
 
 
-def linear_items(team: str, since: str, key: str) -> list[Item] | str:
-    """A Linear team's issues updated since a time, read whole, or why
-    they could not be read."""
-    data, why = host.linear(_LINEAR_ISSUES, {"team": team, "since": since}, key)
+_LINEAR_MEMBER = ("query($team: String!, $user: ID!) { teams(first: 1, filter: {key: {eq: $team}}) "
+                  "{ nodes { members(first: 1, filter: {id: {eq: $user}}) { nodes { id } } } } }")
+
+
+def linear_member(relay: str | None, team: str, user: str) -> bool | str:
+    """Whether the Linear user is a member of the team, as the relay reads
+    it, or why that could not be read (answer-service spec: *A Linear team
+    is read and posted in only while the person is its member*)."""
+    data, why = host.linear(_LINEAR_MEMBER, {"team": team, "user": user}, relay)
     if data is None:
         return why
+    nodes = cast(list[Any], cast(dict[str, Any], data.get("teams") or {}).get("nodes") or [])
+    if not nodes:
+        return f"the Linear relay sees no team {team}"
+    members = cast(list[Any], cast(dict[str, Any], cast(dict[str, Any], nodes[0]).get("members") or {}).get("nodes") or [])
+    return any(cast(dict[str, Any], m).get("id") == user for m in members)
+
+
+def linear_pages(query: str, variables: dict[str, Any], path: tuple[str, ...], relay: str | None,
+                 first: Any = None) -> list[dict[str, Any]] | str:
+    """Every node of a Linear connection, page after page, or why a page
+    could not be read. query takes the previous page's end cursor as `$after`,
+    and path leads from a page's data to the connection. first: the
+    connection's first page, when a query has read it already."""
+    nodes: list[dict[str, Any]] = []
+    after: str | None = None
+    used: set[str] = set()
+    conn: Any = first
+    while True:
+        if conn is None:
+            data, why = host.linear(query, {**variables, "after": after}, relay)
+            if data is None:
+                return why
+            conn = cast(Any, data)
+            for key in path:
+                conn = cast(dict[str, Any], conn).get(key) if isinstance(conn, dict) else None
+        if not isinstance(conn, dict) or not isinstance(cast(dict[str, Any], conn).get("nodes"), list):
+            return f"Linear sent no {path[-1]}"
+        page = cast(dict[str, Any], conn)
+        nodes += [cast(dict[str, Any], n) for n in page["nodes"]]
+        info = cast(dict[str, Any], page.get("pageInfo") or {})
+        if info.get("hasNextPage") is not True:
+            return nodes
+        after = info.get("endCursor")
+        # A page with no new cursor would be read for ever.
+        if not isinstance(after, str) or after in used:
+            return f"Linear gave no next page of {path[-1]}"
+        used.add(after)
+        conn = None
+
+
+@dataclass
+class LinearChanges:
+    """What a Linear team's poll found changed. ids: the changed issues'
+    identifiers, such as ENG-12, by id. positions: those of its issues and
+    comments. The next poll's lists start LINEAR_OVERLAP before them. seen:
+    the update time of each issue and comment this poll listed that the next
+    poll's lists may repeat, by id."""
+
+    ids: dict[str, str]
+    positions: tuple[str, str]
+    seen: dict[str, str]
+
+
+# How far before its position a list starts, in case Linear shows a write
+# later than the update time it gives it (the inquisitor change's task 0.50).
+LINEAR_OVERLAP = datetime.timedelta(seconds=60)
+
+
+def _before(at: str) -> str:
+    t = state.parse_iso(at)
+    return state.iso(t - LINEAR_OVERLAP) if t is not None else at
+
+
+def linear_changes(team: str, since: tuple[str, str], seen: dict[str, str],
+                   relay: str | None) -> LinearChanges | str:
+    """The issues of a Linear team that changed, or had a comment written or
+    edited, since LINEAR_OVERLAP before its two positions, leaving out what
+    `seen` holds unchanged; or why a page could not be read."""
+    ids: dict[str, str] = {}
+    found: dict[str, str] = {}
+    positions: list[str] = []
+    for query, name, start in ((_LINEAR_CHANGED, "issues", since[0]), (_LINEAR_WRITTEN, "comments", since[1])):
+        nodes = linear_pages(query, {"team": team, "since": _before(start)}, (name,), relay)
+        if isinstance(nodes, str):
+            return nodes
+        position = start
+        for n, node in enumerate(nodes):
+            at = node.get("updatedAt")
+            stamp = state.parse_iso(at) if isinstance(at, str) else None
+            if not isinstance(at, str) or stamp is None:
+                return "Linear sent no update time"
+            # Only the first page. An issue listed there may change before a
+            # later page is read, and that page may hold a still newer change,
+            # whose time as the position would skip the first one.
+            if n < _LINEAR_LIST and stamp > (state.parse_iso(position) or stamp):
+                position = at
+            holder = cast(dict[str, Any], node.get("documentContent") or {})
+            issue: Any = node if name == "issues" else node.get("issue") or holder.get("issue")
+            if not isinstance(issue, dict):
+                continue
+            key = str(node.get("id"))
+            found[key] = at
+            if seen.get(key) != at:
+                i = cast(dict[str, Any], issue)
+                ids[str(i.get("id"))] = str(i.get("identifier"))
+        positions.append(position)
+    ends = [state.parse_iso(_before(p)) for p in positions]
+    floor = min(e for e in ends if e is not None) if all(ends) else None
+    kept = {k: at for k, at in found.items() if floor is None or (state.parse_iso(at) or floor) >= floor}
+    return LinearChanges(ids, (positions[0], positions[1]), kept)
+
+
+def _linear_item(issue: dict[str, Any], relay: str | None) -> Item | str:
+    """A Linear issue as an Item, with its comments past the first page, or
+    why one of their pages could not be read."""
+    creator = cast(dict[str, Any], issue.get("creator") or {})
+    url = linear_url(str(issue.get("url", "")))
+    desc = str(issue.get("description") or "")
+    msgs: list[Msg] = [{"surface": "linear", "id": "desc", "url": url, "author": str(creator.get("id", "")),
+                        "name": str(creator.get("name", "")), "bot": creator.get("app") is True,
+                        "crosspost": False, "text": desc, "at": str(issue.get("createdAt", "")),
+                        "reply_to": None, "mentions": [], "kind": "description"}]
+    comments = linear_pages(_LINEAR_COMMENTS, {"id": str(issue.get("id"))}, ("issue", "comments"), relay,
+                            issue.get("comments") or {})
+    if isinstance(comments, str):
+        return comments
+    msgs += [_linear_comment(c) for c in comments]
+    assignee = cast(dict[str, Any], issue.get("assignee") or {}).get("id")
+    return Item(f"linear:{issue.get('identifier')}", url, msgs, [str(assignee)] if assignee else [],
+                issue_id=str(issue.get("id")))
+
+
+def _linear_down(why: str, relay: str | None) -> bool:
+    """Whether a failed read of one issue is Linear's doing and not that
+    issue's: its rate limit, or a request that names no issue fails too."""
+    return ("Linear answered 429" in why or "rate limit" in why.lower()
+            or host.linear("query { viewer { id } }", {}, relay)[0] is None)
+
+
+def linear_items(ids: list[str], team: str, relay: str | None) -> tuple[list[Item], dict[str, str]] | str:
+    """The Linear issues with these ids, read whole as the relay, and by id why
+    each of the others failed; or why Linear itself
+    could not be read. An issue Linear no longer gives for the team, as one
+    moved to another team, is in neither."""
     items: list[Item] = []
-    for node in cast(list[Any], cast(dict[str, Any], data.get("issues") or {}).get("nodes") or []):
-        issue = cast(dict[str, Any], node)
-        creator = cast(dict[str, Any], issue.get("creator") or {})
-        url = linear_url(str(issue.get("url", "")))
-        desc = str(issue.get("description") or "")
-        msgs: list[Msg] = [{"surface": "linear", "id": "desc", "url": url, "author": str(creator.get("id", "")),
-                            "name": str(creator.get("name", "")), "bot": creator.get("app") is True,
-                            "crosspost": False, "text": desc, "at": str(issue.get("createdAt", "")),
-                            "reply_to": None, "mentions": [], "kind": "description"}]
-        msgs += [_linear_comment(cast(dict[str, Any], c))
-                 for c in cast(list[Any], cast(dict[str, Any], issue.get("comments") or {}).get("nodes") or [])]
-        assignee = cast(dict[str, Any], issue.get("assignee") or {}).get("id")
-        items.append(Item(f"linear:{issue.get('identifier')}", url, msgs,
-                          [str(assignee)] if assignee else []))
-    return items
+    failed: dict[str, str] = {}
+    chunks = [ids[n:n + _LINEAR_LIST] for n in range(0, len(ids), _LINEAR_LIST)]
+    while chunks:
+        chunk = chunks.pop(0)
+        data, why = host.linear(_LINEAR_ISSUES, {"ids": chunk, "team": team, "size": len(chunk)}, relay)
+        nodes = cast(dict[str, Any], data.get("issues") or {}).get("nodes") if data is not None else None
+        if not isinstance(nodes, list):
+            why = why or "Linear sent no issues"
+            if _linear_down(why, relay):
+                return why
+            # One of several issues may be at fault, so each is read alone.
+            if len(chunk) == 1:
+                failed[chunk[0]] = why
+            else:
+                chunks = [[i] for i in chunk] + chunks
+            continue
+        for node in cast(list[Any], nodes):
+            issue = cast(dict[str, Any], node)
+            item = _linear_item(issue, relay)
+            if isinstance(item, Item):
+                items.append(item)
+            elif _linear_down(item, relay):
+                return item
+            else:
+                failed[str(issue.get("id"))] = item
+    return items, failed
 
 
 # -- Discord --------------------------------------------------------------------------------
@@ -304,17 +475,32 @@ def _discord_msg(m: dict[str, Any], channel: str) -> Msg:
     return msg
 
 
-def discord_read(relay: str, channel: str, thread: str | None = None) -> list[Msg] | str:
-    """A Discord channel's or thread's latest messages, oldest first, read
-    by the relay, or why they could not be read."""
-    args = ["--identity", relay, "read", "--limit", "100"]
-    args += ["--thread", thread] if thread else ["--channel", channel]
-    result, why = host.skill_json("discord-bot", "discord_bot.py", args)
-    if result is None:
-        return why
-    msgs = [_discord_msg(cast(dict[str, Any], m), thread or channel)
-            for m in cast(list[Any], result.get("messages") or [])]
-    return sorted(msgs, key=lambda m: (m["at"], m["id"]))
+class Page(list[Msg]):
+    """A page of a Discord channel's or thread's messages, oldest first.
+    older: the id to pass discord_page for the next older page, or None when
+    there is none. newest: the newest item's id. Both count the items
+    discord-bot leaves out, such as a "joined" notice."""
+
+    older: str | None = None
+    newest: str | None = None
+
+
+def older(msgs: list[Msg]) -> str | None:
+    """The id to pass discord_page for the next older page, or None when there
+    is none, or the messages are not a Discord page."""
+    return msgs.older if isinstance(msgs, Page) else None
+
+
+def newest(msgs: list[Msg]) -> str | None:
+    """The newest item's id on a Discord page, or None when it has none or
+    the messages are not a Discord page."""
+    return msgs.newest if isinstance(msgs, Page) else None
+
+
+def discord_read(relay: str, channel: str, thread: str | None = None) -> Page | str:
+    """A Discord channel's or thread's latest messages, read by the relay,
+    or why they could not be read."""
+    return _discord_page(relay, channel, thread, [])
 
 
 # How Discord refuses a thread the relay cannot use: archived or locked, or
@@ -337,25 +523,34 @@ def thread_gone(thread: str, why: str) -> bool:
     return why in (f"thread {thread} not found", "Unknown Channel")
 
 
-def discord_page(relay: str, channel: str, thread: str | None, before: str) -> list[Msg] | str:
+def discord_page(relay: str, channel: str, thread: str | None, before: str) -> Page | str:
     """The page of a Discord channel's or thread's messages older than the
-    message whose id is `before`, oldest first, or why it could not be read."""
-    args = ["--identity", relay, "read", "--limit", "100", "--before", before]
+    message whose id is `before`, or why it could not be read."""
+    return _discord_page(relay, channel, thread, ["--before", before])
+
+
+def _discord_page(relay: str, channel: str, thread: str | None, extra: list[str]) -> Page | str:
+    args = ["--identity", relay, "read", "--limit", "100", *extra]
     args += ["--thread", thread] if thread else ["--channel", channel]
     result, why = host.skill_json("discord-bot", "discord_bot.py", args)
     if result is None:
         return why
-    msgs = [_discord_msg(cast(dict[str, Any], m), thread or channel)
-            for m in cast(list[Any], result.get("messages") or [])]
-    return sorted(msgs, key=lambda m: (m["at"], m["id"]))
+    page = Page(sorted((_discord_msg(cast(dict[str, Any], m), thread or channel)
+                        for m in cast(list[Any], result.get("messages") or [])),
+                       key=lambda m: (m["at"], m["id"])))
+    page.older = str(result["nextBefore"]) if result.get("nextBefore") else None
+    page.newest = str(result["newest"]) if result.get("newest") else None
+    return page
 
 
-def discord_threads(relay: str, channel: str) -> list[str]:
-    """The threads started on a channel's latest messages."""
-    result, _ = host.skill_json("discord-bot", "discord_bot.py",
-                                ["--identity", relay, "read", "--limit", "100", "--channel", channel])
-    return [str(cast(dict[str, Any], m)["threadId"]) for m in cast(list[Any], (result or {}).get("messages") or [])
-            if isinstance(m, dict) and cast(dict[str, Any], m).get("threadId")]
+def discord_threads(relay: str, channel: str) -> list[str] | str:
+    """The ids of a channel's active threads, those Discord has not archived,
+    or why they could not be listed."""
+    result, why = host.skill_json("discord-bot", "discord_bot.py",
+                                  ["--identity", relay, "threads", "--channel", channel])
+    if result is None:
+        return why
+    return [str(cast(dict[str, Any], t)["threadId"]) for t in cast(list[Any], result.get("threads") or [])]
 
 
 # -- relay posts ------------------------------------------------------------------------------
@@ -412,12 +607,17 @@ _LINEAR_DENIED = {"forbidden", "authentication_error", "authentication error", "
 
 def _linear_refusal(answer: dict[str, Any]) -> Literal["permission", "text", "failed"]:
     """The refusal kind of linear-app's failed command, from what it passes
-    on, Linear's HTTP `status` and its `errors`: "failed" when no status came
-    back, so Linear was never reached; "permission" on 401, 403 or a denied
-    error code; "text" for any other refusal."""
+    on: Linear's HTTP `status`, its `errors`, and `tokenRequest` when the
+    failed request was linear-app's for a new token. "failed" when no status
+    came back; "permission" on 401, 403 or a
+    denied error code; "text" for any other status. A token request carries
+    no text, so it is "permission" on any 4xx but 408 and 429, which say try
+    again later, and otherwise "failed"."""
     status = answer.get("status")
     if not isinstance(status, int):
         return "failed"
+    if answer.get("tokenRequest") is True:
+        return "permission" if 400 <= status < 500 and status not in (408, 429) else "failed"
     if status in (401, 403):
         return "permission"
     for error in cast(list[Any], answer.get("errors") if isinstance(answer.get("errors"), list) else []):
@@ -532,9 +732,16 @@ def delete(relay: str, thread: state.Thread, post_id: str) -> Sent:
     return result if isinstance(result, Sent) else Sent(True, post_id)
 
 
-def read_thread(thread: state.Thread, relay: str | None, linear_key: str | None) -> list[Msg] | str:
-    """A thread's messages read again, before a post or a question's
-    showing, or why they could not be read."""
+class IssueThread(list[Msg]):
+    """A Linear issue's comments. team: the key of the team the issue is in,
+    or None when Linear did not give it."""
+
+    team: str | None = None
+
+
+def read_thread(thread: state.Thread, relay: str | None) -> list[Msg] | str:
+    """A thread's messages read again before a post, or why they could not
+    be read."""
     surface: Surface | None = thread.get("surface")
     if surface == "github":
         item = github_item(thread.get("repository", ""), thread.get("number", 0))
@@ -543,12 +750,15 @@ def read_thread(thread: state.Thread, relay: str | None, linear_key: str | None)
         if relay is None:
             return "no Discord relay is configured"
         return discord_read(relay, thread.get("channel", ""))
-    if linear_key is None:
-        return "the Linear key is not in the keychain"
-    data, why = host.linear(
-        "query($id: String!) { issue(id: $id) { comments(first: 100) { nodes { " + _LINEAR_COMMENT + " } } } }",
-        {"id": thread.get("issue", "")}, linear_key)
+    issue = {"id": thread.get("issue_id") or thread.get("issue", "")}
+    data, why = host.linear(_LINEAR_THREAD, {**issue, "after": None}, relay)
     if data is None:
         return why
-    return [_linear_comment(cast(dict[str, Any], c)) for c in cast(list[Any], cast(dict[str, Any], cast(
-        dict[str, Any], data.get("issue") or {}).get("comments") or {}).get("nodes") or [])]
+    first = cast(dict[str, Any], data.get("issue") or {})
+    comments = linear_pages(_LINEAR_COMMENTS, issue, ("issue", "comments"), relay, first.get("comments") or {})
+    if isinstance(comments, str):
+        return comments
+    out = IssueThread(_linear_comment(c) for c in comments)
+    key = cast(dict[str, Any], first.get("team") or {}).get("key")
+    out.team = key if isinstance(key, str) else None
+    return out

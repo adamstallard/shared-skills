@@ -930,13 +930,13 @@ def items(body: str) -> list[str]:
     return [question_text(q.question) for q in read_regions(body).items]
 
 
-def strays(body: str, sections: bool = True) -> list[str]:
-    return [s.text for s in read_regions(body, sections).strays]
+def strays(body: str) -> list[str]:
+    return [s.text for s in read_regions(body).strays]
 
 
 class Regions(unittest.TestCase):
     def test_a_question_mark_on_any_line_of_a_title_counts(self) -> None:
-        # @scenario inquisitor: A question in a title is refused on every surface
+        # @scenario inquisitor: A question in a title is refused on GitHub, Linear and Discord
         self.assertTrue(holds_question_mark("Retries\nwith backoff?"))
         self.assertFalse(holds_question_mark("Retries\nwith backoff"))
 
@@ -1138,17 +1138,6 @@ class Regions(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertIn("Why?", strays(body))
 
-    def test_an_igor_s_handback_lists_its_question_and_labels_a_quote(self) -> None:
-        # @scenario inquisitor: An Igor's handback lists its question and labels a quote
-        body = ("<!-- igor:handback -->\nThe worker stopped on one question.\n\n"
-                "> retry: should I back off? (y/n)\n\n(not a question)\n\n"
-                "Open questions:\n\n1. Should retries back off?\n   Concerns: o/api\n   @alice\n")
-        regions = read_regions(body)
-        self.assertEqual(regions.strays, ())
-        self.assertEqual([(q.item, question_text(q.question)) for q in regions.items],
-                         [(1, "Should retries back off?")])
-        self.assertEqual(regions.items[0].lines, ("   Concerns: o/api", "   @alice"))
-
     def test_items_read_as_find_questions_reads_them(self) -> None:
         # @scenario inquisitor: A question's text posted as a listed item is found with that text
         # @scenario inquisitor: Signing after vetting keeps the post vetted
@@ -1159,13 +1148,6 @@ class Regions(unittest.TestCase):
         self.assertEqual([q.deferred for q in read_regions(body).items], [False, False, True])
         signed = body.rstrip("\n") + "\nprose ✓ 3f2a91\n"
         self.assertEqual(read_regions(signed), read_regions(body))
-
-    def test_without_sections_an_item_is_no_region(self) -> None:
-        # @scenario inquisitor: A question in a Linear project's summary is refused
-        body = "Open questions:\n\n- Should we retry?\n"
-        self.assertEqual(strays(body, sections=False), ["- Should we retry?"])
-        self.assertEqual(read_regions(body, sections=False).items, ())
-        self.assertEqual(strays("```\na ? b\n```\n(not a question)\n", sections=False), [])
 
 
 class Mentions(unittest.TestCase):

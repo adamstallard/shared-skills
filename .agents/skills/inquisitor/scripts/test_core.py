@@ -63,15 +63,13 @@ class Answer(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(core.answer(text), {"version": common.VERSION, "ok": False, "error": error})
 
-    # No scenario: a refusal or an unbuilt handler is an error response
-    # carrying its message.
-    def test_a_refusal_or_unbuilt_handler_is_an_error(self) -> None:
-        for exc, error in ((common.Refused("the lock is held"), "the lock is held"),
-                           (common.NotBuilt("P8b", "poll"), "poll is not built (owned by P8b)")):
-            with self.subTest(error=error), \
-                    mock.patch.dict(core.HANDLERS, {"poll": mock.Mock(side_effect=exc)}):
-                self.assertEqual(core.answer('{"command": "poll"}'),
-                                 {"version": 1, "ok": False, "error": error})
+    # No spec scenario: a refusal becomes an error response holding the
+    # refusal's message.
+    def test_a_refusal_is_an_error(self) -> None:
+        refused = mock.Mock(side_effect=common.Refused("the lock is held"))
+        with mock.patch.dict(core.HANDLERS, {"poll": refused}):
+            self.assertEqual(core.answer('{"command": "poll"}'),
+                             {"version": 1, "ok": False, "error": "the lock is held"})
 
     # No scenario: main reads standard input and writes one JSON line,
     # text kept as written.

@@ -64,12 +64,13 @@ leave the function out and say so.
 
 **The time budget.** Each run of a command against a mutant is stopped
 at three times what the same command took on the unmutated copy, or 30
-seconds, whichever is longer. A mutant that exceeds it counts as killed,
+seconds, whichever is longer, by `scripts/timed-run.py`, which kills the
+run's whole process group. A mutant that exceeds it counts as killed,
 and is reported as `killed: timeout` and counted in the `timeout` column
 of the report's per-operator table
 ([reference.md](reference.md#the-report)), so a reader can count it as
-killed or leave it out. The brief carries the rule; nothing
-needs filling in.
+killed or leave it out. The brief carries the rule; only the runner's
+path needs filling in.
 
 **The recheck.** A mutant that survives its focused command is rerun
 against a wider set of the tests near its function, never the full suite.
@@ -175,7 +176,8 @@ changed lines from `git diff --cached -U0`, and each one's focused
 command and recheck command; the `copy:` path the block printed; the shim directory,
 `<base directory>/scripts/gh-shim`, where `<base directory>` is this
 skill's own directory, the one holding SKILL.md, which Claude Code names
-on its "Base directory for this skill:" line; the log file,
+on its "Base directory for this skill:" line; the runner path,
+`<base directory>/scripts/timed-run.py`; the log file,
 `gh-calls.log` in the directory above the `copy:` path, outside the copy so
 `git add` never stages it; and its cap. Add nothing else. Told what the
 code is meant to do, a subagent would judge survivors by that intent
@@ -327,7 +329,9 @@ nothing, since it still catches a crash. The proof is the same either way.
    function there; if it is gone, the survivor is stale ([Survivors that
    arrive during Steps 4–7](#survivors-that-arrive-during-steps-47)).
 3. In the proof copy, make the mutant's edit (`<original>` → `<mutated>`)
-   and run the test: red, failing on what the `unpinned` line names.
+   and run the test through `scripts/timed-run.py`, with a limit of three
+   times what its green run in item 1 took, or 30 seconds, whichever is longer: red,
+   failing on what the `unpinned` line names.
 4. Revert the edit (`git -C <proof copy> checkout -- <file>`), so the
    proof copy is clean again by the brief's check.
 

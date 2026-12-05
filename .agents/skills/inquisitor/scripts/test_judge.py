@@ -94,7 +94,7 @@ class Verdicts(unittest.TestCase):
                 channel_key="discord:111")
         out = end(QID, 1)
         self.assertEqual(out["next"]["turn"], 2)
-        self.assertEqual(w.searched[0]["category"], "secret")
+        self.assertEqual(w.searched, [])
         end(QID, 2)
         rec = w.rec()
         self.assertTrue(rec.get("has_category"))
@@ -126,6 +126,18 @@ class Turns(unittest.TestCase):
         self.assertEqual(w.rec().get("status"), "ignored")
         self.assertEqual(w.posts, [])
 
+
+    def test_an_untagged_item_with_no_place_reaches_no_one(self) -> None:
+        # @scenario answer-service: A bot's untagged item with no place reaches no one
+        # "o/api" is the contrast: an item with a place is judged on.
+        for place, status in (("other", "ignored"), ("none", "ignored"), ("o/api", "judging")):
+            with self.subTest(place=place):
+                w = World(self)
+                judging(w, surface="linear", thread={"surface": "linear", "issue": "ENG-1", "message": "11"},
+                        channel_key="linear:ENG", reach_writers=True)
+                verdict(QID, 1, question="yes", category="none", place=place, place_sure="yes")
+                end(QID, 1)
+                self.assertEqual(w.rec().get("status"), status)
 
 class FixedReplies(unittest.TestCase):
     def test_fixed_replies_are_posted_by_themselves(self) -> None:
@@ -257,14 +269,21 @@ class Placing(unittest.TestCase):
         end(QID, 1)
         self.assertEqual(w.searched, [])
 
-    def test_a_category_question_is_searched_on_the_machine(self) -> None:
-        # @scenario answer-service: A question with a category is searched on the machine only
-        w = World(self)
-        judging(w)
-        verdict(QID, 1, question="yes", category="secret")
-        end(QID, 1)
-        self.assertEqual(w.searched[0]["category"], "secret")
-        self.assertNotIn("text", w.rec())
+    def test_a_category_question_is_searched_for_nowhere(self) -> None:
+        # @scenario answer-service: A question with a category is searched for nowhere
+        from unittest import mock
+        for category, searched in (("secret", 0), ("personal", 0), ("vulnerability", 0), ("none", 1)):
+            with self.subTest(category):
+                w = World(self)
+                judging(w)
+                verdict(QID, 1, question="yes", category=category, place="o/api")
+                cloned: list[str] = []
+                with mock.patch("service.judge._clone", cloned.append):
+                    self.assertEqual(end(QID, 1)["next"]["turn"], 2)
+                self.assertEqual((len(w.searched), cloned), (searched, ["o/api"] * searched))
+                self.assertEqual("text" in w.rec(), bool(searched))
+                end(QID, 2)
+                self.assertEqual(w.posts, [])
 
 
 class RecordedAnswers(unittest.TestCase):
@@ -337,6 +356,21 @@ class RecordedAnswers(unittest.TestCase):
         both(filter_="1", hit=1)
         self.assertEqual(w.posts, [])
         self.assertIn("recorded", w.rec())
+
+    def test_a_record_in_the_threads_own_repository_is_posted(self) -> None:
+        # @scenario answer-service: A record in the thread's own repository is posted by itself
+        api = {"surface": "github", "channel": "o/api", "repository": "o/api", "number": 7, "message": "11"}
+        log: SearchHit = {"source": "questions-branch", "label": "decision", "repository": "o/api",
+                          "where": "questions/2026-10-01-a-abcdef.md", "path": "questions/2026-10-01-a-abcdef.md",
+                          "quote": "Yes.", "terms": 2, "asked_from": "o/api"}
+        for hit in (cast(SearchHit, {**DOC, "repository": "O/API"}), log):
+            with self.subTest(source=hit["source"]):
+                w = World(self)
+                w.visibility["o/api"] = None
+                judging(w, thread=api)
+                w.hits = [hit]
+                both(filter_="1", hit=1)
+                self.assertEqual(len(w.posts), 1)
 
     def test_a_log_file_asked_from_an_unreadable_repository_is_shown_not_posted(self) -> None:
         # @scenario inquisitor: The answer service reports a visibility it could not read
@@ -494,6 +528,20 @@ class FileQuestions(unittest.TestCase):
                 self.assertIn("recorded", w.rec(fid))
                 self.assertEqual(w.rec(fid).get("status"), "open")
 
+    def test_a_filed_message_that_asks_nothing_is_ignored(self) -> None:
+        # @scenario answer-service: A message that is clearly not a question is ignored
+        # A file judged `unclear` is the contrast: it is shown.
+        fid = "file:o/api:questions/2026-10-01-x-abcdef.md"
+        for answer, status in (("no", "ignored"), ("unclear", "open")):
+            with self.subTest(answer=answer):
+                w = World(self)
+                judging(w, qid=fid, kind="file", no_thread=True, concerns="o/api", settled=True)
+                verdict(fid, 1, question=answer, category="none")
+                if end(fid, 1)["next"] is not None:
+                    end(fid, 2)
+                self.assertEqual(w.rec(fid).get("status"), status)
+                self.assertEqual(w.posts, [])
+
 
 class Handled(unittest.TestCase):
     def test_an_automatic_reply_pushes_a_handled_file(self) -> None:
@@ -515,3 +563,27 @@ class Handled(unittest.TestCase):
         both(filter_="1", hit=1, place="none", place_sure="no")
         self.assertEqual(w.posts, [])
         self.assertEqual(w.searched[0]["concerns"], {})
+
+
+class HiddenMidTurn(unittest.TestCase):
+    def test_a_team_hidden_during_a_turn_keeps_its_default_place(self) -> None:
+        # No scenario: a team hidden during a judging turn still places the
+        # question in its channel's `repos` when the turn ends.
+        import copy
+        from test_state import CONFIG
+        qid = "linear:ENG-1:c1"
+        cfg = copy.deepcopy(CONFIG)
+        cfg["answer_service"]["linear"]["subscriptions"] = [{"id": "ENG", "repos": ["o/web"]}]
+        w = World(self, cfg)
+        judging(w, qid=qid, surface="linear", text="Does the release script tag first?", channel_key="linear:ENG",
+                url="https://linear.app/o/issue/ENG-1#comment-c1",
+                thread={"surface": "linear", "channel": "ENG", "issue": "ENG-1"})
+        store = state.load()
+        store.setdefault("checks", {})["linear-member:ENG"] = {
+            "surface": "linear", "channel": "ENG", "name": "your membership", "ok": False,
+            "fix": "whether you are a member could not be read: timeout"}
+        state.save(store)
+        self.assertTrue(verdict(qid, 1, question="yes", category="none", place="none", place_sure="no")["accepted"])
+        end(qid, 1)
+        rec = w.rec(qid)
+        self.assertEqual((rec.get("place"), rec.get("place_default")), ("o/web", True))

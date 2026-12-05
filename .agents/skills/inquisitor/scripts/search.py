@@ -1,18 +1,14 @@
-"""Filter 1's search, used by the first call, and the `search` command that
-runs it alone for the answer service (inquisitor spec: *Filter 1 searches
-every place an answer is recorded* through *Only an answer with authority
-stops a question* and its authority rules; *The search command runs filter
-1 alone for the answer service*).
+"""Filter 1's search, used by vet's first call and the answer service
+(inquisitor spec: *Filter 1 searches every place an answer is recorded*;
+*Only an answer with authority stops a question*).
 
-Owned by P4 (tasks 2.3, 2.3e). Standard library only.
+Standard library only.
 """
 
 import datetime
 import json
 import re
 import subprocess
-import sys
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
@@ -21,25 +17,14 @@ import github
 from branches import BRANCH
 from branch_search import (Checks, Labelled, checkout, count_terms, gh_json, label_branch, read_branch,
                            question_terms, rank)
-from common import VERSION, Refused, igor_run, print_json, service_state_dir
-from contracts import CloneFreshness, Concerns, QuestionIn, SearchHit, SearchInput, SearchResult
-from formats import is_repository
-from private_files import read_private
+from common import VERSION, service_state_dir
+from contracts import CloneFreshness, Concerns, QuestionIn, SearchHit, SearchResult
 from qtext import Question, question_text
 
 CAP = 20
 ISSUE_LIMIT = 300
 QUOTE_MAX = 600
 LORE_STATUS_WHY = {"provisional": "unreviewed", "deprecated": "retired"}
-IGOR_NOTE = "runs as in an Igor's run because IGOR_RUN is set"
-
-
-@dataclass(frozen=True)
-class SearchArgs:
-    """input: a SearchInput file, or `-` for standard input, the only way a
-    question with a category may come."""
-
-    input: str
 
 
 # -- git reading -------------------------------------------------------------------
@@ -412,45 +397,6 @@ def serving(lore: tuple[config.LoreRepo, ...], concerns: Concerns) -> list[confi
     return list(lore)
 
 
-def igor_lore_search(text: str, wanted: set[str]) -> list[SearchHit] | None:
-    """Lore and questions-branch hits from `igor lore-search`, the question
-    on standard input; None when it fails or its output holds no list of
-    hits."""
-    try:
-        done = subprocess.run(["igor", "lore-search"], input=text, capture_output=True, text=True,
-                              timeout=300)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if done.returncode != 0:
-        return None
-    try:
-        parsed: Any = json.loads(done.stdout)
-    except json.JSONDecodeError:
-        return None
-    items: Any = cast(dict[str, Any], parsed).get("hits") if isinstance(parsed, dict) else parsed
-    if not isinstance(items, list):
-        return None
-    hits: list[SearchHit] = []
-    for raw in cast(list[Any], items):
-        if not isinstance(raw, dict):
-            continue
-        item = cast(dict[str, Any], raw)
-        where, said = item.get("where", item.get("path")), item.get("quote", item.get("answer"))
-        if not isinstance(where, str):
-            continue
-        q = said if isinstance(said, str) else ""
-        repo = item.get("repository")
-        hit: SearchHit = {"source": "igor-lore-search",
-                          "label": "decision" if item.get("label") == "decision" else "input",
-                          "repository": repo if isinstance(repo, str) else None, "where": where,
-                          "quote": quote(q), "terms": count_terms(wanted, f"{q}\n{item.get('question', '')}")}
-        why = item.get("why", item.get("reason"))
-        if isinstance(why, str):
-            hit["why"] = why
-        hits.append(hit)
-    return hits
-
-
 # -- filter 1 -----------------------------------------------------------------------
 
 def _text(question: QuestionIn) -> str:
@@ -472,26 +418,19 @@ def subscribed_clone(repository: str) -> Path:
 
 
 def filter1(question: QuestionIn, service: bool) -> SearchResult:
-    """Filter 1's results for one question. service: read only the answer
-    service's clones as last fetched, run no git fetch, and read questions
-    branches (through GitHub's API) and issues only of the repositories
-    those clones hold. Outside an Igor's run (common.igor_run() is None) it
-    reads the configured lore clones; in one it searches lore only through
-    `igor lore-search`. A question with a category is searched on the
+    """Filter 1's results for one question. service: read the
+    answer service's clones as last fetched, and run no git fetch. A question with a category is searched on the
     machine only: no fetch and no GitHub call."""
     cfg = config.load()
     text = _text(question)
     wanted = question_terms(text)
     concerns = question["concerns"]
-    repo, team = concerns.get("repository"), concerns.get("lore")
+    repo = concerns.get("repository")
     offline = "category" in question
-    run = igor_run()
     checks = Checks(offline=offline)
     hits: list[SearchHit] = []
     not_searched: list[str] = []
     clones: list[CloneFreshness] = []
-    if run is not None:
-        sys.stderr.write(f"inquisitor: {IGOR_NOTE}\n")
 
     work = checkout() if not service else None
     work_repo = origin_repository(work) if work is not None else None
@@ -499,65 +438,43 @@ def filter1(question: QuestionIn, service: bool) -> SearchResult:
     # The repository's decision documents, issues and questions branch, each
     # where this mode can reach it.
     if repo is not None:
-        if run == "worker":
-            if work is not None and same_repository(work_repo, repo):
-                hits += _worker_docs(work, repo, wanted)
-            else:
-                not_searched.append(f"decision documents of {repo}: the worker's working tree "
-                                    "holds another repository")
-            not_searched += [f"issues of {repo}: an Igor worker's search covers only its working tree",
-                             f"questions branch of {repo}: an Igor worker's search covers only its "
-                             "working tree beyond igor lore-search"]
+        clone = subscribed_clone(repo) if service else (work if same_repository(work_repo, repo) else None)
+        if clone is not None and not clone.exists():
+            clone = None
+        if service and clone is None:
+            not_searched.append(f"{repo}: the answer service holds no clone of it")
+        elif clone is None:
+            not_searched.append(f"decision documents of {repo}: no local clone of it")
         else:
-            clone = subscribed_clone(repo) if service else (work if same_repository(work_repo, repo) else None)
-            if clone is not None and not clone.exists():
-                clone = None
-            if service and clone is None:
-                not_searched.append(f"{repo}: the answer service holds no clone of it")
-            elif clone is None:
-                not_searched.append(f"decision documents of {repo}: no local clone of it")
+            ref = default_ref(clone)
+            files = read_tree(clone, ref, DOC_PREFIXES) if ref else None
+            if files is None:
+                not_searched.append(f"decision documents of {repo}: its default branch cannot be read")
             else:
-                ref = default_ref(clone)
-                files = read_tree(clone, ref, DOC_PREFIXES) if ref else None
-                if files is None:
-                    not_searched.append(f"decision documents of {repo}: its default branch cannot be read")
-                else:
-                    found_docs = doc_hits(files, wanted, repo, "decision")
-                    hits += _stamp(found_docs, clone, ref) if service else found_docs
-                if service:
-                    clones.append({"path": str(clone), "repository": repo, "fetched": last_fetch(clone)})
-            not_searched.append(f"decision records of {repo}: igor's scribe's record path "
-                                "(igor PR #202) is not set")
-            if offline:
-                not_searched.append(f"issues of {repo}: the question has a category, so nothing "
-                                    "off the machine is searched")
-            elif not service or clone is not None:
-                found = issue_hits(repo, wanted, checks)
-                if found is None:
-                    not_searched.append(f"issues of {repo}: gh could not read them")
-                else:
-                    hits += found[0]
-                    if found[1]:
-                        not_searched.append(f"issues of {repo} older than the newest {ISSUE_LIMIT}")
-            # The repository's questions branch is searched here only
-            # outside an Igor's run (run is None). The answer service
-            # searches it only when the service holds a clone of the
-            # repository. A lore repository serving this question is
-            # skipped here as well: the lore loop below searches its
-            # questions branch, and searching it here too would show each
-            # hit twice. _branch reads a configured lore repository's files
-            # by a lore branch's rules. In an Igor's run (run "igor" or
-            # "worker"), igor lore-search covers the branch of the run's
-            # item's repository. The lore section below names the branch in
-            # not_searched for an "igor" run when igor lore-search fails or
-            # the repository may not be one it covers; the run == "worker"
-            # block above names it for a worker.
-            configured = {lore.repository for lore in cfg.lore}
-            served = {lore.repository for lore in serving(cfg.lore, concerns)}
-            if run is None and repo not in served and not (service and clone is None):
-                hits += _branch(repo, repo in configured, checks, wanted, work, not_searched)
+                found_docs = doc_hits(files, wanted, repo, "decision")
+                hits += _stamp(found_docs, clone, ref) if service else found_docs
+        if offline:
+            not_searched.append(f"issues of {repo}: the question has a category, so nothing "
+                                "off the machine is searched")
+        elif not service or clone is not None:
+            found = issue_hits(repo, wanted, checks)
+            if found is None:
+                not_searched.append(f"issues of {repo}: gh could not read them")
+            else:
+                hits += found[0]
+                if found[1]:
+                    not_searched.append(f"issues of {repo} older than the newest {ISSUE_LIMIT}")
+        # The answer service searches the repository's questions branch only
+        # when it holds a clone of the repository. A lore repository serving
+        # this question is skipped here: the lore loop below searches its
+        # questions branch, and searching it here too would show each hit
+        # twice.
+        configured = {lore.repository for lore in cfg.lore}
+        served = {lore.repository for lore in serving(cfg.lore, concerns)}
+        if repo not in served and not (service and clone is None):
+            hits += _branch(repo, repo in configured, checks, wanted, work, not_searched)
     # Work-branch decision documents: the current change's own.
-    if run != "worker" and work is not None and not service:
+    if work is not None and not service:
         ref = default_ref(work)
         if ref is not None:
             changed = work_branch_docs(work, ref)
@@ -570,51 +487,24 @@ def filter1(question: QuestionIn, service: bool) -> SearchResult:
                                  else "on a work branch, which answers only its own work")
 
     # Lore.
-    if run is not None:
-        not_searched.append(f"configured lore clones: {IGOR_NOTE}; lore is searched through "
-                            "igor lore-search")
-        found = igor_lore_search(text, wanted)
-        if found is None:
-            not_searched.append("lore: igor lore-search failed, so no lore was searched")
+    scopes = {"global"}
+    if repo is not None:
+        scopes.add("project:" + repo.split("/")[1])
+    for lore in serving(cfg.lore, concerns):
+        clone = Path(lore.path)
+        name = lore.repository or lore.path
+        clones.append({"path": lore.path, "repository": lore.repository, "fetched": last_fetch(clone)})
+        ref = default_ref(clone)
+        entries = read_tree(clone, ref, ["entries"]) if ref else None
+        if entries is None:
+            not_searched.append(f"lore entries of {name}: its default branch cannot be read")
         else:
-            hits += found
-        if repo is not None and run == "igor":
-            # igor lore-search covers the questions branches of the
-            # repository of the issue or pull request the run works on, and
-            # of the Igor's lore repository. The script cannot know the lore
-            # repository and takes the checkout's origin as the item's, so
-            # it names the branch as not searched unless repo is that
-            # origin, even when repo is in fact the lore repository.
-            if found is None:
-                not_searched.append(f"questions branch of {repo}: igor lore-search failed")
-            elif not same_repository(repo, work_repo):
-                not_searched.append(f"questions branch of {repo}: igor lore-search covers the "
-                                    "run's item's repository and the Igor's lore repository, "
-                                    f"and neither is known to be {repo}")
-    else:
-        scopes = {"global"}
-        if repo is not None:
-            scopes.add("project:" + repo.split("/")[1])
-        for lore in serving(cfg.lore, concerns):
-            clone = Path(lore.path)
-            name = lore.repository or lore.path
-            clones.append({"path": lore.path, "repository": lore.repository, "fetched": last_fetch(clone)})
-            ref = default_ref(clone)
-            entries = read_tree(clone, ref, ["entries"]) if ref else None
-            if entries is None:
-                not_searched.append(f"lore entries of {name}: its default branch cannot be read")
-            else:
-                found_entries = lore_hits(entries, wanted, lore.repository, scopes)
-                hits += _stamp(found_entries, clone, ref) if service else found_entries
-            if service and repo is None and team is not None and lore.repository == team and entries is not None:
-                docs = read_tree(clone, ref, DOC_PREFIXES) if ref else None
-                hits += _stamp(doc_hits(docs or {}, wanted, lore.repository, "decision"), clone, ref)
-            if lore.repository is None:
-                not_searched.append(f"questions branch of {name}: its origin is not a GitHub repository")
-            else:
-                hits += _branch(lore.repository, True, checks, wanted, work, not_searched)
-                not_searched.append(f"decision records of {lore.repository}: igor's scribe's record "
-                                    "path (igor PR #202) is not set")
+            found_entries = lore_hits(entries, wanted, lore.repository, scopes)
+            hits += _stamp(found_entries, clone, ref) if service else found_entries
+        if lore.repository is None:
+            not_searched.append(f"questions branch of {name}: its origin is not a GitHub repository")
+        else:
+            hits += _branch(lore.repository, True, checks, wanted, work, not_searched)
 
     hits.sort(key=lambda h: (h["label"] != "decision", -h["terms"]))
     if service:
@@ -625,28 +515,6 @@ def filter1(question: QuestionIn, service: bool) -> SearchResult:
                     hit["committed"] = when
     return {"version": VERSION, "hits": hits[:CAP], "not_searched": not_searched,
             "clones": clones, "left_out": max(0, len(hits) - CAP)}
-
-
-def _worker_docs(work: Path, repo: str, wanted: set[str]) -> list[SearchHit]:
-    """An Igor worker's decision documents: those in its working tree.
-    Those its branch changed, those left uncommitted, and all of them when
-    no merge base is found, are shown as input."""
-    files: dict[str, str] = {}
-    for prefix in DOC_PREFIXES:
-        for p in sorted((work / prefix).rglob("*.md")):
-            try:
-                files[str(p.relative_to(work))] = p.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
-                continue
-    ref = default_ref(work)
-    branch = work_branch_docs(work, ref) if ref else None
-    changed = set(files) if branch is None else set(branch)
-    dirty = _git(work, "status", "--porcelain", "-z", "-uall", "--no-renames", "--", *DOC_PREFIXES) or ""
-    changed |= {e[3:] for e in dirty.split("\0") if len(e) > 3}
-    same = {p: t for p, t in files.items() if p not in changed}
-    other = {p: t for p, t in files.items() if p in changed}
-    return (doc_hits(same, wanted, repo, "decision")
-            + doc_hits(other, wanted, repo, "input", "on a work branch, which answers only its own work"))
 
 
 def _branch(repository: str, lore_branch: bool, checks: Checks, wanted: set[str],
@@ -664,72 +532,3 @@ def _branch(repository: str, lore_branch: bool, checks: Checks, wanted: set[str]
         return []
     labelled = label_branch(files, repository, lore_branch, checks)
     return branch_hits(labelled, wanted, repository, work)
-
-
-# -- the search command -------------------------------------------------------------
-
-_KINDS = ("picker", "post", "text")
-_CATEGORIES = ("vulnerability", "secret", "personal")
-
-
-def parse_question(raw: Any) -> QuestionIn:
-    """A QuestionIn checked field by field, or Refused."""
-    if not isinstance(raw, dict):
-        raise Refused("question must be a JSON object")
-    q = cast(dict[str, Any], raw)
-    kind, text = q.get("kind"), q.get("question")
-    if kind not in _KINDS or not isinstance(text, str):
-        raise Refused("question needs kind (picker, post or text) and question text")
-    concerns_raw = q.get("concerns")
-    if not isinstance(concerns_raw, dict):
-        raise Refused("question needs concerns, an object")
-    concerns: Concerns = {}
-    for key in ("repository", "lore", "asked_from"):
-        value = cast(dict[str, Any], concerns_raw).get(key)
-        if value is None:
-            continue
-        if not isinstance(value, str) or not is_repository(value):
-            raise Refused(f"concerns.{key} must be owner/repo")
-        concerns[key] = value
-    out: QuestionIn = {"kind": kind, "question": text, "concerns": concerns}
-    options = q.get("options")
-    if options is not None:
-        if not isinstance(options, list) or not all(isinstance(o, str) for o in cast(list[Any], options)):
-            raise Refused("options must be a list of strings")
-        out["options"] = cast(list[str], options)
-    files = q.get("files")
-    if files is not None:
-        if not isinstance(files, list) or not all(isinstance(f, str) for f in cast(list[Any], files)):
-            raise Refused("files must be a list of strings")
-        out["files"] = cast(list[str], files)
-    category = q.get("category")
-    if category is not None:
-        if category not in _CATEGORIES:
-            raise Refused("category must be vulnerability, secret or personal")
-        out["category"] = category
-    return out
-
-
-def read_input(path: str) -> SearchInput:
-    """A SearchInput from a file only its owner can read
-    (private_files.read_private) or standard input; a question with
-    a category only from standard input (inquisitor spec: *The search
-    command takes its question as the first call does*)."""
-    try:
-        parsed: Any = json.loads(read_private(path))
-    except json.JSONDecodeError as e:
-        raise Refused(f"the input is not JSON: {e}") from e
-    if not isinstance(parsed, dict) or cast(dict[str, Any], parsed).get("version") != VERSION:
-        raise Refused(f"the input must be a JSON object with version {VERSION}")
-    question = parse_question(cast(dict[str, Any], parsed).get("question"))
-    if "category" in question and path != "-":
-        raise Refused("a question with a category comes only on standard input, never in a file")
-    return {"version": VERSION, "question": question}
-
-
-def run(args: SearchArgs) -> int:
-    """Print filter1(question, service=True) as JSON. Unlike the first call,
-    it issues no pass token and writes no verdict record; it writes no file
-    and fetches nothing."""
-    print_json(filter1(read_input(args.input)["question"], service=True))
-    return 0

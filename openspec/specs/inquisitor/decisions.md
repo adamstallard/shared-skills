@@ -8,18 +8,6 @@
   Holds while: an agent in the person's session runs with the person's push access.
   Paths: .agents/skills/inquisitor/scripts/inquisitor.py
 
-- **Constraint: Each rule that depends on igor states what holds once the igor change it needs lands, with no clause for igor before that change.**
-  Because: igor has published no release, so no igor before that change is supported for such a clause to serve.
-  Evidence: igor's releases page listed none on 2026-11-09, https://github.com/adamstallard/igor/releases
-  Holds while: igor has published no release.
-  Paths: openspec/specs/inquisitor/spec.md, openspec/specs/answer-service/spec.md
-
-- **Constraint: When an Igor's worker asks about a repository more private than the worker's item, the Igor passes the worker the whole answer, kept out of the item only by the instruction not to quote it there.**
-  Because: a person confirming the answer through the answer service is warned that it also reaches a run on that item, so they choose what the run gets, and a worker that follows the instruction never quotes it, leaving only a worker turned by text someone planted in the item.
-  Evidence: the Igor pushes such a question file to the private repository's questions branch with no `asked_in`, the link to a post the question was asked in, and passes its answer to the worker as not to be quoted in the item, [the inquisitor spec](spec.md) (*A worker's question about a more private repository is asked on that repository's questions branch*, *A later run gets only the answer to its Igor's question on a more private repository*); the answer service's preview adds the warning for a file with no `asked_in` whose `asked_from`, the repository it was asked from, is more visible than the repository whose questions branch holds it, [the answer-service spec](../answer-service/spec.md) (*The preview says when an answer also reaches a more visible item's run*), in `_reaches_run`, [relay.py](../../../.agents/skills/inquisitor/scripts/service/relay.py)
-  Holds while: a worker gets its private question's answer as text in its run's input.
-  Paths: openspec/specs/inquisitor/spec.md, openspec/specs/answer-service/spec.md, .agents/skills/inquisitor/scripts/service/relay.py
-
 ## Rationale
 
 - **Rationale: The inquisitor's configuration is found under the XDG config home.**
@@ -31,11 +19,6 @@
   The script commits through GitHub's API and never moves HEAD, because prose's and bug-hunter's hooks report each commit that lands on HEAD without their trailers, and these machine records carry none.
   Evidence: work committed on one branch is not in another branch's files until it is merged into it, https://git-scm.com/book/en/v2/Git-Branching-Basic-Branching-and-Merging
   Evidence: prose's and bug-hunter's hooks run their trailer checks after every Bash command, [prose's hook.json](../../../.agents/skills/prose/hook.json) and [bug-hunter's hook.json](../../../.agents/skills/bug-hunter/hook.json), and prose's check asks git whether HEAD moved, [check-commit-trailer.sh](../../../.agents/lib/commit-trailer/check-commit-trailer.sh)
-
-- **Rationale: The Igor reads questions branches with the script.**
-  A worker holds no GitHub credential, and counting a decision needs GitHub's answer on write access. The Igor already runs `gh`, `git` and `claude` as child processes, so the script is one more program run the same way, and igor needs no second implementation of the rules.
-  Evidence: a worker's only credential is its seat's model-provider token, under igor's requirement *The worker is given an explicit environment holding no credential but its seat's*, https://github.com/adamstallard/igor/blob/7d969cd/openspec/specs/task-execution/spec.md#L333
-  Evidence: igor runs `gh`, https://github.com/adamstallard/igor/blob/8478aec/src/gh.ts#L74, `claude`, https://github.com/adamstallard/igor/blob/8478aec/src/execute.ts#L961-L965, and `git`, https://github.com/adamstallard/igor/blob/8478aec/src/github.ts#L13
 
 - **Rationale: A questions-branch decision counts only unchanged and by write access.**
   Write access is the authority to decide for a repository, and that authority covers the file as it was pushed, not a later edit: an edit can change the answer while `answered_by` still names the person who gave the first one. Requiring a signed commit would not show who answered either: git signs with the configured key whatever the commit holds, so a signed file says only whose key signed it.
@@ -55,10 +38,6 @@
   Evidence: igor PR #216's lore-firing spec at 59e7561, https://github.com/adamstallard/igor/blob/59e75617ad5c650986717b4603fb549ef62d5c05/openspec/changes/lore-search/specs/lore-firing/spec.md#L3-L29
   Evidence: `scopeMatches` in igor's `src/firing.ts`, https://github.com/adamstallard/igor/blob/7d969cd/src/firing.ts#L40
 
-- **Rationale: A run's lore search keeps to the Igor's lore repository and scope.**
-  igor hides a `project:X` entry from a run whose item's repository is more visible than the repository `project:X` names, since a worker could otherwise repost what it read about a private repository into a more public item. So the inquisitor's scenario *Inside an Igor, a project entry matches any repository the role works*, under *Only an answer with authority stops a question*, sets the item's repository no more visible than that one: with a more visible item, the entry would be hidden.
-  Evidence: igor PR #216's lore-firing spec at 59e7561, https://github.com/adamstallard/igor/blob/59e75617ad5c650986717b4603fb549ef62d5c05/openspec/changes/lore-search/specs/lore-firing/spec.md#L3-L29
-
 - **Rationale: A log file and a miss file have one format.**
   The scenario *Where an asked_in may be written*, under *A log file and a miss file have one format*, fixes one form for a Discord or Linear message's URL, the Linear one with no title slug, because each surface gives a message's URL in more than one form, or none. Discord returns no URL for a message, only ids, so the asking agent and the answer service each build it; a message that starts a thread keeps its parent channel's address, while the thread holds a placeholder message, at an address of its own, pointing back to it; and `discordapp.com` answers 301 to the same path on `discord.com`. Linear returns a comment's URL with the issue's title slug, and renaming the issue changed that slug in every comment's URL, so a URL recorded before a rename would match nothing after it. For GitHub it fixes the form that REST and GraphQL both gave each comment and review read, and that `gh issue comment` and `gh pr comment` printed too.
   Evidence: the 2026-11-19 measurement, recorded in task 0.23, [tasks.md](../../changes/inquisitor/tasks.md)
@@ -68,21 +47,6 @@
 - **Rationale: A file is as new as the commit that added it, and supersedes only if it would count.**
   A commit's dates are whatever its committer sets, so they cannot order answers. The branch's commit order changes only when the branch is rewritten, which a writer can do wherever no admin has set the rule that setup suggests, a cost the answer-service decision record's *Rationale: Setup suggests a rule guarding each questions branch* accepts. A file that would not count supersedes nothing, so pushing an `input` file, or one answered by someone without write access, cannot hide an answer that counts.
   Evidence: the committer date is whatever the committer's environment sets, https://git-scm.com/docs/git-commit#_commit_information
-
-- **Rationale: The script tells an Igor's run by IGOR_RUN.**
-  The script matches the variable's exact name and value, since a prefix match would take a seat's token variable, `IGOR_RUN_TOKEN`, for a run marker.
-  It prints that it runs as in an Igor's run every time it finds `IGOR_RUN` set to a run's value. A repository can set `IGOR_RUN` in a person's session, through the `env` key of committed Claude Code settings or a direnv `.envrc`. The script would then search lore only through `igor lore-search`, which a person's session lacks, and push to no questions branch, since in a run only the Igor pushes. Without the message, the person could not tell why.
-  Evidence: igor PR #171 adds `IGOR_RUN_TOKEN`, https://github.com/adamstallard/igor/pull/171
-  Evidence: Claude Code's project settings file, `.claude/settings.json`, is checked into source control and sets environment variables for each session through its `env` key, https://docs.anthropic.com/en/docs/claude-code/settings
-  Evidence: direnv loads a directory's `.envrc` into the shell's environment on entering it, https://direnv.net/
-
-- **Rationale: In an Igor's run, filter 1 searches through igor.**
-  A worker's Bash permission is only its role's `commands`, the list of commands the role lets its worker run, and its HOME holds no `inquisitor.json` or `gh` login unless a developer set one up, which igor's deployment guide warns against for `gh`. igor PR #175's spec would also run the worker as a user of its own and make the lore checkout mode 0750, closed to that user, though this is unchecked, since #175 is not built. So a worker, lacking that configuration and login, cannot run the script's own lore search even if its role lists the script, and the filter 1 search it runs, by the skill's instructions, goes through `igor lore-search`, a command its role's `commands` must list. igor passes the worker no lore repository, only the item's worktree and the lore rendered into its system prompt, and injects the active entries in scope only when all of them fit a 4,000-token budget, and none when they do not, so injected lore alone is not enough for filter 1. igor's lore-firing spec forbids offering a worker a search tool, reasoning only that a worker needs none, which filter 1's search disproves; igor PR #216 removes that rule, so a worker may be offered `igor lore-search`.
-  Evidence: igor's rule and its reasoning, https://github.com/adamstallard/igor/blob/59e75617ad5c650986717b4603fb549ef62d5c05/openspec/specs/lore-firing/spec.md#L5-L14, and #216's removal of it, https://github.com/adamstallard/igor/blob/59e75617ad5c650986717b4603fb549ef62d5c05/openspec/changes/lore-search/specs/lore-firing/spec.md#L1105-L1115
-  Evidence: igor gives a worker its role's `commands` as its `allowedTools`, https://github.com/adamstallard/igor/blob/8478aec/src/execute.ts#L1607
-  Evidence: its system prompt, `workerSystemPrompt`, https://github.com/adamstallard/igor/blob/8478aec/src/execute.ts#L161
-  Evidence: the deployment guide on the service user's `gh` login, https://github.com/adamstallard/igor/blob/8478aec/docs/deployment.md#L112-L115
-  Evidence: #175's design, the row for "the Igor's home, lore checkout, `/etc/igor`", https://github.com/adamstallard/igor/blob/908c149/openspec/changes/worker-user/design.md; the worker runs as `claude -p`, https://github.com/adamstallard/igor/blob/8478aec/src/execute.ts#L960-L970; the worker starts in the item's worktree with lore only in its system prompt, https://github.com/adamstallard/igor/blob/8478aec/src/execute.ts#L1595-L1609; and lore is injected whole or not at all under a 4,000-token budget, https://github.com/adamstallard/igor/blob/8478aec/src/firing.ts#L104-L130
 
 - **Rationale: The log command records a linked GitHub comment's own text.**
   The agent passing an answer has read the thread around the comment, and untrusted text there can steer what it passes, so taking its copy would let a crafted thread record, under a person's name, words they never wrote. Fetching the comment through GitHub records what the comment says and who wrote it, whatever the agent passed; GitHub's `Comment` interface, which issue comments, reviews and review comments implement, documents the text as `body` and the writer as `author`.
@@ -94,14 +58,8 @@
   This entry explains the `[bot]` suffix. The command adds `[bot]` to a bot author's login so that the login never passes as a person's: a login holding `[bot]` fails the login syntax check of *A candidate or login that cannot be checked is skipped*, which shows the answer as input, while the bare slug GraphQL gives would pass as a person's login.
   Evidence: a measurement on 2026-11-23 of an App's issue comment, which GraphQL gave as `author { __typename: "Bot", login: "<slug>" }` and REST as `user.login` `<slug>[bot]`, recorded under task 0.11 in [tasks.md](../../changes/inquisitor/tasks.md)
 
-- **Rationale: A lore decision record counts.**
-  igor PR #202, open, specifies that igor's scribe puts a decision record in the repository the decision concerns, or in the team's lore repository when it spans repositories, so filter 1 reads both.
-  Evidence: igor PR #202's decision 5, https://github.com/adamstallard/igor/pull/202
-
-- **Rationale: A session with no person in it asks in a post, a handback or nowhere.**
-  An Igor worker asks only through its Igor, in its handback comment or a file its Igor pushes, because igor gives it no credential that can post: its environment holds only its seat's token, the model-provider credential its work is charged to.
-  The script tells a session with a person in it by `CLAUDE_CODE_SESSION_ATTENDED`, which Claude Code sets to `1` in an interactive session, its subagents and forks included, and to `0` under `claude -p`, while `CLAUDECODE` and `CLAUDE_CODE_CHILD_SESSION` are set in both. The variable shows that an interactive session is open, not that someone is watching it.
-  Evidence: igor's requirement *The worker is given an explicit environment holding no credential but its seat's*, https://github.com/adamstallard/igor/blob/7d969cd/openspec/specs/task-execution/spec.md#L333
+- **Rationale: A session with no person in it asks in a post or nowhere.**
+  The rule turns on whether a person is in the session. The script tells one that has a person in it by `CLAUDE_CODE_SESSION_ATTENDED`, which Claude Code sets to `1` in an interactive session, its subagents and forks included, and to `0` under `claude -p`, while `CLAUDECODE` and `CLAUDE_CODE_CHILD_SESSION` are set in both. The variable shows that an interactive session is open, not that someone is watching it.
   Evidence: on 2026-11-27, in Claude Code 2.1.332, `CLAUDE_CODE_SESSION_ATTENDED` was `1` in an interactive session left detached in tmux, in its subagent and in its fork, and `0` under `claude -p`, recorded in task 0.9, [tasks.md](../../changes/inquisitor/tasks.md)
 
 - **Rationale: Without advisory access, a vulnerability question is recorded nowhere.**
@@ -116,12 +74,7 @@
 - **Rationale: A lore entry that stops a question gets a citation file.**
   igor's review of lore entries never proposes as unused an entry an agent cited as the answer to a question, and reads those citations only from the lore repository's questions branch (igor PR #216's decisions 5 and 8), so without a citation file igor would propose as unused an entry the inquisitor found in use. A citation file holds only an entry id the lore repository already shows and a date, in a commit whose author and message name no person; pushing it shows, beyond the file's contents, only who pushed it and when, never the question. So no visibility bar applies: a question more private than the lore repository is still cited, and its use counted. One question met in several sessions, such as by several people's agents, gets a citation from each; that overcount can only keep an entry that might otherwise be proposed as unused.
   Evidence: igor PR #216's proposal, decisions 5 and 8, https://github.com/adamstallard/igor/blob/59e7561/openspec/changes/lore-search/proposal.md
-  Evidence: a citation file's fields and commit, as the inquisitor spec's *A citation file has one format* sets them, [spec.md](../../changes/inquisitor/specs/inquisitor/spec.md)
   Evidence: what pushing shows: GitHub's events API shows each push's pusher and time to anyone who can see the repository, https://docs.github.com/en/rest/activity/events
-
-- **Rationale: A proposed lore entry's path, fields and id follow igor's rules.**
-  Of this requirement, only its rule for "id taken" needs a reason beyond following igor. During a run the Igor, not its worker, proposes the run's lore entries. When an entry's id is already held by something outside the run's scope, igor reports only "id taken", without saying what holds it. If an entry holds it, another id would do; if a rejected candidate, a file under the lore repository's `rejected/`, holds it, the entry may not be proposed at all. The Igor cannot tell which, so it does not propose that entry under any id.
-  Evidence: igor PR #216's decision 6, https://github.com/adamstallard/igor/blob/59e7561/openspec/changes/lore-search/proposal.md#L166-L180
 
 - **Rationale: The two calls' files and records stay private.**
   A question's text can name what its asker wants kept private, so neither the files that carry it nor its verdict records may be readable by another user of the host. A file written with the usual umask of 022 gets mode 0644, which every user can read, so the script refuses a file or directory others can read rather than trust the default. A directory made by `mktemp -d` is the owner's alone, unlike the system's temporary directory, which every user shares.
@@ -134,7 +87,7 @@
   Evidence: proc_pid_cmdline(5): `/proc/pid/cmdline` "holds the complete command line for the process", https://man7.org/linux/man-pages/man5/proc_pid_cmdline.5.html
 
 - **Rationale: An Inquisitor reply is acted on only with its miss file.**
-  The reply itself counts for nothing, because anyone can comment on a public repository, so without the file anyone could post a fake automatic reply such as `Inquisitor: filter 4` and have an agent decide for itself a question a maintainer should decide; only a writer, an account with write access, can push to a questions branch. A miss file backs a reply only when a person stands behind it: its `said_by` names the person who judged the question, or it is hash-only. Only the `log` command's service option writes a hash-only file, whose one intended caller is the answer service the person runs; an agent that passes it anyway already holds the person's push access, as the Constraint on the `log` command says. The Igor is a writer, but it pushes the files of its worker's and its own inquisitor runs, runs that may be steered by item text, which anyone can write; the inquisitor spec has it push neither a hash-only file nor one naming a `said_by` (*A file an Igor pushes names where it was asked from*), so none of its files backs a reply.
+  The reply itself counts for nothing, because anyone can comment on a public repository, so without the file anyone could post a fake automatic reply such as `Inquisitor: filter 4` and have an agent decide for itself a question a maintainer should decide; only a writer, an account with write access, can push to a questions branch. A miss file backs a reply only when a person stands behind it: its `said_by` names the person who judged the question, or it is hash-only. Only the `log` command's service option writes a hash-only file, whose one intended caller is the answer service the person runs; an agent that passes that option anyway already holds the person's push access, as the Constraint on the `log` command says.
   Evidence: GitHub's repository roles give the push permission only from the Write role up, while the Read role can comment on issues and pull requests, https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/repository-roles-for-an-organization
 
 - **Rationale: A hook blocks a picker question that was not vetted.**
@@ -171,4 +124,4 @@
 
 - **Rationale: A file the script cannot push stays pending.**
   GitHub's Git database API tells each failed write apart, so the script can tell a branch that moved, which it commits on again, from a refusal that keeps the file pending. Moving the branch's ref without force to a commit that does not descend from its head answers `422` "Update is not a fast forward"; creating the questions branch, an orphan, when another writer created it first answers `422` "Reference already exists"; moving a ref deleted meanwhile answers `422` "Reference does not exist", after which the script creates the branch again. In a repository with no commits, GitHub refuses every Git database write with `409`, so nothing but a first commit lets the file be pushed.
-  Evidence: on 2026-11-27, as an App on [igor-throwaway-tests](https://github.com/adamstallard/igor-throwaway-tests) with a scratch branch deleted afterwards, the three `422` answers above; the `409` for an empty repository, from [GitHub's Git database API docs](https://docs.github.com/en/rest/git)
+  Evidence: on 2026-11-27, as an App on a test repository, the three `422` answers above, recorded in task 0.48, [tasks.md](../../changes/inquisitor/tasks.md); the `409` for an empty repository, from [GitHub's Git database API docs](https://docs.github.com/en/rest/git)

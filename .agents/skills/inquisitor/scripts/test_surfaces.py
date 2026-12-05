@@ -118,6 +118,18 @@ class Files(unittest.TestCase):
         sent, _ = self.run_linear([rejected, rejected, rejected])
         self.assertEqual(sent[0].refusal, "text")
 
+    def test_a_refused_token_request_is_a_refusal_for_lack_of_permission(self) -> None:
+        # @scenario answer-service: A refused token request is a refusal for lack of permission
+        # @scenario answer-service: A failed or rate-limited token request is not a refusal
+        def kind(status: int, token: bool) -> str | None:
+            reply = {"ok": False, "error": f"Linear answered {status}", "status": status,
+                     **({"tokenRequest": True} if token else {})}
+            return self.run_linear([reply, reply, reply])[0][0].refusal
+        self.assertEqual([kind(s, True) for s in (400, 401, 403, 404, 422)], ["permission"] * 5)
+        self.assertEqual([kind(s, True) for s in (302, 408, 429, 500, 503)], ["failed"] * 5)
+        # commentCreate refused with 400, its token accepted.
+        self.assertEqual(kind(400, False), "text")
+
 
     def test_output_that_is_not_json_is_a_failed_command(self) -> None:
         # The scenario below says the person is told why nothing was posted.
@@ -259,15 +271,16 @@ class LinearReads(unittest.TestCase):
         def issues(query: str, variables: dict[str, Any], key: str) -> tuple[Any, str]:
             return {"issues": {"nodes": [{"id": "i1", "identifier": "ENG-1", "url": "https://linear.app/o/issue/ENG-1",
                                           "description": "d", "createdAt": "2026-11-29T08:00:00Z",
+                                          "updatedAt": "2026-11-29T09:00:00Z",
                                           "creator": {"id": "u-h", "name": "Hana", "app": False},
                                           "assignee": None, "comments": {"nodes": nodes}}]}}, ""
         with mock.patch.object(host, "linear", thread):
-            msgs = surfaces.read_thread({"surface": "linear", "issue": "ENG-1"}, None, "key")
+            msgs = surfaces.read_thread({"surface": "linear", "issue": "ENG-1"}, None)
         assert isinstance(msgs, list)
         with mock.patch.object(host, "linear", issues):
-            items = surfaces.linear_items("ENG", "2026-11-29T00:00:00Z", "key")
-        assert isinstance(items, list)
-        polled = items[0].msgs
+            items = surfaces.linear_items(["i1"], "ENG", "key")
+        assert isinstance(items, tuple)
+        polled = items[0][0].msgs
         self.assertEqual([m["kind"] for m in polled], ["description", "comment", "comment", "comment"])
         for got in (msgs, polled[1:]):
             self.assertEqual([(m["author"], m["name"], m["bot"], m["reply_to"]) for m in got], want)
@@ -292,9 +305,9 @@ class LinearReads(unittest.TestCase):
                            com: dict[str, Any] = com) -> tuple[Any, str]:
                     return {"issue": {"comments": {"nodes": [com]}}}, ""
                 with mock.patch.object(host, "linear", linear):
-                    msgs = surfaces.read_thread({"surface": "linear", "issue": "ENG-1"}, None, "key")
+                    msgs = surfaces.read_thread({"surface": "linear", "issue": "ENG-1"}, None)
                 assert isinstance(msgs, list)
-                found = threads.read_thread("linear:ENG-1", msgs, me, set(), False,
+                found = threads.read_thread("linear:ENG-1", msgs, me, 
                                             "https://linear.app/o/issue/ENG-1")
                 self.assertEqual([f.reach for f in found], ["me"])
                 self.assertEqual(len(found[0].asked.tags), 1)
@@ -328,9 +341,9 @@ class LinearReads(unittest.TestCase):
         def linear(query: str, variables: dict[str, Any], key: str) -> tuple[Any, str]:
             return {"issue": {"comments": {"nodes": [node]}}}, ""
         with mock.patch.object(host, "linear", linear):
-            msgs = surfaces.read_thread({"surface": "linear", "issue": "ENG-1"}, None, "key")
+            msgs = surfaces.read_thread({"surface": "linear", "issue": "ENG-1"}, None)
         assert isinstance(msgs, list)
-        found = threads.read_thread("linear:ENG-1", msgs, ME, set(), False, "https://linear.app/o/issue/ENG-1")
+        found = threads.read_thread("linear:ENG-1", msgs, ME, "https://linear.app/o/issue/ENG-1")
         self.assertEqual([f.reach for f in found], ["me"])
         self.assertEqual(msgs[0]["mentions"], ["lin-adam"])
 

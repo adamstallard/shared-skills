@@ -1,6 +1,6 @@
 // Setup, in the band in place of the queue: the configuration as the core
 // reads it, changed by lines typed in the prompt box, saved by the core.
-import { atom, read, update } from 'claude-code'
+import { atom, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { SetupCheck, SetupStatusResponse, Surface } from './core-protocol'
@@ -58,7 +58,7 @@ export type SetupIntent =
   | { kind: 'add'; surface: Surface; id: string }
   | { kind: 'remove'; index: number }
   | { kind: 'repos'; id: string; repos: string[] }
-  | { kind: 'user'; id: string }
+  | { kind: 'user'; surface: 'linear' | 'discord'; id: string }
   | { kind: 'lore'; repository: string; path: string; serves: string[] }
   | { kind: 'save' }
   | { kind: 'recheck' }
@@ -70,7 +70,7 @@ export type SetupIntent =
 const REPO = /^[A-Za-z0-9][\w.-]*(\/[\w.-]+)?$/
 
 export const SETUP_HELP =
-  'Type a line, then ⏎: login <your GitHub login> · relay github|linear|discord <identity> · add github <owner or owner/repo> · add linear <team key> · add discord <channel id> · user <your Discord user id> · repos <team or channel> <owner/repo …|none> · lore <owner/repo> <clone path> <owner …> · a number removes that channel.'
+  'Type a line, then ⏎: login <your GitHub login> · relay github|linear|discord <identity> · add github <owner or owner/repo> · add linear <team key> · add discord <channel id> · user <your Discord user id or Linear email> · repos <team or channel> <owner/repo …|none> · lore <owner/repo> <clone path> <owner …> · a number removes that channel.'
 
 export function setupIntent(draft: string, channels: readonly Channel[], back: boolean): SetupIntent {
   const text = draft.trim()
@@ -109,9 +109,9 @@ export function setupIntent(draft: string, channels: readonly Channel[], back: b
       return repos.every(r => /^[\w.-]+\/[\w.-]+$/.test(r)) ? { kind: 'repos', id, repos } : { kind: 'refused', why: 'Each repository is owner/repo.' }
     }
     case 'user':
-      return rest.length === 1 && /^\d+$/.test(rest[0]!) ? { kind: 'user', id: rest[0]! } : { kind: 'refused', why: 'user takes your Discord user id, a number.' }
-    case 'linear-key':
-      return { kind: 'refused', why: 'Setup never takes the Linear key here: run the command setup shows in your own terminal, which stores it in the keychain, then (r)echeck.' }
+      if (rest.length === 1 && /^\d+$/.test(rest[0]!)) return { kind: 'user', surface: 'discord', id: rest[0]! }
+      if (rest.length === 1 && /^[^@\s]+@[^@\s]+$/.test(rest[0]!)) return { kind: 'user', surface: 'linear', id: rest[0]! }
+      return { kind: 'refused', why: 'user takes your Discord user id, a number, or your Linear email, which setup turns into your Linear user id when it saves.' }
     case 'lore': {
       const [repository, path, ...serves] = rest
       if (!repository || !/^[\w.-]+\/[\w.-]+$/.test(repository) || !path || !serves.length) return { kind: 'refused', why: 'lore takes the repository to create, owner/repo, its clone path, and the owners or repositories it serves.' }
@@ -145,14 +145,15 @@ export function applySetup(config: Record<string, unknown>, it: SetupIntent, cha
       }))
     }
     case 'user':
-      return withSurface(config, 'discord', e => ({ ...e, user: it.id }))
+      return withSurface(config, it.surface, e => ({ ...e, user: it.id }))
   }
   return config
 }
 
 /** The setup on screen, or undefined. */
 async function current($: EngineInterface): Promise<{ setup: SetupStatusResponse; back: boolean; login?: string } | undefined> {
-  const s = await read($, serviceAtom)
+  // Once a call has read the setup, its later reads give that same value; an update gives the latest.
+  const s = await update($, serviceAtom, v => v)
   return s.status === 'setup' && s.setup ? { setup: s.setup, back: s.back, ...(s.login ? { login: s.login } : {}) } : undefined
 }
 
@@ -160,16 +161,34 @@ async function put($: EngineInterface, setup: SetupStatusResponse, extra: { logi
   await update($, serviceAtom, s => (s.status === 'setup' ? { ...s, setup, ...extra } : s))
 }
 
+/** The channel whose repositories are being guessed, or undefined when no guess is running. */
+let guessing: string | undefined
+
+/** Asks the core for the configuration and its check results again; on success, shows them. */
+async function recheck($: EngineInterface): Promise<string> {
+  const res = await ask($, { command: 'setup.status', session_id: await $.session.id() })
+  const note = res.ok ? 'Checked again.' : `Setup could not read the configuration: ${res.error}`
+  if (res.ok) await put($, res)
+  // If the person has opened the queue meanwhile, this note would replace the queue's own line. put does nothing then.
+  if ((await update($, serviceAtom, v => v)).status === 'setup') await update($, flashAtom, () => note)
+  return note
+}
+
 /** Does a setup line; returns what it did. `reopen` opens the service once setup is complete. */
 export async function enterSetup($: EngineInterface, draft: string, reopen: () => Promise<void>, quit: () => Promise<string>): Promise<string> {
   const now = await current($)
-  if (!now) return 'Setup could not read the configuration: r and Enter read it again.'
-  const channels = channelsOf(now.setup.config)
-  const it = setupIntent(draft, channels, now.back)
+  const channels = now ? channelsOf(now.setup.config) : []
+  const it = setupIntent(draft, channels, now?.back ?? false)
+  if (!now && it.kind !== 'recheck') return 'Setup could not read the configuration: r and Enter read it again.'
   const say = async (note: string) => {
     await update($, flashAtom, () => note)
     return note
   }
+  // A finished guess puts the settings it started from, with its result, back on
+  // screen, which would lose a change made meanwhile. For simplicity every line
+  // but quit is refused, even one that changes nothing.
+  if (guessing && it.kind !== 'quit') return say(`Reading the history of ${guessing} to guess its repositories. Type that again when it is done.`)
+  if (it.kind === 'recheck' || !now) return recheck($)
   switch (it.kind) {
     case 'none':
       return say(SETUP_HELP)
@@ -183,12 +202,6 @@ export async function enterSetup($: EngineInterface, draft: string, reopen: () =
     case 'login':
       await put($, now.setup, { login: it.login })
       return say(`Your GitHub login: ${it.login}. (s)ave keeps it.`)
-    case 'recheck': {
-      const res = await ask($, { command: 'setup.status', session_id: await $.session.id() })
-      if (!res.ok) return say(`Setup could not read the configuration: ${res.error}`)
-      await put($, res)
-      return say('Checked again.')
-    }
     case 'lore': {
       const res = await ask($, { command: 'setup.create-lore', session_id: await $.session.id(), repository: it.repository, path: it.path, serves: it.serves })
       return say(res.ok ? `Created ${it.repository}, cloned it to ${it.path}, and added it to your lore repositories.` : `Not created: ${res.error}`)
@@ -201,7 +214,10 @@ export async function enterSetup($: EngineInterface, draft: string, reopen: () =
         ...(now.login ? { login: now.login } : {}),
       })
       if (!res.ok) return say(`Not saved: ${res.error}`)
-      await put($, res)
+      const { unsaved, ...saved } = res
+      await put($, saved)
+      // Stays in setup, where the person can read why and give the email again.
+      if (unsaved) return say(`Notice: Saved, but ${unsaved}`)
       if (!res.complete) return say('Saved. Setup is not complete yet: it needs your GitHub login and a surface with both a relay and a channel.')
       await reopen()
       return 'Saved. The answer service opens.'
@@ -210,8 +226,15 @@ export async function enterSetup($: EngineInterface, draft: string, reopen: () =
       let config = applySetup(now.setup.config, it, channels)
       let note = `Added ${it.id} on ${it.surface}. (s)ave keeps it.`
       if (it.surface !== 'github') {
-        const guess = await ask($, { command: 'setup.guess-repos', session_id: await $.session.id(), surface: it.surface, channel: it.id })
-        if (guess.ok && guess.repos.length) {
+        const session_id = await $.session.id()
+        guessing = it.id
+        const guess = await ask($, { command: 'setup.guess-repos', session_id, surface: it.surface, channel: it.id, config }).finally(() => {
+          guessing = undefined
+        })
+        if (!(await current($))) return say(`Setup closed before ${it.id} was added.`)
+        if (!guess.ok) {
+          note = `Added ${it.id}, but its repositories could not be guessed: ${guess.error}. Type repos ${it.id} owner/repo …, or repos ${it.id} none.`
+        } else if (guess.repos.length) {
           config = applySetup(config, { kind: 'repos', id: it.id, repos: guess.repos }, channelsOf(config))
           note = `Added ${it.id}: its history names ${guess.repos.join(', ')}, so its questions are placed there. (s)ave keeps it.`
         } else {

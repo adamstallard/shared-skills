@@ -1361,6 +1361,32 @@ the report still wait for the whole run, as *The commit waits for the run,
 and the iteration counter resets* requires, and the full suite still gates
 the report.
 
+## Every test run goes through a runner that kills its process group
+
+**Decision.** Every test command the skill runs, mutants' runs above all,
+goes through `scripts/timed-run.py`. It starts the command in a new session
+and, at the time limit, sends SIGTERM to the whole process group, then
+SIGKILL after a grace period. It clears the group the same way when the
+command finishes in time, and prints what it killed. A timed-out mutant
+still counts as killed by timeout.
+
+**Why: an incident on 2026-11-30.** Two mutants, `page -= 1` and
+`page = 0`, made a pagination loop endless under
+`python -B -m unittest test_setup_ci -k TrustedApps`. The shell tool's time
+limit killed only the shell that had started each run. Both unittest
+processes were orphaned with parent PID 1, and ran for 1h48m, growing to
+104 GB and 32 GB of memory, until the owner noticed.
+
+**Rejected.**
+- **The shell tool's timeout, or `timeout(1)`.** Both signal one process,
+  not the processes it started.
+- **A memory cap with `ulimit -v`.** macOS does not enforce it.
+
+**Where this stops applying.** A process that starts a session of its own
+leaves the group, and the runner cannot see it. A SIGKILL sent to the
+runner itself leaves it no time to clean up, so the runner's limit is set
+at least 15 seconds below the shell tool's own timeout.
+
 ## The mutation procedure lives in mutation.md
 
 **Decision.** The mutation procedure, from choosing the focused tests to

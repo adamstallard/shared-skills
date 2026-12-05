@@ -4,8 +4,8 @@ description: >-
   Run every question an agent would ask a person through four filters
   first, and ask only what survives, prepared for a quick answer and
   recorded once answered. Use before asking the person anything, through
-  the picker, in a post, a pull request, an issue, a Linear or Discord
-  message, or an Igor's handback; when a hook blocks a picker question or
+  the picker, or in a pull request, an issue, or a Linear or Discord
+  message; when a hook blocks a picker question or
   a post; when a person answers, or says a question did not need asking;
   when a reply starts `Recorded answer:` or `Inquisitor:`; when asked to
   review misses; and when the person wants to answer the questions asked
@@ -24,10 +24,12 @@ TypedDicts of the same names in `scripts/contracts.py`; write each file
 outside the repository, readable only by you.
 
 Terms used below:
-- **A post**: a GitHub issue, pull request, comment or review, a Linear
-  or Discord message, or an Igor's handback comment.
-- **An Igor**: an agent teammate that igor runs. Its worker does one
-  work item and asks only through its Igor's handback comment.
+- **A post**: a GitHub issue, pull request, comment or review, a Discord
+  message, or a Linear comment. On Linear, ask and defer only in a
+  comment: the answer service takes no question from a Linear
+  issue's description, and the post hook blocks a description
+  holding an item under a question or deferral label, or any other `?`
+  outside URLs and text a `(not a question)` line covers.
 - **Lore**: a team's lore repository, a GitHub repository of answers
   that hold beyond one repository.
 - **The relay**: the bot account the answer service posts the person's
@@ -82,7 +84,8 @@ if none stops it:
    someone with write access. Cite it and act on it. Verdict `answered`.
 2. **Deferrable**: the work does not need the answer now. List it
    under a deferral label, such as `Not in this change:` above; if the
-   work ends with it unanswered, file an issue that lists it under one.
+   work ends with it unanswered, file an issue and list it there under
+   such a label: on Linear, in a comment on the new issue.
    Verdict `deferred`.
 3. **Not a real question**: fewer than two options have merit. Take your
    recommendation. Verdict `decided`.
@@ -180,12 +183,11 @@ concerns.
   but the picker is wider than who may read what the question concerns,
   ask through the picker. A subagent hands its surviving questions back
   instead of asking.
-- **No person in the session**: no picker. An Igor's worker (see
-  **Terms** above) asks only through its Igor. Any other session posts in
-  the repository the question concerns (a team's or organization's question: the one it
-  was asked from) when it can post there. Where it cannot, or cannot read
-  who would see the post, it asks nowhere, stops only the work that needs
-  the answer, and says so in the report it ends with.
+- **No person in the session**: no picker. Post in
+  the repository the question concerns (a team's question: the one it
+  was asked from) when you can post there. Where you cannot, or cannot read
+  who would see the post, ask nowhere, stop only the work that needs
+  the answer, and say so in the report you end with.
 - **A question you may not ask** (one the privacy rule bars, one about
   none of a repository, a team or a way of working, or a way-of-working
   question with no person in the session) is held back: stop only the
@@ -211,10 +213,6 @@ it goes in no post, issue or log file.
 - None gets a log file, a miss file or a citation.
 - With no person in the session, ask none, except a `vulnerability` one
   in the advisory, and report only its category as blocking or waiting.
-  An Igor's worker asks none, not even in the advisory, and reports them
-  only through the flag in its Igor's handback comment, which names
-  every category the run met, each one time, and marks those that
-  stopped it.
 - Describe no weakness in text readable outside the advisory until the
   advisory is published, the fix's code excepted.
 

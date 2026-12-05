@@ -6,11 +6,9 @@
  * output. scripts/fixtures/service/ holds an example of each, which both
  * sides' tests read. Change this file, protocol.py and those fixtures together.
  *
- * Terms such as filter, miss, category, place, relay, the two calls and
- * an Igor's run are the inquisitor and answer-service specs' terms
+ * Terms such as filter, miss, category, place, relay and the two
+ * calls are the inquisitor and answer-service specs' terms
  * (openspec/changes/inquisitor/specs/, or openspec/specs/ once archived).
- *
- * Owned by P0.
  */
 
 export type Surface = 'github' | 'linear' | 'discord'
@@ -30,6 +28,7 @@ export type Notice = {
     | 'channel-off'
     | 'rate-limit'
     | 'relay-warning'
+    | 'kept-dropped'
     | 'no-miss'
     | 'push-failed'
     | 'login'
@@ -63,7 +62,7 @@ export type Revision = { text: string; summary: string; options?: Option[] }
 export type QuestionView = {
   id: string
   surface: Surface
-  asker: 'person' | 'agent' | 'item' | 'questions-branch'
+  asker: 'person' | 'agent' | 'questions-branch'
   asked_by: string
   asked_at: string
   url: string
@@ -79,6 +78,10 @@ export type QuestionView = {
   suggested?: Suggestion
   relay?: string
   revision?: Revision
+  /** True when the core refuses any other place for the answer's record: a questions-branch file holds the question, or it is an item question. */
+  place_fixed?: boolean
+  /** The person's kept answer, and why it is not posted: for a pending question, and for one back in the queue with its kept answer. */
+  kept?: { text: string; why: string }
 }
 
 export type PendingView = { question: string; text: string; why: string }
@@ -109,6 +112,8 @@ export type PreviewRecord = {
   place: string | null
   visibility: Visibility | null
   more_visible_than?: string
+  /** The thread's or source files' repositories whose visibility the core could not read, and so counted as private. Present only with more_visible_than, and only when the visibilities the core did read would not have raised that warning by themselves. */
+  unreadable_sources?: string[]
   not_recorded?: string
 }
 
@@ -135,6 +140,7 @@ export type SetupGuessRequest = {
   session_id: string
   surface: 'linear' | 'discord'
   channel: string
+  config: Record<string, unknown>
 }
 export type SetupCreateLoreRequest = {
   command: 'setup.create-lore'
@@ -248,13 +254,13 @@ export type SetupCheck = {
 }
 /** A channel that setup offers: `id` is the value inquisitor.json's answer_service section lists under `subscriptions` once subscribed; `name` is shown beside it; `subscribed` says whether it is listed already. */
 export type Candidate = { surface: Surface; id: string; name: string; subscribed: boolean }
-/** linear_key_command: present only when Linear is configured as a surface and the keychain holds no key for it; the command the person runs in their own terminal to store their Linear key there. */
 export type SetupStatusResponse = Ok & {
   complete: boolean
   config: Record<string, unknown>
   checks: SetupCheck[]
   candidates?: Candidate[]
-  linear_key_command?: string
+  /** After a save whose Linear email was matched to no user: why not. */
+  unsaved?: string
 }
 export type GuessResponse = Ok & { repos: string[] }
 export type VerdictResponse = Ok & { accepted: boolean; why?: string }
@@ -272,7 +278,6 @@ export type PreviewResponse = Ok & {
   post: string | null
   record: PreviewRecord
   warnings: string[]
-  reaches_run?: string
   reword?: string
 }
 export type PostResponse = Ok & {
@@ -280,6 +285,8 @@ export type PostResponse = Ok & {
   url?: string
   warnings: string[]
   why?: string
+  /** The message to show the person once, holding the text of the kept answer the core removed because its question was already settled or left the queue. Not set when the question has a category. */
+  dropped?: string
   /** With 'pending': what puts the kept answer back in the person's queue of questions to answer. 'check': its channel's posting check passing; 'poll': a later poll reading its channel without error; 'never': no event. With 'never' it stays pending until the person drops it, or edits it and posts it again. */
   returns?: 'check' | 'poll' | 'never'
 }

@@ -317,7 +317,7 @@ For anyone scripting around the skill or debugging it.
 | ---- | ----- |
 | `~/.config/github-app/<identity>.json` | Its config: `appId`, `owner` and the [config fields](#config-fields) below. |
 | `~/.config/github-app/<identity>.pem` | Its copy of the App's private key, mode 600. |
-| `~/.local/state/github-app/<identity>.json` | Its cached token, shared by every process acting as it. A relay identity's token is cached instead in the system keychain, through macOS `security` or Linux `secret-tool`, under the service `github-app` and the account `<identity>:token`; on a host with neither tool, or when the tool fails, it is minted for each command and cached nowhere. |
+| `~/.local/state/github-app/<identity>.json` | Its cached token, shared by every process acting as it. A relay identity's token is cached instead in the system keychain, through macOS `security` or Linux `secret-tool`, under the service `github-app` and the account `<identity>:token`, the identity in lower case. On a host with neither tool, or when the tool fails, github-app mints a relay identity's token for each command and caches it nowhere. |
 
 `$XDG_CONFIG_HOME` and `$XDG_STATE_HOME` replace `~/.config` and
 `~/.local/state` when set.

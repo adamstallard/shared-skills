@@ -449,7 +449,7 @@ export async function band($: EngineInterface, e: BandEvent, ui: ReturnType<Engi
       </Text>
     ) : flash?.startsWith(NOT_POSTED) || flash?.startsWith('Notice: ') ? (
       <Text color={LATER} wrap="truncate-end">
-        {noticeForms(flash).find(form => form.length <= room) ?? flash}
+        {noticeForms(flash, !draft.trim()).find(form => form.length <= room) ?? noticeForms(flash, !draft.trim())[0]}
       </Text>
     ) : flash ? (
       <Text color={DONE} wrap="truncate-end">
@@ -583,18 +583,8 @@ export async function band($: EngineInterface, e: BandEvent, ui: ReturnType<Engi
       const entry = surfaceOf(s.config, surface)
       const mine = channels.map((ch, i) => ({ ch, i })).filter(x => x.ch.surface === surface)
       const relay = typeof entry['relay'] === 'string' ? entry['relay'] : '—'
-      const user = surface === 'discord' && typeof entry['user'] === 'string' ? ` · user ${entry['user']}` : ''
+      const user = surface !== 'github' && typeof entry['user'] === 'string' ? ` · user ${entry['user']}` : ''
       rowsOut.push(blank(), label(`${SURFACE_NAME[surface]} · relay ${relay}${user}`))
-      if (surface === 'linear' && s.linear_key_command) {
-        rowsOut.push(
-          <Box height={1} width={W} overflowX="scroll">
-            <Text>
-              <Text color={LATER}>  Your Linear key goes in the keychain: run in your own terminal, never here, then (r)echeck: </Text>
-              <Text bold>{s.linear_key_command}</Text>
-            </Text>
-          </Box>,
-        )
-      }
       const offered = (s.candidates ?? []).filter(k => k.surface === surface && !k.subscribed)
       if (!mine.length && !offered.length) rowsOut.push(plain('  no channels', { dim: true }))
       for (const { ch, i } of mine) {
@@ -869,7 +859,7 @@ export async function band($: EngineInterface, e: BandEvent, ui: ReturnType<Engi
               <Text dimColor>{r.visibility ? ` · ${r.visibility}` : ''}</Text>
             </Text>
           </Box>
-          {open && !q.branch ? (
+          {open && !q.branch && !q.placeFixed ? (
             <Button key="elsewhere" plain dimColor onPress={() => run(pressKey($, 's'))}>
               record (s)omewhere else
             </Button>
@@ -877,8 +867,14 @@ export async function band($: EngineInterface, e: BandEvent, ui: ReturnType<Engi
         </Box>,
       )
     } else if (r.not_recorded) rows.push(plain(`Not recorded: ${r.not_recorded}`, { dim: true }))
+    // The core service ranks a place whose visibility it cannot read as
+    // public. A place with no visibility and a more-visible warning got the
+    // warning from that ranking, so the band tells the person so.
+    if (r.place && !r.visibility && r.more_visible_than) rows.push(...wrap(`⚠ Could not read the visibility of ${r.place}, so it was treated as public.`, width).map(l => plain(l, { color: LATER })))
+    // unreadable_sources lists the thread's or source files' repositories that the core counted as private because it could not read their visibility. The core sends it only when the visibilities it did read would not have raised the more-visible warning by themselves. Like the place's line above, this line is shown only beside that warning, so it never stands alone.
+    const unread = r.unreadable_sources ?? []
+    if (unread.length && r.more_visible_than) rows.push(...wrap(`⚠ Could not read the visibility of ${unread.length > 1 ? `${unread.slice(0, -1).join(', ')} and ${unread[unread.length - 1]}` : unread[0]}, so ${unread.length === 1 ? 'it was' : 'they were'} treated as private.`, width).map(l => plain(l, { color: LATER })))
     if (r.more_visible_than) rows.push(...wrap(`⚠ ${r.place ?? 'The record'} is more visible than the thread (${r.more_visible_than}): recording it there shows the answer to more readers.`, width).map(l => plain(l, { color: LATER })))
-    if (p.reaches_run) rows.push(...wrap(p.reaches_run, width).map(l => plain(l, { color: LATER })))
     for (const w of p.warnings) rows.push(...wrap(`⚠ ${w}`, width).map(l => plain(l, { color: LATER })))
     if (p.reword) rows.push(...wrap(p.reword, width).map(l => plain(l, { color: LATER })))
     return rows

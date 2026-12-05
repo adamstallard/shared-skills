@@ -663,7 +663,8 @@ def keychain_tool():
 
 
 def token_account(identity):
-    return identity + ":token"
+    # Lower case, since identity names match ignoring case (same_identity).
+    return identity.lower() + ":token"
 
 
 def run_keychain(cmd, stdin=None):

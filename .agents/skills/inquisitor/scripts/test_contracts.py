@@ -1,6 +1,5 @@
-"""Tests for contracts.py: each worked example, and each stored copy of the
-JSON igor relies on, under fixtures/json/ is a value of the TypedDict it
-illustrates, with every required key, no key the type lacks, and every value
+"""Tests for contracts.py: each file under fixtures/json/ is a value of the TypedDict
+it illustrates, with every required key, no key the type lacks, and every value
 of its type."""
 
 import json
@@ -17,8 +16,6 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures" / "json"
 # Each fixture by the type it holds; a file holding a list maps to list[<type>].
 SHAPES: dict[str, Any] = {
     "branch-search.json": contracts.BranchSearchResult,
-    "file-answer.json": contracts.FileAnswerResult,
-    "file-answer-none.json": contracts.FileAnswerResult,
     "log-input-answer.json": contracts.LogInput,
     "log-input-handled.json": contracts.LogInput,
     "log-input-miss.json": contracts.LogInput,
@@ -29,7 +26,6 @@ SHAPES: dict[str, Any] = {
     "miss-check-unbacked.json": contracts.MissCheckResult,
     "questions-input.json": contracts.QuestionsInput,
     "questions-input-category.json": contracts.QuestionsInput,
-    "search-input.json": contracts.SearchInput,
     "search.json": contracts.SearchResult,
     "second-call-lines.json": list[contracts.SecondCallLine],
     "tag.json": list[contracts.TagResult],

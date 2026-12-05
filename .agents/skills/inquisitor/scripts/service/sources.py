@@ -17,7 +17,7 @@ import datetime
 from dataclasses import dataclass
 import subprocess
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import branches
 import config
@@ -38,11 +38,6 @@ GONE = (404, 410)
 # back, and is tried again this often.
 STUCK_AFTER = 3
 RETRY_STUCK = datetime.timedelta(hours=1)
-# The accounts of Igors, the agents igor runs: only their marked comments are handbacks
-# (answer-service spec: *A handback is an Igor's comment holding igor's
-# marker*). No configuration or igor file lists these accounts yet, so the
-# set is empty and no comment is read as a handback.
-IGOR_ACCOUNTS: set[str] = set()
 
 
 # -- who the person is ------------------------------------------------------------------------
@@ -71,8 +66,9 @@ def me(cfg: config.Config, store: state.Store) -> threads.Me:
         roles = result.get("roles") if result else None
         return {"&" + str(r) for r in cast(list[Any], roles)} if isinstance(roles, list) else None
 
-    return threads.Me(login=github.session_login(cfg.login), linear=accounts.get("linear-person"),
-                      discord=discord, relays={k: v for k, v in accounts.items() if k in ("github", "linear", "discord", "discord-id")},
+    return threads.Me(login=github.session_login(cfg.login), linear=cfg.answer_service.get("linear", {}).get("user"),
+                      discord=discord, relays={k: accounts[key] for k, key in (("github", "github"), ("linear", "linear"), ("discord", "discord-id"))
+                              if key in accounts},
                       groups=groups)
 
 
@@ -86,6 +82,8 @@ def _thread_of(msg: threads.Msg, item: surfaces.Item | None, channel: str) -> st
         t["review_root"] = int(msg["reply_to"] or msg["id"])
     if msg["surface"] == "linear" and item is not None:
         t["issue"] = item.key.split(":", 1)[1]
+        if item.issue_id is not None:
+            t["issue_id"] = item.issue_id
         if msg["kind"] == "comment":
             t["parent"] = msg["reply_to"] or msg["id"]
     if msg["id"] != "desc":
@@ -118,18 +116,28 @@ def settle_concerns(lines: tuple[str, ...], cfg: config.Config, login: str | Non
     return place, lore
 
 
+def _take_replies(rec: state.QRec, found: threads.Found) -> None:
+    """Give a question the replies its thread's latest read pairs with it."""
+    replies: list[Reply] = [{"author": r["name"], "text": "" if rec.get("has_category") else r["text"],
+                             "at": r["at"], "url": r["url"]} for r in found.replies]
+    # A new read of the thread can leave out a reply it paired before. Keep
+    # each one the person has already seen (in seen_urls).
+    held = set(rec.get("seen_urls", [])) - {r["url"] for r in replies}
+    rec["replies"] = sorted([r for r in rec.get("replies", []) if r["url"] in held] + replies,
+                            key=lambda r: stamp(r["at"]))
+
+
 def merge(store: state.Store, cfg: config.Config, person: threads.Me, found: threads.Found,
           item: surfaces.Item | None, channel: str, now: str) -> None:
-    """Add or update one question a thread asks. A question the thread
-    marks passed becomes passed. Otherwise a question that is closed,
-    pending, ignored or judging keeps that status, and the thread's relay
-    posts set any other."""
+    """Add or update one question a thread asks. A question that is closed,
+    pending, ignored or judging keeps that status. Any other question gets
+    the status read_thread gave found."""
     qs = state.questions(store)
     rec = qs.get(found.id)
     msg = found.asked.msg
     if rec is None:
         rec: state.QRec | None = {"id": found.id, "surface": msg["surface"], "kind": "message",
-               "asker": "item" if found.handback else "agent" if found.agent else "person",
+               "asker": "agent" if found.agent else "person",
                "agent": found.agent, "relayed": found.relayed, "asked_by": msg["name"],
                "asked_at": msg["at"], "url": msg["url"],
                "re_url": item.url if msg["kind"] == "description" and item is not None else msg["url"],
@@ -153,22 +161,11 @@ def merge(store: state.Store, cfg: config.Config, person: threads.Me, found: thr
         if found.replies_to is not None:
             rec["reply_to_relay"] = found.replies_to.msg["id"]
         qs[found.id] = rec
-        if found.state == "open" and not found.passed:
+        if found.state == "open":
             store.setdefault("judge", []).append({"message": found.id, "turn": 1})
         else:
             rec["status"] = "open"
-    if found.passed:
-        rec["status"] = "passed"
-        store["judge"] = [j for j in store.get("judge", []) if j["message"] != found.id]
-        return
-    replies: list[Reply] = [{"author": r["name"], "text": "" if rec.get("has_category") else r["text"],
-                             "at": r["at"], "url": r["url"]} for r in found.replies]
-    # A new read of the thread finds only replies to relay posts, so a reply
-    # the person has already seen (in seen_urls) stays in the question's
-    # replies, copied from the stored record.
-    held = set(rec.get("seen_urls", [])) - {r["url"] for r in replies}
-    rec["replies"] = sorted([r for r in rec.get("replies", []) if r["url"] in held] + replies,
-                            key=lambda r: stamp(r["at"]))
+    _take_replies(rec, found)
     status = rec.get("status")
     if status in ("closed", "pending", "ignored", "judging"):
         return
@@ -178,50 +175,51 @@ def merge(store: state.Store, cfg: config.Config, person: threads.Me, found: thr
         state.settle(store, found.id, "waiting" if found.state == "waiting" else found.state)
 
 
-def _item_question(store: state.Store, person: threads.Me, item: surfaces.Item, found: list[threads.Found],
-                   channel: str, now: str) -> None:
-    """A review request or assignment shown as a question in its own right,
-    unless the item shows the person a question from its description or
-    newest handback (answer-service spec: *An item that asks the person
-    something is shown once*)."""
+def _request(person: threads.Me, item: surfaces.Item, found: list[threads.Found]) -> tuple[str, str] | None:
+    """The question id and time of the item's review request or assignment
+    when it may be a question of its own (answer-service spec: *An item
+    that asks the person something is shown once*). The request or
+    assignment must name the person. Each question in the description must
+    have been answered, by a relay post naming it, before the request was
+    made; when that time is unknown, the description must ask nothing. A
+    later post is not enough, since it may answer the request itself. A
+    `User asks: ` post answers nothing, so threads.ANSWERING leaves it
+    out."""
     login = person.person(item.msgs[0]["surface"]) if item.msgs else None
     if login is None:
-        return
+        return None
     lower = login.lower()
     if not any(x.lower() == lower for x in item.requested + item.assignees):
-        return
-    own = [f for f in found if f.asked.msg["kind"] == "description" or f.handback]
-    if any(f.state in ("open", "waiting") and not f.passed for f in own):
-        return
+        return None
     at = item.request_at.get(lower, "")
-    # The request is a question of its own only when each own question (the
-    # description's, or the newest handback's) has an answering relay post
-    # naming it from before the request. A later post is not enough: it may
-    # answer the request itself. A `User asks: ` post asks back and answers
-    # nothing, so threads.ANSWERING leaves it out.
     earlier = [p for p in (threads.relay_post(m, person) for m in item.msgs if m["at"] < at)
                if p is not None and p.prefix in threads.ANSWERING]
+    own = [f for f in found if f.asked.msg["kind"] == "description"]
     if not all(any(threads._names(p, f, item.url)  # pyright: ignore[reportPrivateUsage]
-                   for p in earlier) for f in own if not f.passed):
-        return
-    qid = f"{item.key}:request:{at or 'first'}"
+                   for p in earlier) for f in own):
+        return None
+    return f"{item.key}:request:{at or 'first'}", at
+
+
+def _merge_item(store: state.Store, item: surfaces.Item, found: threads.Found, channel: str, now: str) -> None:
+    """Add or update an item question, with the state the relay posts about
+    it give it."""
     qs = state.questions(store)
-    answered = False
-    for m in item.msgs:
-        post = threads.relay_post(m, person)
-        if (post is not None and m["at"] > at and post.number is None and post.re_url is not None
-                and threads.url_key(post.re_url) == threads.url_key(item.url)):
-            answered = True
-    rec = qs.get(qid)
+    rec = qs.get(found.id)
     if rec is None:
         desc = item.msgs[0]
-        rec: state.QRec | None = {"id": qid, "surface": desc["surface"], "kind": "item", "asker": "person", "agent": False,
+        rec: state.QRec | None = {"id": found.id, "surface": desc["surface"], "kind": "item", "asker": "person", "agent": False,
                "asked_by": desc["name"], "asked_at": now, "url": item.url, "re_url": item.url,
                "text": desc["text"], "hash": "", "thread": _thread_of(desc, item, channel),
                "channel_key": channel, "new": True, "status": "open", "replies": []}
-        qs[qid] = rec
-    if answered and rec.get("status") not in ("closed", "pending"):
-        state.settle(store, qid, "answered")
+        qs[found.id] = rec
+    _take_replies(rec, found)
+    if found.post is None or rec.get("status") in ("closed", "pending"):
+        return
+    if found.state == "open":
+        rec["status"] = "open"
+    else:
+        state.settle(store, found.id, found.state)
 
 
 def poll_github(store: state.Store, cfg: config.Config, person: threads.Me, notices: list[Notice],
@@ -230,14 +228,7 @@ def poll_github(store: state.Store, cfg: config.Config, person: threads.Me, noti
     list's ETag. A rate-limit refusal stops every GitHub request until the
     reset, keeping every poll position and ETag (answer-service spec: *The
     poll reads every GitHub question source*)."""
-    until = store.get("rate_limited_until")
-    if until is not None:
-        t = state.parse_iso(until)
-        if t is not None and t > now:
-            return
-        store["rate_limited_until"] = None
-        store["rate_told"] = False
-    if person.login is None:
+    if _waiting(store, "rate_limited_until", now) or person.login is None:
         return
     repos: list[str] = []
     for surface, cid in setup.channels(cfg):
@@ -249,6 +240,8 @@ def poll_github(store: state.Store, cfg: config.Config, person: threads.Me, noti
             code, out, _ = github.run_gh(["repo", "list", cid, "--limit", "1000", "--json", "nameWithOwner",
                                           "--jq", ".[].nameWithOwner"])
             repos += [r for r in out.split("\n") if r] if code == 0 else []
+            if code != 0 and not _take_spent(store, notices, False):
+                notices.append({"kind": "check-failed", "text": f"the repositories of {cid} could not be listed"})
     positions = dict(store.get("positions", {}))
     etags = dict(store.get("etags", {}))
     reads: list[tuple[str, surfaces.Item]] = []
@@ -333,8 +326,8 @@ def poll_github(store: state.Store, cfg: config.Config, person: threads.Me, noti
 
 def _failed_again(stuck: dict[str, state.Stuck], name: str, place: str, n: int, failed: str,
                   notices: list[Notice], now: datetime.datetime) -> bool:
-    """Count one more failed read of an item (a GitHub item, or a Discord
-    thread). True once it has failed STUCK_AFTER polls in a row: it is then
+    """Count one more failed read of an item (a GitHub item, a Linear issue
+    or a Discord thread). True once it has failed STUCK_AFTER polls in a row: it is then
     skipped, so its place's poll position moves past it, and tried again
     every RETRY_STUCK; a read that succeeds brings it back."""
     held = stuck.setdefault(name, {"repository": place, "number": n, "failures": 0, "retry_at": None})
@@ -350,6 +343,37 @@ def _failed_again(stuck: dict[str, state.Stuck], name: str, place: str, n: int, 
     return True
 
 
+def _waiting(store: state.Store, key: Literal["rate_limited_until", "graphql_limited_until"],
+             now: datetime.datetime) -> bool:
+    """Whether a spent budget of GitHub's has not reset yet. Forgets one that has."""
+    t = state.parse_iso(store.get(key) or "")
+    if t is not None and t > now:
+        return True
+    store[key] = None
+    if key == "rate_limited_until":
+        store["rate_told"] = False
+    return False
+
+
+def _take_spent(store: state.Store, notices: list[Notice], own: bool) -> set[str]:
+    """GitHub's hourly budgets that are used up. For each, store its reset,
+    which the reads using that budget wait for, and tell the person once.
+    own: ask only about the REST budget of the person's own gh login, for a
+    login that could not be read."""
+    resets = {name: state.iso(datetime.datetime.fromtimestamp(at, datetime.timezone.utc))
+              for name, at in github.spent_budgets(own).items() if name == "core" or not own}
+    if "core" in resets:
+        # A wait that is over must not keep this one from being told.
+        _waiting(store, "rate_limited_until", state.now())
+        _rate_limited(store, notices, resets["core"])
+    if "graphql" in resets and store.get("graphql_limited_until") != resets["graphql"]:
+        store["graphql_limited_until"] = resets["graphql"]
+        notices.append({"kind": "rate-limit",
+                        "text": f"GitHub's hourly GraphQL limit is used up: the questions branches are not read, "
+                                f"and a subscribed owner's repositories not polled, until {resets['graphql']}."})
+    return set(resets)
+
+
 def _rate_limited(store: state.Store, notices: list[Notice], reset: str) -> None:
     """Stop polling GitHub until its rate limit resets, telling the person once."""
     store["rate_limited_until"] = reset
@@ -362,39 +386,126 @@ def _rate_limited(store: state.Store, notices: list[Notice], reset: str) -> None
 def take_item(store: state.Store, cfg: config.Config, person: threads.Me, item: surfaces.Item,
               channel: str, now: str) -> None:
     """Merge every question an issue or pull request asks."""
-    login = person.person(item.msgs[0]["surface"]) if item.msgs else None
-    assignee_is_me = login is not None and any(a.lower() == login.lower() for a in item.assignees)
-    found = threads.read_thread(item.key, item.msgs, person, IGOR_ACCOUNTS, assignee_is_me, item.url)
+    found = threads.read_thread(item.key, item.msgs, person, item.url)
+    prefix = f"{item.key}:request:"
+    known = [(qid, "" if qid == f"{prefix}first" else qid.removeprefix(prefix))
+             for qid in state.questions(store) if qid.startswith(prefix)]
+    stored = [r for r in known if state.questions(store)[r[0]].get("status") != "closed"]
+    closed = [at for qid, at in known if (qid, at) not in stored]
+    request = _request(person, item, found)
+    new = [request] if request is not None and request[0] not in state.questions(store) else []
+
+    def read(requests: list[tuple[str, str]]) -> list[threads.Found]:
+        return threads.read_thread(item.key, item.msgs, person, item.url, requests=requests, closed=closed)
+    if known or new:
+        found = read(stored + new)
+        if new and any(f.asked.msg["kind"] == "description" and not f.id.startswith(prefix)
+                       and f.state in ("open", "waiting") for f in found):
+            found = read(stored)
     for f in found:
-        merge(store, cfg, person, f, item, channel, now)
-    _item_question(store, person, item, found, channel, now)
+        if f.id.startswith(prefix):
+            _merge_item(store, item, f, channel, now)
+        else:
+            merge(store, cfg, person, f, item, channel, now)
 
 
 def poll_linear(store: state.Store, cfg: config.Config, person: threads.Me, notices: list[Notice],
                 now: datetime.datetime) -> None:
-    teams = [cid for s, cid in setup.channels(cfg) if s == "linear" and setup.is_on(store, "linear", cid)]
+    # Membership decides what is shown, so each poll checks it for every
+    # subscribed team, even one whose relay checks turned it off. Items are
+    # read only for a team the relay checks allow.
+    teams = [cid for s, cid in setup.channels(cfg) if s == "linear"]
     if not teams or cfg.login is None:
         return
-    key = host.keychain_get(cfg.login)
-    if key is None:
-        notices.append({"kind": "check-failed", "text": "Linear is not read: the keychain holds no Linear key"})
-        return
+    from service import relay as relays
+    relay = cfg.answer_service.get("linear", {}).get("relay")
     positions = store.setdefault("positions", {})
+    named = store.setdefault("named_teams", {})
     for team in teams:
-        channel = f"linear:{team}"
-        since = positions.get(channel) or state.iso(now - datetime.timedelta(days=FIRST_POLL_DAYS))
-        items = surfaces.linear_items(team, since, key)
-        if isinstance(items, str):
-            notices.append({"kind": "check-failed", "text": f"Linear team {team} could not be read: {items}"})
+        before = store.get("checks", {}).get(setup.member_key(team))
+        if not setup.check_member(store, cfg, team):
+            check = store.get("checks", {}).get(setup.member_key(team))
+            why = check.get("fix", "") if check else ""
+            relays.hold_returned(store, team)
+            # The team is named in a notice when the reason changes, not at
+            # every poll. What was named is kept apart from the check, which
+            # setup's status also writes without telling the person.
+            if named.get(team) != why:
+                named[team] = why
+                notices.append({"kind": "channel-off", "text": f"Linear team {team} is not read: {why}"})
             continue
+        # Membership is back if the last check failed, or if the team was
+        # named and setup's status has run the check since.
+        if named.pop(team, None) is not None or before is None or before["ok"] is not True:
+            relays.return_pending(store, "check")
+        if not setup.relay_on(store, "linear", team):
+            continue
+        channel = f"linear:{team}"
+        floor = state.iso(now - datetime.timedelta(days=FIRST_POLL_DAYS))
+        since = positions.get(channel) or floor, positions.get(f"{channel}:comments") or floor
+        seen = store.setdefault("linear_seen", {})
+        changes = surfaces.linear_changes(team, since, seen.get(channel, {}), relay)
+        read = changes if isinstance(changes, str) else _read_linear(store, channel, changes.ids, relay, now)
+        if isinstance(changes, str) or isinstance(read, str):
+            notices.append({"kind": "check-failed", "text": f"Linear team {team} could not be read: {read}"})
+            continue
+        items, failed = read
+        stuck = store.setdefault("stuck", {})
+        whole = True
+        for issue, why in failed.items():
+            name = f"linear:{changes.ids[issue]}"
+            if not _failed_again(stuck, name, channel, 0, f"Linear issue {changes.ids[issue]} could not be read: {why}",
+                                 notices, now):
+                whole = False
+            stuck[name]["issue"] = issue
         for item in items:
+            for old in {r.get("thread", {}).get("issue", "") for r in state.questions(store).values()
+                        if item.issue_id is not None and r["surface"] == "linear"
+                        and r.get("channel_key") != channel and r.get("thread", {}).get("issue_id") == item.issue_id}:
+                issue_moved(store, old, notices)
             take_item(store, cfg, person, item, channel, state.iso(now))
-        positions[channel] = state.iso(now)
-        store.setdefault("last_poll", {})[channel] = state.iso(now)
+        if whole:
+            positions[channel], positions[f"{channel}:comments"] = changes.positions
+            seen[channel] = changes.seen
+            store.setdefault("last_poll", {})[channel] = state.iso(now)
 
 
-# How many messages a Discord read asks for, and how many pages a poll reads
-# back in one place before it stops.
+def _read_linear(store: state.Store, channel: str, ids: dict[str, str], relay: str | None,
+                 now: datetime.datetime) -> tuple[list[surfaces.Item], dict[str, str]] | str:
+    """A Linear team's changed issues read whole, and those that could not
+    be, or why Linear could not be read. Stuck issues due a retry are added
+    to `ids` and read, and those not yet due left out. One that is read, or that Linear
+    no longer gives for the team, is stuck no more, and the failure count of
+    one this poll did not list starts over."""
+    stuck = store.setdefault("stuck", {})
+    held = {s.get("issue", ""): (name, s["retry_at"]) for name, s in stuck.items() if s["repository"] == channel}
+    due = {i: name.split(":", 1)[1] for i, (name, at) in held.items() if at is not None and at <= state.iso(now)}
+    waiting = {i for i, (_, at) in held.items() if at is not None and i not in due}
+    ids.update(due)
+    wanted = [i for i in ids if i not in waiting]
+    read = surfaces.linear_items(wanted, channel.split(":", 1)[1], relay)
+    if not isinstance(read, str):
+        for i, (name, _) in held.items():
+            if i not in waiting and i not in read[1]:
+                stuck.pop(name, None)
+    return read
+
+
+def poll_unsubscribed(store: state.Store, cfg: config.Config, notices: list[Notice]) -> None:
+    """Read which unsubscribed Linear teams the person is not in, tell them
+    of each newly found one, and make pending again each returned answer in
+    a hidden team."""
+    from service import relay as relays
+    for team in setup.check_unsubscribed(store, cfg):
+        notices.append({"kind": "channel-off", "text": f"Linear team {team}'s questions are hidden: "
+                                                       "you are not a member of it"})
+    for team in store.get("left_teams", {}):
+        if setup.hidden_team(store, cfg, team):
+            relays.hold_returned(store, team)
+
+
+# How many messages a Discord read asks for, left-out items counted, and how
+# many pages a poll reads in one place, the latest included.
 READ_PAGE = 100
 MAX_PAGES = 10
 # What a relay post's prefix makes of the question it names.
@@ -402,7 +513,7 @@ SETTLES: dict[str, state.Status] = {"User says: ": "answered", "Recorded answer:
                                     "Inquisitor: ": "handled", "User asks: ": "waiting"}
 # The statuses a later message can no longer change. A question with any
 # other status is in play.
-OUT_OF_PLAY = ("answered", "handled", "closed", "passed", "ignored")
+OUT_OF_PLAY = ("answered", "handled", "closed", "ignored")
 
 
 def snowflake(mid: str) -> int:
@@ -410,15 +521,25 @@ def snowflake(mid: str) -> int:
     return int(mid) if mid.isdigit() else 0
 
 
+def made(mid: str) -> datetime.datetime:
+    """When a Discord id was made: its bits above the lowest 22 count the
+    milliseconds since 2015
+    (https://discord.com/developers/docs/reference#snowflakes)."""
+    return datetime.datetime(2015, 1, 1, tzinfo=datetime.timezone.utc) + datetime.timedelta(
+        milliseconds=snowflake(mid) >> 22)
+
+
 @dataclass(frozen=True)
 class Read:
-    """A Discord place's new messages, oldest first; top: the newest id
-    read, new or not, where the next read starts; cut: pages ran out before
-    the read reached the last message seen."""
+    """A Discord place's new messages, oldest first; top: the newest item's
+    id, new or not, readable or not, which the next read goes back to; cut:
+    the read stopped at MAX_PAGES with new messages left unread; started:
+    the threads started on any message read, even one seen before."""
 
     msgs: list[threads.Msg]
     top: str | None
     cut: bool
+    started: list[str]
 
 
 def read_new(relay: str, cid: str, where: str | None, after: str | None, floor: datetime.datetime | None,
@@ -431,26 +552,27 @@ def read_new(relay: str, cid: str, where: str | None, after: str | None, floor: 
     if isinstance(page, str):
         return page
     got = {m["id"]: m for m in page}
+    newest = surfaces.newest(page)
     cut = False
     for n in range(MAX_PAGES):
-        if len(page) < READ_PAGE:
-            break
-        oldest = min(page, key=lambda m: snowflake(m["id"]))
-        if (after is not None and snowflake(oldest["id"]) <= snowflake(after)) or (floor is not None
-                                                                        and stamp(oldest["at"]) < floor):
+        before = surfaces.older(page)
+        if before is None or (after is not None and snowflake(before) <= snowflake(after)) or (
+                floor is not None and made(before) < floor):
             break
         if n == MAX_PAGES - 1:
             cut = True
             break
-        page = surfaces.discord_page(relay, cid, where, oldest["id"])
+        page = surfaces.discord_page(relay, cid, where, before)
         if isinstance(page, str):
             return page
         for m in page:
             got.setdefault(m["id"], m)
     new = [m for m in got.values() if (after is None or snowflake(m["id"]) > snowflake(after))
            and (floor is None or stamp(m["at"]) >= floor or m["id"] in keep)]
-    top = max(got, key=snowflake) if got else None
-    return Read(sorted(new, key=lambda m: (stamp(m["at"]), snowflake(m["id"]))), top, cut)
+    ids = list(got) if newest is None else [*got, newest]
+    top = max(ids, key=snowflake) if ids else None
+    return Read(sorted(new, key=lambda m: (stamp(m["at"]), snowflake(m["id"]))), top, cut,
+                [m["thread"] for m in got.values() if "thread" in m])
 
 
 def post_questions(store: state.Store, channel: str, m: threads.Msg, p: threads.RelayPost) -> list[str]:
@@ -526,18 +648,22 @@ def poll_discord(store: state.Store, cfg: config.Config, person: threads.Me, not
             notices.append({"kind": "check-failed", "text": f"Discord channel {cid} could not be read: {got}"})
             continue
         reads[None] = got
-        first = got.msgs
-        # The poll also reads stuck threads due a retry and the threads of the
-        # channel's questions still in play, besides the threads on its latest
-        # page and those started on its new messages.
+        # Besides the channel's active threads, the poll reads threads whose last
+        # read failed, hourly once stuck, the threads of questions still in play,
+        # and threads started on the messages it read, since Discord may have
+        # archived any of them.
         due = [name.rsplit("/", 1)[1] for name, s in stuck.items() if s["repository"] == channel
-               and s["retry_at"] is not None and s["retry_at"] <= state.iso(now)]
+               and (s["retry_at"] or "") <= state.iso(now)]
         homes = [p for r in qs.values() if r.get("channel_key") == channel and r.get("status") not in OUT_OF_PLAY
                  for p in places_of(r) if p and p != cid]
-        thread_ids = list(dict.fromkeys([*surfaces.discord_threads(relay, cid),
-                                         *(m["thread"] for m in first if "thread" in m), *due, *homes]))
-        new: dict[str | None, list[threads.Msg]] = {None: first}
+        active = surfaces.discord_threads(relay, cid)
+        new: dict[str | None, list[threads.Msg]] = {None: got.msgs}
         whole = True
+        if isinstance(active, str):
+            notices.append({"kind": "check-failed",
+                            "text": f"The active threads of Discord channel {cid} could not be listed: {active}"})
+            active, whole = [], False
+        thread_ids = list(dict.fromkeys([*active, *got.started, *due, *homes]))
         gone: set[str] = set()
         for where in thread_ids:
             name = f"discord:{cid}/{where}"
@@ -617,7 +743,7 @@ def _take_discord(store: state.Store, cfg: config.Config, person: threads.Me, ci
         if (asked is not None and rec is not None and asked["prefix"] == "User asks: " and (
                 person.same(m["author"], rec.get("asker_id")) or (not rec.get("asker_id")
                                                                  and m["name"] == rec.get("asked_by")))
-                and threads.asks_answer(asked["at"], [
+                and threads.asks_answer(asked["at"], m["at"], [
                     *((p["prefix"], p["at"]) for p in posts.values() if p["question"] == rec["id"]),
                     *batch(rec["id"])])):
             # The asker's answer to a `User asks: ` post goes with its question.
@@ -653,7 +779,7 @@ def _take_discord(store: state.Store, cfg: config.Config, person: threads.Me, ci
         askers = {pid: qs[p["question"]].get("asker_id", "") for pid, p in posts.items()
                   if p["place"] == place and p["question"] in qs}
         elsewhere = [m for m in every if m.get("place", cid) != place and threads.relay_post(m, person) is not None]
-        for f in threads.read_thread(item.key, item.msgs, person, IGOR_ACCOUNTS, False, "", where is not None,
+        for f in threads.read_thread(item.key, item.msgs, person, "", where is not None,
                                      askers, elsewhere):
             if f.asked.msg["id"] not in ids or f.id in qs:
                 continue
@@ -742,12 +868,32 @@ def _thread_deleted(store: state.Store, channel: str, cid: str, thread: str, not
             t["channel"] = cid
             t.pop("starter_channel")
             r["also_read"] = [x for x in r.get("also_read", []) if x != cid]
-        elif r.get("status") not in ("answered", "handled", "closed", "passed", "ignored"):
-            store.get("pending", {}).pop(r["id"], None)
-            store["judge"] = [j for j in store.get("judge", []) if j["message"] != r["id"]]
-            state.settle(store, r["id"], "closed")
+        elif r.get("status") not in OUT_OF_PLAY:
+            _leave_queue(store, r)
             notices.append({"kind": "check-failed",
                             "text": f"A question's Discord thread was deleted, so it left the queue: {r.get('url', '')}"})
+
+
+def _leave_queue(store: state.Store, rec: state.QRec) -> None:
+    """Close a question whose thread was deleted or whose issue moved,
+    dropping its pending answer."""
+    store.get("pending", {}).pop(rec["id"], None)
+    store["judge"] = [j for j in store.get("judge", []) if j["message"] != rec["id"]]
+    state.settle(store, rec["id"], "closed")
+
+
+def issue_moved(store: state.Store, issue: str, notices: list[Notice]) -> None:
+    """Take every question of a Linear issue that moved to another team out
+    of the queue, posting nothing, and tell the person once. issue: the
+    identifier the issue had in the team its questions were asked in."""
+    left = [r for r in state.questions(store).values()
+            if r["surface"] == "linear" and r.get("thread", {}).get("issue") == issue
+            and r.get("status") not in OUT_OF_PLAY]
+    for r in left:
+        _leave_queue(store, r)
+    if left:
+        notices.append({"kind": "check-failed", "text": f"Linear issue {issue} moved to another team, so its "
+                                                        f"questions left the queue: {left[0].get('url', '')}"})
 
 
 def _joined(first: tuple[threads.Found, surfaces.Item, str],
@@ -790,21 +936,37 @@ def _tags(question: str, person: threads.Me) -> bool:
 
 def poll_branches(store: state.Store, cfg: config.Config, person: threads.Me, notices: list[Notice],
                   now: datetime.datetime) -> None:
-    """Read every subscribed and lore repository's questions branch. An
+    """Read the questions branch of every subscribed repository, of every
+    repository of a subscribed owner, and of every lore repository. An
     unanswered log file tagging the person attaches to the thread question
     its asked_in links, or else is a question of its own. A log file that a
     decision answer names is answered. A handled file closes the file it
     names
     (answer-service spec: *A log file follows the thread message its
     asked_in links*; *A log file with no followed link is judged on its
-    own*; *A handled file closes a questions-branch question*)."""
+    own*; *A handled file closes a questions-branch question*). No branch
+    is read while one of GitHub's hourly budgets is known to be used up."""
     if person.login is None:
+        return
+    if _waiting(store, "rate_limited_until", now) or _waiting(store, "graphql_limited_until", now):
         return
     repos, lores = _places(cfg)
     qs = state.questions(store)
-    for branch in dict.fromkeys(repos + lores):
+    read = {r.lower(): r for r in [*repos, *lores]}
+    for owner in setup.subscribed_owners(cfg):
+        found = branches.with_branch(owner)
+        if found is None:
+            if _take_spent(store, notices, False):
+                return
+            notices.append({"kind": "check-failed",
+                            "text": f"the questions branches of {owner}'s repositories could not be listed"})
+        for r in found or []:
+            read.setdefault(r.lower(), r)
+    for branch in read.values():
         files = branches.list_files(branch)
         if files is None:
+            if _take_spent(store, notices, False):
+                return
             notices.append({"kind": "check-failed", "text": f"the questions branch of {branch} could not be read"})
             continue
         lore = branch in lores
@@ -921,6 +1083,13 @@ def judge_request(store: state.Store, cfg: config.Config, entry: state.JudgeEntr
 def listed(store: state.Store, cfg: config.Config) -> list[JudgeRequest]:
     out: list[JudgeRequest] = []
     for entry in store.get("judge", []):
+        rec = state.questions(store).get(entry["message"])
+        # A hidden team's messages are not offered for judgement. The check
+        # is here, not in judge_request, which a verdict and a turn end also
+        # call, so a turn already under way still ends as for a shown team.
+        if rec is not None and rec["surface"] == "linear" and \
+                setup.hidden_team(store, cfg, rec.get("channel_key", ":").split(":", 1)[1]):
+            continue
         r = judge_request(store, cfg, entry)
         if r is not None:
             out.append(r)
@@ -932,8 +1101,16 @@ def views(store: state.Store, cfg: config.Config) -> list[QuestionView]:
     out: list[QuestionView] = []
     for rec in state.queue(store) + [q for q in state.questions(store).values() if q.get("status") == "pending"]:
         surface: Surface = rec["surface"]
+        # A hidden team's questions are left out, except those with a pending
+        # answer, which the person can drop or relay by hand.
+        if surface == "linear" and rec["id"] not in store.get("pending", {}) and setup.hidden_team(store, cfg, rec.get("channel_key", ":").split(":", 1)[1]):
+            continue
         relay = store.get("relay_accounts", {}).get(surface) or cfg.answer_service.get(surface, {}).get("relay")
-        out.append(state.view(rec, relay))
+        v = state.view(rec, relay)
+        kept = store.get("pending", {}).get(rec["id"])
+        if kept is not None:
+            v["kept"] = {"text": kept["text"], "why": kept["why"]}
+        out.append(v)
     return out
 
 
@@ -945,19 +1122,24 @@ def poll(request: SessionRequest) -> PollResponse | state.ErrorResponse:
     for rec in state.questions(store).values():
         rec["new"] = False
     now = state.now()
-    notices: list[Notice] = []
+    # Before me(), which copies the relay accounts this saves.
+    notices = setup.retry_relays(store, cfg)
     person = me(cfg, store)
-    if person.login is None:
+    if person.login is None and "core" not in _take_spent(store, notices, True):
         notices.append({"kind": "login", "text": "GitHub is off and nothing is recorded or posted by "
                                                  "itself: gh is not logged in as the configured login"})
     poll_github(store, cfg, person, notices, now)
     poll_linear(store, cfg, person, notices, now)
+    poll_unsubscribed(store, cfg, notices)
     poll_discord(store, cfg, person, notices, now)
     poll_branches(store, cfg, person, notices, now)
     fetch_lore(cfg)
     notices += record.push_owed(store)
     from service import relay
     relay.return_pending(store, "poll", state.iso(now))
+    # Every poll: a check may have passed in setup, or while a post that
+    # still saw its channel off kept an answer.
+    relay.return_pending(store, "check")
     notices += store.pop("notices", [])
     state.save(store)
     return {"version": VERSION, "ok": True, "questions": views(store, cfg), "judge": listed(store, cfg),

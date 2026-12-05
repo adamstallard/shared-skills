@@ -1,16 +1,15 @@
 """The JSON every command reads or prints, as TypedDicts.
 
 These shapes are the interfaces between the build parts: a part changing
-one changes it here, and the golden copies under fixtures/json/, in the
-same commit. branch-search, miss-check and file-answer outputs are also a
-contract with igor (tasks 2.3b to 2.3d), checked field for field against
-their stored copies.
+one changes it here, and its copy under fixtures/json/, in the same commit.
+A test checks the outputs of branch-search and miss-check field for field
+against those copies.
 
-Terms such as filter, miss, category, place, relay, the two calls and
-an Igor's run are the inquisitor and answer-service specs' terms
+Terms such as filter, miss, category, place, relay, and the inquisitor's
+first and second calls, are the inquisitor and answer-service specs' terms
 (openspec/changes/inquisitor/specs/, or openspec/specs/ once archived).
 
-Owned by P0. Standard library only.
+Standard library only.
 """
 
 from typing import Literal, NotRequired, TypedDict
@@ -58,13 +57,6 @@ class QuestionsInput(TypedDict):
 
     version: int
     questions: list[QuestionIn]
-
-
-class SearchInput(TypedDict):
-    """`search --input <file|->`: one question for filter 1 alone."""
-
-    version: int
-    question: QuestionIn
 
 
 # -- the second call (vet --pass --verdicts) ----------------------------------
@@ -195,13 +187,7 @@ class MissCheckResult(TypedDict):
     backed: bool
 
 
-class FileAnswerResult(TypedDict):
-    version: int
-    answer: str | None
-
-
-HitSource = Literal["decision-document", "issue", "questions-branch", "lore-entry",
-                    "decision-record", "igor-lore-search"]
+HitSource = Literal["decision-document", "issue", "questions-branch", "lore-entry"]
 
 
 class SearchHit(TypedDict):
@@ -236,7 +222,7 @@ class SearchHit(TypedDict):
 
 
 class CloneFreshness(TypedDict):
-    """A lore clone or subscribed clone, and when a fetch last updated its
+    """A lore clone, and when a fetch last moved its
     remote-tracking default branch (ISO 8601, UTC), or null when unknown."""
 
     path: str
@@ -245,8 +231,8 @@ class CloneFreshness(TypedDict):
 
 
 class SearchResult(TypedDict):
-    """`search`: filter 1's results for one question. hits lists answers
-    before input, each group by terms matched. left_out: how many hits the
+    """Filter 1's results for one question. hits lists those
+    labelled decision before those labelled input, each group by terms matched. left_out: how many hits the
     cap of 20 left out."""
 
     version: int
@@ -282,12 +268,18 @@ class AnswerIn(TypedDict):
 
 
 class MissName(TypedDict):
-    """What names a miss file: a reply's surface and id (service option
-    only), else `file` and the log file's path, else `message` and the
-    asking message's URL."""
+    """What names a miss file, as kind and value. For a reply the answer
+    service posted: the surface and the reply's id, only when `log` is
+    given --service. Else, for a question asked in no message, or one the
+    answer service shows from its log file alone: `file` and the path of
+    the question's log file. Else: `message` and the
+    asking message's URL. The item
+    field, only with `message`, is the question's number, when the message
+    lists its questions."""
 
     kind: Literal["github", "linear", "discord", "file", "message"]
     value: str
+    item: NotRequired[int]
 
 
 class MissIn(TypedDict):
@@ -364,11 +356,10 @@ class MissesResult(TypedDict):
 
 
 class CiteResult(TypedDict):
-    """What `cite` prints: a LogResult's fields. During an Igor's run,
-    which common.igor_run() detects, `cite` pushes nothing and reports status "skipped"."""
+    """What `cite` prints: a LogResult's fields."""
 
     version: int
-    status: Literal["pushed", "pending", "taken", "failed", "skipped"]
+    status: Literal["pushed", "pending", "taken", "failed"]
     path: str | None
     why: NotRequired[str]
 

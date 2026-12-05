@@ -77,7 +77,6 @@ class Fakes(unittest.TestCase):
             mock.patch.object(log_command, "random_hex", self.random_hex),
             mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(self.tmp / "state")}),
         ]
-        os.environ.pop("IGOR_RUN", None)
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
@@ -580,6 +579,18 @@ class Service(Fakes):
         self.assertEqual((f.answer.answer_link, f.asked_in, f.asked_from), (None, None, "o/web"))
         self.assertEqual(f.answer.recorded_in, "questions/" + f.name)
 
+    def test_a_record_in_the_repository_it_came_from_needs_no_confirmation(self) -> None:
+        # @scenario inquisitor: A record in the repository it came from needs no confirmation
+        self.vis["o/api"] = None
+        self.comments[REPLY] = github.Comment(url=REPLY, text="User says: yes", login="relay",
+                                              author_type="Bot", node_id="N")
+        self.log(answer({"answered_by": "alice", "authority": "input", "answer_link": REPLY,
+                         "text": "User says: yes"}, repository="o/api", asked_in=POST),
+                 service=True, asked_from="o/api")
+        f = self.written()
+        assert isinstance(f, LogFile) and f.answer is not None
+        self.assertEqual((f.asked_in, f.asked_from, f.answer.answer_link), (POST, "o/api", REPLY))
+
     def test_withheld_issue_url_is_not_recorded_in(self) -> None:
         # An issue's URL with no fragment falls under the rule that withholds a comment's URL
         # where it would leak. Here it points into o/api, private in VIS, and the file goes to
@@ -661,7 +672,7 @@ class Misses(Fakes):
         # @scenario inquisitor: A question asked in a private thread stays off a public questions branch
         # @scenario inquisitor: A miss file's keys
         self.here = "o/web"
-        linear = "https://linear.app/o/issue/ENG-1"
+        linear = "https://linear.app/o/issue/ENG-1#comment-0a1b2c3d"
         for url in (linear, POST):
             self.refused({"kind": "miss", "branch": {"repository": "o/web"}, "question": "Q?",
                           "miss": {"filter": "3", "said": "obvious", "said_by": "alice",
@@ -719,6 +730,27 @@ class Misses(Fakes):
                                                       "name": {"kind": "message", "value": POST}}})
         self.assertEqual(result["status"], "taken")
         self.assertEqual(self.pushed, [])
+
+    def test_each_question_of_a_message_has_its_own_miss_name(self) -> None:
+        # @scenario inquisitor: Two questions of one message get two miss files
+        paths: list[Any] = []
+        for item in (1, 2):
+            name: dict[str, Any] = {"kind": "message", "value": POST, "item": item}
+            result = self.log({"kind": "miss", "branch": {"repository": "o/api"}, "question": "Q?",
+                               "miss": {"filter": "3", "said": "x", "name": name}})
+            self.assertEqual(result["status"], "pushed")
+            paths.append(result["path"])
+        self.assertEqual(paths, [f"misses/{miss_hash('message', f'{POST}{chr(10)}{n}')}.md" for n in (1, 2)])
+
+    def test_a_miss_names_an_item_only_of_a_message_and_only_as_a_number(self) -> None:
+        # @scenario inquisitor: Two questions of one message get two miss files
+        for item in (0, -1, True, "1", 1.0):
+            self.refused({"kind": "miss", "branch": {"repository": "o/api"}, "question": "Q?",
+                          "miss": {"filter": "3", "said": "x",
+                                   "name": {"kind": "message", "value": POST, "item": item}}}, "item")
+        self.refused({"kind": "miss", "branch": {"repository": "o/api"}, "question": "Q?",
+                      "miss": {"filter": "3", "said": "x",
+                               "name": {"kind": "file", "value": "questions/x.md", "item": 1}}}, "item")
 
     def test_hash_only_miss(self) -> None:
         # @scenario inquisitor: A hash-only miss file holds nothing

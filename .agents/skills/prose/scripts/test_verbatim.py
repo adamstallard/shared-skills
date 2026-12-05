@@ -480,7 +480,7 @@ class Verbatim(unittest.TestCase):
         token = pass_token(self.first().stdout)
         needed = self.signing(token)
         self.assertEqual(needed.returncode, prose.COLD_READ_NEEDED, needed.stderr)
-        self.assertIn("log.md, the changed lines 3,", needed.stdout)
+        self.assertIn("log.md, line 3,", needed.stdout)
         verbatim = prose.Verbatim()
         prose.prose_in(str(self.repo.path), prose.commit_parents(str(self.repo.path)),
                        lambda path: prose.read_staged(path, str(self.repo.path)), verbatim,
@@ -493,7 +493,7 @@ class Verbatim(unittest.TestCase):
         token = pass_token(self.first().stdout)
         needed = self.signing(token)
         self.assertEqual(needed.returncode, prose.COLD_READ_NEEDED, needed.stderr)
-        self.assertIn("log.md, the changed lines 3-4,", needed.stdout)
+        self.assertIn("log.md, lines 3-4,", needed.stdout)
 
     def block_count(self):
         return self.read_cold()[1]

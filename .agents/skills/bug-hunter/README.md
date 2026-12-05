@@ -300,11 +300,12 @@ minting.** Two shapes of this are a workflow bug, not a fabricated trailer:
 
 ## Tests
 
-The hook's decision logic is covered by regression tests. Run them after touching
-the script, from the root of your shared-skills clone:
+The scripts are covered by regression tests. Run them after touching any
+script, from the root of your shared-skills clone:
 
 ```bash
 python3 .agents/skills/bug-hunter/scripts/test_hook.py
 python3 .agents/skills/bug-hunter/scripts/test_caller_result.py
 python3 .agents/skills/bug-hunter/scripts/test_gh_shim.py
+python3 .agents/skills/bug-hunter/scripts/test_timed_run.py
 ```
