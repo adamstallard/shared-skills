@@ -533,14 +533,16 @@ check: a `--ref` that does not resolve, or an unknown capability or
 entry.
 
 `--publish` writes the report to the **evidence issue**: the oldest open
-issue in the repository that the account gh is signed in as opened, whose body starts with
-`<!-- spec-check:evidence -->`, created if there is none. The body becomes
-that marker line, the run's date and the report. On an issue that already
-existed, it also comments, naming each piece newly failed or newly needing
-a read; the recheck list is never announced. It exits 1 when it cannot write the issue, and
-refuses `--capability` and `--entry` (exit 2), since the issue covers every
-record. The workflow that `setup-ci` writes runs it once a week (see
-*Setting up a repository*, under [Commit](#commit)).
+issue in this repository opened by the account gh is signed in as, whose
+body starts with `<!-- spec-check:evidence -->`, created if there is none.
+(GitHub's GraphQL API gives a bot's login as `name` and its REST API as
+`name[bot]`, so both count as one account.) The body becomes that marker
+line, the run's date and the report. On an issue that already existed, it
+also comments, naming each piece newly failed or newly needing a read; the
+recheck list is never announced. It exits 1 when it cannot write the
+issue, and refuses `--capability` and `--entry` (exit 2), since the issue
+covers every record. The workflow that `setup-ci` writes runs it once a
+week (see *Setting up a repository*, under [Commit](#commit)).
 
 ## Decisions and open questions
 

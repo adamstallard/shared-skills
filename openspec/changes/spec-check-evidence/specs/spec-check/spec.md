@@ -144,9 +144,12 @@ ordered oldest date first.
 ### Requirement: The evidence command publishes its report to one issue
 
 With `--publish`, the evidence command SHALL write its report to the
-evidence issue: the oldest open issue that the token's account opened
-whose body starts with `<!-- spec-check:evidence -->`, created if none.
-The new body SHALL be that marker line, the run's date and the report.
+evidence issue: the oldest open issue opened by the account of the token
+gh uses (`name` and `name[bot]` being one account, since GitHub's GraphQL
+and REST APIs give a bot's login in those two forms) whose body starts
+with
+`<!-- spec-check:evidence -->`, created if none. The new body SHALL be that
+marker line, the run's date and the report.
 
 #### Scenario: A second run replaces the issue's body
 

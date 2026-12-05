@@ -974,6 +974,14 @@ class Publish(unittest.TestCase):
         run(self.repo, "--publish", web=FakeWeb(self.WEB), github=github)
         self.assertEqual(len(github.issues[0]["comments"]), 1)
 
+    def test_an_issue_opened_by_the_bot_form_of_the_account_is_found(self):
+        github = FakeGitHub(login="github-actions")
+        github.add("github-actions[bot]", "<!-- spec-check:evidence -->\n2026-01-01\n\nold")
+        code, _, _ = run(self.repo, "--publish", web=FakeWeb(self.WEB), github=github)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(github.issues), 1)
+        self.assertNotIn("\nold", github.issues[0]["body"])
+
     def test_a_piece_newly_due_a_recheck_adds_no_comment(self):
         github = FakeGitHub()
         self.write(gone=False)

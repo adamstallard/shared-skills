@@ -16,10 +16,11 @@
 The `evolution` check flags a line that records history instead of what
 holds now. A person keeps such a line by listing it in a committed
 `.spec-check-kept` file, in the change's folder or beside the decision
-record holding the line; check and sign both stop reporting what it lists. It holds
-one entry per line,
-`<file>: «<line text>» kept (asked): <reason>`, with `kept (asked):` written
-as shown (SKILL.md, "Keeping a line the evolution check flags").
+record holding the line; check and sign both stop reporting what it lists.
+It holds one entry per line, `<file>: «<line text>» kept (asked):
+<reason>`, with `kept (asked):` written as shown, recording that a person
+was asked and chose to keep the line (SKILL.md, "Keeping a line the
+evolution check flags").
 
 A target is a change name, a change directory (openspec/changes/<name>), or
 `specs` for every spec under openspec/specs. With no target, every open change
@@ -36,9 +37,9 @@ when a dependency cannot be read, cannot be found to be merged or open,
 or cannot be archived.
 
 With the OpenSpec CLI on PATH, every checked change is also archived by
-`openspec archive`: into a scratch copy of the specs of its own, or, for a
-change with `Builds on:` lines, into the copy above, on top of its
-dependencies. Each refusal is an error.
+`openspec archive`: into a scratch copy of the specs made for it alone,
+or, for a change with `Builds on:` lines, into the copy above, on top of
+its dependencies. Each refusal is an error.
 
 Specs and deltas are read only through the OpenSpec CLI, 1.16.1 or later:
 `openspec show --json` for their requirements, `openspec validate --strict
@@ -58,30 +59,33 @@ each change against every other spec, change and open pull request: the
 consistency read. It happens outside this script; sign records it.
 
 sign runs check on the staged tree and, when no error remains, prints the
-`Spec-check:` trailer value bound to that tree. `--read` says what the value
-records of the consistency read: `subagent` or `self` for a read done this
-round, `deferred` for a commit made during the round, before its read. sign searches the
-branch's git history for each change's last read to name the changes that
-are due (changed since that read), and ends the value with `no read due` when none is. `--amended N`
-records how many amendments the read led to, and `--open N` how many open
-questions are left in design.md.
+`Spec-check:` trailer value bound to that tree. `--read` says what the
+value records of the consistency read: `subagent` or `self` for a read
+done this round, `deferred` for a commit made during the round, before the
+round's read. sign searches the branch's git history for each change's
+last read to name the changes that are due (changed since that read), and
+ends the value with `no read due` when none is. `--amended N` records how
+many amendments the read led to, and `--open N` how many open questions
+are left in design.md.
 
-ci is the GitHub workflow's check of a pull request event ($GITHUB_EVENT_PATH):
-it fails when a change has changed since its last consistency read: the
-newest one a `Spec-check:` trailer records, among the commits up to the
-pull request's head. When it fails on a hand-back, it makes the pull
-request a draft again and withdraws the review
-request. setup-ci writes that workflow into a repository, from the
-workflow template (ci/spec-check.yml) as it stands at the commit setup-ci pins,
-so the workflow's steps match the spec_check.py each run downloads. The
-pin is chosen from two commits on shared-skills' main, since the
-workflow's steps and this script must match: the newest that changed this
-file (spec_check.py), and the newest that changed the template. When one is
-an ancestor of the other, the pin is the descendant, whose history holds
+ci is the GitHub workflow's check of a pull request event
+($GITHUB_EVENT_PATH): it fails when a change is unread: it has no
+consistency read, or has changed since its last one, the newest a
+`Spec-check:` trailer records among the commits up to the pull request's
+head. When it fails on an event that hands the pull request to a reviewer,
+it makes the pull request a draft, and on review_requested it also
+withdraws that request; the template's header comment lists each event.
+setup-ci writes that workflow into a repository, from the workflow
+template (ci/spec-check.yml) as it stands at the commit setup-ci pins, so
+the workflow's steps match the spec_check.py each run downloads. The pin
+is chosen from two commits on shared-skills' main, since the workflow's
+steps and this script must match: the newest that changed this file
+(spec_check.py), and the newest that changed the template. When one is an
+ancestor of the other, the pin is the descendant, whose history holds
 both. When neither is, because they came from branches merged separately,
 the pin is the first commit on main's first-parent line that has both in
-its history. setup-ci reads the pin and the template from GitHub,
-so gh must be installed and signed in.
+its history. setup-ci reads the pin and the template from GitHub, so gh
+must be installed and signed in.
 
 verify-staged and verify-commit check a `Spec-check:` value against the
 staged tree or a commit. The shared commit library
@@ -90,11 +94,11 @@ passing the whole trailer line; the commit hook calls verify-commit after,
 passing the value alone.
 
 Each capability's decision record (its constraints, rejected alternatives
-and rationale) is at the path openspec/spec-check.yaml gives as
-`decision-records: <path with <capability>>`, by default
-openspec/specs/<capability>/decisions.md. A pull request edits that record
-directly; a decisions.md inside a change is refused. A record holds
-Rationale, Constraint and Rejected entries, in the form SKILL.md's
+and rationale) is at the path that the `decision-records` key of
+openspec/spec-check.yaml gives, a pattern holding `<capability>`, by
+default openspec/specs/<capability>/decisions.md. A pull request edits
+that record directly; a decisions.md inside a change is refused. A record
+holds Rationale, Constraint and Rejected entries, in the form SKILL.md's
 "Decision records" gives. The check command gives each record format
 checks, reports a Rationale entry whose title names no requirement in
 force or in an open change, and runs the `evolution` check on the lines a
@@ -119,18 +123,21 @@ a consistency read, once its version at that commit differs from today's
 (in the checked tree, or on another repository's default branch) or, cited
 by a GitHub URL, is gone today. Each piece goes in the first group that
 fits: failed, needs a read, not checked, holding. A piece is not checked
-when its links fail in any other way, or when it holds a link in another
-form, a link to the repository's root, a submodule or a file whose name
-holds a quote, a backslash or a control character or ends in a space, or
-no link. The report lists each piece by group, except holding pieces,
-which it counts, and lists each piece that contains a date for a recheck;
-the command reruns nothing. It exits 0 once it has checked, whatever it
-found, and 2 when it cannot start: a `--ref` that does not resolve, an
-unknown capability or entry, or `--publish` with `--capability` or
-`--entry`. `--publish` writes the report to the evidence issue, the oldest
-open issue in the repository that was opened by the account gh runs as,
-whose body starts with `<!-- spec-check:evidence -->`, and exits 1 when it
-cannot.
+when its links fail in any other way; when it holds a link in another
+form; when it links to the repository's root, to a submodule, or to a file
+whose name holds a quote, a backslash or a control character or ends in a
+space; or when it has no link. The report lists each piece by group,
+except holding pieces, which it counts, and, for a recheck, lists each
+piece that contains a date; the command reruns nothing. It exits 0 once it
+has checked, whatever it found, and 2 when it cannot start: a `--ref` that
+does not resolve, an unknown capability or entry, or `--publish` with
+`--capability` or `--entry`. `--publish` writes the report to the evidence
+issue, the oldest open issue in this repository opened by the account gh
+runs as, whose body starts with `<!-- spec-check:evidence -->`. (GitHub's
+GraphQL API gives a bot's login as `name` and its REST API as `name[bot]`,
+so both count as one account.) It creates the issue when there is none,
+comments there on newly listed pieces when it already exists, and exits 1
+when it cannot write it.
 
 Standard library only.
 """
@@ -5269,6 +5276,16 @@ def evidence_issue_api(repo: str, method: str, path: str,
         os.unlink(fh.name)
 
 
+def same_account(a: str, b: str) -> bool:
+    """Whether two logins name one account. GitHub's GraphQL API reports a
+    GitHub App bot's login as `name`, and its REST API as `name[bot]`, so
+    the two forms are one account here. publish_evidence passes the GraphQL
+    viewer's login, and find_evidence_issue the REST opener's. A person
+    `foo` and an App's bot `foo[bot]` would match too, which needs an App
+    named after the person who runs the check."""
+    return a.removesuffix("[bot]") == b.removesuffix("[bot]")
+
+
 def find_evidence_issue(repo: str, login: str) -> dict[str, Any] | None:
     """The oldest open issue, not a pull request, that the account `login`
     opened and whose body starts with the marker."""
@@ -5278,7 +5295,7 @@ def find_evidence_issue(repo: str, login: str) -> dict[str, Any] | None:
             repo, "GET", "repos/{owner}/{repo}/issues?state=open&sort=created&direction=asc"
             f"&per_page={ISSUES_PAGE}&page={page}")
         for issue in issues:
-            if "pull_request" not in issue and issue["user"]["login"] == login \
+            if "pull_request" not in issue and same_account(issue["user"]["login"], login) \
                     and str(issue.get("body") or "").startswith(EVIDENCE_MARKER):
                 return issue
         if len(issues) < ISSUES_PAGE:
@@ -5292,9 +5309,10 @@ def publish_evidence(repo: str, report: str, today: str) -> None:
     that group. Raises StackError, ValueError,
     KeyError or TypeError when it cannot."""
     # The account the token acts as, which must be the account that opened
-    # the issue, or each run opens a new one. Actions' GITHUB_TOKEN is an
-    # installation token. GitHub's docs run this query with one, but do not
-    # say what it returns:
+    # the issue (by same_account), or each run opens a new one. Actions'
+    # GITHUB_TOKEN is an installation token. GitHub's docs run this query
+    # with one, but do not say what it returns, so same_account accepts
+    # both forms of a bot's login:
     # https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-as-a-github-app-installation
     viewer = json.loads(gh(repo, "api", "graphql", "-f", "query={viewer{login}}"))
     login = viewer["data"]["viewer"]["login"]

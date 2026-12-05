@@ -45,16 +45,17 @@
 #
 # Once a week, on the default branch, the `evidence` job checks that the
 # evidence behind each decision record entry still holds, and writes the
-# report to one issue, the evidence issue: the oldest open issue the
-# workflow's account opened whose body starts with
-# `<!-- spec-check:evidence -->`, created if there is none. On each later
-# run it also comments there, naming each piece of evidence that newly
-# fails or newly needs a read. It needs the GH_TOKEN line in its own env,
-# set to the same workflow token, and the `issues: write` permission it
-# declares; without either, it cannot write the issue and fails. The
-# script fails the job only when it cannot write the issue, never because
-# evidence failed. It only follows links:
-# it calls no model and reads no API key.
+# report to one issue, the evidence issue: the oldest open issue opened by
+# the account behind the workflow token whose body starts with `<!--
+# spec-check:evidence -->`, created if there is none. GitHub's GraphQL API
+# gives a bot's login as `name` and its REST API as `name[bot]`, so both
+# count as one account. On each later run it also comments there, naming
+# each piece of evidence that newly fails or newly needs a read. The job's
+# own env sets GH_TOKEN to the workflow token, as the spec-check job's
+# does. Without that line or the `issues: write` permission the job
+# declares, it cannot write the issue and fails. The script fails the job
+# only when it cannot write the issue, never because evidence failed. It
+# runs nothing a record names, calls no model and reads no API key.
 #
 # The script makes the draft and withdraws the request through gh, with the
 # `spec-check` job's GH_TOKEN and the top-level `pull-requests: write`
@@ -80,15 +81,15 @@
 # workflow as .github/workflows/spec-check.yml, into the git repository
 # named by `--repo <dir>` or else the one holding the current directory.
 # It works out the pin from adamstallard/shared-skills' commit history
-# on GitHub, through gh, and copies this workflow from the template as
-# committed at the pin, so the workflow's steps and the spec_check.py
+# on GitHub, through gh, and writes the template as committed at the pin
+# into that repository, so the workflow's steps and the spec_check.py
 # each run downloads come from the same commit. The pin holds the newest
 # versions of both spec_check.py and the template
 # (.agents/skills/spec-check/ci/spec-check.yml). To find it, setup-ci
 # takes, for each of the two files, the newest commit in main's history
 # that changed that file:
 # - When one of those two commits has the other in its history, the pin
-#   is that one. It may sit on a merged branch rather than on main's
+#   is the descendant, whose history holds the other. It may sit on a merged branch rather than on main's
 #   first-parent line.
 # - When each file last changed on a branch of its own and the two
 #   branches were merged separately, neither commit holds both. The pin
