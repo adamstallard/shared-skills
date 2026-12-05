@@ -50,7 +50,10 @@ run in the store's repository checks them there.
 
 `spec_check.py records <change>` SHALL list, for each store spec-check can
 read, the absolute path of each spec in the store and of each decision record at
-the store's `openspec/specs/<capability>/decisions.md`.
+the store's `openspec/specs/<capability>/decisions.md`, spec-check's default
+record path. It uses that path whatever the store's own
+`openspec/spec-check.yaml` says, so records a store keeps elsewhere are not
+listed.
 
 #### Scenario: records lists a store's specs and records
 

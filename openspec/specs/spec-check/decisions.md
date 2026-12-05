@@ -19,10 +19,11 @@
 ## Rationale
 
 - **Rationale: spec-check reads each store the repository references.**
-  OpenSpec registers a store's root on each machine and never fetches one, so the store's root that OpenSpec reports is the only copy spec-check can read without fetching one itself. spec-check's GitHub workflow runs none of the checks that read specs, so no CI machine, where no store is registered, needs one.
+  OpenSpec keeps a registry of store roots on each machine, which `openspec store register` fills, and never fetches a store, so the store's root that OpenSpec reports is the only copy spec-check can read without fetching one itself. A CI machine has no store registered: spec-check's workflow template runs only `ci`, which reads no specs, and a repository whose CI runs `check`, as this one does, gets a `check` finding for each store while the run still passes.
   Evidence: in OpenSpec 2.0.0, `openspec doctor --json` reports each reference's root, or a `reference_unresolved` warning for an unregistered one, measured on 2026-12-04 with a scratch store and repository, recorded in task 0.1, [tasks.md](../../changes/spec-check-stores/tasks.md)
   Evidence: OpenSpec's store code says "Nothing here clones, pulls, pushes, or syncs", https://unpkg.com/@fission-ai/openspec@2.0.0/dist/core/store/git.js
   Evidence: the workflow's only spec-check step runs `spec_check.py ci`, which checks only that no change is unread, [ci/spec-check.yml](../../../.agents/skills/spec-check/ci/spec-check.yml)
+  Evidence: shared-skills' own CI runs `spec_check.py check`, [checks.yml](../../../.github/workflows/checks.yml)
 
 - **Rationale: The consistency read covers each referenced store.**
   Nothing in OpenSpec names which referenced capability a change relies on, so spec-check cannot pick the store's specs mechanically and lists them all, as the reader already reads every spec on the base branch. OpenSpec's own validation never reads a store's specs, so without this no check sees a contradiction with one.
