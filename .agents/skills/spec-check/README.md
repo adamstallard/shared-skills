@@ -36,7 +36,16 @@ When an agent works on anything under `openspec/`, it:
    - a decision record (below) that departs from its form, names a path
      that does not exist, or gives a Rationale entry for a requirement
      neither in force nor added by an open change, or for one an open
-     change removes or renames away.
+     change removes or renames away;
+   - a delta for a capability whose only spec is in a referenced store. A
+     store is another OpenSpec root, usually another repository, listed
+     under `references:` in `openspec/config.yaml`. Modifying, renaming or
+     removing a requirement of such a capability is an error, since a
+     change here never reaches the store's spec. Adding one is a check,
+     since it creates your repository's own spec of that name, which may
+     be what you meant;
+   - a referenced store it cannot read, such as one not registered on
+     this machine (a check).
 
    It also runs `openspec validate --strict` and includes what it reports,
    such as a misspelt section title or a section the archive drops.
@@ -63,7 +72,8 @@ When an agent works on anything under `openspec/`, it:
    `Builds on:` line to add.
 2. **Has a fresh subagent read the change** against every spec, the
    decision records of the capabilities it touches, the records whose
-   *Paths* name a file it changes,
+   *Paths* name a file it changes, the specs and records of each store
+   your repository references,
    every other open change, every open pull request touching the same
    specs, and your architecture docs. It reports a change that brings back
    an approach a record rejects, or breaks a constraint one records, and a
@@ -137,7 +147,13 @@ OpenSpec CLI only, so it needs OpenSpec 1.16.1 or later on `PATH` (`npm
 install -g @fission-ai/openspec`). With no `openspec` on `PATH`, or one
 older than 1.16.1, the checks on requirements are reported as not run.
 
-Nothing needs setting up per repository. To keep decision records somewhere
+If `openspec/config.yaml` lists stores under `references:`, register each
+one on your machine with `openspec store register <path> --id <id>`, where
+`<path>` is your copy of the store and `<id>` is its name under
+`references:`, so spec-check can read it. It reads the store's files as they are on disk and
+never fetches them.
+
+Nothing else needs setting up per repository. To keep decision records somewhere
 other than beside each spec, write `openspec/spec-check.yaml` with one line:
 
 ```yaml

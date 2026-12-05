@@ -14,22 +14,24 @@
 
 ## 1. spec-check
 
-- [ ] 1.1 Finding each referenced store's root through `openspec doctor
+- [x] 1.1 Finding each referenced store's root through `openspec doctor
       --json` (spec-check spec: *spec-check reads each store the repository
       references*)
-- [ ] 1.2 Listing each store's specs and records in `records`
+- [x] 1.2 Listing each store's specs and records in `records`
       (spec-check spec: *The consistency read covers each referenced
       store*), and telling the consistency reader, in consistency-read.md,
       to read each listed store spec whole, as the brief already has it read
       each listed record whole
-- [ ] 1.3 The check of a delta for a capability only a referenced store
+- [x] 1.3 The check of a delta for a capability only a referenced store
       holds (spec-check spec: *A delta for a capability only a referenced
       store holds is reported*)
-- [ ] 1.4 Tests for each scenario, tagged with `@scenario`
-- [ ] 1.5 SKILL.md and README: stores, and the three new findings
-- [ ] 1.6 In SKILL.md's *Decision records*, openspec-rules.yaml,
-      consistency-read.md and openspec/config.yaml, state the Constraint in
-      spec-check's decisions.md on a store's entry that stands against a
-      change
+- [x] 1.4 Tests for each scenario, tagged with `@scenario`
+- [x] 1.5 SKILL.md and README: stores, and the three new `store`
+      findings (an error for a MODIFIED, RENAMED or REMOVED delta, a check
+      for an ADDED delta, a check for a store spec-check cannot read)
+- [x] 1.6 In SKILL.md's *Decision records*, openspec-rules.yaml,
+      consistency-read.md and openspec/config.yaml, state the rule that
+      spec-check's decisions.md records as a Constraint: what to do when a
+      store's entry stands against a change
 - [ ] 1.7 At archive, point spec-check's decisions.md links to this
       change's tasks.md at the archived copy

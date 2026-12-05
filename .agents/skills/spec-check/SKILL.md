@@ -128,6 +128,7 @@ the `renamed-block` scan still run.
 | `rationale` | check | A requirement in a change holds more than its SHALL statement and one *because* sentence. Move reasoning with evidence to a Rationale entry in the capability's decision record, and cut the rest (see [Decision records](#decision-records)) |
 | `record` | error, or check | Error: a decision record departs from its form, such as a Rationale entry with no *Evidence*, or one whose title names no requirement in force or in an open change, or names one an open change removes or renames away (reported at the record and at the change's delta line); or a change holds its own `decisions.md`. A *Paths* entry the tree lacks is an error, or a check while an open change touches the capability, since its implementation may add it. Check: *Because* or *Lost because* runs past one sentence, or *Evidence* or *Lost because* links nothing |
 | `config` | error | `openspec/spec-check.yaml`, which sets where decision records live, holds a line that is not `key: value`, a key other than `decision-records`, a second `decision-records` line (the first stays in force), or a record path that breaks the rules in *Decision records*. The rest of the file is still read; with no usable `decision-records` line, records are at the default `openspec/specs/<capability>/decisions.md` |
+| `store` | error, or check | Error: a MODIFIED, RENAMED or REMOVED delta for a capability that has no spec here but has one in a referenced store. Check: an ADDED delta for such a capability, or a referenced store spec-check cannot read, such as one not registered on this machine. A delta finding suggests `openspec new change <name> --store <store>`; an unreadable store's check quotes the fix OpenSpec suggests. See [Referenced stores](#referenced-stores) |
 
 A **check** is a heuristic: judge it, and fix it or leave it. An `openspec
 archive` or `openspec validate` result of "not run" never means it passed;
@@ -156,6 +157,33 @@ its first refusal, so fix it and run `check` again to see the next.
 Without OpenSpec 1.16.1 or later, an unstacked change gets the line
 `openspec archive (<change>): not run`, saying why; a stacked one, a `stack`
 error.
+
+### Referenced stores
+
+A store is a standalone OpenSpec root, usually another repository, that
+`openspec/config.yaml` lists under `references:`. spec-check asks
+`openspec doctor --json` where each store's root is on this machine, then
+reads the files there as they stand. It fetches nothing.
+
+- `records <change>` lists, by absolute path, every spec in each store and
+  each record at the store's `openspec/specs/<capability>/decisions.md`,
+  for the consistency read. Records a store keeps elsewhere, through its
+  own `spec-check.yaml`, are left out, so the consistency read does not see
+  them.
+- spec-check never checks the form of a store's records, though the
+  consistency read judges a change against them. Only a change in the
+  store can fix their form, and spec-check run in the store checks it.
+- A delta for a capability that has no spec here but has one in a store is
+  a `store` finding. A MODIFIED, RENAMED or REMOVED delta is an error: it
+  never reaches the store's spec. An ADDED delta is a check: it creates this
+  repository's own spec of that name, which may be what you meant. To change
+  the store's spec, make the change in the store with `openspec new change
+  <name> --store <store>`.
+- A store spec-check cannot read, such as one not registered on this
+  machine, gets a `store` check. It quotes OpenSpec's reason and the
+  command OpenSpec suggests, such as `openspec store register`, and the
+  run still passes. A CI machine usually registers no store, so a CI run
+  of `check` gets this check for each store.
 
 ## Stacked changes
 
@@ -224,7 +252,10 @@ already sits is not reported again.
   whose result your tree lacks.
 
 After any `stack` error, the duplicate and drift checks skip the change,
-and the error says so; the other checks still run.
+and the error says so. The store-delta check (see
+[Referenced stores](#referenced-stores)) skips it too, since what the
+dependencies create is unknown. The other checks
+still run.
 
 **`stack` checks:**
 - a dependency whose result your tree already holds: remove its line;
@@ -278,9 +309,10 @@ and give the values of its five placeholders:
   openspec/changes/<change>`);
 - the decision records it must agree with, as `python3 "$SC/spec_check.py"
   records <change>` prints them (add `--ref <ref>` for a branch): each
-  touched capability's main record, and each record whose *Paths* match a
-  file the branch changes; a record the branch edits is read with its diff
-  against the merge base.
+  touched capability's main record, each record whose *Paths* match a
+  file the branch changes, and each referenced store's specs and records
+  (see [Referenced stores](#referenced-stores)); a record the branch edits
+  is read with its diff against the merge base.
 
 For a record due on its own, name the brief's *A record read on its own*
 section and give that section's three values instead: the record's path,
@@ -474,6 +506,13 @@ wrap onto indented lines, with no blank line before a continuation.
   A Constraint or Rejected entry is written out in full in the record of
   each capability it concerns, never linked, because a later change reads
   only the records of the capabilities it touches.
+
+- **A store's record.** When a Rejected or Constraint entry in a
+  referenced store's record stands against your change, narrow the entry
+  in a pull request on the store, so that your change falls outside it,
+  or delete it there if it no longer holds. Wait for that pull request to
+  merge. If you can do neither, change the approach. A pull request here
+  cannot edit the store's files.
 
 - **Edit it in the pull request.** A pull request that adds or changes
   decision records (for capabilities it concerns) makes each open change
