@@ -26,11 +26,6 @@ change lands, with no fallback before it. The inquisitor decision record's
 Constraint on rules that depend on igor says why. Each value's task records
 it before its rule is built.
 
-- **What form does igor's handback marker take, and which igor change
-  defines it?** (task 0.1) igor issue #211 names the marker, but no igor
-  pull request, #216 included, defines it; this repository's owner decides
-  which igor change will. The answer service's *A handback is an Igor's
-  comment holding igor's marker* is built from that form, and not before.
 - **Does an Igor worker pass the question to `igor lore-search` on
   standard input?** (task 0.6) igor PR #216's *An Igor runs its worker's
   lore searches* sets standard input, and the scenario *The question

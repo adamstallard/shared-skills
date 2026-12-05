@@ -112,7 +112,9 @@
 
 - **Rationale: A handback is an Igor's comment holding igor's marker.**
   An Igor claims Linear items as well as GitHub ones, so it hands back on Linear too. If an Igor's Linear comment were never a handback, it would be an ordinary bot message, so its untagged question would reach every subscriber with write access, not the item's assignee.
+  The marker counts only as the first line because igor writes that line itself, first, and starts no other comment with it, while text the Igor quotes from its item can come anywhere after it.
   Evidence: igor's work-claiming requirement *An item someone else holds is not claimed*, under which an Igor claims a Linear item once Linear's delegate field names it, https://github.com/adamstallard/igor/blob/7d969cd6ab7820e143c2802a9ead44b3a91332b0/openspec/specs/work-claiming/spec.md#L465
+  Evidence: igor PR #216's graceful-handoff requirement *Every handoff comment starts with igor's handback marker*, which also bars the marker from starting any other comment, as its scenario *A claim comment has no marker* shows for a claim comment that quotes it, https://github.com/adamstallard/igor/blob/fb8a074f347bd5637423d892c43263bc49f1784d/openspec/changes/lore-search/specs/graceful-handoff/spec.md#L27-L43
 
 - **Rationale: An account is an Igor's only when igor's identity file names it.**
   An account's name proves nothing: whoever registers a GitHub App or a Linear OAuth app picks its name, `igor-` ones included. The `igors/<role>.yaml` file is added by a reviewed pull request, and an Igor whose identity differs from it refuses to start.

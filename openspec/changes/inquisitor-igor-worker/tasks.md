@@ -8,12 +8,16 @@ host. In the same commit, write the requirements the result supports, and
 drop the task's Open Question unless the result leaves a choice to the
 repository's owner.
 
-- [ ] 0.1 Record, once an igor change defines it, the form of the fixed
+- [x] 0.1 Record, once an igor change defines it, the form of the fixed
       marker on igor's handback comments on GitHub and on Linear, a marker
       that no text the Igor quotes from its item can produce, by which the
-      answer service tells a handback from the Igor's other comments. The
-      answer-service spec's *A handback is an Igor's comment holding igor's
-      marker* waits on it
+      answer service tells a handback from the Igor's other comments.
+      Result: igor writes `<!-- igor:handback -->` as the first line of
+      every handback (igor's handoff comment) and starts no other comment
+      with it. Quoted text can't stand before a comment's first line, so
+      the marker in that place meets the task. #216 is unmerged; task 4.3
+      waits on its merge
+      ([igor PR #216's graceful-handoff spec](https://github.com/adamstallard/igor/blob/fb8a074f347bd5637423d892c43263bc49f1784d/openspec/changes/lore-search/specs/graceful-handoff/spec.md#L27-L43))
 - [ ] 0.2 Check that igor sets `IGOR_RUN` as igor PR #216 specifies, once
       igor builds it
 - [ ] 0.3 That the handback comment URL an Igor records equals character

@@ -500,6 +500,44 @@ class Handbacks(unittest.TestCase):
         self.assertEqual([f for f in read([new], {"igor-web[bot]"}, assignee=False)], [])
 
 
+    def test_a_marker_below_the_first_line_makes_no_handback(self) -> None:
+        # @scenario answer-service: A marker below a comment's first line makes no handback
+        quoting = msg("1", "igor-web[bot]", f"Claimed.\n{threads.HANDBACK_MARKER}\n{listed('Should we A?')}",
+                      "2026-10-20T08:00:00Z", bot=True)
+        self.assertEqual([f for f in read([quoting], {"igor-web[bot]"}, assignee=True) if f.handback], [])
+        self.assertFalse(threads.is_handback_text(quoting["text"]))
+        self.assertTrue(threads.is_handback_text(f"{threads.HANDBACK_MARKER}\n{listed('Should we A?')}"))
+        self.assertFalse(threads.is_handback_text(f" {threads.HANDBACK_MARKER}\nx"))
+        self.assertTrue(threads.is_handback_text(f"{threads.HANDBACK_MARKER}\rx"))
+
+    def test_a_crlf_handback_is_a_handback(self) -> None:
+        # @scenario answer-service: A handback that mentions no one reaches the assignee
+        crlf = msg("1", "igor-web[bot]", f"{threads.HANDBACK_MARKER}\r\nOpen questions:\r\n\r\n- Should we B?\r\n",
+                   "2026-10-20T08:00:00Z", bot=True)
+        self.assertEqual([(f.handback, f.reach) for f in read([crlf], {"igor-web[bot]"}, assignee=True)],
+                         [(True, "assignee")])
+
+
+    def test_an_unmarked_bot_reply_to_a_question_asked_back_asks_nothing(self) -> None:
+        # @scenario answer-service: The asker's reply in a thread goes with the question asked back
+        q = msg("1", "b[bot]", "@adam\n\n" + listed("Should we A?"), "2026-10-20T08:00:00Z", bot=True)
+        asks = relay("2", "User asks: question 1: which env?\n\nRe: " + q["url"], "2026-10-20T08:10:00Z")
+        r = msg("3", "b[bot]", "@adam staging.\n\n" + listed("Should we B?"), "2026-10-20T08:20:00Z", bot=True)
+        found = threads.read_thread("github:o/api#7", [q, asks, r], ME, set(), False, ISSUE)
+        self.assertEqual([(f.asked.msg["id"], [m["id"] for m in f.replies]) for f in found], [("1", ["3"])])
+
+    def test_a_request_made_with_a_post_is_not_before_it(self) -> None:
+        # @scenario answer-service: A review requested after the description's question is answered is a new question
+        # The edge of "after": a request at the same instant as a post is not after it.
+        d = msg("desc", "maya", "@adam should we ship?", "2026-10-20T08:00:00Z", kind="description", url=ISSUE)
+        a1 = relay("2", "User says: yes\n\nRe: " + ISSUE, "2026-10-20T08:10:00Z")
+        a2 = relay("3", "User says: also tag it\n\nRe: " + ISSUE, "2026-10-20T09:00:00Z")
+        found = threads.read_thread("github:o/api#7", [d, a1, a2], ME, set(), False, ISSUE,
+                                    requests=[("r1", "2026-10-20T09:00:00Z")])
+        self.assertEqual([(f.id, f.post.msg["id"] if f.post else None) for f in found],
+                         [("r1", None), ("github:o/api#7:desc", "3")])
+
+
 class Chain(unittest.TestCase):
     def test_the_chain_holds_earlier_automatic_posts(self) -> None:
         # @scenario answer-service: A repeated automatic post goes to the person

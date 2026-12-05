@@ -2,9 +2,13 @@
 
 ### Requirement: A handback is an Igor's comment holding igor's marker
 
-The answer service SHALL count as a **handback** only a comment that an
-Igor wrote, as an Igor's GitHub App or Linear app user, and that holds
-igor's handback marker. **An Igor's log file** SHALL be an unanswered
+The answer service SHALL count as a **handback** only a comment whose
+first line is exactly igor's handback marker, `<!-- igor:handback -->`,
+a CR or LF ending the line, and that an Igor wrote as its GitHub App or
+Linear app user (igor PR #216's graceful-handoff spec, where a handback
+is a handoff comment).
+
+**An Igor's log file**, which later requirements use, SHALL be an unanswered
 questions-branch log file whose `asked_in` links a handback.
 
 #### Scenario: An Igor comment without the handback marker is not a handback
@@ -13,6 +17,12 @@ questions-branch log file whose `asked_in` links a handback.
   without the handback marker, after a handback that is still unanswered
 - **THEN** the answer service still shows the earlier handback, and does
   not treat the new comment as one
+
+#### Scenario: A marker below a comment's first line makes no handback
+
+- **WHEN** an Igor's comment on an issue assigned to the person quotes
+  `<!-- igor:handback -->` on its second line
+- **THEN** the answer service does not treat the comment as a handback
 
 #### Scenario: An Igor's marked Linear comment is a handback
 

@@ -43,10 +43,19 @@ def asks_answer(asked_at: str, replied_at: str, naming: Iterable[tuple[str, str]
     return not any(prefix in ANSWERING and when(asked_at) < when(at) <= when(replied_at) for prefix, at in naming)
 PERSON_REQUIRED = "Inquisitor: a person must decide this (required by "
 CHOSEN_LINE = "The person chose this filter."
-# What marks a handback, an Igor's comment returning its item to a person.
-# igor defines no marker for one, so this value is a guess in the form of
-# igor's other markers.
+# The first line of every handback, an Igor's comment returning its item to
+# a person. igor writes this line first in every handback and starts no other
+# comment with it, so text an Igor quotes from its item can't make a handback
+# (igor PR #216's *Every handoff comment starts with igor's handback marker*;
+# igor calls a handback a handoff comment).
 HANDBACK_MARKER = "<!-- igor:handback -->"
+
+
+def is_handback_text(text: str) -> bool:
+    """Whether text's first line is exactly igor's handback marker. A CR
+    ends a line, as qtext.py's line splitting has it: a comment edited in
+    GitHub's web page has CRLF."""
+    return text.replace("\r\n", "\n").replace("\r", "\n").split("\n", 1)[0] == HANDBACK_MARKER
 
 
 class Msg(TypedDict):
@@ -548,7 +557,7 @@ def read_thread(key: str, msgs: list[Msg], me: Me, igor: set[str], assignee_is_m
             asker_of[p.msg["id"]] = askers[p.msg["id"]]
     others = [p for p in (relay_post(m, me) for m in elsewhere or []) if p is not None]
     replied = _replied(msgs, posts, me, asker_of, in_thread)
-    handbacks = [m for m in msgs if m["bot"] and m["author"].lower() in igor and HANDBACK_MARKER in m["text"]]
+    handbacks = [m for m in msgs if m["bot"] and m["author"].lower() in igor and is_handback_text(m["text"])]
     newest = max(handbacks, key=lambda m: (m["at"], m["id"]))["id"] if handbacks else None
 
     out: list[Found] = []
@@ -590,7 +599,7 @@ def read_thread(key: str, msgs: list[Msg], me: Me, igor: set[str], assignee_is_m
                 f.replies.append(m)
             # A handback that replies still asks its own questions. It is told
             # by its marker alone here, since relay.py passes no Igor accounts.
-            if took and not (m["bot"] and HANDBACK_MARKER in m["text"]):
+            if took and not (m["bot"] and is_handback_text(m["text"])):
                 continue
         relayed = m["bot"] and m["text"].startswith(("User says: ", "User asks: "))
         agent = by_agent(m)
