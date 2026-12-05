@@ -1,5 +1,21 @@
 # spec-check: constraints, rejected alternatives and rationale
 
+## Constraints
+
+- **Constraint: When a store's Rejected or Constraint entry stands against a change, the author narrows that entry, in a pull request on the store, so that the change falls outside it, and waits for that pull request to merge, or changes the approach.**
+  Because: the store is a separate OpenSpec root, so a pull request on the referencing repository cannot edit its files.
+  Evidence: OpenSpec 2.0.0 tells an author to change a store with `openspec new change <change-id> --store <id>`, https://unpkg.com/@fission-ai/openspec@2.0.0/dist/commands/store.js
+  Holds while: a store is an OpenSpec root outside the referencing repository.
+  Paths: .agents/skills/spec-check/SKILL.md, .agents/skills/spec-check/openspec-rules.yaml, .agents/skills/spec-check/consistency-read.md, openspec/config.yaml
+
+## Rejected
+
+- **Rejected: keeping a private store's text out of a public repository's consistency read.**
+  Facing: the consistency reader's findings quote store text, and an author may copy a finding into a public spec or comment.
+  Lost because: OpenSpec already gives the agent writing the change each referenced store's spec names, their Purpose lines and the `openspec show --store` command that prints them, so the agent can copy that text into a public file anyway, and hiding it from the read lowers no risk, https://unpkg.com/@fission-ai/openspec@2.0.0/dist/core/references.js
+  Instead: the read quotes a store's text whatever the visibility of either repository, and spec-check posts nothing itself.
+  Paths: .agents/skills/spec-check/consistency-read.md, .agents/skills/spec-check/scripts/spec_check.py
+
 ## Rationale
 
 - **Rationale: spec-check reads each store the repository references.**

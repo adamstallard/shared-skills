@@ -13,3 +13,7 @@
       store holds is reported*)
 - [ ] 1.4 Tests for each scenario, tagged with `@scenario`
 - [ ] 1.5 SKILL.md and README: stores, and the three new findings
+- [ ] 1.6 In SKILL.md's *Decision records*, openspec-rules.yaml,
+      consistency-read.md and openspec/config.yaml, state the Constraint in
+      spec-check's decisions.md on a store's entry that stands against a
+      change

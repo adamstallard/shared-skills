@@ -29,6 +29,18 @@ suggests.
 - **THEN** spec-check reports a `check` finding naming `platform`, and
   exits 0 when no other error is found
 
+### Requirement: A store's Rationale titles are not checked
+
+spec-check SHALL NOT report a Rationale entry in a store's decision record
+whose title names none of the store's requirements, because the change's
+author cannot fix it there: only a change in the store can.
+
+#### Scenario: A Rationale title naming no store requirement passes
+
+- **WHEN** a decision record in the referenced store `platform` has a
+  Rationale entry whose title names none of `platform`'s requirements
+- **THEN** spec-check reports no finding about that entry
+
 ### Requirement: The consistency read covers each referenced store
 
 `spec_check.py records <change>` SHALL list, for each store spec-check can
