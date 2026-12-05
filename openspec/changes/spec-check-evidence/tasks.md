@@ -24,8 +24,10 @@
       a commit needs a read once it has changed*)
 - [ ] 1.4 Listing dated pieces for a person (spec-check spec: *The evidence
       command reruns no measurement*)
-- [ ] 1.5 `--publish` and the evidence issue (spec-check spec: *The
-      evidence command publishes its report to one issue*)
+- [ ] 1.5 `--publish`, the evidence issue, and the comment naming newly
+      listed pieces (spec-check spec: *The evidence command publishes its
+      report to one issue*; *A publish fails when it cannot write the issue
+      or covers part of the records*)
 
 ## 2. Workflow and consistency read
 

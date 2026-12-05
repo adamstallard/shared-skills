@@ -114,13 +114,13 @@ piece's links.
 
 ### Requirement: The evidence command publishes its report to one issue
 
-With `--publish`, the evidence command SHALL replace the body of the
-repository's evidence issue: the oldest open issue that the account whose
-token it uses opened with the first line `<!-- spec-check:evidence -->`.
-The command SHALL create that issue when there is none. The new body SHALL
-be that line, the run's date, and the report. When it cannot write the
-issue, the command SHALL say why and exit 1. It SHALL refuse `--publish`
-with `--capability` or `--entry`, exiting 2.
+With `--publish`, the evidence command SHALL write its report to the
+evidence issue: the oldest open issue that the token's account opened
+whose body starts with `<!-- spec-check:evidence -->`, created if none.
+The new body SHALL be that marker line, the run's date and the report. On
+an issue that already existed, it SHALL also post there one comment naming
+each piece now failed, needing a read or due a recheck that the old body
+did not list that way.
 
 #### Scenario: A second run replaces the issue's body
 
@@ -128,6 +128,20 @@ with `--capability` or `--entry`, exiting 2.
   entry is fixed before the next `evidence --publish`
 - **THEN** that run rewrites the body, which starts with the marker line
   and the run's date and no longer lists the piece
+
+#### Scenario: A newly failed piece is announced in a comment
+
+- **WHEN** the evidence issue lists no failed piece, and the next
+  `evidence --publish` finds one
+- **THEN** that run comments on the issue, naming the piece as newly failed
+- **AND** a run that newly lists no piece, or that creates the issue, adds
+  no comment
+
+### Requirement: A publish fails when it cannot write the issue or covers part of the records
+
+The evidence command SHALL exit 1 when `--publish` cannot write the
+evidence issue, and SHALL refuse `--publish` with `--capability` or
+`--entry`, exiting 2, because the issue covers every record.
 
 #### Scenario: A failed write fails the run
 
