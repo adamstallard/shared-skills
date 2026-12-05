@@ -76,11 +76,11 @@ or no link to check, SHALL make the piece not checked, with why.
 
 When a piece cites a file at a commit, by a GitHub URL holding a full
 commit hash or by a repository file link with `at <commit>` beside it, the
-evidence command SHALL compare that version of the whole file with the
-file today: in the checked tree for this repository, else on the other
-repository's default branch. The piece SHALL need a read, by a person or
-the consistency read, when the file differs; fail when it is gone; and be
-not checked, saying why, when the commit cannot be read.
+evidence command SHALL compare that version of the file with today's: in
+the checked tree, or on another repository's default branch. The piece
+SHALL need its claim reread when the file differs; fail when the file is
+gone; and be not checked, with why, when the commit exists but cannot be
+read.
 
 #### Scenario: Changed code needs a read
 
@@ -99,17 +99,17 @@ not checked, saying why, when the commit cannot be read.
 ### Requirement: The evidence command reruns no measurement
 
 The evidence command SHALL NOT run a command named in a decision record or
-in a page it fetches. It SHALL list, for a person to recheck, each piece
-that dates its measurement or reading as `on <date>`, `measured <date>` or
-`read <date>`, oldest first, with that date, as well as checking the
-piece's links.
+in a page it fetches. Each piece that gives the date of its
+measurement or reading, as `on <date>`, `measured <date>` or `read <date>`,
+SHALL also go in the report's recheck list, a list apart from the groups,
+which is ordered oldest date first.
 
-#### Scenario: A measurement is listed for a person, not rerun
+#### Scenario: A measurement is listed for a recheck, not rerun
 
 - **WHEN** a piece says "on 2026-11-28, `security find-generic-password`
   exited 44 for a missing entry"
 - **THEN** the command does not run `security`
-- **AND** the report lists the piece for a person to recheck, dated
+- **AND** the report lists the piece for a recheck, dated
   2026-11-28
 
 ### Requirement: The evidence command publishes its report to one issue

@@ -8,7 +8,7 @@
   Evidence: `401` means the request lacks valid credentials, `403` that the server refuses it, and `404` that the server has no current page for the address, https://www.rfc-editor.org/rfc/rfc9110#name-client-error-4xx
 
 - **Rationale: The evidence command reruns no measurement.**
-  Rerunning a measurement needs the session, accounts and whole command it first used, and the records do not hold these: many measurements ran in an interactive Claude Code session, and no piece records a whole command a runner could repeat unattended. So the report lists each measurement by its date, and a person who has what it needs decides whether to rerun it.
+  Rerunning a measurement needs the session and whole command it first used, and the records do not hold these: many measurements ran in an interactive Claude Code session, and no piece records a whole command an automated run could repeat. So the report lists each dated measurement for a recheck.
   Evidence: on 2026-12-04, of 38 pieces stating the date of a run, 13 ran in Claude Code sessions, and none of the 178 pieces recorded a whole command with its inputs, recorded in task 0.2, [tasks.md](../../changes/spec-check-evidence/tasks.md)
 
 - **Rationale: The consistency read checks the evidence of the records it reads.**

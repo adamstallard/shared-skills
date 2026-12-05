@@ -22,7 +22,7 @@
       only when what it names is gone*)
 - [ ] 1.3 Comparing code cited at a commit (spec-check spec: *Code cited at
       a commit needs a read once it has changed*)
-- [ ] 1.4 Listing dated pieces for a person (spec-check spec: *The evidence
+- [ ] 1.4 Listing dated pieces for a recheck (spec-check spec: *The evidence
       command reruns no measurement*)
 - [ ] 1.5 `--publish`, the evidence issue, and the comment naming newly
       listed pieces (spec-check spec: *The evidence command publishes its
