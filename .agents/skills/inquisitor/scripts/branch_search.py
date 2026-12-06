@@ -267,25 +267,29 @@ def landed_check(repository: str, path: str, commit: str, checks: Checks) -> boo
 
 
 def label_branch(files: list[branches.BranchFile], branch_repo: str, lore_branch: bool,
-                 checks: Checks, item: str | None = None,
-                 item_private: bool = False) -> list[Labelled]:
-    """The hits filter 1 (search.py's search for an earlier answer) may
-    show from a questions branch's files, in branch order, each labelled by
-    the inquisitor spec's authority rules. The returned list leaves out
-    three kinds of file: citation files, handled files and hash-only miss
-    files.
+                 checks: Checks, item: str | None = None) -> list[Labelled]:
+    """Return the hits that filter 1 (search.py's search for an earlier
+    answer) may show from a questions branch's files, in branch order, each
+    labelled by the inquisitor spec's authority rules. Citation files,
+    handled files (which close another file) and hash-only miss files are
+    left out.
 
     item, when given, is the repository of the issue or pull request the
-    search is for. Then a log file about another repository never
-    counts as a decision, and a log, miss or unreadable file more private
-    than the item (item_private makes the item private without asking
-    GitHub) is hidden: left out, and its answer is shown on no other file. A hidden file's newer answer to the same question
-    still supersedes an older visible one, which is labelled superseded,
-    so nobody takes a replaced answer as current."""
+    search is for, or the one a Linear issue's work runs in. Two rules
+    then apply:
+    - A log file whose `repository` names a repository other than item,
+      ignoring letter case, is labelled input, with reason unconfirmed,
+      never decision.
+    - A log, miss or unreadable file that file_visibility finds more
+      private than item's repository is left out, and no hit shows its
+      answer. If it holds an answer that would count, that answer still
+      supersedes older answers to its question, so an older visible one
+      is labelled superseded and nobody takes a replaced answer as
+      current."""
     parsed = [parse(f.path, f.content, lore_branch) for f in files]
     hidden: set[int] = set()
     if item is not None:
-        item_vis = "private" if item_private else checks.visibility(item)
+        item_vis = checks.visibility(item)
         hidden = {i for i, f in enumerate(parsed)
                   if isinstance(f, (LogFile, MissFile, Unreadable))
                   and github.more_visible(item_vis, file_visibility(f, branch_repo, checks, skip=item))}
@@ -412,15 +416,11 @@ def rank(hits: list[Labelled], wanted: set[str]) -> list[tuple[Labelled, int]]:
 @dataclass(frozen=True)
 class BranchSearchArgs:
     """repository: the questions branch's repository. item: the repository
-    of the issue or pull request the search is for. When item is given, the
-    search shows no file more private than that issue or pull request, and
-    labels a file about another repository input. linear: item is a
-    Linear issue's repository, and the issue counts as private.
-    The question comes on standard input."""
+    of the item the search is for, which label_branch judges files by. The
+    question comes on standard input."""
 
     repository: str
     item: str | None = None
-    linear: bool = False
 
 
 @dataclass(frozen=True)
@@ -469,8 +469,7 @@ def run_branch_search(args: BranchSearchArgs) -> int:
     question = sys.stdin.read()
     files = _branch(args.repository)
     lore_branch = is_lore_repository(args.repository, _configured_lore())
-    labelled = label_branch(files, args.repository, lore_branch, Checks(), item=args.item,
-                            item_private=args.linear)
+    labelled = label_branch(files, args.repository, lore_branch, Checks(), item=args.item)
     wanted = question_terms(question_text(Question(kind="text", question=question)))
     result: BranchSearchResult = {"version": VERSION, "repository": args.repository,
                                   "hits": [h.hit for h, _ in rank(labelled, wanted)]}

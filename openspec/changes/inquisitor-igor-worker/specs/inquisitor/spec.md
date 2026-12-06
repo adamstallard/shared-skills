@@ -24,7 +24,7 @@ item's repository** SHALL be as igor PR #216's *The item's repository is
 where its work runs* sets it. An agent works **during an Igor's run** as
 that worker or as the Igor's own inquisitor run, and the skill's script
 then runs in **Igor-worker mode**. **The item's visibility** SHALL be its
-repository's, or private for a Linear issue.
+repository's, or public when that cannot be read.
 
 #### Scenario: An Igor's own filtering is part of its run
 
@@ -104,11 +104,11 @@ the script takes to be that one, and the Igor's lore repository.
 
 ### Requirement: A branch search takes the item it is for
 
-The `branch-search` command SHALL take the item's repository as `--item`,
-with `--linear` for a Linear issue, and then apply *Given an item, a file
-about another repository is input*.
+The `branch-search` command SHALL take as `--item` the repository of the
+item a search is for, if there is one, and then hide and label files as
+*Given an item, a file about another repository is input* says.
 
-#### Scenario: Given an item, the branch search hides and labels files for it
+#### Scenario: Given an item, the branch search hides files more private than it and shows other repositories' files as input
 
 - **WHEN** `branch-search` is run with `--item o/web`, `o/web` being
   public, on a public lore repository's questions branch, and two files
@@ -116,8 +116,6 @@ about another repository is input*.
   about a private repository
 - **THEN** the first is an `input` hit whose `reason` is `unconfirmed`, as
   for any file about another repository, and the second is in no hit
-- **AND** with `--linear` added, the item counts as private, so the
-  second is shown too, as an `input` hit whose `reason` is `unconfirmed`
 
 #### Scenario: A search for an item sees its own repository's questions branch
 

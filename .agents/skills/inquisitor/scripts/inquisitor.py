@@ -76,7 +76,6 @@ def parser() -> argparse.ArgumentParser:
                        "comes on standard input")
     b.add_argument("--repository", required=True, metavar="OWNER/REPO")
     b.add_argument("--item", metavar="OWNER/REPO", help="a run's item's repository")
-    b.add_argument("--linear", action="store_true", help="the item is a Linear issue")
 
     mc = sub.add_parser("miss-check", help="whether a miss file backs an Inquisitor reply")
     mc.add_argument("--repository", required=True, metavar="OWNER/REPO")
@@ -117,7 +116,7 @@ def dispatch(a: argparse.Namespace) -> int:
         return lore.run(lore.LoreArgs(input=a.input, confirm_visible=a.confirm_visible))
     if command == "branch-search":
         return branch_search.run_branch_search(branch_search.BranchSearchArgs(
-            repository=a.repository, item=a.item, linear=a.linear))
+            repository=a.repository, item=a.item))
     if command == "miss-check":
         return branch_search.run_miss_check(branch_search.MissCheckArgs(
             repository=a.repository, surface=a.surface, id=a.id))

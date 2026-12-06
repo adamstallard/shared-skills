@@ -84,8 +84,8 @@ class Dispatch(unittest.TestCase):
     # No scenario: how the commands' flags become their arguments.
     def test_branch_search_miss_check_and_file_answer(self) -> None:
         a = self.called(branch_search, "run_branch_search",
-                        ["branch-search", "--repository", "o/api", "--item", "o/web", "--linear"])
-        self.assertEqual(a, branch_search.BranchSearchArgs(repository="o/api", item="o/web", linear=True))
+                        ["branch-search", "--repository", "o/api", "--item", "o/web"])
+        self.assertEqual(a, branch_search.BranchSearchArgs(repository="o/api", item="o/web"))
         a = self.called(branch_search, "run_miss_check",
                         ["miss-check", "--repository", "o/api", "--surface", "discord", "--id", "9"])
         self.assertEqual(a, branch_search.MissCheckArgs(repository="o/api", surface="discord", id="9"))
@@ -130,7 +130,8 @@ class Exits(unittest.TestCase):
     def test_usage_errors_exit_2(self) -> None:
         for argv in (["bogus"], [], ["tag"], ["miss-check", "--repository", "o/a", "--surface", "slack",
                                               "--id", "1"], ["misses", "--filter", "5"],
-                     ["vet", "Should we retry?"]):
+                     ["vet", "Should we retry?"],
+                     ["branch-search", "--repository", "o/a", "--item", "o/w", "--linear"]):
             with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()), \
                     self.assertRaises(SystemExit) as caught:
                 inquisitor.main(argv)

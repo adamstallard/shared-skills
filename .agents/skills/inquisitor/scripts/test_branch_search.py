@@ -444,7 +444,7 @@ class Visibility(Base):
 class Run(Base):
     def test_other_repository_is_input_in_a_run(self) -> None:
         # @scenario inquisitor: A file about a repository other than the item's is input
-        # @scenario inquisitor: Given an item, the branch search hides and labels files for it
+        # @scenario inquisitor: Given an item, the branch search hides files more private than it and shows other repositories' files as input
         self.fake.vis = {"o/lore": "public", "o/web": "public", "o/doc": "public", "o/api": "private"}
         self.fake.writers = {"o/doc": {"alice"}, "o/api": {"alice"}, "o/lore": {"alice"}}
         doc = bf(answer_file(1, repository="o/doc", asked_from="o/doc"))
@@ -454,8 +454,6 @@ class Run(Base):
         self.assertEqual(hits[doc.path].get("reason"), "unconfirmed")
         self.assertNotIn(private.path, hits)
         self.assertEqual(hits[org.path]["label"], "decision")
-        hits = self.labels([doc, private], branch="o/lore", lore=True, item="o/web", item_private=True)
-        self.assertEqual(hits[private.path].get("reason"), "unconfirmed")
 
     def test_a_run_sees_its_own_repositorys_branch(self) -> None:
         # @scenario inquisitor: A search for an item sees its own repository's questions branch
@@ -497,7 +495,7 @@ class Run(Base):
         self.assertEqual(hits[lender.path]["label"], "decision")
 
     def test_hidden_answer_file_leaks_through_no_named_file(self) -> None:
-        # @scenario inquisitor: Given an item, the branch search hides and labels files for it
+        # No scenario: a hidden answer file's text reaches no hit through the file it names.
         self.fake.vis = {"o/lore": "public", "o/web": "public", "o/priv": "private"}
         self.fake.writers = {"o/lore": {"alice"}}
         q = bf(question_file(1, repository=None, asked_from="o/web"))
@@ -508,7 +506,7 @@ class Run(Base):
         self.assertNotIn("SECRET", json.dumps(hits))
 
     def test_hidden_newer_answer_supersedes_a_visible_one(self) -> None:
-        # @scenario inquisitor: Given an item, the branch search hides and labels files for it
+        # @scenario inquisitor: Given an item, the branch search hides files more private than it and shows other repositories' files as input
         # @scenario inquisitor: A hidden newer answer supersedes a visible older one
         self.fake.vis = {"o/lore": "public", "o/web": "public", "o/priv": "private"}
         self.fake.writers = {"o/lore": {"alice"}}
@@ -534,7 +532,8 @@ class Run(Base):
         self.assertEqual((hits[q.path]["answer"], hits[q.path].get("reason")), (None, "unanswered"))
         self.assertNotIn("SECRET", json.dumps(hits))
         # Seen from a private item, nothing is hidden and the newer answer counts.
-        hits = self.labels([named, old, new], branch="o/lore", lore=True, item="o/web", item_private=True)
+        self.fake.vis["o/web"] = "private"
+        hits = self.labels([named, old, new], branch="o/lore", lore=True, item="o/web")
         self.assertEqual(hits[new.path]["label"], "decision")
         self.assertEqual(hits[named.path]["answer"], "SECRET newer answer")
         self.assertEqual(hits[old.path].get("reason"), "superseded")
@@ -665,6 +664,23 @@ class Commands(Base):
                           files, stdin="Should retries back off?")
         self.assertEqual([(h["label"], h.get("reason")) for h in out["hits"]],
                          [("input", "permission unreadable")])
+
+    def test_branch_search_judges_hits_by_its_item(self) -> None:
+        # @scenario inquisitor: Given an item, the branch search hides files more private than it and shows other repositories' files as input
+        self.fake.vis = {"o/api": "private", "o/web": "public"}
+        files = [bf(answer_file(1))]
+        args = branch_search.BranchSearchArgs("o/api", item="o/web")
+        out = run_command(branch_search.run_branch_search, args, files, stdin="Should retries back off?")
+        self.assertEqual(out["hits"], [])
+        self.fake.vis["o/api"] = "public"
+        out = run_command(branch_search.run_branch_search, args, files, stdin="Should retries back off?")
+        self.assertEqual([(h["label"], h.get("reason")) for h in out["hits"]], [("input", "unconfirmed")])
+
+    def test_branch_search_refuses_an_item_that_is_no_repository(self) -> None:
+        # No scenario: run_branch_search refuses an --item that is not owner/repo.
+        with self.assertRaises(Refused):
+            run_command(branch_search.run_branch_search, branch_search.BranchSearchArgs("o/api", item="web"),
+                        [bf(answer_file(1))], stdin="Should retries back off?")
 
     def test_unfetchable_branch_prints_nothing(self) -> None:
         # @scenario inquisitor: A branch the command cannot read is reported, not empty
