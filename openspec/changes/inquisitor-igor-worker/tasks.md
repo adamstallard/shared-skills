@@ -28,8 +28,8 @@ repository's owner.
       one canonical form
 - [ ] 0.4 Whether an Igor's host has Python and the inquisitor skill
       installed for the Igor's own process, not only for its workers, so
-      the Igor can run `branch-search` (inquisitor spec: *The Igor reads
-      questions branches with the script*)
+      the Igor can run `branch-search` (igor PR #216's *The Igor reads two
+      questions branches with branch-search*)
 - [x] 0.5 How the answer service tells that a GitHub App or a Linear app
       user is an Igor's, in a form no other account can take on. A slug
       proves nothing, since anyone can register a GitHub App or Linear app
@@ -75,9 +75,8 @@ repository's owner.
       during a run is open work: a miss file needs its question's `asked`
       and `repository`, and nothing gives a worker either
 - [ ] 1.3 `lore` during an Igor's run: it opens nothing and writes the
-      entry into the run's report for the Igor to propose. igor
-      PR #216 has been asked to specify that (inquisitor spec: *During an Igor's run, the Igor proposes
-      the run's lore entries*)
+      entry into the run's report for the Igor to propose (inquisitor spec:
+      *During an Igor's run, the lore command opens no pull request*)
 - [ ] 1.4 Keep the JSON of `branch-search`, `miss-check` and `file-answer`
       as igor agrees it, since the Igor runs these commands for its worker:
       a change to a stored copy under `fixtures/json/` waits for igor's

@@ -147,6 +147,10 @@
   Only `/` makes the prompt box run a filled draft as a command, when the word after it names a command; every `/` draft is refused, since whether a word names a command changes with the person's installed skills and commands. A draft starting `!` reaches the model as text, and the answer session's model has no shell to run it with.
   Evidence: on 2026-11-26, in Claude Code 2.1.332, each of the 95 printable ASCII characters was filled into the prompt box as a draft's first character and submitted, and only `/` followed by a word ran as a command, recorded in task 0.37, [tasks.md](../../changes/inquisitor/tasks.md)
 
+- **Rationale: The preview says when an answer also reaches a more visible item's run.**
+  igor passes the whole answer to a question on a more private repository to the run on the more visible item, and tells that run's worker not to quote it in the item. A worker steered by text planted in the item could still quote it, so the person confirming the answer is told, and chooses what the run gets.
+  Evidence: igor PR #216's lore-firing requirement *A later run gets only the answer to a question on a more private repository*, https://github.com/adamstallard/igor/blob/dbbd9577749161cfcddda9c59e968b1d906d95c2/openspec/changes/lore-search/specs/lore-firing/spec.md#L394
+
 - **Rationale: An item that asks the person something is shown once.**
   This entry explains dating a re-requested review. Each request has its own timeline event, so a review requested again after the item's questions were answered is dated after them and shown again.
   Evidence: on 2026-11-26, cli/cli pull request #15141, whose reviewer was re-requested after reviewing, listed a second `review_requested` timeline event, dated after the review, recorded in task 0.11, [tasks.md](../../changes/inquisitor/tasks.md)
