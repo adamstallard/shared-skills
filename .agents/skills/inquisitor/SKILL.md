@@ -218,9 +218,9 @@ it goes in no post, issue or log file.
 - With no person in the session, ask none, except a `vulnerability` one
   in the advisory, and report only its category as blocking or waiting.
   An Igor's worker asks none, not even in the advisory. Its report instead
-  holds igor's flag, which its Igor puts in the handback comment. The flag
-  names every category the run met, each one time, and marks each category
-  whose question stopped the work.
+  holds a flag, in the form igor sets, that names each category its run
+  met, one time each, and marks each category of a question that stopped
+  the work.
 - Describe no weakness in text readable outside the advisory until the
   advisory is published, the fix's code excepted.
 

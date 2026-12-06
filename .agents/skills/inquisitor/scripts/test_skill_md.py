@@ -174,9 +174,9 @@ class Categories(SkillText):
         # @scenario inquisitor: The flag lists each category once and marks the stopped questions' categories
         # The flag names every category the run met, a decided question's category too; and each
         # one time, so it gives no count and does not say which question had which category.
-        self.states("Its report instead holds igor's flag, which its Igor puts in the handback comment. "
-                    "The flag names every category the run met, each one time, and marks each "
-                    "category whose question stopped the work.")
+        self.states("Its report instead holds a flag, in the form igor sets, that names each "
+                    "category its run met, one time each, and marks each category of a question "
+                    "that stopped the work.")
 
 
 class Weakness(unittest.TestCase):
