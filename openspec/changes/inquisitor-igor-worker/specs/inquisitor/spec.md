@@ -160,23 +160,6 @@ SHALL be reported as a source not searched.
 - **THEN** the worker's search output says the item's repository's
   questions branch was not searched
 
-### Requirement: The Igor runs the skill's scripts only under igor serve
-
-igor SHALL run `branch-search`, `miss-check` and `file-answer` only
-under `igor serve`, whose worker runs as a user of its own (igor
-PR #175), since under `igor run` the worker is the Igor's own user and
-could rewrite those scripts. Under `igor run` the Igor runs none of them,
-so the worker's search names the item's repository's and the lore
-repository's questions branches as not searched, a miss check counts as
-failed, and no later run gets a file's answer.
-
-#### Scenario: Under igor run, the Igor runs no branch search
-
-- **WHEN** an Igor worker runs filter 1 under `igor run`
-- **THEN** the Igor runs no `branch-search`, and the worker's search
-  output names the item's repository's and the lore repository's
-  questions branches as not searched
-
 ### Requirement: A branch search takes the item it is for
 
 The `branch-search` command SHALL take the item's repository as `--item`,
@@ -239,46 +222,27 @@ exists.
 - **THEN** it shows the older as input, labelled as superseded, shows
   nothing of the newer, and shows the named file as unanswered
 
-### Requirement: The Igor checks a reply's miss file for its worker
+### Requirement: During an Igor's run, an Inquisitor reply is checked through igor lore-search
 
-The Igor SHALL run `miss-check`, in the script version its worker runs and
-with the Igor's own credentials, for the reply the worker names, and return
-the output over `igor lore-search`'s channel. The worker SHALL act on the
-reply only when `backed` is `true`, and a failed or timed-out call SHALL
-leave the reply input.
+During an Igor's run, the agent that got an `Inquisitor: ` reply, such as
+the worker, SHALL have its Igor check the reply by running `igor
+lore-search --miss-check` (igor PR #216's *The Igor checks a reply's miss
+file for its worker*), and SHALL act on the reply only when that command
+prints `backed` as `true`. When it prints anything else, fails or times
+out, the reply SHALL stay input.
 
 #### Scenario: A worker acts on a reply its Igor found backed
 
 - **WHEN** an Igor worker's question about `o/api` has a reply starting
-  `Inquisitor: question 1: filter 4`, and the Igor's `miss-check` for `o/api` prints
-  `backed` as `true`
+  `Inquisitor: question 1: filter 4`, and `igor lore-search --miss-check`
+  run on that reply prints `backed` as `true`
 - **THEN** the worker chooses one option and records what it chose and
-  why, as filter 4 says, having fetched nothing itself
+  why, as filter 4 says, having fetched no questions branch itself
 
 #### Scenario: A failed miss check leaves the reply input
 
-- **WHEN** the Igor's `miss-check` call fails or times out
+- **WHEN** `igor lore-search --miss-check` fails or times out
 - **THEN** the reply is input to the worker, and the question stands
-
-### Requirement: The Igor runs a worker's miss check only where an agent would look
-
-The Igor SHALL run a worker's `miss-check` only on the repository its
-handback record's concerns lines name for the question the reply
-answers, since injected text could make a worker name one where an
-attacker can push a backing miss file. Reading the reply by id, the Igor
-takes it as answering the question its `question <n>: ` numbers. If that
-question's concerns lines name another repository, or the reply's `Re: `
-line links no handback of the Igor's, the reply stays input.
-
-#### Scenario: A miss check on a repository the question never concerned is not run
-
-- **WHEN** an Igor worker on an item of `o/api` asks for `miss-check` on
-  `o/other` for a reply to a question whose handback, by the Igor's
-  handback record, carried `Concerns: o/api`
-- **THEN** the Igor runs no `miss-check`, and the reply is input to the
-  worker
-- **AND** so it does for a reply whose `Re: ` line links another
-  handback, whatever the worker's copy of the reply says
 
 ### Requirement: An Igor worker's search covers only its working tree beyond lore
 
