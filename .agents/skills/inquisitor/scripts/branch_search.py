@@ -185,16 +185,20 @@ def _body_text(content: str) -> str:
 
 @dataclass
 class Labelled:
-    """One file's hit, before it is matched against the search terms.
-    text: the file's text those terms are matched against. order: its
-    place in the branch's commit order. asked_from: the repository the log
-    file was asked from; the answer service posts the file's answer by
-    itself only if that repository is no more private than the thread."""
+    """One file's hit, as label_branch returns it.
+
+    - text: the file's text that rank matches against the search terms.
+    - order: the file's place in the branch's commit order.
+    - pinned: for an answer recorded in a document at a given commit, that
+      document's repository, its path and the commit, from which rank sets
+      the hit's `landed`. For any other file both stay None.
+    - asked_from: the repository the file's question was asked from. None
+      for a miss file or an unreadable one."""
 
     hit: BranchHit
     text: str
     order: int
-    pinned: tuple[str, str] | None = None
+    pinned: tuple[str, str, str] | None = None
     asked_from: str | None = None
 
 
@@ -322,7 +326,8 @@ def label_branch(files: list[branches.BranchFile], branch_repo: str, lore_branch
         hit: BranchHit = {"path": path, "question": f.question,
                           "answer": source.text if source is not None else None,
                           "label": "input", "landed": None}
-        pinned = _pinned(source.recorded_in) if source is not None else None
+        at = _pinned(source.recorded_in) if source is not None else None
+        pinned = (concerned(f) or branch_repo, *at) if at is not None else None
         if source is None:
             hit["reason"] = "unanswered"
         elif source.authority == "input":
@@ -333,19 +338,22 @@ def label_branch(files: list[branches.BranchFile], branch_repo: str, lore_branch
             hit["reason"] = "superseded"
         else:
             hit["label"] = "decision"
-        if pinned is not None:
-            repo = concerned(f) or branch_repo
-            hit["landed"] = landed_check(repo, pinned[0], pinned[1], checks)
         out.append(Labelled(hit, _match_text(f.question), i, pinned, f.asked_from))
     return out
 
 
-def rank(hits: list[Labelled], wanted: set[str]) -> list[tuple[Labelled, int]]:
+def rank(hits: list[Labelled], wanted: set[str], checks: Checks) -> list[tuple[Labelled, int]]:
     """The hits matching at least one wanted term: those labelled decision
-    first, then by terms matched, branch order among ties."""
+    first, then by terms matched, branch order among ties. Each returned hit
+    with a pinned commit gets its `landed` value here, not in label_branch,
+    because landed_check makes several GitHub calls and a hit matching no
+    term is never shown."""
     scored = [(h, count_terms(wanted, h.text)) for h in hits]
     kept = [(h, n) for h, n in scored if n > 0]
     kept.sort(key=lambda p: (p[0].hit["label"] != "decision", -p[1], p[0].order))
+    for h, _ in kept:
+        if h.pinned is not None:
+            h.hit["landed"] = landed_check(*h.pinned, checks)
     return kept
 
 
@@ -393,10 +401,11 @@ def run_branch_search(args: BranchSearchArgs) -> int:
     question = sys.stdin.read()
     files = _branch(args.repository)
     lore_branch = is_lore_repository(args.repository, _configured_lore())
-    labelled = label_branch(files, args.repository, lore_branch, Checks())
+    checks = Checks()
+    labelled = label_branch(files, args.repository, lore_branch, checks)
     wanted = question_terms(question_text(Question(kind="text", question=question)))
     result: BranchSearchResult = {"version": VERSION, "repository": args.repository,
-                                  "hits": [h.hit for h, _ in rank(labelled, wanted)]}
+                                  "hits": [h.hit for h, _ in rank(labelled, wanted, checks)]}
     print_json(result)
     return 0
 

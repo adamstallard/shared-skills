@@ -549,6 +549,26 @@ class Repository(Base):
                        if h["source"] == "questions-branch")
             self.assertEqual((hit["label"], hit.get("why")), ("input", "not yet merged"))
 
+    def test_landed_is_checked_only_for_a_matching_file(self) -> None:
+        self.configure([])
+        sha = "a" * 40
+
+        def answer(n: int, question: str, document: str) -> BF:
+            f = LogFile(name=f"2026-10-0{n}-question-00000{n}.md", asked=f"2026-10-0{n}",
+                        question=question, repository="o/api", asked_from="o/api",
+                        answer=Answer(answered_by="alice", authority="decision",
+                                      recorded_in=f"{document}@{sha}", text="Yes."))
+            return BF("questions/" + f.name, render(f), str(n) * 40)
+
+        retry = answer(1, "Should retries back off?", "docs/retry.md")
+        self.branch_files["o/api"] = [retry, answer(2, "Which colour is the logo?", "docs/logo.md")]
+        with mock.patch.object(branch_search, "landed_check", return_value=True) as check:
+            hits = [h for h in search.filter1(q(repository="o/api"), False)["hits"]
+                    if h["source"] == "questions-branch"]
+        self.assertEqual([c.args[:3] for c in check.call_args_list], [("o/api", "docs/retry.md", sha)])
+        self.assertEqual([(h["where"], h["label"], h.get("landed")) for h in hits],
+                         [(retry.path, "decision", True)])
+
     def test_unmerged_pin_supersedes_an_older_answer(self) -> None:
         # @scenario inquisitor: An answer on an unmerged branch counts only in work that holds its commit
         # @scenario inquisitor: The newest answer to a question counts
