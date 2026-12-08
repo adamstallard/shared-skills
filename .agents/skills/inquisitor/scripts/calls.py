@@ -1,16 +1,18 @@
-"""The two calls that prove the four filters ran (`vet`), and the verdict
-records that the picker hook and the post hook read (inquisitor spec: *Two calls prove the filters ran*; *The
-second call records all its verdicts or none*; *The two calls' files and
+"""`vet`'s two calls, the first giving the agent the four filters to run
+and the second taking its verdict on each question, and the verdict records
+that the picker hook and the post hook read (inquisitor spec: *Two calls
+prove the filters ran*; *The second call records all its verdicts or none*; *The two calls' files and
 records stay private*; *Some questions are recorded by hash only*).
 
 The first call keeps, under the token it issues, each question's hash and
 what the second call needs to check and record a verdict: its kind, what it
-concerns, its files, its category, and for a picker the hash of its first
-option's label. It keeps no question's text. Token files sit at mode 0600 in
+concerns, its files, its category, and for a question asked through the
+picker the hash of its first option's label, which must be the option the
+verdict recommends. It keeps no question's text. Token files sit at mode 0600 in
 `<state home>/inquisitor/tokens/`; verdict records, one file per hash
 holding its latest verdict, in common.verdicts_dir().
 
-tasks.md's tasks 2.1 and 2.2. Standard library only.
+Standard library only.
 """
 
 import json

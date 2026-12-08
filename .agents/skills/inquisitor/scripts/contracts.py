@@ -1,9 +1,9 @@
 """The JSON every command reads or prints, as TypedDicts.
 
-These shapes are the interfaces between the build parts: a part changing
-one changes it here, and its copy under fixtures/json/, in the same commit.
-A test checks the outputs of branch-search and miss-check field for field
-against those copies.
+fixtures/json/ holds examples of these shapes. Change a shape and its
+examples together: test_contracts.py fails on an example that does not fit
+its shape, and test_branch_search.py compares what branch-search and
+miss-check print with the examples of their output, field for field.
 
 Terms such as filter, miss, category, place, relay, and the inquisitor's
 first and second calls, are the inquisitor and answer-service specs' terms
@@ -379,7 +379,7 @@ class LoreSource(TypedDict):
 
 class LoreInput(TypedDict):
     """`lore --input <file> [--confirm-visible]`: the entry to propose.
-    frontmatter holds every field igor's lore store requires (task 2.8)."""
+    frontmatter holds every field lore.py requires."""
 
     version: int
     kind: Literal["new", "promotion", "lesson"]

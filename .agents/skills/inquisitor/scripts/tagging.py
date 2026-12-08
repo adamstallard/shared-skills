@@ -1,10 +1,11 @@
-"""`tag`: whom a posted question tags (inquisitor spec: *A question in a post
-tags one person who can decide, if there is one*; *A question no candidate
-can decide turns to the session's login*; *A post goes out as a GitHub App
-only through github-app's commands*; *A candidate or login that cannot be
-checked is skipped*).
+"""`tag`: choose whom a question in a post will tag. It tags the first
+candidate who can decide the question, else the login the inquisitor's
+configuration names, if that login can decide it and the post goes out as a
+GitHub App, else no one (inquisitor spec: *A question in a post tags one
+person who can decide, if there is one* and the requirements after it, to
+*A candidate or login that cannot be checked is skipped*).
 
-tasks.md's task 2.6. Standard library only.
+Standard library only.
 """
 
 import json

@@ -7,8 +7,7 @@ service also reads and saves
 is a section of the inquisitor's configuration*), keeping every key it does
 not write.
 
-load() is built in the implementation plan's part P2, and
-save_answer_service() in its part P8a. Standard library only.
+Standard library only.
 """
 
 import json

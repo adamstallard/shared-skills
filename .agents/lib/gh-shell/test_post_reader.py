@@ -893,7 +893,6 @@ class LinearApp(Reader):
             'declare L=/abs/linear_app.py && python3 "$L" edit --comment 9 --body-file m.md',
             'export D=/abs/discord_bot.py; python3 "$D" post --channel 1 --message-file m.md')
 
-    # Tests that pin behaviour bug-hunter's mutants showed unchecked.
     # @scenario gh-post: A Linear post or edit is read from its file
     def test_forms_beside_the_canonical_one_that_still_read(self):
         for command in (
@@ -1095,8 +1094,6 @@ class Regressions(Reader):
 
 
 class Pinned(Reader):
-    """Behaviour no other test checks, found by mutation testing."""
-
     # @scenario gh-post: A post chained to another command is unreadable and the block names the forms
     def test_a_post_followed_by_another_command(self):
         self.assert_unreadable("gh pr comment 5 --body-file c.md && gh pr comment 6 --body x",

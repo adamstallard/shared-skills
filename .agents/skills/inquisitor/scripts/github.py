@@ -5,13 +5,16 @@ None never means "no": each caller applies its requirement's rule for an
 unknown, such as *An unreadable visibility counts against sharing* or *A
 permission that cannot be read is no write access* (inquisitor spec). No
 function here passes a login or repository to GitHub before checking its
-syntax with formats.is_login or formats.is_repository; one off the syntax
+syntax with formats.is_login or formats.is_repository; a malformed one
 gives None with no call made.
 
-Owned by P2. tasks.md's task 0.4 measured that a caller without push access
-gets 403 `Must have push access to view collaborator permission.`, which
-write_access gives as None, and that an App's `<slug>[bot]` always reads
-`none`. Standard library only.
+Task 0.4 in the inquisitor change's tasks.md measured two answers to a
+permission lookup. When the account gh is logged in as lacks push access,
+GitHub answers 403 `Must have push access to view collaborator permission.`,
+which write_access gives as None. For an App's `<slug>[bot]`, GitHub answers
+`none` even when the App can push.
+
+Standard library only.
 """
 
 import json

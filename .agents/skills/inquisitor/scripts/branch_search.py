@@ -1,16 +1,15 @@
 """The questions-branch commands `branch-search` and `miss-check`. A
-test compares each command's JSON field for field with its stored copy in
-fixtures/json/.
+test compares each command's JSON, field for field, with an example of it
+in fixtures/json/.
 
-The labelling of a questions branch's files lives here too, and filter 1,
-the search that looks for an earlier answer to a question (search.py),
-imports it, so that search and `branch-search` label a file the same way
-(inquisitor spec: *A
-questions-branch decision counts only unchanged and by write access*
-through *A replaced answer file stops counting even in its own hash
-group*).
+label_branch, which marks each file of a questions branch as a decision or
+only input, lives here too. Filter 1, the search that looks for an earlier
+answer to a question (search.py), imports it, so that search and
+`branch-search` label a file the same way. Its rules are the inquisitor
+spec's, starting at *A questions-branch decision counts only unchanged and
+by write access*.
 
-Owned by build part P4 of the implementation plan. Standard library only.
+Standard library only.
 """
 
 import json
