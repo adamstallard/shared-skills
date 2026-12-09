@@ -1244,7 +1244,11 @@ def _read(lines: list[str], hidden: set[int] | None = None,
     section: Section | None = None
     item: _Item | None = None
     paragraph = list[tuple[int, str]]()
-    blank_before = False
+    # Whether a line indented less than the text before it can still
+    # continue that text lazily. False right after a blank line, a closing
+    # fence or a hidden comment, and, in an item, after a break, heading or
+    # demoted fence; True otherwise.
+    lazy = True
     fence: str | None = None
     # An indented code block: lines indented 4 or more after a blank line
     # (or at the post's start), outside any paragraph, item or list.
@@ -1301,7 +1305,7 @@ def _read(lines: list[str], hidden: set[int] | None = None,
             for k in range(first, last + 1):
                 starts[k] = first
 
-    def lazy(i: int) -> bool:
+    def comment_is_text(i: int) -> bool:
         """Line i, indented 4 or more under a paragraph line, continues the
         paragraph as text, though it holds a whole comment."""
         return bool(paragraph) and _width(lines[i]) >= 4
@@ -1343,7 +1347,7 @@ def _read(lines: list[str], hidden: set[int] | None = None,
             code_block = False
             end_paragraph()
         if (fence is None and indented and not paragraph and item is None and not in_list
-                and (blank_before or i == 0)):
+                and (not lazy or i == 0)):
             code_block = True
             keep(i)
             continue
@@ -1352,23 +1356,23 @@ def _read(lines: list[str], hidden: set[int] | None = None,
                 fence = None
                 keep(i)
                 end_paragraph()
-                # As after a blank line, no paragraph is open for a lazy line.
-                blank_before = True
+                lazy = False
             else:
                 keep(i)
             continue
-        if comment_ends[i] >= 0 and not lazy(i):
-            # An indented comment line that continues a paragraph is its text
-            # (lazy). Any other GitHub hides, and it ends the paragraph, and
-            # the item when any of its lines is less indented than the
-            # item's text column.
+        if comment_ends[i] >= 0 and not comment_is_text(i):
+            # A comment starting on a line indented 4 or more under a
+            # paragraph line is paragraph text (comment_is_text). GitHub
+            # hides any other comment. Its lines are skipped, the paragraph
+            # ends, and so does the item when any of the comment's lines is
+            # less indented than the item's text column.
             end_paragraph()
             end_item(narrower=widths.least(i, comment_ends[i]))
             comment_end = comment_ends[i]
             for k in range(i, comment_end + 1):
                 keep(k, comments)
             end_paragraph()
-            blank_before = True
+            lazy = False
             continue
         if paragraph and item is None and not in_list and _SETEXT.fullmatch(line):
             # A setext heading: the paragraph above is its text.
@@ -1377,7 +1381,7 @@ def _read(lines: list[str], hidden: set[int] | None = None,
             heading.extend(paragraph)
             paragraph.clear()
             in_list = False
-            blank_before = False
+            lazy = True
             continue
         kind = _classify(line)
         stripped = line.strip()
@@ -1388,8 +1392,10 @@ def _read(lines: list[str], hidden: set[int] | None = None,
                 kind = _Line("plain", line)
         if not (in_list or item is not None):
             columns.clear()
-        # A line after a blank line belongs to the innermost item its indent reaches.
-        depth = _width(line) if kind.type == "item" or (stripped and blank_before) else None
+        # An item's marker line, or a non-blank line that cannot continue
+        # text lazily, belongs to the innermost open item whose text column
+        # is no deeper than the line's indent.
+        depth = _width(line) if kind.type == "item" or (stripped and not lazy) else None
         while depth is not None and columns and columns[-1] > depth:
             columns.pop()
         list_column: int = columns[-1] if columns else 0
@@ -1419,19 +1425,19 @@ def _read(lines: list[str], hidden: set[int] | None = None,
             fence = str(kind.fence)
             keep(i)
             end_paragraph()
-            blank_before = False
+            lazy = True
             in_list = in_list and line[:1].isspace()
             continue
         if kind.type == "blank":
             end_paragraph()
-            blank_before = True
+            lazy = False
             continue
         # A break, heading or label indented to an open item's text is in that item.
         in_item: bool = item is not None and _width(line) >= item.column
         if kind.type == "quote" or (kind.type == "break" and not in_item):
             end_paragraph()
             end_item()
-            blank_before = False
+            lazy = True
             in_list = in_list and line[:1].isspace()
             continue
         if kind.type in ("heading", "bold") and not in_item:
@@ -1441,7 +1447,7 @@ def _read(lines: list[str], hidden: set[int] | None = None,
             in_list = in_list and line[:1].isspace()
             start(i, i)
             heading.append((i, kind.text))
-            blank_before = False
+            lazy = True
             continue
         listed = kind.type == "item"
         if section is not None:
@@ -1449,15 +1455,15 @@ def _read(lines: list[str], hidden: set[int] | None = None,
                 end_paragraph()
                 end_item()
                 item = _Item(i, [kind.text], section == "deferral", [i], kind.column)
-                blank_before = False
+                lazy = True
                 in_list = True
                 fence = marker_fence
                 continue
-            # A line less indented than the item's text column continues it
-            # only lazily: with no blank line before it, and not a fence line
-            # the reader demoted to text, which GitHub still takes as a fence.
-            if item is not None and (not (blank_before or demoted[i]) or _width(line) >= item.column):
-                if blank_before:
+            # A line less indented than the item's text column continues the
+            # item only lazily. A fence line this code demoted to text never
+            # does: GitHub still starts a fence there, which ends the item.
+            if item is not None and ((lazy and not demoted[i]) or _width(line) >= item.column):
+                if not lazy:
                     # An empty line keeps the paragraph break in the item's
                     # text, so no link or title spans it.
                     item.lines.append("")
@@ -1468,17 +1474,18 @@ def _read(lines: list[str], hidden: set[int] | None = None,
                 # After a break, heading or demoted fence only a line indented
                 # to the item's text column continues the item: none is a
                 # paragraph a lazy line can join.
-                blank_before = demoted[i] or kind.type in ("break", "heading")
+                lazy = not (demoted[i] or kind.type in ("break", "heading"))
                 continue
             end_item()
-        # An indented line, or a lazy one with no blank line before it, stays in the list.
-        in_list = listed or (in_list and (line[:1].isspace() or not blank_before))
+        # An item line keeps a list open. So does a line that starts with
+        # whitespace, or that continues the line before it lazily.
+        in_list = listed or (in_list and (line[:1].isspace() or lazy))
         if kind.type == "colon":
             end_paragraph()
             section = kind.section
             start(i, i)
             heading.append((i, line))
-            blank_before = False
+            lazy = True
             continue
         if listed:
             end_paragraph()
@@ -1490,7 +1497,7 @@ def _read(lines: list[str], hidden: set[int] | None = None,
                 end_paragraph()
         else:
             paragraph.append((i, line))
-        blank_before = False
+        lazy = True
     found.extend(_paragraph_questions(heading))
     end_paragraph()
     end_item()
