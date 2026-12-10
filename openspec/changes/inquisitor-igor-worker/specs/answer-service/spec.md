@@ -94,18 +94,20 @@ them, and never shows them again, even once the newest is answered.
 
 ### Requirement: A handback's untagged question goes to the item's assignee
 
-A handback's question with no tag line, with the Igor's log file that
-follows the handback (*An Igor's log file follows its own handback
-comment*), SHALL reach the item's
-assignee, as a review request or assigned issue does (*A question asked of
-the person comes from one of four sources*), an assigned pull request
-included.
+A handback's question with no tag line SHALL reach the assignee of the
+handback's issue or pull request. It SHALL reach them under the first
+source of *A question asked of the person comes from one of four
+sources*, as if it mentioned them, even where they subscribe to nothing
+there. The Igor's log file that follows the handback (*An Igor's log file
+follows its own handback comment*) SHALL reach the assignee with that
+question.
 
 #### Scenario: A handback that mentions no one reaches the assignee
 
 - **WHEN** an Igor's handback that mentions no one is on an issue or a
   pull request assigned to the person
-- **THEN** it reaches the person's answer service under the third source
+- **THEN** the handback reaches the person's answer service under the
+  first source, as a message that mentions them would
 
 #### Scenario: An Igor log file on someone else's item is not shown
 
@@ -123,13 +125,13 @@ included.
 
 ### Requirement: An Igor's log file follows its own handback comment
 
-The `asked_in` of an Igor's log file links a handback comment on an item.
-When this machine reads that item, the file SHALL follow the copy of the
-comment read there, so that the file is passed over (*Only an item's newest handback
-is shown*) when the comment is. Only a Linear issue, whatever the file's
-`asked_from`, or a GitHub issue or pull request in the repository its
-`asked_from` names, counts as that item. When this machine reads no such
-item, the file is judged on its own.
+An Igor's log file's `asked_in` links a handback comment on an item. Where
+a person's answer service reads that item, the log file SHALL be shown,
+answered and passed over (*Only an item's newest handback is shown*) with
+the comment's question it **holds**. A Linear issue, which belongs to no
+repository, counts as that item whatever the file's `asked_from`; a GitHub
+issue or pull request counts only in the repository `asked_from` names.
+Otherwise the file is judged on its own.
 
 #### Scenario: An Igor's log file follows its handback comment
 

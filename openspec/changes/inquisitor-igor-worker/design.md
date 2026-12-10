@@ -39,7 +39,43 @@ it before its rule is built.
 
 ### Answer-service cases not yet decided
 
-The answer service's spec leaves this to the owner.
+The answer service's spec leaves these to the owner of this repository,
+shared-skills.
 
 - When a question's handback was already passed over and a questions-branch
   file then answers the question, is it shown as passed over or as answered?
+- The answer service's preview, shown before the person confirms an
+  answer, adds a line saying the answer also reaches an Igor's run. The
+  line is for an answer to a log file with two traits: it has no
+  `asked_in`, and its `asked_from` is more visible than the repository
+  whose questions branch holds the file. Should every such file get the
+  line, or only one an Igor pushed?
+  *The preview says when an answer also reaches a more visible item's run*
+  names only an Igor's file, but nothing tells the service who pushed a
+  file, and the code adds the line for any such file. The spec or the
+  code must change to match the other.
+
+### Questions igor PR #216 and igor issue #247 raise
+
+- **Whom does a worker's question tag when it concerns a repository more
+  private than the worker's item, and that rule finds no one to tag?**
+  *A worker's question on a more private repository tags someone who can
+  answer it* then has its log file tag no one. That file sits on the
+  private repository's questions branch with no `asked_in`, so only a tag
+  would bring it to an answer service. The handback on the more visible
+  item may not hold the question, so it says only that the work waits,
+  and is ignored as holding no question. So no one is ever asked. igor issue #247
+  expects the item's assignee to be tagged.
+- **Does `internal` rank between private and public, or count as
+  private?** *Nothing about a repository goes somewhere more visible*
+  ranks it between them. igor PR #216's lore-firing spec counts it as
+  private, and igor issue #247 asks this change to match.
+- **Does filter 1 cap lore hits alone at 20 in an Igor's run, or all hits
+  together?** *Filter 1 matches terms as plain text and caps its hits*
+  caps all together. igor PR #216 caps lore hits alone, and igor issue
+  #247 asks this change to match.
+- **Can a worker log a miss at all while `branch-search` hits lack
+  `asked` and `repository`?** *An Igor's worker writes a miss file only for
+  a question a hit holds* needs both, which no hit gives. Adding them
+  changes the JSON `branch-search` prints, which igor reads, so task 1.4
+  says it needs igor's agreement.

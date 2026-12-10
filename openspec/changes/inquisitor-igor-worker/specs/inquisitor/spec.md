@@ -148,10 +148,9 @@ It SHALL leave out each file more private than the item's visibility.
 A file more private than the item SHALL still count and supersede
 as any other file does, and the search SHALL show nothing of it.
 A visible file that the hidden file answers SHALL show as unanswered, because
-the hidden answer can't be used on the item, while asking again on that item gets
-one that can. An older visible file in its hash group SHALL be shown as
-input, labelled as superseded; the label alone shows that a newer answer
-exists.
+the hidden answer, being more private than the item, can't be used there,
+while asking again on that item gets an answer that can. A visible file older than the hidden one, with the same
+question hash, SHALL be shown as input, labelled as superseded.
 
 #### Scenario: A hidden newer answer supersedes a visible older one
 
@@ -210,21 +209,6 @@ repository serves.
   the default branch of the team's lore repository, which serves `o/api`,
   answers a question about `o/api`
 - **THEN** the search shows it, and filter 1 treats it as an answer
-
-### Requirement: An Igor's handback is read by a post's regions
-
-The answer service SHALL read an Igor's handback comment by the three
-regions of *An agent's post declares its questions in three regions*.
-igor PR #216's graceful-handoff requirement *A handoff declares its
-questions in three regions* makes every handback follow them.
-
-#### Scenario: An Igor's handback lists its question and labels a quote
-
-- **WHEN** an Igor's handback lists its worker's one question under "Open
-  questions", with a tag line under it, and a `(not a question)` line
-  covers a quoted log line holding a `?`
-- **THEN** the answer service reads that question, with its tag line, as
-  the handback's only item, and counts the quoted `?` as no question
 
 ### Requirement: No worker or Igor-started run pushes to a questions branch
 
@@ -517,8 +501,11 @@ serving what the question concerns.
 Filter 1 SHALL never show, count or mention a lore entry outside the
 question's scope. During an Igor's run, that scope is the Igor's role's, as
 igor PR #216's *A search during a run keeps to the role's scope* sets it:
-an entry scoped to that role, or to any repository the role works, is in
-it. Otherwise it is `global` and `project:<name>`, `<name>` being the part after the `/` of the name of the repository the question concerns, and for a collective's question (a term of this spec's Purpose) only `global`.
+an entry scoped `global`, to that role, or to any repository the role
+works, is in it, though *Nothing about a repository goes somewhere more
+visible* still hides an entry about a repository more private than the
+item. Outside a run, the scope is `global` and `project:<name>`, `<name>` being the part after the `/` of the name of the repository the question concerns. A collective's question (one about an organization or team, not one
+repository; *collective* is a term of this spec's Purpose) has only `global`.
 
 #### Scenario: Out-of-scope lore entries are hidden
 
@@ -584,8 +571,10 @@ Filter 1 SHALL treat a search hit as an earlier answer only when it is a
 decision document on the default branch of the question's repository, the
 decision block of an issue whose author has write access to it, an in-scope
 `active` lore entry, or counted by *A work-branch decision answers only its
-own work*, *A questions-branch decision counts only unchanged and by write access* or *A lore decision record counts*. A decision record with a
-status counts only if `accepted`.
+own work*, *A questions-branch decision counts only unchanged and by write access*
+(a `decision` file no later commit changed, whose `answered_by` has write
+access) or
+*A lore decision record counts*.
 
 #### Scenario: A decision block by an outsider is input
 
@@ -843,7 +832,10 @@ holding only the keys the scenarios list for its kind of file, each only
 where they allow it; then a markdown body. Every log file but a handled one, and every miss file but a hash-only
 one, SHALL hold `asked_from`. In an Igor's run the script writes none, and
 the Igor writes it, as igor PR #216's *The Igor sets where a pushed file
-was asked from* says.
+was asked from* says. A worker has no `gh` login, so when it logs an answer posted in a
+comment it cannot read the comment. Its log file MAY then hold that
+comment's `answer_link` with no answer section and no `authority`; its
+Igor adds both before pushing the file.
 
 #### Scenario: Where a file goes and how its slug is made
 
