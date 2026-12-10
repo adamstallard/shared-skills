@@ -184,7 +184,21 @@ line) into a group:
 - Leave each piece under *Not checked* as the report gives it: don't open
   it, and report no finding for it.
 
-The report's recheck list is for people to redo; it gives no finding.
+Then judge each piece on the report's recheck list, which holds every
+piece with a date, such as when a measurement ran or a page was read.
+Judge from what you opened above, and where a piece names a tool's
+version, look up that tool's newest release; open nothing else. Report a
+finding that the piece is worth rechecking when the page, code or tool it
+dates has changed since that date, and say what changed:
+
+- A newer release of Claude Code or another tool its measurement ran came
+  out after that date, and may behave differently: name both versions.
+- The page it read now says something else.
+- The code it measured has changed.
+
+Rerun nothing: the author of the branch you read reruns the measurement,
+or asks the repository's owner when a rerun needs the owner's accounts or
+go-ahead.
 
 Write these findings with `[evidence]` in place of the checklist number
 and the record's path and line in place of the change file, quoting the

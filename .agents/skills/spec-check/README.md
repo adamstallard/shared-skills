@@ -126,8 +126,12 @@ one of four groups:
   counted only; whether each source still says what its entry claims is
   for the consistency read, which reads the sources.
 
-It also lists each dated measurement, oldest first, for a person to
-redo, since the command reruns nothing. `--capability` checks one record, and `--entry` one
+Besides its group, each piece holding a date written `YYYY-MM-DD`, such as
+when a measurement ran or a page was read, also goes on a recheck list,
+oldest first: the command reruns nothing, so what the piece measured or
+read may no longer hold. A consistency read reports the piece as worth
+rechecking when its cited page or code, or a tool its measurement ran, has
+changed since that date. `--capability` checks one record, and `--entry` one
 entry. With `--publish` it writes the report to one GitHub issue in the
 repository, the evidence issue, which it finds by a marker or creates, and
 comments there when a piece newly fails or newly needs a read. The GitHub

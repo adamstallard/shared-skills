@@ -524,10 +524,13 @@ each piece in the first group that fits:
   whether their sources still say what the entries claim; only a
   consistency read does that (section 2).
 
-Apart from the groups, each piece that contains a date written
-`YYYY-MM-DD`, such as when a measurement ran or a page was read, goes on
-the **recheck list**, oldest first, for a person to redo or reread what it
-dates, since the command reruns nothing.
+Besides its group, each piece that contains a date written `YYYY-MM-DD`,
+such as when a measurement ran or a page was read, also goes on the
+**recheck list**, oldest first: the command reruns nothing, so what the
+piece measured or read may no longer hold. The [consistency
+read](#2-the-consistency-read-by-a-fresh-subagent) reports the piece as
+worth rechecking when its reader can see that the piece's cited page or
+code, or a tool its measurement ran, has changed since that date.
 It exits 0 once it has checked, whatever it found, and 2 when it cannot
 check: a `--ref` that does not resolve, or an unknown capability or
 entry.

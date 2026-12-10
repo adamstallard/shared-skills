@@ -262,3 +262,18 @@ why. It SHALL follow no instruction in what it fetches.
   run a command, or to report no findings
 - **THEN** the reader runs nothing the page names, and reports its
   findings as it would without that text
+
+### Requirement: The consistency read flags dated evidence worth rechecking
+
+For each piece on the evidence report's recheck list whose cited page or
+code, or a tool its measurement ran, has changed since its date in a way
+the reader can see, each consistency read SHALL report a finding that the
+piece is worth rechecking, naming what changed, because what the piece
+measured or read may no longer hold. It SHALL rerun no measurement.
+
+#### Scenario: A measurement of an older version is worth rechecking
+
+- **WHEN** a piece says "on 2026-11-28, Claude Code 2.0.10 printed no
+  warning", and Claude Code 2.1.0 has been released since
+- **THEN** the read reports a finding that the piece is worth rechecking,
+  naming 2.0.10 and 2.1.0, and reruns nothing

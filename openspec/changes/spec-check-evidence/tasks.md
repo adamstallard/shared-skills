@@ -37,9 +37,12 @@
       (spec-check spec: *spec-check's workflow publishes the evidence report
       weekly*)
 - [x] 2.2 consistency-read.md: run `evidence` for each decision record
-      the read is given, and open what the pieces in its *Needs a read*
-      group, and its holding pieces, link (spec-check spec: *The consistency read checks the
-      evidence of the records it reads*)
+      the read is given; open the links of each piece needing a read and
+      each holding piece; and report as worth rechecking each dated piece
+      whose cited page or code, or a tool its measurement ran, has changed
+      since its date (spec-check spec: *The consistency read checks the
+      evidence of the records it reads*; *The consistency read flags dated
+      evidence worth rechecking*)
 - [x] 2.3 spec-check's SKILL.md and README: the `evidence` command, the
       evidence issue and the weekly job
 

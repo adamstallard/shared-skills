@@ -1175,6 +1175,18 @@ class ConsistencyRead(unittest.TestCase):
                       "Leave each piece under *Not checked*"):
             self.assertIn(words, self.text)
 
+    # Pins exact phrases of consistency-read.md, so rewording one fails this
+    # test: the read flags a dated piece whose tool has a newer release, and
+    # the phrase "it gives no finding", which exempted the recheck list, is
+    # nowhere in the file.
+    # @scenario spec-check: A measurement of an older version is worth rechecking
+    def test_a_measurement_of_an_older_version_is_worth_rechecking(self):
+        for words in ("recheck list", "worth rechecking", "say what changed",
+                      "newer release of Claude Code or another tool",
+                      "name both versions", "Rerun nothing"):
+            self.assertIn(words, self.text)
+        self.assertNotIn("it gives no finding", self.text)
+
     # @scenario spec-check: A page's instructions are not followed
     def test_a_pages_instructions_are_not_followed(self):
         for words in ("as data", "run nothing", "report your findings as you would without it"):
