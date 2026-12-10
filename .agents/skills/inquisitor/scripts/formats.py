@@ -5,12 +5,12 @@ Every writer and reader goes through this module, so a file has one format
 wherever it is written (inquisitor spec: *A log file and a miss file have
 one format*; *A citation file has one format*). The golden files under
 fixtures/formats/ are the format as the specs give it: each is a file's
-path on a questions branch with `.golden` added, so that prose and other
-tools that check .md docs leave it as it is. render() of each dataclass below must equal its golden file byte for
-byte, and parse() of the golden file, read at its path without `.golden`,
+path on a questions branch with `.golden` added, so that tools that check
+.md docs leave it as it is. render() of each dataclass below must equal its
+golden file byte for byte, and parse() of the golden file, read at its path without `.golden`,
 must give the dataclass back.
 
-Owned by build part P2 of the implementation plan. Standard library only.
+Standard library only.
 """
 
 import datetime

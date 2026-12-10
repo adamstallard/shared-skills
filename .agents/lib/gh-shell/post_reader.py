@@ -197,9 +197,9 @@ LINEAR_SCRIPT = "linear_app.py"
 LINEAR_MODULE = "linear_app"
 # A word naming linear-app's script or module, by DISCORD_WORD's rule with
 # linear_app in place of discord_bot. The gh-post spec's list of the word
-# sequences that mention a post verb includes this word followed by post or
-# edit (*A command mentions a gh post verb by one of a closed list of word
-# sequences*).
+# sequences that mention a post verb includes this word with post or edit
+# anywhere after it (*A command mentions a gh post verb by a skill's
+# sequence*).
 LINEAR_WORD = re.compile(
     rf"{_spelled(LINEAR_SCRIPT)}(?![\w-])"
     rf"|(?<![\w/.-])(?:-m)?(?:[\w.-]+\.)?{_spelled(LINEAR_MODULE)}"

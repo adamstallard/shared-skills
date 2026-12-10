@@ -245,6 +245,8 @@ class SecondCall(Base):
         by_q = [cast(dict[str, Any], records[q["hash"]]) for q in out["questions"]]
         self.assertEqual(by_q[0]["field"], {"citation": "docs/x.md#retries"})
         self.assertEqual(by_q[1]["verdict"], "deferred")
+        self.assertEqual(by_q[1]["field"], {"where": "this PR's description"})
+        self.assertEqual(by_q[2]["field"], {"where": "docs/x.md"})
         self.assertEqual(by_q[3]["related"], "https://github.com/o/api/pull/3")
         self.assertEqual(by_q[3]["files"], ["src/x.py"])
         self.assertEqual(by_q[3]["concerns"], {"repository": "o/api", "asked_from": "o/api"})
@@ -265,6 +267,28 @@ class SecondCall(Base):
             self.assertEqual(stat.S_IMODE(home.stat().st_mode), 0o700)
             for path in home.iterdir():
                 self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+
+    def ask_records(self) -> list[tuple[dict[str, str], str]]:
+        """Run vet's first and second calls (self.first, self.second) for
+        four asks: a post and a text question, each with the field's keys
+        in both orders, to show the second call records either order.
+        Return, for each ask, the field sent and the raw text of its
+        record. A record's name comes from the question's text alone,
+        which the four share, so each ask writes over the one record."""
+        out: list[tuple[dict[str, str], str]] = []
+        for kind in ("post", "text"):
+            for field in ({"recommended": "Back off.", "changes": "No: hammering."},
+                          {"changes": "No: hammering.", "recommended": "Back off."}):
+                _, first = self.first([{"kind": kind, "question": "Retry?",
+                                        "concerns": {"repository": "o/api"}}])
+                self.second(first["token"], [{"question": 1, "verdict": "ask", "field": field}])
+                out.append((field, self.records()[0].read_text()))
+        return out
+
+    def test_a_post_or_text_ask_record_keeps_its_whole_field(self) -> None:
+        # @scenario inquisitor: Each verdict carries its field
+        for field, raw in self.ask_records():
+            self.assertEqual(json.loads(raw)["field"], field)
 
     def test_record_holds_no_option_label(self) -> None:
         # @scenario inquisitor: A record holds no option's label

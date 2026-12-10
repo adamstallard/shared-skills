@@ -1,16 +1,18 @@
-"""The two calls that prove the four filters ran (`vet`), and the verdict
-records that the picker hook and the post hook read (inquisitor spec: *Two calls prove the filters ran*; *The
-second call records all its verdicts or none*; *The two calls' files and
+"""`vet`'s two calls, the first giving the agent the four filters to run
+and the second taking its verdict on each question, and the verdict records
+that the picker hook and the post hook read (inquisitor spec: *Two calls
+prove the filters ran*; *The second call records all its verdicts or none*; *The two calls' files and
 records stay private*; *Some questions are recorded by hash only*).
 
 The first call keeps, under the token it issues, each question's hash and
 what the second call needs to check and record a verdict: its kind, what it
-concerns, its files, its category, and for a picker the hash of its first
-option's label. It keeps no question's text. Token files sit at mode 0600 in
+concerns, its files, its category, and for a question asked through the
+picker the hash of its first option's label, which must be the option the
+verdict recommends. It keeps no question's text. Token files sit at mode 0600 in
 `<state home>/inquisitor/tokens/`; verdict records, one file per hash
 holding its latest verdict, in common.verdicts_dir().
 
-tasks.md's tasks 2.1 and 2.2. Standard library only.
+Standard library only.
 """
 
 import json
@@ -26,8 +28,8 @@ import config
 import github
 import search
 from common import VERSION, Refused, print_json, state_home, verdicts_dir
-from contracts import (Category, Concerns, QuestionIn, SearchResult, SecondCallLine, VerdictName,
-                       VerdictRecord)
+from contracts import (AnsweredField, AskField, Category, Concerns, PickerAskField, QuestionIn,
+                       SearchResult, SecondCallLine, VerdictName, VerdictRecord, WhereField)
 from credentials import matches_credentials
 from formats import is_repository
 from private_files import read_private, write_private
@@ -555,6 +557,24 @@ def record_line(question: _TokenQuestion, cfg: config.Config) -> str:
     return line
 
 
+def _recorded_field(verdict: VerdictName, kind: str, field: dict[str, str]
+                    ) -> AnsweredField | WhereField | AskField | PickerAskField:
+    """The part of a verdict's field that its record keeps: `citation`
+    for answered, `where` for deferred and decided, and both keys for a
+    post or text ask. A picker ask keeps only `changes`, since its
+    `recommended` is an option's label and a record holds none
+    (inquisitor spec: *The two calls' files and records stay private*).
+    _check_verdicts refuses a field without exactly the verdict's keys
+    (_FIELDS), so each lookup here succeeds."""
+    if verdict == "answered":
+        return {"citation": field["citation"]}
+    if verdict != "ask":
+        return {"where": field["where"]}
+    if kind == "picker":
+        return {"changes": field["changes"]}
+    return {"recommended": field["recommended"], "changes": field["changes"]}
+
+
 def _record(question: _TokenQuestion, v: dict[str, Any], now: float) -> VerdictRecord:
     verdict = cast(VerdictName, v["verdict"])
     record: VerdictRecord = {"version": VERSION, "hash": question["hash"], "verdict": verdict,
@@ -563,11 +583,8 @@ def _record(question: _TokenQuestion, v: dict[str, Any], now: float) -> VerdictR
         record["category"] = cast(Category, question["category"])
         return record
     kind = cast(Literal["picker", "post", "text"], question["kind"])
-    field = dict(cast(dict[str, str], v["field"]))
-    if verdict == "ask" and kind == "picker":
-        field.pop("recommended", None)
     record["kind"] = kind
-    record["field"] = field
+    record["field"] = _recorded_field(verdict, kind, cast(dict[str, str], v["field"]))
     if "related" in v:
         record["related"] = v["related"]
     if "requires" in v:

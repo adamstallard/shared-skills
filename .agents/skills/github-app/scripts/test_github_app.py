@@ -1314,10 +1314,6 @@ class SharersByTheAppTheyUse(RelayFixture):
 
 
 class SharerRegressions(RelayFixture):
-    """Bugs that the bug-hunter skill's review found while the sharer rule
-    changed, in name-case matching and client IDs; each test failed before
-    its fix."""
-
     def test_the_environments_identity_named_in_another_case_is_judged_by_the_environment(self):
         self.store_identity("bot", "999")
         os.environ.update({"GITHUB_APP_IDENTITY": "Bot", "GITHUB_APP_ID": "123",
@@ -1513,8 +1509,6 @@ class Refusals(RelayFixture):
 
 
 class RelayRegressions(RelayFixture):
-    """Bugs found by bug-hunter in the relay rules; each test failed before its fix."""
-
     def test_a_relay_name_ending_in_a_newline_is_an_invalid_name(self):
         self.inquisitor({"answer_service": {"github": {"relay": "maya-relay\n"}}})
         self.assertEqual(self.status("worker")[:2], (True, "invalid-name"))
@@ -1578,8 +1572,6 @@ class RelayRegressions(RelayFixture):
 
 
 class RelayGaps(RelayFixture):
-    """Behaviour that mutation testing found no test checked."""
-
     def test_the_default_identity_storing_the_relays_app_is_a_relay_identity(self):
         self.store_identity("default", "123")
         self.assertEqual(self.status("default")[:2], (True, "same-app-id"))
@@ -2150,8 +2142,6 @@ class Keychain(KeychainFixture):
 
 
 class KeychainGaps(KeychainFixture):
-    """Behaviour that mutation testing found no test checked."""
-
     def test_the_suite_never_reaches_the_hosts_keychain_tools(self):
         self.assertIsNone(ga.keychain_tool())
         for tool in ("security", "secret-tool"):
