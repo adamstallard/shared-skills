@@ -28,8 +28,8 @@ import config
 import github
 import search
 from common import VERSION, Refused, print_json, state_home, verdicts_dir
-from contracts import (Category, Concerns, QuestionIn, SearchResult, SecondCallLine, VerdictName,
-                       VerdictRecord)
+from contracts import (AnsweredField, AskField, Category, Concerns, PickerAskField, QuestionIn,
+                       SearchResult, SecondCallLine, VerdictName, VerdictRecord, WhereField)
 from credentials import matches_credentials
 from formats import is_repository
 from private_files import read_private, write_private
@@ -557,6 +557,25 @@ def record_line(question: _TokenQuestion, cfg: config.Config) -> str:
     return line
 
 
+def _recorded_field(verdict: VerdictName, kind: str, field: dict[str, str]
+                    ) -> AnsweredField | WhereField | AskField | PickerAskField:
+    """The field a verdict's record keeps. _check_verdicts has already
+    made field hold exactly the verdict's keys (_FIELDS), so each lookup
+    here succeeds. A picker's `recommended` holds an option's label,
+    which no record keeps. For a post or text ask, this builds the
+    AskField in the input's key order. Nothing reads that order; keeping
+    it makes the record's JSON hold the field as the input wrote it."""
+    if verdict == "answered":
+        return {"citation": field["citation"]}
+    if verdict != "ask":
+        return {"where": field["where"]}
+    if kind == "picker":
+        return {"changes": field["changes"]}
+    if next(iter(field)) == "recommended":
+        return AskField(recommended=field["recommended"], changes=field["changes"])
+    return AskField(changes=field["changes"], recommended=field["recommended"])
+
+
 def _record(question: _TokenQuestion, v: dict[str, Any], now: float) -> VerdictRecord:
     verdict = cast(VerdictName, v["verdict"])
     record: VerdictRecord = {"version": VERSION, "hash": question["hash"], "verdict": verdict,
@@ -565,11 +584,8 @@ def _record(question: _TokenQuestion, v: dict[str, Any], now: float) -> VerdictR
         record["category"] = cast(Category, question["category"])
         return record
     kind = cast(Literal["picker", "post", "text"], question["kind"])
-    field = dict(cast(dict[str, str], v["field"]))
-    if verdict == "ask" and kind == "picker":
-        field.pop("recommended", None)
     record["kind"] = kind
-    record["field"] = field
+    record["field"] = _recorded_field(verdict, kind, cast(dict[str, str], v["field"]))
     if "related" in v:
         record["related"] = v["related"]
     if "requires" in v:

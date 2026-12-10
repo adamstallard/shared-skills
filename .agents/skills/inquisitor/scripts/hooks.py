@@ -49,8 +49,7 @@ def _field(record: VerdictRecord) -> str:
     field = record.get("field")
     if not field:
         return ""
-    pairs = cast(dict[str, str], field)
-    return " (" + "; ".join(f"{key}: {value}" for key, value in pairs.items()) + ")"
+    return " (" + "; ".join(f"{key}: {value}" for key, value in field.items()) + ")"
 
 
 def _first_line(text: str) -> str:
