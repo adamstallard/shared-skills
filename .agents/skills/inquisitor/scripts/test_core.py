@@ -67,7 +67,7 @@ class Answer(unittest.TestCase):
     # carrying its message.
     def test_a_refusal_or_unbuilt_handler_is_an_error(self) -> None:
         for exc, error in ((common.Refused("the lock is held"), "the lock is held"),
-                           (common.NotBuilt("P8b", "poll"), "poll is not built (owned by P8b)")):
+                           (common.NotBuilt("poll"), "poll is not built")):
             with self.subTest(error=error), \
                     mock.patch.dict(core.HANDLERS, {"poll": mock.Mock(side_effect=exc)}):
                 self.assertEqual(core.answer('{"command": "poll"}'),

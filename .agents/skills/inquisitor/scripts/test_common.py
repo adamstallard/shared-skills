@@ -96,12 +96,12 @@ class IgorRun(unittest.TestCase):
 
 
 class Shared(unittest.TestCase):
-    # No scenario: the error a stub raises names what is not built and the
-    # build part (P1 to P9) that owns it.
-    def test_not_built_names_its_part(self) -> None:
-        e = common.NotBuilt("P4", "branch-search")
-        self.assertEqual((e.part, e.what), ("P4", "branch-search"))
-        self.assertEqual(str(e), "branch-search is not built (owned by P4)")
+    # Not tagged, since no spec scenario covers it: NotBuilt keeps `what`
+    # and its message names what is not built.
+    def test_not_built_names_what(self) -> None:
+        e = common.NotBuilt("branch-search")
+        self.assertEqual(e.what, "branch-search")
+        self.assertEqual(str(e), "branch-search is not built")
 
     # No scenario: refuse raises Refused carrying the message as is.
     def test_refuse_raises_refused_with_its_message(self) -> None:

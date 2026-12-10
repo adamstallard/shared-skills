@@ -292,7 +292,7 @@ def run_file(data: dict[str, Any]) -> tuple[str, LogFile]:
     repository."""
     kind = data.get("kind")
     if kind == "miss":
-        raise NotBuilt("P5", "a miss in an Igor's run, whose file needs its question's asked and "
+        raise NotBuilt("a miss in an Igor's run, whose file needs its question's asked and "
                        "repository, which no branch-search hit gives a worker")
     if kind not in ("question", "answer"):
         raise Refused(f"kind {kind!r} is neither question nor answer, the kinds an Igor's run "

@@ -113,12 +113,13 @@ class Dispatch(unittest.TestCase):
 
 
 class Exits(unittest.TestCase):
-    # No scenario: an unbuilt command exits 3 and names the build part that
-    # owns it.
+    # Not tagged, since no spec scenario covers it: when a command raises
+    # NotBuilt, inquisitor.py exits 3 and says on standard error what is not
+    # built.
     def test_not_built_exits_3(self) -> None:
-        with mock.patch.object(lore, "run", side_effect=common.NotBuilt("P5", "lore")):
+        with mock.patch.object(lore, "run", side_effect=common.NotBuilt("lore")):
             self.assertEqual(run(["lore", "--input", "f"]),
-                             (common.EXIT_NOT_BUILT, "inquisitor: lore is not built (owned by P5)\n"))
+                             (common.EXIT_NOT_BUILT, "inquisitor: lore is not built\n"))
 
     # No scenario: a refusal exits 1 with its message on standard error.
     def test_refused_exits_1(self) -> None:

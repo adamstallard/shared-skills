@@ -30,13 +30,13 @@ EXIT_NOT_BUILT = 3
 
 
 class NotBuilt(Exception):
-    """Raised by a stub. part names the build part that owns it, as the
-    implementation plan numbers them: P1 to P9, with P8 split into P8a to
-    P8d."""
+    """Raised by a command, or a part of one, that is not written yet. The
+    argument `what` names it. inquisitor.py prints the message on standard
+    error and exits EXIT_NOT_BUILT; the answer service's core returns it as
+    an error response."""
 
-    def __init__(self, part: str, what: str) -> None:
-        super().__init__(f"{what} is not built (owned by {part})")
-        self.part = part
+    def __init__(self, what: str) -> None:
+        super().__init__(f"{what} is not built")
         self.what = what
 
 

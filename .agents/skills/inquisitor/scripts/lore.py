@@ -368,7 +368,7 @@ def run(args: LoreArgs) -> int:
     run, raise NotBuilt: igor PR #216 sets the form the run's report gives an
     entry."""
     if igor_run() is not None:
-        raise NotBuilt("P5", "lore in an Igor's run, which writes the entry into the run's "
+        raise NotBuilt("lore in an Igor's run, which writes the entry into the run's "
                        "report once igor PR #216 gives its form (inquisitor-igor-worker task 1.3)")
     data = load_json(args.input)
     kind = data.get("kind")
