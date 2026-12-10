@@ -1,9 +1,8 @@
 """Tests that SKILL.md states the rules an agent follows. A scenario about
 what the agent does, rather than what a script does, is named by an
 `@scenario` tag on a test that checks SKILL.md states the scenario's
-rule, as task 4.2 in openspec/changes/inquisitor/tasks.md says. Where a script backs the rule,
-the test runs it too. The rules on an unpublished weakness are checked in
-bug-hunter's SKILL.md, where task 5.8 put them."""
+rule. Where a script backs the rule, the test runs that script too. The
+Weakness tests read bug-hunter's SKILL.md as well."""
 
 import io
 import json
@@ -172,17 +171,17 @@ class Categories(SkillText):
     def test_an_igor_worker_reports_categories_only_through_the_flag(self) -> None:
         # @scenario inquisitor: A categorized question raises the flag whatever its verdict
         # @scenario inquisitor: The flag lists each category once and marks the stopped questions' categories
-        # The flag names every category the run met, a decided question's category too; and each
-        # one time, so it gives no count and does not say which question had which category.
+        # The flag names each category the run met once, a decided question's category
+        # too. So it gives no count, and it names no question.
         self.states("Its report instead holds a flag, in the form igor sets, that names each "
                     "category its run met, one time each, and marks each category of a question "
                     "that stopped the work.")
 
 
 class Weakness(unittest.TestCase):
-    """The rules on a weakness whose advisory is unpublished, in bug-hunter's
-    SKILL.md (tasks.md task 5.8), and the inquisitor SKILL.md's rule that
-    public text does not describe the weakness."""
+    """Two sets of rules about a weakness that no published advisory describes yet:
+    bug-hunter SKILL.md's, and inquisitor SKILL.md's rule that public text never
+    describes such a weakness."""
 
     def setUp(self) -> None:
         self.bug_hunter = text("bug-hunter")

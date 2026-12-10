@@ -6,7 +6,7 @@ module, which does the work. Inputs that may hold a question's text come in
 private files or on standard input, never as arguments (inquisitor spec:
 *The two calls' files and records stay private*).
 
-Owned by P0. Standard library only.
+Standard library only.
 """
 
 import argparse

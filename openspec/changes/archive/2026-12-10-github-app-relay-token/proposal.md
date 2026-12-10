@@ -1,7 +1,5 @@
 # github-app relay token
 
-Builds on: inquisitor (adamstallard/shared-skills#25)
-
 ## Why
 
 An agent holding the GitHub relay identity's token can use a plain HTTP

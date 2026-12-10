@@ -49,8 +49,7 @@ def _field(record: VerdictRecord) -> str:
     field = record.get("field")
     if not field:
         return ""
-    pairs = cast(dict[str, str], field)
-    return " (" + "; ".join(f"{key}: {value}" for key, value in pairs.items()) + ")"
+    return " (" + "; ".join(f"{key}: {value}" for key, value in field.items()) + ")"
 
 
 def _first_line(text: str) -> str:
@@ -242,7 +241,7 @@ def _verdict_problem(post: post_reader.Post, q: _Vetted, record: VerdictRecord |
     elif verdict == "deferred":
         if not found.deferred:
             return f"{name}, listed under a question label, has the verdict deferred"
-        # Any line of the item's span (qtext.item_span) mentioning someone tags it.
+        # A mention on any line of the item, nested lines included, tags someone.
         if any(i in mentioned for i in found.at):
             return f"{name} has the verdict deferred, and a deferred item tags no one"
     else:

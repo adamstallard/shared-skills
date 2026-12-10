@@ -3,11 +3,11 @@ questions branch, or a lesson from misses (the inquisitor spec's
 requirements from *An answer that generalizes is proposed as lore* to *A
 proposed lore entry's path, fields and id follow igor's rules*).
 
-The entry's path, id rule and required fields are copied from igor's lore
-store at IGOR_COMMIT (`src/entry.ts`, `openspec/specs/lore-store/spec.md`);
+The entry's path, id rule and required fields are copied from the lore store
+of igor, another repository, at IGOR_COMMIT (`src/entry.ts`, `openspec/specs/lore-store/spec.md`);
 test_lore.py holds that commit's rules and checks this module against them.
 
-Owned by build part P5 of the implementation plan (tasks 2.7, 2.8). Standard library only.
+Standard library only.
 """
 
 import base64

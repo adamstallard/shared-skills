@@ -253,7 +253,7 @@ class Labels(Base):
         f = bf(question_file(1), content="Cache expiry policy?\n---\nmore words\n")
         labelled = label_branch([f], "o/api", False, Checks())
         self.assertEqual(labelled[0].hit.get("reason"), "unreadable")
-        self.assertEqual([h.hit["path"] for h, _ in rank(labelled, {"expiry"})], [f.path])
+        self.assertEqual([h.hit["path"] for h, _ in rank(labelled, {"expiry"}, Checks())], [f.path])
 
     def test_answer_heading_in_question(self) -> None:
         # @scenario inquisitor: An "## Answer" line in a question's text does not answer it
@@ -268,7 +268,9 @@ class Offline(Base):
         # the machine.
         f = bf(answer_file(1, recorded_in=f"openspec/changes/retry/design.md@{SHA}"))
         with mock.patch.object(branch_search, "gh_json", return_value=[{"merged_at": "x"}]):
-            hits = {h.hit["path"]: h.hit for h in label_branch([f], "o/api", False, Checks(offline=True))}
+            checks = Checks(offline=True)
+            hits = {h.hit["path"]: h.hit for h, _ in rank(label_branch([f], "o/api", False, checks),
+                                                          question_terms("Should retries back off?"), checks)}
         self.assertEqual((hits[f.path].get("reason"), hits[f.path]["landed"]),
                          ("permission unreadable", False))
         self.assertEqual(self.fake.calls, [])
@@ -282,7 +284,8 @@ class Matching(Base):
         logo = bf(question_file(1, text="Which colour is the logo?"), path="questions/logo.md")
         tagged = bf(question_file(2, text="Which colour is the logo?\nConcerns: o/api\n@alice"))
         for question in ("Which repository should the api question go to?", "Does alice own the api?"):
-            ranked = rank(label_branch([logo, tagged], "o/api", False, Checks()), question_terms(question))
+            ranked = rank(label_branch([logo, tagged], "o/api", False, Checks()), question_terms(question),
+                          Checks())
             self.assertEqual(ranked, [])
 
     def test_crlf_scaffolding_matches_nothing(self) -> None:
@@ -292,7 +295,7 @@ class Matching(Base):
         f = answer_file(1, question="What cache TTL do we use?", text="An hour.")
         crlf = bf(f, content="\ufeff" + render(f).replace("\n", "\r\n"))
         ranked = rank(label_branch([crlf], "o/api", False, Checks()),
-                      question_terms("Which repository records the decision authority?"))
+                      question_terms("Which repository records the decision authority?"), Checks())
         self.assertEqual(ranked, [])
 
 
@@ -462,8 +465,9 @@ class Run(Base):
         self.assertIn(own.path, self.labels([own], branch="o/api", item="o/api"))
 
     def test_a_file_about_the_item_in_other_case_counts_in_a_run(self) -> None:
-        # No scenario: a file whose repository is the item in other letter case
-        # is about the item, not about another repository. A decision needs a
+        # No scenario: a file whose `repository` names the item's repository in
+        # other letter case, such as O/api for o/api, is about the item, not
+        # about another repository. A decision needs a
         # writer of the file's repository; the fake, unlike GitHub, keys write
         # access by the exact name, so O/api gets o/api's writers.
         self.fake.vis = {}
@@ -480,7 +484,7 @@ class Run(Base):
                                answers=(name(3),)))
         named = bf(question_file(3, text="Unrelated?", repository=None, asked_from="o/web"))
         hits = self.labels([own, other, named], branch="o/lore", lore=True, item="o/web")
-        # The newer file about o/doc neither supersedes the o/web answer nor answers the file it names.
+        # The newer o/doc file neither supersedes the o/web answer nor answers file 3, which it names.
         self.assertEqual(hits[own.path]["label"], "decision")
         self.assertEqual(hits[other.path].get("reason"), "unconfirmed")
         self.assertEqual((hits[named.path]["answer"], hits[named.path].get("reason")),
@@ -552,10 +556,13 @@ class Run(Base):
 
 
 class ItemVisibility(Base):
-    """The rules class Visibility tests, through a search given an item."""
+    """The visibility rules that the Visibility class above tests, here run through a
+    search given an item."""
 
     def test_most_private_repository_decides(self) -> None:
-        # @scenario inquisitor: A file asked from a private repository is private
+        # No scenario: the reverse of *A file asked from a private repository is
+        # private*. A file whose `repository` is private is private, though its
+        # `asked_from` is public.
         self.fake.vis = {"o/lore": "public", "o/web": "public", "o/api": "private"}
         private = bf(question_file(1, repository="o/api", asked_from="o/web"))
         public = bf(question_file(2, repository="o/web", asked_from="o/web"))
@@ -581,13 +588,26 @@ class ItemVisibility(Base):
 
 
 class Landed(Base):
+    def ranked(self, files: list[BF]) -> dict[str, BranchHit]:
+        checks = Checks()
+        wanted = question_terms("Should retries back off?")
+        return {h.hit["path"]: h.hit for h, _ in rank(label_branch(list(files), "o/api", False, checks),
+                                                      wanted, checks)}
+
+    def test_landed_is_checked_in_the_repository_the_question_concerns(self) -> None:
+        pinned = bf(answer_file(1, repository="o/api", recorded_in=f"docs/retry.md@{SHA}"))
+        checks = Checks()
+        with mock.patch.object(branch_search, "landed_check", return_value=True) as check:
+            rank(label_branch([pinned], "o/lore", True, checks), question_terms("Should retries back off?"), checks)
+        check.assert_called_once_with("o/api", "docs/retry.md", SHA, checks)
+
     def test_landed_values(self) -> None:
         # @scenario inquisitor: An answer whose commit reached the default branch counts for everyone
         # @scenario inquisitor: An answer recorded only in its log file counts for everyone
         # @scenario inquisitor: An answer whose pull request was squash-merged counts for everyone
         # @scenario inquisitor: The JSON's reasons and landed values are a closed list
         pinned = bf(answer_file(1, recorded_in=f"openspec/changes/retry/design.md@{SHA}"))
-        own = bf(answer_file(2, question="Own?"))
+        own = bf(answer_file(2, question="Do retries back off?"))
 
         def gh(args: list[str]) -> Any:
             joined = " ".join(args)
@@ -598,11 +618,11 @@ class Landed(Base):
             return None
 
         with mock.patch.object(branch_search, "gh_json", side_effect=gh):
-            hits = self.labels([pinned, own])
+            hits = self.ranked([pinned, own])
         self.assertIs(hits[pinned.path]["landed"], True)
         self.assertIsNone(hits[own.path]["landed"])
         with mock.patch.object(branch_search, "gh_json", return_value=None):
-            self.assertIs(self.labels([pinned])[pinned.path]["landed"], False)
+            self.assertIs(self.ranked([pinned])[pinned.path]["landed"], False)
         compare = {"repos/o/api": {"default_branch": "main"},
                    f"repos/o/api/compare/{SHA}...main": {"status": "identical"}}
 
@@ -610,13 +630,13 @@ class Landed(Base):
             return compare.get(args[1])
 
         with mock.patch.object(branch_search, "gh_json", side_effect=compared):
-            self.assertIs(self.labels([pinned])[pinned.path]["landed"], True)
+            self.assertIs(self.ranked([pinned])[pinned.path]["landed"], True)
         for pulls, contents in (([{"merged_at": "x"}], None), ([{"merged_at": None}], {"path": "p"})):
             def partial(args: list[str], pulls: Any = pulls, contents: Any = contents) -> Any:
                 joined = " ".join(args)
                 return pulls if joined.endswith("/pulls") else contents if "/contents/" in joined else None
             with mock.patch.object(branch_search, "gh_json", side_effect=partial):
-                self.assertIs(self.labels([pinned])[pinned.path]["landed"], False)
+                self.assertIs(self.ranked([pinned])[pinned.path]["landed"], False)
         for hit in hits.values():
             self.assertIn(hit.get("reason", "input"),
                           ("unconfirmed", "permission unreadable", "unanswered", "miss", "superseded",
@@ -655,6 +675,15 @@ class Commands(Base):
         out = run_command(branch_search.run_branch_search, branch_search.BranchSearchArgs("o/api"),
                           files, stdin="Should retries back off?")
         self.assertEqual(out, json.loads((FIXTURES / "json/branch-search.json").read_text()))
+
+    def test_landed_is_checked_only_for_a_matching_file(self) -> None:
+        files = [bf(answer_file(1, recorded_in=f"docs/retry.md@{SHA}")),
+                 bf(answer_file(2, question="Which colour is the logo?", recorded_in=f"docs/logo.md@{SHA}"))]
+        with mock.patch.object(branch_search, "landed_check", return_value=True) as check:
+            out = run_command(branch_search.run_branch_search, branch_search.BranchSearchArgs("o/api"),
+                              files, stdin="Should retries back off?")
+        self.assertEqual([c.args[:3] for c in check.call_args_list], [("o/api", "docs/retry.md", SHA)])
+        self.assertEqual([(h["path"], h["landed"]) for h in out["hits"]], [(files[0].path, True)])
 
     def test_branch_search_names_an_unreadable_permission(self) -> None:
         # @scenario inquisitor: A permission that cannot be read is no write access
@@ -720,12 +749,12 @@ class Commands(Base):
                   for n in range(1, 4)]
         decision = bf(answer_file(9, question="Retries?"))
         ranked = rank(label_branch([*inputs, decision], "o/api", False, Checks()),
-                      question_terms("Should retries back off quickly?"))
+                      question_terms("Should retries back off quickly?"), Checks())
         self.assertEqual(ranked[0][0].hit["path"], decision.path)
         self.assertEqual([n for _, n in ranked], [1, 4, 4, 4])
         few = bf(answer_file(10, authority="input", question="Retries?"))
         ranked = rank(label_branch([few, *inputs], "o/api", False, Checks()),
-                      question_terms("Should retries back off quickly?"))
+                      question_terms("Should retries back off quickly?"), Checks())
         self.assertEqual([n for _, n in ranked], [4, 4, 4, 1])
 
 

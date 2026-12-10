@@ -1,10 +1,11 @@
-"""`tag`: whom a posted question tags (inquisitor spec: *A question in a post
-tags one person who can decide, if there is one*; *A question no candidate
-can decide turns to the session's login*; *A post goes out as a GitHub App
-only through github-app's commands*; *A candidate or login that cannot be
-checked is skipped*).
+"""`tag`: choose whom a question in a post will tag. It tags the first
+candidate who can decide the question, else the login the inquisitor's
+configuration names, if that login can decide it and the post goes out as a
+GitHub App, else no one (inquisitor spec: *A question in a post tags one
+person who can decide, if there is one* and the requirements after it, to
+*A candidate or login that cannot be checked is skipped*).
 
-tasks.md's task 2.6. Standard library only.
+Standard library only.
 """
 
 import json
@@ -13,7 +14,6 @@ import re
 import subprocess
 from dataclasses import dataclass
 from typing import Iterator
-from urllib.parse import urlparse
 
 import config
 import github
@@ -64,15 +64,6 @@ def reviewers(repository: str) -> list[str] | None:
     return [line.strip() for line in done.stdout.splitlines() if line.strip()]
 
 
-def _decision_repository(url: str, fallback: str) -> str:
-    """The repository a github.com decision URL points into, else fallback."""
-    parsed = urlparse(url)
-    parts = parsed.path.strip("/").split("/")
-    if parsed.netloc == "github.com" and len(parts) >= 2 and is_repository("/".join(parts[:2])):
-        return "/".join(parts[:2])
-    return fallback
-
-
 def candidates(record: VerdictRecord, target: str) -> Iterator[str]:
     """The tagging candidates in order, each a login in GitHub's syntax:
     the approver of the related earlier decision, the logins listed in the
@@ -80,7 +71,7 @@ def candidates(record: VerdictRecord, target: str) -> Iterator[str]:
     last commit to each file it concerns."""
     related = record.get("related")
     if related:
-        approver = github.decision_approver(_decision_repository(related, target), related)
+        approver = github.decision_approver(related)
         if approver and is_login(approver):
             yield approver
     for login in reviewers(target) or []:

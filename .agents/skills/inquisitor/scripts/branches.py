@@ -1,17 +1,19 @@
 """Reading and writing a repository's `questions` branch through GitHub's
-API with gh's authentication, keeping no clone or copy of it; and keeping
-pending the files the inquisitor's commands could not push (inquisitor spec: *A questions
-branch is read through GitHub's API*; *A question is pushed to the
+API with gh's authentication, keeping no clone or copy of it. A file that
+could not be pushed is kept to push with the next file for that branch,
+except for the answer service, which retries its own pushes (inquisitor
+spec: *A questions branch is read through GitHub's API*; *A question is pushed to the
 questions branch of what it concerns*; *A file the script cannot push stays
 pending*).
 
 A read takes one GraphQL call for the branch's head and its commits, one
 REST call for its tree, and one GraphQL call per 50 files for their
-contents and each file's commits. It takes more calls only for a branch
-of over 100 commits (one per further 100), a file touched by over 100
-commits, or a blob GraphQL gives no text (one REST call each).
+contents and each file's commits. It takes more calls only in these cases:
+- a branch of over 100 commits: one GraphQL call per further 100;
+- a file touched by over 100 commits: one GraphQL call per further 100;
+- a blob GraphQL gives no text: one REST call.
 
-Owned by build part P2 of the implementation plan. Standard library only.
+Standard library only.
 """
 
 import base64

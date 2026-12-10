@@ -221,7 +221,7 @@ class Candidates(unittest.TestCase):
             {"author": {"__typename": "User", "login": "dana"}}]}}}}}
         gh = fake({"api graphql": reviews})
         with mock.patch.object(github, "run_gh", gh):
-            self.assertEqual(github.decision_approver("o/api", "https://github.com/o/api/pull/3"), "dana")
+            self.assertEqual(github.decision_approver("https://github.com/o/api/pull/3"), "dana")
         call = gh.calls[0]
         self.assertEqual(call[call.index("number=3") - 1], "-F")
         self.assertEqual(call[call.index("owner=o") - 1], "-f")
@@ -238,22 +238,52 @@ class Candidates(unittest.TestCase):
         data = {"data": {"repository": {"object": {"blame": {"ranges": ranges}}}}}
         url = "https://github.com/o/api/blob/main/openspec/specs/retry/spec.md"
         with mock.patch.object(github, "run_gh", fake({"api graphql": data})):
-            self.assertEqual(github.decision_approver("o/api", url + "#L2-L4"), "old")
-            self.assertEqual(github.decision_approver("o/api", url + "#L7"), "new")
-            self.assertEqual(github.decision_approver("o/api", url + "#L5"), "old")
-            self.assertEqual(github.decision_approver("o/api", url), "new")
+            self.assertEqual(github.decision_approver(url + "#L2-L4"), "old")
+            self.assertEqual(github.decision_approver(url + "#L7"), "new")
+            self.assertEqual(github.decision_approver(url + "#L5"), "old")
+            self.assertEqual(github.decision_approver(url), "new")
 
     def test_no_known_approver_is_skipped(self) -> None:
         # @scenario inquisitor: A decision with no known approver is skipped
         gh = fake({"api graphql": {"data": {"repository": {"pullRequest": {"reviews": {"nodes": []}}}}}})
         with mock.patch.object(github, "run_gh", gh):
-            self.assertIsNone(github.decision_approver("o/api", "https://github.com/o/api/pull/3"))
-            self.assertIsNone(github.decision_approver("o/api", "https://github.com/o/api/issues/4"))
+            self.assertIsNone(github.decision_approver("https://github.com/o/api/pull/3"))
+            self.assertIsNone(github.decision_approver("https://github.com/o/api/issues/4"))
         self.assertEqual(len(gh.calls), 1)
         bot = fake({"api graphql": {"data": {"repository": {"pullRequest": {"reviews": {"nodes": [
             {"author": {"__typename": "Bot", "login": "igor-x"}}]}}}}}})
         with mock.patch.object(github, "run_gh", bot):
-            self.assertEqual(github.decision_approver("o/api", "https://github.com/o/api/pull/3"), "igor-x[bot]")
+            self.assertEqual(github.decision_approver("https://github.com/o/api/pull/3"), "igor-x[bot]")
+
+    def test_no_approver_for_a_bad_repository_or_an_unmerged_pull_request(self) -> None:
+        gh = fake({})
+        with mock.patch.object(github, "run_gh", gh):
+            self.assertIsNone(github.decision_approver("https://github.com/o/bad$name/pull/3"))
+        self.assertEqual(gh.calls, [])
+        ranges = [{"startingLine": 1, "endingLine": 9, "commit": {
+            "committedDate": "2026-01-01T00:00:00Z", "associatedPullRequests": {"nodes": [
+                {"merged": False, "reviews": {"nodes": [
+                    {"author": {"__typename": "User", "login": "dana"}}]}}]}}}]
+        data = {"data": {"repository": {"object": {"blame": {"ranges": ranges}}}}}
+        with mock.patch.object(github, "run_gh", fake({"api graphql": data})):
+            self.assertIsNone(github.decision_approver("https://github.com/o/api/blob/main/a.md"))
+
+    def test_blame_range_edges(self) -> None:
+        def commit(date: str | None, login: str) -> dict[str, Any]:
+            return {"committedDate": date, "associatedPullRequests": {"nodes": [
+                {"merged": True, "reviews": {"nodes": [
+                    {"author": {"__typename": "User", "login": login}}]}}]}}
+        ranges = [{"startingLine": 1, "endingLine": 5, "commit": commit(None, "undated")},
+                  {"startingLine": 1, "endingLine": 5, "commit": commit("2026-01-01T00:00:00Z", "old")},
+                  {"startingLine": 6, "endingLine": 9, "commit": commit("2026-03-01T00:00:00Z", "new")}]
+        data = {"data": {"repository": {"object": {"blame": {"ranges": ranges}}}}}
+        gh = fake({"api graphql": data})
+        with mock.patch.object(github, "run_gh", gh):
+            self.assertEqual(github.decision_approver(
+                "https://github.com/o/api/blob/main/docs/a%20b.md#L2-L6"), "new")
+            self.assertEqual(github.decision_approver(
+                "https://github.com/o/api/blob/main/docs/a%20b.md#L2-L4"), "old")
+        self.assertIn("path=docs/a b.md", gh.calls[0])
 
 
 if __name__ == "__main__":
@@ -269,4 +299,4 @@ class MarkdownLineLinks(unittest.TestCase):
         data = {"data": {"repository": {"object": {"blame": {"ranges": ranges}}}}}
         with mock.patch.object(github, "run_gh", fake({"api graphql": data})):
             self.assertEqual(github.decision_approver(
-                "o/api", "https://github.com/o/api/blob/abc/docs/design.md?plain=1#L10-L20"), "alice")
+                "https://github.com/o/api/blob/abc/docs/design.md?plain=1#L10-L20"), "alice")

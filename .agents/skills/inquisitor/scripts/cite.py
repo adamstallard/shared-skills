@@ -3,12 +3,11 @@ repository holding a cited entry (inquisitor spec: *A lore entry that stops
 a question gets a citation file*; *A citation file has one format*).
 
 Its callers decide whether a citation is owed: never for a question with a
-category (`vulnerability`, `secret` or `personal`), which the spec records
-by hash only, nor for an entry out of scope or not `active`. This command does
-not check those, nor any visibility, since a citation names only the entry
-and the day.
+category (`vulnerability`, `secret` or `personal`), nor for an entry out of
+scope or not `active`. This command checks none of that. It checks no
+visibility either, since a citation names only the entry and the day.
 
-Owned by build part P5 of the implementation plan (task 2.4b). Standard library only.
+Standard library only.
 """
 
 import re

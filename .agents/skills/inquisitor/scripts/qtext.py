@@ -53,19 +53,19 @@ class Question:
 
 @dataclass(frozen=True)
 class FoundQuestion:
-    """An item read_regions or find_questions found, or a sentence
-    find_questions found.
+    """A question found in a post: a list item or a sentence.
 
     item is its number among all the post's open-questions section items,
     counting from 1, or None for a sentence, which no item holds. deferred is True for
     an item of a section whose label defers it, such as "Not in this
     change". lines holds the item's later lines that line_kind names
     (related-decision, person-required, concerns, tag or record), as
-    written. raw is the markdown it was found in, link targets included:
-    an item's text, or a sentence's whole paragraph. The post hook scans
+    written. raw is markdown with its link targets: a sentence's whole
+    paragraph, or an item's lines less the fenced code and whole-line HTML
+    comments nested in it. The post hook scans
     raw for credentials, which a link target can hold (inquisitor spec:
     *The credential scan reads raw markdown*). at is the post's
-    line index of each line of the item's span (item_span), blank lines
+    line index of each line of the item's span (_item_span), blank lines
     left out; it is empty for a sentence.
     """
 
@@ -869,23 +869,24 @@ _Found = tuple[int, FoundQuestion]
 _ENDS_ITEM = frozenset(("item", "heading", "bold", "fence", "break", "quote"))
 
 
-def item_span(lines: list[str], at: list[int], hidden: set[int]) -> list[int]:
-    """The lines of the list item whose marker line is at[0], as GitHub
-    shows it, a code block or `>` line indented under it included
+def _item_span(lines: list[str], start: int, hidden: set[int]) -> list[int]:
+    """The line indexes of the list item whose marker is on line start, as
+    GitHub shows it, a code block or `>` line indented under it included
     (inquisitor spec: *An agent's post declares its questions in three
     regions*). hidden holds the lines _read skips as code or comments.
-    Its callers pass items _read found, so at[0] is a marker line; were it
+    Its callers pass items _read found, so start is a marker line; were it
     any other line, the text column would be taken as 2 past its indent.
 
-    A line belongs while it is blank, indented at least to the item's text
-    column, or continues a paragraph lazily. GitHub takes no later item,
-    heading, bold label, fence, thematic break, `>` line or whole-line
-    HTML comment as a lazy line, so the item ends at one of those indented
-    less than the text column. It also ends at a less indented line after
-    a blank line, code, a comment, a heading, a break or a fence, none of
-    them a paragraph a lazy line can join. Trailing blank lines are left out. _read continues
-    an item by the same rules, so the span holds every line of at."""
-    start = at[0]
+    A line belongs while it is blank or indented at least to the item's
+    text column. A less indented line belongs only as a lazy line: one that
+    carries on the paragraph directly above it. A later item, heading, bold
+    label, fence, thematic break, `>` line or whole-line HTML comment is
+    never read as a lazy line. When the line above is blank, code, a
+    comment, a heading, a break or a fence, there is no paragraph to carry
+    on, so a less indented line ends the item. Trailing blank lines are
+    left out.
+    _read continues an item by the same rules, so the span holds every line
+    _read put in the item."""
     kind = _classify(lines[start])
     column = kind.column if kind.type == "item" else _width(lines[start]) + 2
     span = [start]
@@ -908,12 +909,12 @@ def item_span(lines: list[str], at: list[int], hidden: set[int]) -> list[int]:
 
 
 def _spanned(item: _Item, lines: list[str], hidden: set[int], comments: set[int], end: int) -> _Item:
-    """item grown to its span (item_span), less the lines from index end
-    on. A line the
-    span adds joins the item's text unless it is code or a comment GitHub
-    hides (hidden); a blank line or a whole-line comment between text
-    lines keeps a paragraph break, as _read does."""
-    span = [i for i in item_span(lines, item.at, hidden) if i < end]
+    """item grown to the lines of its span (_item_span) before index end,
+    where _grown found a later item that must stay separate, or the post's
+    end. A line the span adds joins the item's text unless it is in hidden,
+    the code and comment lines _read skips. A blank line or a whole-line
+    comment between text lines keeps a paragraph break, as _read does."""
+    span = [i for i in _item_span(lines, item.start, hidden) if i < end]
     texts: dict[int, tuple[bool, str]] = {}
     gap = False
     rest = iter(item.at[1:])
@@ -1103,20 +1104,20 @@ def _post_lines(body: str) -> list[str]:
 def find_questions(body: str) -> list[FoundQuestion]:
     """The questions in a message, as the answer service reads them
     (answer-service spec: *The answer service reads an agent's post by its
-    regions*): each item of an open-questions section, and each sentence
-    outside the items ending in `?`, none in a closed code fence, an
-    indented code block, an HTML comment filling whole lines, a `>` line
-    or the footer the prose skill signs a post with.
+    regions*), in the order the body holds them: each item of an
+    open-questions section, and, outside those items, each sentence that
+    ends in `?`, in headings and label lines too. No item starts, and no
+    sentence outside the items is read, in a closed code fence, an indented
+    code block, an HTML comment filling whole lines, a `>` line or the
+    footer the prose skill signs a post with.
 
     A section starts at a line whose text begins with a question or
     deferral label: a heading (ATX or setext), a bold label or a plain line
-    ending in `:`. It runs to the next heading, bold label or plain line
-    ending in `:` that begins with such a label. Section items are numbered from 1 through
-    the whole post, deferred ones included; each holds its whole list
-    entry (item_span), a nested list, code block or quote included. Every other paragraph and list
-    item outside a section, and every heading and label line, a section's
-    own included, is searched for sentences. The questions come in the
-    order the body holds them."""
+    ending in `:`. It runs to the next such line, or to any other heading
+    or bold label. Section items are numbered from 1 through the whole
+    post, deferred ones included. Each item's at covers its whole list
+    entry (_item_span), nested lists, code blocks and quotes included; its
+    text leaves out fenced code and whole-line comments."""
     return [q for _, q in _read(_post_lines(body))]
 
 
@@ -1243,7 +1244,11 @@ def _read(lines: list[str], hidden: set[int] | None = None,
     section: Section | None = None
     item: _Item | None = None
     paragraph = list[tuple[int, str]]()
-    blank_before = False
+    # Whether a line indented less than the text before it can still
+    # continue that text lazily. False right after a blank line, a closing
+    # fence or a hidden comment, and, in an item, after a break, heading or
+    # demoted fence; True otherwise.
+    lazy = True
     fence: str | None = None
     # An indented code block: lines indented 4 or more after a blank line
     # (or at the post's start), outside any paragraph, item or list.
@@ -1300,7 +1305,7 @@ def _read(lines: list[str], hidden: set[int] | None = None,
             for k in range(first, last + 1):
                 starts[k] = first
 
-    def lazy(i: int) -> bool:
+    def comment_is_text(i: int) -> bool:
         """Line i, indented 4 or more under a paragraph line, continues the
         paragraph as text, though it holds a whole comment."""
         return bool(paragraph) and _width(lines[i]) >= 4
@@ -1342,7 +1347,7 @@ def _read(lines: list[str], hidden: set[int] | None = None,
             code_block = False
             end_paragraph()
         if (fence is None and indented and not paragraph and item is None and not in_list
-                and (blank_before or i == 0)):
+                and (not lazy or i == 0)):
             code_block = True
             keep(i)
             continue
@@ -1351,23 +1356,23 @@ def _read(lines: list[str], hidden: set[int] | None = None,
                 fence = None
                 keep(i)
                 end_paragraph()
-                # As after a blank line, no paragraph is open for a lazy line.
-                blank_before = True
+                lazy = False
             else:
                 keep(i)
             continue
-        if comment_ends[i] >= 0 and not lazy(i):
-            # An indented comment line that continues a paragraph is its text
-            # (lazy). Any other GitHub hides, and it ends the paragraph, and
-            # the item when any of its lines is less indented than the
-            # item's text column.
+        if comment_ends[i] >= 0 and not comment_is_text(i):
+            # A comment starting on a line indented 4 or more under a
+            # paragraph line is paragraph text (comment_is_text). GitHub
+            # hides any other comment. Its lines are skipped, the paragraph
+            # ends, and so does the item when any of the comment's lines is
+            # less indented than the item's text column.
             end_paragraph()
             end_item(narrower=widths.least(i, comment_ends[i]))
             comment_end = comment_ends[i]
             for k in range(i, comment_end + 1):
                 keep(k, comments)
             end_paragraph()
-            blank_before = True
+            lazy = False
             continue
         if paragraph and item is None and not in_list and _SETEXT.fullmatch(line):
             # A setext heading: the paragraph above is its text.
@@ -1376,7 +1381,7 @@ def _read(lines: list[str], hidden: set[int] | None = None,
             heading.extend(paragraph)
             paragraph.clear()
             in_list = False
-            blank_before = False
+            lazy = True
             continue
         kind = _classify(line)
         stripped = line.strip()
@@ -1387,8 +1392,10 @@ def _read(lines: list[str], hidden: set[int] | None = None,
                 kind = _Line("plain", line)
         if not (in_list or item is not None):
             columns.clear()
-        # A line after a blank line belongs to the innermost item its indent reaches.
-        depth = _width(line) if kind.type == "item" or (stripped and blank_before) else None
+        # An item's marker line, or a non-blank line that cannot continue
+        # text lazily, belongs to the innermost open item whose text column
+        # is no deeper than the line's indent.
+        depth = _width(line) if kind.type == "item" or (stripped and not lazy) else None
         while depth is not None and columns and columns[-1] > depth:
             columns.pop()
         list_column: int = columns[-1] if columns else 0
@@ -1418,19 +1425,19 @@ def _read(lines: list[str], hidden: set[int] | None = None,
             fence = str(kind.fence)
             keep(i)
             end_paragraph()
-            blank_before = False
+            lazy = True
             in_list = in_list and line[:1].isspace()
             continue
         if kind.type == "blank":
             end_paragraph()
-            blank_before = True
+            lazy = False
             continue
         # A break, heading or label indented to an open item's text is in that item.
         in_item: bool = item is not None and _width(line) >= item.column
         if kind.type == "quote" or (kind.type == "break" and not in_item):
             end_paragraph()
             end_item()
-            blank_before = False
+            lazy = True
             in_list = in_list and line[:1].isspace()
             continue
         if kind.type in ("heading", "bold") and not in_item:
@@ -1440,7 +1447,7 @@ def _read(lines: list[str], hidden: set[int] | None = None,
             in_list = in_list and line[:1].isspace()
             start(i, i)
             heading.append((i, kind.text))
-            blank_before = False
+            lazy = True
             continue
         listed = kind.type == "item"
         if section is not None:
@@ -1448,15 +1455,15 @@ def _read(lines: list[str], hidden: set[int] | None = None,
                 end_paragraph()
                 end_item()
                 item = _Item(i, [kind.text], section == "deferral", [i], kind.column)
-                blank_before = False
+                lazy = True
                 in_list = True
                 fence = marker_fence
                 continue
-            # A line less indented than the item's text column continues it
-            # only lazily: with no blank line before it, and not a fence line
-            # the reader demoted to text, which GitHub still takes as a fence.
-            if item is not None and (not (blank_before or demoted[i]) or _width(line) >= item.column):
-                if blank_before:
+            # A line less indented than the item's text column continues the
+            # item only lazily. A fence line this code demoted to text never
+            # does: GitHub still starts a fence there, which ends the item.
+            if item is not None and ((lazy and not demoted[i]) or _width(line) >= item.column):
+                if not lazy:
                     # An empty line keeps the paragraph break in the item's
                     # text, so no link or title spans it.
                     item.lines.append("")
@@ -1467,17 +1474,18 @@ def _read(lines: list[str], hidden: set[int] | None = None,
                 # After a break, heading or demoted fence only a line indented
                 # to the item's text column continues the item: none is a
                 # paragraph a lazy line can join.
-                blank_before = demoted[i] or kind.type in ("break", "heading")
+                lazy = not (demoted[i] or kind.type in ("break", "heading"))
                 continue
             end_item()
-        # An indented line, or a lazy one with no blank line before it, stays in the list.
-        in_list = listed or (in_list and (line[:1].isspace() or not blank_before))
+        # An item line keeps a list open. So does a line that starts with
+        # whitespace, or that continues the line before it lazily.
+        in_list = listed or (in_list and (line[:1].isspace() or lazy))
         if kind.type == "colon":
             end_paragraph()
             section = kind.section
             start(i, i)
             heading.append((i, line))
-            blank_before = False
+            lazy = True
             continue
         if listed:
             end_paragraph()
@@ -1489,7 +1497,7 @@ def _read(lines: list[str], hidden: set[int] | None = None,
                 end_paragraph()
         else:
             paragraph.append((i, line))
-        blank_before = False
+        lazy = True
     found.extend(_paragraph_questions(heading))
     end_paragraph()
     end_item()
@@ -1510,7 +1518,7 @@ def _grown(found: list[_Found], items: list[_Item], lines: list[str], hidden: se
     for k, item in enumerate(items):
         if item.start in taken:
             continue
-        span = item_span(lines, item.at, hidden)
+        span = _item_span(lines, item.start, hidden)
         # A span stops before a later item whose lines _read carried past
         # the span's end, so every line of that later item stays in an item.
         end = next((later.start for later in items[k + 1:]

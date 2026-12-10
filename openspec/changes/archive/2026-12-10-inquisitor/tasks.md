@@ -1378,10 +1378,12 @@ their numbers.
 
 ## 8. Archive
 
-- [ ] 8.1 Archive with `openspec archive` and no flags. This pull request already
+- [x] 8.1 Archive with `openspec archive` and no flags, so it applies the deltas
+      and validates them. Pull request #25, which carries this change, already
       edits the decision records, `openspec/specs/inquisitor/decisions.md`,
       `openspec/specs/answer-service/decisions.md`,
       `openspec/specs/gh-post/decisions.md` and
       `openspec/specs/linear-app/decisions.md`, and archiving leaves them as
-      they are. Write no `.agents/skills/inquisitor/DECISIONS.md`. Point
+      they are. Write no `.agents/skills/inquisitor/DECISIONS.md`, since the records
+      hold the decisions. Point
       each decision record's link to tasks.md at the archived tasks.md

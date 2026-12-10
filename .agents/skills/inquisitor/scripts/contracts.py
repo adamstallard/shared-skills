@@ -1,17 +1,17 @@
-"""The JSON every command reads or prints, as TypedDicts.
+"""The JSON every subcommand of inquisitor.py reads or prints, as TypedDicts.
 
-These shapes are the interfaces between the build parts: a part changing
-one changes it here, and its copy under fixtures/json/, in the same commit.
-A test checks the outputs of branch-search, miss-check and file-answer,
-which igor reads, field for field against their copies.
+fixtures/json/, beside this file, holds examples of these shapes. Change a shape and its
+examples together: test_contracts.py fails on an example that does not fit
+its shape. igor reads what branch-search, miss-check and file-answer print,
+and test_branch_search.py compares that output with its examples, field for
+field.
 
 An Igor is an agent that igor, separate software, runs; an Igor's run is
-its work on one issue or pull request. Terms such as filter,
-miss, category, place, relay, and the inquisitor's first and second calls,
-are the inquisitor and answer-service specs' terms
-(openspec/changes/inquisitor/specs/, or openspec/specs/ once archived).
+its work on one issue or pull request. Terms such as filter, miss,
+category, place, relay, and the inquisitor's first and second calls, are
+defined in the inquisitor and answer-service specs, under openspec/specs/.
 
-Standard library only.
+Standard library only: the skill installs no packages.
 """
 
 from typing import Literal, NotRequired, TypedDict
@@ -83,6 +83,13 @@ class AskField(TypedDict):
     changes: str
 
 
+class PickerAskField(TypedDict):
+    """A picker question's ask field as its verdict record keeps it. It
+    leaves out `recommended`, which holds an option's label."""
+
+    changes: str
+
+
 class VerdictIn(TypedDict):
     """One verdict. question: the question's number as the first call
     printed it, from 1. related: the URL of a related earlier decision from
@@ -119,15 +126,16 @@ class SecondCallLine(TypedDict):
 class VerdictRecord(TypedDict):
     """One verdict record, a file of mode 0600 under common.verdicts_dir(),
     read by the inquisitor's picker and post hooks and by `tag`. time is
-    seconds since the epoch, UTC. kind, field, related, requires, concerns
-    and files come from the second call's input for the question. A
+    seconds since the epoch, UTC. kind, concerns and files come from the
+    question as the first call stored it; field, related and requires
+    come from its verdict in the second call's input. A
     question with a category keeps only version, hash, verdict, time and
-    category. For an `ask` verdict of kind "picker", the field (an
-    AskField) drops `recommended`, which is then an option's label, and a
-    record holds no option's label (inquisitor spec: *The two calls' files
-    and records stay private*). identity: the
-    github-app identity for which `tag` made the tag line (inquisitor spec:
-    *A tag made for an App's post goes out only through github-app*)."""
+    category. For an `ask` verdict of kind "picker", the field is a
+    PickerAskField: a record holds no option's label (inquisitor spec:
+    *The two calls' files and records stay private*). identity: the
+    github-app identity for which `tag` made the tag line (inquisitor spec,
+    requirement *A tag made for an App's post goes out only through
+    github-app*)."""
 
     version: int
     hash: str
@@ -135,7 +143,7 @@ class VerdictRecord(TypedDict):
     time: float
     category: NotRequired[Category]
     kind: NotRequired[QuestionKind]
-    field: NotRequired[AnsweredField | WhereField | AskField | dict[str, str]]
+    field: NotRequired[AnsweredField | WhereField | AskField | PickerAskField]
     related: NotRequired[str]
     requires: NotRequired[str]
     concerns: NotRequired[Concerns]
@@ -397,7 +405,7 @@ class LoreSource(TypedDict):
 
 class LoreInput(TypedDict):
     """`lore --input <file> [--confirm-visible]`: the entry to propose.
-    frontmatter holds every field igor's lore store requires (task 2.8)."""
+    frontmatter holds every field lore.py requires."""
 
     version: int
     kind: Literal["new", "promotion", "lesson"]

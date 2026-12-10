@@ -1,7 +1,7 @@
 """`inquisitor.py service`: read one protocol.Request on standard input,
 answer one protocol.Response on standard output.
 
-Owned by P0. Standard library only.
+Standard library only.
 """
 
 import json

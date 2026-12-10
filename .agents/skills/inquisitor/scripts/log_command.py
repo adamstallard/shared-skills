@@ -1,11 +1,11 @@
-"""Two commands:
-- `log` writes one questions-branch file and tries to push it. During an
-  Igor's run it pushes nothing, and prints the file's text instead.
-- `misses` lists miss files, so that a person can review which questions
-  did not need asking.
+"""Two commands. `log` writes one log or miss file per call, and is the script's only
+command that writes them. It pushes the file, except during an Igor's run,
+when it prints the file's text and pushes nothing. `misses` lists a
+repository's miss files, each recording a question that a filter should
+have stopped (inquisitor spec: *A log file and a miss file have one
+format* and the `log` command's requirements).
 
-Inquisitor spec: *A log file and a miss file have one format* and the
-`log` command's requirements. Standard library only.
+Standard library only.
 """
 
 import dataclasses

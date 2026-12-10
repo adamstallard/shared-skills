@@ -1,23 +1,28 @@
 """The JSON commands between the answer mod and the answer service's Python
 core.
 
-The mod (TypeScript) does the UI, the timers, its tools and the answer
-marker (the environment variable the `answer` launcher sets). The mod also
-strips other plugins' tools from the session. The core does polling, state, records and pushes,
-reusing the script's hash and file-format code. The mod runs
-`python3 -I <skill>/scripts/inquisitor.py service` once per command, with one Request on
-standard input, and reads one Response from standard output. The core
-keeps no process between commands: its state is the state folder.
+The mod (TypeScript) runs the UI, the timers and its tools, checks the
+answer marker (`INQUISITOR_ANSWER`, which the `answer` launcher sets), and
+strips other plugins' tools from the session. The core polls the
+surfaces, keeps the state, and writes and pushes the records, reusing the
+hash and file-format code of scripts/inquisitor.py. The mod runs
+`python3 -I <skill>/scripts/inquisitor.py service` once per command: it
+writes the command's Request to that process's standard input and reads its
+Response from the process's standard output. The
+core keeps no process between commands: everything it keeps is in the state
+folder, which state.py describes.
 
 answer-mod/hooks/core-protocol.ts mirrors these types; fixtures/service/
 holds one example of each request and response, which both sides' tests
-read. Change all three together.
+read. Change this file, core-protocol.ts and those fixtures together.
 
-An Igor's run is the work of an agent igor runs. Terms such as filter,
-miss, category, place, relay and the two calls are the inquisitor and answer-service specs' terms
-(openspec/changes/inquisitor/specs/, or openspec/specs/ once archived).
+An Igor is an agent that igor, separate software, runs; an Igor's run is
+its work on one issue or pull request.
+Terms such as filter, miss, category, place, relay and the inquisitor's
+first and second calls are defined in the inquisitor and answer-service
+specs, under openspec/specs/.
 
-Standard library only.
+Standard library only: the skill installs no packages.
 """
 
 from typing import Literal, NotRequired, TypedDict

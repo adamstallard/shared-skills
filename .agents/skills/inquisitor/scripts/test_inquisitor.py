@@ -46,7 +46,7 @@ class Dispatch(unittest.TestCase):
         fake.assert_called_once()
         return fake.call_args.args[0] if fake.call_args.args else None
 
-    # No scenario: the command table of the implementation plan, flag by flag.
+    # No scenario: no requirement covers how a command's flags reach its function.
     def test_vet_first_and_second_call(self) -> None:
         a = self.called(calls, "run", ["vet", "--post", "b.md", "--repository", "o/api", "--lore", "o/lore"])
         self.assertEqual(a, calls.VetArgs(questions=None, post="b.md", repository="o/api", lore="o/lore",
