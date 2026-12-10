@@ -1,23 +1,26 @@
 """The JSON commands between the answer mod and the answer service's Python
 core.
 
-The mod (TypeScript) does the UI, the timers, its tools, the answer marker
-(the environment variable the `answer` launcher sets) and stripping other
-plugins' tools from the session; the core does polling, state, records and pushes,
-reusing the script's hash and file-format code. The mod runs
-`python3 -I <skill>/scripts/inquisitor.py service` once per command, with one Request on
-standard input, and reads one Response from standard output. The core
-keeps no process between commands: its state is the state folder.
+The mod (TypeScript) runs the UI, the timers and its tools, checks the
+answer marker (`INQUISITOR_ANSWER`, which the `answer` launcher sets), and
+strips other plugins' tools from the session. The core polls the
+surfaces, keeps the state, and writes and pushes the records, reusing the
+hash and file-format code of scripts/inquisitor.py. For each command, one
+Request and its Response, the mod runs
+`python3 -I <skill>/scripts/inquisitor.py service` once, writes the Request
+to its standard input and reads the Response from its standard output. The
+core keeps no process between commands: everything it keeps is in the state
+folder, which state.py describes.
 
 answer-mod/hooks/core-protocol.ts mirrors these types; fixtures/service/
 holds one example of each request and response, which both sides' tests
 read. Change all three together.
 
-Terms such as filter, miss, category, place, relay and the two
-calls are the inquisitor and answer-service specs' terms
-(openspec/changes/inquisitor/specs/, or openspec/specs/ once archived).
+Terms such as filter, miss, category, place, relay and the inquisitor's
+first and second calls are defined in the inquisitor and answer-service
+specs, under openspec/specs/.
 
-Standard library only.
+Standard library only: the skill installs no packages.
 """
 
 from typing import Literal, NotRequired, TypedDict

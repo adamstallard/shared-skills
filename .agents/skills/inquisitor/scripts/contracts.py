@@ -1,15 +1,15 @@
-"""The JSON every command reads or prints, as TypedDicts.
+"""The JSON every subcommand of inquisitor.py reads or prints, as TypedDicts.
 
-fixtures/json/ holds examples of these shapes. Change a shape and its
+fixtures/json/, beside this file, holds examples of these shapes. Change a shape and its
 examples together: test_contracts.py fails on an example that does not fit
 its shape, and test_branch_search.py compares what branch-search and
 miss-check print with the examples of their output, field for field.
 
 Terms such as filter, miss, category, place, relay, and the inquisitor's
-first and second calls, are the inquisitor and answer-service specs' terms
-(openspec/changes/inquisitor/specs/, or openspec/specs/ once archived).
+first and second calls, are defined in the inquisitor and answer-service specs, under
+openspec/specs/.
 
-Standard library only.
+Standard library only: the skill installs no packages.
 """
 
 from typing import Literal, NotRequired, TypedDict

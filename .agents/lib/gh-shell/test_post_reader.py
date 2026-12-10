@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Tests for post_reader.py, the shared post reader, which prose's posting
-hook and the inquisitor's post hook call. Each test checks one scenario of the
-gh-post spec (openspec/changes/inquisitor/specs/gh-post/spec.md).
+"""Tests for post_reader.py. Prose's posting hook and the inquisitor's post
+hook both call post_reader.py to learn what a shell command or tool call
+would post. Each test checks one scenario of the gh-post spec
+(openspec/specs/gh-post/spec.md).
 
     python3 test_post_reader.py
 """
