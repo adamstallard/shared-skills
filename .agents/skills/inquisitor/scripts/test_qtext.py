@@ -1139,12 +1139,12 @@ class Regions(unittest.TestCase):
                 self.assertIn("Why?", strays(body))
 
     def test_an_igor_s_handback_lists_its_question_and_labels_a_quote(self) -> None:
-        # No @scenario tag: no scenario of the inquisitor-igor-worker spec change covers
-        # it. An Igor's handback is a bot account's post, which the inquisitor spec's
-        # *An agent's post declares its questions in three regions*, under openspec/specs/,
-        # covers. With the marker line, a quoted log line holding a `?`, and the
-        # `(not a question)` line that labels that quote in the body, the parse still finds
-        # exactly the one listed question and no stray question.
+        # No spec scenario is about the handback of an Igor (an agent that igor runs) in
+        # particular: it is a bot account's post, read like any other. The test checks
+        # that read_regions finds in it only its one listed question, with that item's
+        # Concerns and tag lines, and no stray question: not the `<!-- igor:handback -->`
+        # marker line, nor the quoted log line holding a `?` that the
+        # `(not a question)` line labels.
         body = ("<!-- igor:handback -->\nThe worker stopped on one question.\n\n"
                 "> retry: should I back off? (y/n)\n\n(not a question)\n\n"
                 "Open questions:\n\n1. Should retries back off?\n   Concerns: o/api\n   @alice\n")
