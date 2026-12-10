@@ -1018,7 +1018,10 @@ class ConservativeVerify(unittest.TestCase):
         # filesystem boundary all fail rev-parse: each is outside a
         # repository, and the report says other files were not checked.
         repo = self.repo_with({"DECISIONS.md": self.DOC, "a.txt": "Snapshot lifetime policy\n"})
-        env = dict(os.environ, GIT_TEST_ASSUME_DIFFERENT_OWNER="1")
+        # CI's git configuration trusts every directory, so git would not
+        # refuse this one: the test leaves that configuration out.
+        env = dict(os.environ, GIT_TEST_ASSUME_DIFFERENT_OWNER="1", GIT_CONFIG_NOSYSTEM="1",
+                   GIT_CONFIG_GLOBAL=os.devnull)
         result = run([sys.executable, str(SCRIPT), "compact", "DECISIONS.md"], cwd=repo.path, env=env)
         self.assertEqual(result.returncode, 4, result.stderr)
         (repo.path / "DECISIONS.md").write_text(self.AFTER)

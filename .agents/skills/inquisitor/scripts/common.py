@@ -1,0 +1,66 @@
+"""What modules of the inquisitor script share: the JSON version, the error
+a refusal raises, and the file paths the specs set.
+
+Standard library only.
+"""
+
+import json
+import os
+import sys
+from pathlib import Path
+from typing import Any, NoReturn
+
+# The helper that finds inquisitor.json, shared with linear-app so both find
+# the file by one rule, is in .agents/lib/config-home/. parents[3] of this
+# file is .agents/; resolve() follows an installed skill's symlink back to
+# the clone that holds it.
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib" / "config-home"))
+from config_home import inquisitor_config_path  # noqa: E402
+
+# Every JSON object a command prints, or the answer service's core
+# replies with, carries "version": VERSION.
+VERSION = 1
+
+# Exit codes. 0: done. 1: refused, the message says why. 2: usage error
+# (argparse).
+EXIT_REFUSED = 1
+
+
+class Refused(Exception):
+    """A command refusing its input. Every command raises it before writing
+    anything; the CLI prints the message to stderr as is and exits
+    EXIT_REFUSED."""
+
+
+def config_path() -> Path:
+    """`${XDG_CONFIG_HOME:-$HOME/.config}/shared-skills/inquisitor.json`
+    (inquisitor spec: *The inquisitor's configuration is found under the XDG
+    config home*)."""
+    return inquisitor_config_path()
+
+
+def state_home() -> Path:
+    """`${XDG_STATE_HOME:-$HOME/.local/state}`."""
+    value = os.environ.get("XDG_STATE_HOME")
+    return Path(value) if value else Path.home() / ".local" / "state"
+
+
+def verdicts_dir() -> Path:
+    """Where the second call keeps verdict records (inquisitor spec: *The two
+    calls' files and records stay private*)."""
+    return state_home() / "inquisitor" / "verdicts"
+
+
+def service_state_dir() -> Path:
+    """The answer service's state folder (answer-service spec: *The state
+    folder is under the XDG state home*)."""
+    return state_home() / "inquisitor" / "answer-service"
+
+
+def print_json(obj: Any) -> None:
+    """Print one JSON object on one line to stdout."""
+    sys.stdout.write(json.dumps(obj, ensure_ascii=False, sort_keys=False) + "\n")
+
+
+def refuse(message: str) -> NoReturn:
+    raise Refused(message)

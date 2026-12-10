@@ -339,6 +339,21 @@ gh pr create --title "..." --body-file signed.md
 The second call, with `--pass`, may pass the same goals or none, and refuses
 other goals.
 
+One poster is exempt: the answer service of the inquisitor skill, which
+posts a person's answers to agents' questions through a bot account, the
+relay. It runs the relay's script itself, not through an agent's tool
+call, so this hook never sees its posts, and none carries a prose footer.
+A relay post holds the person's answer word for word as they confirmed
+it, so a pass would change their words; an automatic post, one starting
+`Recorded answer: ` or `Inquisitor: `, has text the service fixes. Any
+post you send yourself still needs the pass, even one quoting a person.
+
+If shared-skills' post reader is missing, as after a broken install, the
+hook cannot read what a tool call posts. It then blocks every tool call
+that may post: any shell command whose text holds the word `gh`,
+`discord_bot.py` or `linear_app.py`, and any GitHub MCP call. Its message
+says how to reinstall shared-skills.
+
 **A pull request body is written when it gets a first-time reader:** when a pull
 request whose body was never written goes to anyone for review, the
 person you work for included, and again for each new reader who joins
@@ -411,6 +426,17 @@ Run `gh` as the whole command with `--body-file <file>` or `--body '<text>'`;
 other shapes are blocked
 ([reference.md](reference.md#posting-through-gh)'s *Posting through gh*).
 Any edit after signing breaks the footer, so sign again.
+
+The hook reads posts through the shared post reader in `.agents/lib/gh-shell/`.
+When that reader is missing, the hook blocks every call that may post,
+judged by its text:
+
+- a command whose text holds the word `gh` or discord-bot's script;
+- a command whose text holds the word `api` after `github_app`, or after
+  python and then a `$` or backtick, since a github-app `api` call
+  holds no `gh`;
+- a GitHub MCP tool; and on Cursor, any tool of an MCP server whose name
+  holds "github".
 
 ## Never
 

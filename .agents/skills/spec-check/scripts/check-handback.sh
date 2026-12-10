@@ -1,10 +1,10 @@
 #!/bin/sh
-# spec-check's hand-back hook, run before and after a tool call: blocks, or
-# takes back, a pull request handed back for review while a change at its head
-# is unread. The work is in handback.py; this script only saves starting
-# Python for a payload that cannot be a hand-back. Its patterns must match
-# at least what handback.py's HANDBACK_WORDS and GitHub MCP tool names match,
-# or a hand-back would be let through unjudged.
+# spec-check's hand-back hook, run before and after a tool call: while an
+# OpenSpec change at a pull request's head has no recorded consistency read,
+# it blocks handing the pull request back for review, and after a hand-back
+# it makes the pull request a draft again. The work is in handback.py, which gets every payload: a shell
+# pattern on the JSON text would miss a gh the shell joins, such as g''h, and
+# let that hand-back through unjudged.
 #
 # Usage: check-handback.sh [--host <platform>]   payload on stdin
 # Cursor blocks the action when a permission hook prints no valid JSON, so
@@ -22,13 +22,12 @@ allow() {
 payload=
 here=$(CDPATH= cd -P -- "$(dirname -- "$0")" 2>/dev/null && pwd -P) || allow "$@"
 payload=$(cat)
-case "$payload" in
-  *pull_request*) ;;
-  *gh*)
-    case "$payload" in
-      *create*|*new*|*ready*|*edit*) ;;
-      *) allow "$@" ;;
-    esac ;;
-  *) allow "$@" ;;
+# Python's answer when it gives one (exit 0 or 2). On any other exit, such
+# as with no python3, allow lets the call through: it exits 0, printing
+# Cursor's allow JSON where Cursor needs it.
+out=$(printf '%s' "$payload" | python3 "$here/handback.py" "$@")
+code=$?
+case $code in
+  0|2) [ -z "$out" ] || printf '%s\n' "$out"; exit $code ;;
 esac
-printf '%s' "$payload" | exec python3 "$here/handback.py" "$@"
+allow "$@"

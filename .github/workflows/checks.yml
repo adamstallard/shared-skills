@@ -1,0 +1,68 @@
+name: checks
+on: [push, pull_request]
+jobs:
+  pyright:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      # pyright skips directories whose names start with a dot when it
+      # searches from the repository root, so its configuration sits in
+      # .agents/, the project root it is pointed at.
+      - name: pyright --strict on the new Python
+        run: npx -y pyright@1.1.414 -p .agents
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Every skill's and library's tests
+        run: |
+          git config --global user.name ci
+          git config --global user.email ci@example.com
+          status=0
+          for d in $(find .agents -name 'test_*.py' -exec dirname {} \; | sort -u); do
+            echo "::group::$d"
+            python3 -I -m unittest discover -s "$d" -t "$d" || status=1
+            echo "::endgroup::"
+          done
+          exit $status
+  answer-mod:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # Claude Code's own test runner runs the mod's TypeScript tests. CI
+      # holds no Claude credentials, so a version whose runner needs a login
+      # breaks this job. Nothing in CI type-checks the mod: its type
+      # declarations exist only where a Claude Code session has loaded it.
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code@2.1.333
+      - name: The answer mod's tests
+        run: claude plugin test .agents/skills/inquisitor/answer-mod
+  spec-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Install OpenSpec
+        run: npm install -g @fission-ai/openspec@2.0.0
+      # spec-check's mechanical checks over every open change and spec, run
+      # from this repository's own copy of the checker.
+      - name: spec-check's checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .agents/skills/spec-check/scripts/spec_check.py check --base origin/main
