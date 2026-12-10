@@ -305,19 +305,22 @@ def _approver(reviews: Any) -> str | None:
     return _login_of(_get(cast(list[Any], nodes)[-1], "author"))
 
 
-def decision_approver(repository: str, decision: str) -> str | None:
-    """The approver of the pull request that added a related earlier
-    decision, or None when it cannot be found (tasks.md task 0.8).
+def decision_approver(decision: str) -> str | None:
+    """The login of whoever approved the pull request that added an
+    earlier decision, or None when it cannot be found.
 
-    decision is the related-decision line's URL. A pull request's URL names
-    that pull request. A file's `blob` URL, optionally with a `#L<n>` or
-    `#L<n>-L<m>` anchor, names the newest commit blame gives for those
-    lines, or for the whole file, and the merged pull request that
-    commit belongs to. The approver is the author of that pull request's
-    latest approving review; a Bot's login gets `[bot]`. Any other URL,
-    such as an issue's, which no pull request added, gives None.
-    The repository argument goes unused, since the URL names its own."""
-    del repository
+    decision is the URL that a question's related-decision line links to
+    (inquisitor spec: *A related-decision line is one URL on a line of its
+    own*). For a pull request's URL, the pull request is that one. For a
+    file's `blob` URL, blame runs at the URL's ref over the lines a
+    `#L<n>` or `#L<n>-L<m>` anchor gives, or over the whole file when there
+    is no anchor. The pull request is then the first merged one of the
+    newest commit in those lines; when that commit has none, the result is
+    None. Any other URL, such as an issue's, gives None.
+
+    The approver is the author of the pull request's latest approving
+    review. A Bot's login has `[bot]` appended, as in `igor-x[bot]`.
+    tasks.md task 0.8 records that GitHub's API gives this chain."""
     m = _PR_URL.fullmatch(decision)
     if m:
         target = _split_repository(m.group(1))

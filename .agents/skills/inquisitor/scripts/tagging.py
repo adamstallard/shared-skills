@@ -14,7 +14,6 @@ import re
 import subprocess
 from dataclasses import dataclass
 from typing import Iterator
-from urllib.parse import urlparse
 
 import config
 import github
@@ -65,15 +64,6 @@ def reviewers(repository: str) -> list[str] | None:
     return [line.strip() for line in done.stdout.splitlines() if line.strip()]
 
 
-def _decision_repository(url: str, fallback: str) -> str:
-    """The repository a github.com decision URL points into, else fallback."""
-    parsed = urlparse(url)
-    parts = parsed.path.strip("/").split("/")
-    if parsed.netloc == "github.com" and len(parts) >= 2 and is_repository("/".join(parts[:2])):
-        return "/".join(parts[:2])
-    return fallback
-
-
 def candidates(record: VerdictRecord, target: str) -> Iterator[str]:
     """The tagging candidates in order, each a login in GitHub's syntax:
     the approver of the related earlier decision, the logins listed in the
@@ -81,7 +71,7 @@ def candidates(record: VerdictRecord, target: str) -> Iterator[str]:
     last commit to each file it concerns."""
     related = record.get("related")
     if related:
-        approver = github.decision_approver(_decision_repository(related, target), related)
+        approver = github.decision_approver(related)
         if approver and is_login(approver):
             yield approver
     for login in reviewers(target) or []:
