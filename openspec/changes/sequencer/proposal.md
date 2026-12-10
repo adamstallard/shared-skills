@@ -1,7 +1,5 @@
 # Sequencer
 
-Builds on: inquisitor (adamstallard/shared-skills#25)
-
 ## Why
 
 Each session, agents decide again, with no tool, which of a repository's
