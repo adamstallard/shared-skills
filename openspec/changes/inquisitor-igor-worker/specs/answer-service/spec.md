@@ -192,13 +192,14 @@ item.
 ### Requirement: Messages judged clearly not questions are ignored
 
 When one of the sources (*A question asked of the person comes from one of
-four sources*) gives the answer service a message or a log file that its
-model judges clearly not a question, the service SHALL ignore that message or
-file: show it nowhere, post nothing on it and close no question for it. One
-the model judges `unclear` SHALL be shown. Unless the service has ignored a
-question, it SHALL never ignore the asker's reply to a `User asks: ` post
-about that question: whatever the reply says, it puts the question back in
-the queue.
+four sources*) gives the answer service a message or a log file that the
+service's model judges clearly not a question, the service SHALL ignore it:
+show it nowhere, post nothing on it and close nothing. An Igor's handback
+that holds no question the person could answer counts as clearly not a
+question. A message or log file the model judges `unclear` SHALL be shown.
+For a question the service did not ignore, the asker's reply to a
+`User asks: ` post about it SHALL never be ignored: whatever the reply
+says, it puts the question back in the person's queue of questions.
 
 #### Scenario: A message that is clearly not a question is ignored
 
@@ -274,9 +275,11 @@ that mentions someone SHALL reach only the person it mentions.
 
 An issue or pull request shown through questions in its newest handback
 or, on GitHub, its description SHALL not also be shown for its review
-request or assignment. A request or assignment made after those questions
-were answered or closed SHALL be shown as an item question, answered only by
-a later relay post that names the item and answers no numbered question.
+request or assignment. A review request or assignment made after the
+questions in that handback or description were answered or closed SHALL be
+shown as an item question (*An item question is recorded only by its
+comment on the item*). Only a later relay post that names the item, and
+answers none of the numbered questions, SHALL answer it.
 Any request or assignment is dated on GitHub by its newest `review_requested` or `assigned` event, on Linear by the
 first poll that finds it.
 

@@ -396,11 +396,13 @@ sections whose heading starts with "Decision".
 
 Visibility SHALL rank private, then internal, then public. Nothing about a
 repository SHALL go anywhere **more visible** than that repository, except
-words the person confirms to the answer service and a handled file, and
-except as these four allow: *The answerer's confirmation can send a record somewhere more
-visible*; igor PR #216's *A later run gets only the answer to a question on
-a more private repository*; *A lore entry that stops a question gets a citation file*; and answer-service's *A miss more visible than its thread
-is pushed as a hash-only file*.
+words the person confirms to the answer service, a handled file, and what
+the following four requirements allow: *The answerer's confirmation
+can send a record somewhere more visible*; igor PR #216's *A later run
+gets only the answer to a question on a more private repository*, which
+passes that answer to an Igor's run on a more visible item; *A lore entry that stops a
+question gets a citation file*; and answer-service's *A miss more visible
+than its thread is pushed as a hash-only file*.
 
 #### Scenario: A handled file may go to a more visible questions branch
 
@@ -513,10 +515,10 @@ serving what the question concerns.
 ### Requirement: Filter 1 hides every lore entry outside the question's scope
 
 Filter 1 SHALL never show, count or mention a lore entry outside the
-question's scope. During an Igor's run, igor PR #216's *A search during a run
-keeps to the role's scope* sets that scope. Otherwise it is `global` and `project:`
-plus the short name of the repository the question concerns, the part of
-its name after its `/`, and for a collective's question only `global`.
+question's scope. During an Igor's run, that scope is the Igor's role's, as
+igor PR #216's *A search during a run keeps to the role's scope* sets it:
+an entry scoped to that role, or to any repository the role works, is in
+it. Otherwise it is `global` and `project:<name>`, `<name>` being the part after the `/` of the name of the repository the question concerns, and for a collective's question (a term of this spec's Purpose) only `global`.
 
 #### Scenario: Out-of-scope lore entries are hidden
 
@@ -544,12 +546,14 @@ its name after its `/`, and for a collective's question only `global`.
 
 ### Requirement: Filter 1 matches terms as plain text and caps its hits
 
-Filter 1 SHALL match the question's terms as plain text, list the hits
-its authority rules make answers before those they leave as input, and
-rank each group by how many terms a hit matches, a term found several
-times counting once, in any order among ties. It SHALL show at
-most 20 hits in all, the lore hits of `igor lore-search` included in an
-Igor's run, and say when it left some out.
+Filter 1 SHALL match the question's terms as plain text. It SHALL list
+first the hits that *Only an answer with authority stops a question*
+treats as answers, then those it leaves as input, and rank
+each group by how many terms a hit matches, a term found several times
+counting once, in any order among ties. It SHALL show at most 20 hits in
+all, and say when it left some out. In an Igor's run, the lore hits that
+`igor lore-search` returns SHALL be ranked with the other hits and count
+toward the 20.
 
 #### Scenario: Hits are ranked by terms matched and capped
 
@@ -605,13 +609,13 @@ status counts only if `accepted`.
 
 ### Requirement: A question another skill requires carries a person-required line
 
-When the `ask` verdict that the script's second call records for a question
-names the skill that
-requires it (*A question another skill requires skips filters 2 and 4*),
-the question, asked in a post, in a Linear or Discord message or in an
-Igor worker's report, SHALL carry its **person-required line**,
-`Inquisitor: a person must decide this (required by <skill>).`, exactly as
-the second call prints it, `<skill>` being the requiring skill's name.
+When the script's second call, the one that records each question's
+verdict, records an `ask` that names the skill that requires the question (*A question another skill requires skips filters 2 and 4*), the
+question, asked in a post, in a Linear or Discord message or in an Igor
+worker's report to its Igor, SHALL carry
+its **person-required line**, `Inquisitor: a person must decide this
+(required by <skill>).`, exactly as the second call prints it, `<skill>`
+being the requiring skill's name.
 
 #### Scenario: A question spec-trace requires is posted with its line
 
@@ -658,8 +662,8 @@ a category*), stop only work needing the answer, and report it.
 
 #### Scenario: The script tells a person's session by CLAUDE_CODE_SESSION_ATTENDED
 
-- **WHEN** the script runs where `CLAUDE_CODE_SESSION_ATTENDED` is `0`, or
-  is unset, as on every host other than Claude Code
+- **WHEN** the script runs where `CLAUDE_CODE_SESSION_ATTENDED` is `0` or
+  unset, as it is on every host other than Claude Code
 - **THEN** it counts the session as having no person in it, even an
   interactive session on another host
 - **AND** where the variable is `1`, it counts the session as having one
@@ -916,8 +920,8 @@ was asked from* says.
   `https://linear.app/<workspace>/issue/<TEAM>-<n>#comment-<first 8 hex
   digits of the comment's id>`, with no title slug, which changes when the
   issue is renamed; a GitHub comment's or review's URL
-  takes the form *The forms a repository key and an answer_link must take*
-  gives an `answer_link`, and a question in an issue's or pull request's
+  takes the form that *The forms a repository key and an answer_link must take*
+  sets for an `answer_link`, and a question in an issue's or pull request's
   own body takes that form without its `#` fragment
 
 #### Scenario: A handled file's keys
@@ -944,8 +948,8 @@ was asked from* says.
 - **THEN** its `answers` lists that file's name, without its directory,
   beside the name of any other file it answers on that branch, the names
   separated by single spaces, which no file name holds
-- **AND** no other file holds `answers`, and `answers` names no file that
-  is missing from the branch
+- **AND** no other file holds `answers`, and no file's `answers` names a
+  file that is not on its branch
 
 #### Scenario: A miss file's keys
 
