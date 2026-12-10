@@ -1,7 +1,5 @@
 # Inquisitor: Igor-worker mode
 
-Builds on: inquisitor (adamstallard/shared-skills#25)
-
 ## Why
 
 The agents igor runs, the Igors and their workers, ask people questions too,
