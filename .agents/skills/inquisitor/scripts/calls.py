@@ -559,21 +559,20 @@ def record_line(question: _TokenQuestion, cfg: config.Config) -> str:
 
 def _recorded_field(verdict: VerdictName, kind: str, field: dict[str, str]
                     ) -> AnsweredField | WhereField | AskField | PickerAskField:
-    """The field a verdict's record keeps. _check_verdicts has already
-    made field hold exactly the verdict's keys (_FIELDS), so each lookup
-    here succeeds. A picker's `recommended` holds an option's label,
-    which no record keeps. For a post or text ask, this builds the
-    AskField in the input's key order. Nothing reads that order; keeping
-    it makes the record's JSON hold the field as the input wrote it."""
+    """The part of a verdict's field that its record keeps: `citation`
+    for answered, `where` for deferred and decided, and both keys for a
+    post or text ask. A picker ask keeps only `changes`, since its
+    `recommended` is an option's label and a record holds none
+    (inquisitor spec: *The two calls' files and records stay private*).
+    _check_verdicts refuses a field without exactly the verdict's keys
+    (_FIELDS), so each lookup here succeeds."""
     if verdict == "answered":
         return {"citation": field["citation"]}
     if verdict != "ask":
         return {"where": field["where"]}
     if kind == "picker":
         return {"changes": field["changes"]}
-    if next(iter(field)) == "recommended":
-        return AskField(recommended=field["recommended"], changes=field["changes"])
-    return AskField(changes=field["changes"], recommended=field["recommended"])
+    return {"recommended": field["recommended"], "changes": field["changes"]}
 
 
 def _record(question: _TokenQuestion, v: dict[str, Any], now: float) -> VerdictRecord:

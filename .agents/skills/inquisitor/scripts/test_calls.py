@@ -269,10 +269,12 @@ class SecondCall(Base):
                 self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
 
     def ask_records(self) -> list[tuple[dict[str, str], str]]:
-        """Run the first and second calls for four asks: a post and a text
-        question, each with the field's keys in both orders. Return, for
-        each ask, the field sent and the raw text of its record. The four
-        share one question text, so each writes over the one record."""
+        """Run vet's first and second calls (self.first, self.second) for
+        four asks: a post and a text question, each with the field's keys
+        in both orders, to show the second call records either order.
+        Return, for each ask, the field sent and the raw text of its
+        record. A record's name comes from the question's text alone,
+        which the four share, so each ask writes over the one record."""
         out: list[tuple[dict[str, str], str]] = []
         for kind in ("post", "text"):
             for field in ({"recommended": "Back off.", "changes": "No: hammering."},
@@ -287,13 +289,6 @@ class SecondCall(Base):
         # @scenario inquisitor: Each verdict carries its field
         for field, raw in self.ask_records():
             self.assertEqual(json.loads(raw)["field"], field)
-
-    # No scenario: the spec sets no key order. This pins that
-    # _recorded_field keeps the verdicts input's order, so a record's JSON
-    # holds the field as the input wrote it.
-    def test_an_ask_record_keeps_its_field_s_key_order(self) -> None:
-        for field, raw in self.ask_records():
-            self.assertIn('"field": ' + json.dumps(field), raw)
 
     def test_record_holds_no_option_label(self) -> None:
         # @scenario inquisitor: A record holds no option's label
