@@ -425,8 +425,9 @@ class GithubApp(Reader):
 
 
 class GithubAppApi(Reader):
-    """github-app's api command, read as gh api (gh-post spec in
-    openspec/changes/github-app-relay-token)."""
+    """github-app's api command, read as gh api (gh-post spec,
+    openspec/specs/gh-post/spec.md; the rules came from the gh-post delta in
+    openspec/changes/archive/2026-12-10-github-app-relay-token)."""
 
     def setUp(self):
         super().setUp()
@@ -549,9 +550,9 @@ class GithubAppApi(Reader):
 
     # @scenario gh-post: The gh post verbs are a closed list
     # @scenario gh-post: A line the reader can't split is judged by what it mentions
-    # The closed list includes a github-app api call's words (gh-post spec: *A
-    # command mentions a gh post verb by one of a closed list of word
-    # sequences*). _api_word_text, the text check for a line the reader cannot
+    # The closed list of sequences includes a github-app api call's words
+    # (gh-post spec: *A command mentions a gh post verb by a skill's
+    # sequence*). _api_word_text, the text check for a line the reader cannot
     # split, finds those words. A line the reader can split is judged exactly
     # instead, so a read, or a commit message that only names the words, is no
     # post; a line it cannot split that holds them is unreadable.
