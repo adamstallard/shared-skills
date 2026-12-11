@@ -53,6 +53,7 @@
 
 ## 4. Archive
 
-- [ ] 4.1 Archive with `openspec archive` and no flags. Repoint the
-      spec-check record's links from this change's tasks.md to the
-      archived copy
+- [x] 4.1 Archive with `openspec archive`, which writes the requirements
+      into openspec/specs/spec-check/spec.md. Point the Evidence links in
+      openspec/specs/spec-check/decisions.md that lead to this file at its
+      path under openspec/changes/archive/
