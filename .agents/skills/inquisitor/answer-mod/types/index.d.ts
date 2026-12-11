@@ -10,7 +10,7 @@ export type RecordedAnswer = { recorded_in: string; quote: string }
 export type QuestionView = {
   id: string
   surface: Surface
-  asker: 'person' | 'agent' | 'questions-branch'
+  asker: 'person' | 'agent' | 'item' | 'questions-branch'
   asked_by: string
   asked_at: string
   url: string
@@ -48,6 +48,7 @@ export type PreviewResponse = {
   post: string | null
   record: PreviewRecord
   warnings: string[]
+  reaches_run?: string
   reword?: string
 }
 export type SetupCheck = { surface: Surface | 'login' | 'lore'; channel?: string; name: string; ok: boolean | null; fix?: string; warnings?: string[] }

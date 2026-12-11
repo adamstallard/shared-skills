@@ -46,8 +46,15 @@ class LogFile:
     """A question or answer file, `questions/<date>-<slug>-<hex>.md`.
 
     question holds the question's lines as logged, its tag, related-decision,
-    person-required and concerns lines included. repository is None on the
-    file of a question about a team.
+    person-required and concerns lines included. repository is None when
+    the question is about a team rather than one repository. asked_from is
+    None only in a file an Igor's worker reports, until the Igor sets it.
+
+    answer_link is used only in a file an Igor's worker reports, which
+    holds no answer. It is the GitHub comment that holds the answer, and
+    the Igor writes the answer from that comment before pushing the file.
+    In every other file answer_link is None, and an answer's link is in
+    Answer.answer_link.
     """
 
     name: str
@@ -57,6 +64,7 @@ class LogFile:
     asked_from: str | None = None
     asked_in: str | None = None
     answer: Answer | None = None
+    answer_link: str | None = None
 
 
 @dataclass(frozen=True)
@@ -72,8 +80,8 @@ class HandledFile:
 @dataclass(frozen=True)
 class MissFile:
     """A readable miss file, `misses/<hash>.md`. filter is "1" to "4".
-    said_by is None only in a file read without one; asked_by is None for a
-    question with no thread."""
+    said_by is None in a miss that an Igor or its worker reports. asked_by is
+    None for a question with no thread, and in a worker's miss."""
 
     hash: str
     asked: str
@@ -97,11 +105,14 @@ class HashOnlyMiss:
 
 @dataclass(frozen=True)
 class CitationFile:
-    """`citations/<date>-<hex>` on a lore repository's questions branch."""
+    """`citations/<date>-<hex>` on a lore repository's questions branch.
+    run is the id of an Igor's run, and is set only in a file an Igor pushes
+    from one."""
 
     name: str
     entry: str
     date: str
+    run: str | None = None
 
 
 @dataclass(frozen=True)
@@ -308,7 +319,7 @@ def render(file: QuestionsBranchFile) -> str:
 def _render(file: QuestionsBranchFile) -> str:
     if isinstance(file, CitationFile):
         return "".join(line + "\n" for line in _frontmatter(
-            [("entry", file.entry), ("date", file.date)]))
+            [("entry", file.entry), ("date", file.date), ("run", file.run)]))
     if isinstance(file, HashOnlyMiss):
         return "---\n---\n"
     if isinstance(file, HandledFile):
@@ -326,7 +337,9 @@ def _render(file: QuestionsBranchFile) -> str:
         ("repository", file.repository), ("asked_from", file.asked_from),
         ("asked", file.asked), ("asked_in", file.asked_in)]
     body = ["## Question", *_lines(file.question)]
-    if answer is not None:
+    if answer is None:
+        pairs.append(("answer_link", file.answer_link))
+    else:
         pairs += [("answered_by", answer.answered_by), ("authority", answer.authority),
                   ("recorded_in", answer.recorded_in), ("answer_link", answer.answer_link),
                   ("answers", " ".join(answer.answers) if answer.answers else None)]
@@ -518,12 +531,12 @@ def _parse_citation(name: str, date: str, content: str) -> CitationFile:
     if content.startswith("\ufeff") or "\r" in content or not content.endswith("\n"):
         raise _Bad("it is not UTF-8 text with LF line ends")
     keys = _keys(content[:-1].split("\n"))
-    _only(keys, {"entry", "date"}, {"entry", "date"})
+    _only(keys, {"entry", "date", "run"}, {"entry", "date"})
     if keys["date"] != date:
         raise _Bad("its date is not the date in its name")
-    if not keys["entry"]:
-        raise _Bad("its entry is empty")
-    return CitationFile(name=name, entry=keys["entry"], date=keys["date"])
+    if not keys["entry"] or not keys.get("run", "x"):
+        raise _Bad("its entry or run is empty")
+    return CitationFile(name=name, entry=keys["entry"], date=keys["date"], run=keys.get("run"))
 
 
 def parse(path: str, content: str, lore_branch: bool) -> QuestionsBranchFile | Unreadable:

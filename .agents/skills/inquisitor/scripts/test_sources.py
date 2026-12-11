@@ -112,7 +112,8 @@ class Positions(unittest.TestCase):
             fetched.append(argv)
             return subprocess.CompletedProcess(argv, 0, "", "")
         with mock.patch("config.origin_repository", return_value="o/lore"), \
-                mock.patch.object(branches, "list_files", list_files), mock.patch("subprocess.run", run):
+                mock.patch.object(branches, "list_files", list_files), mock.patch("subprocess.run", run), \
+                mock.patch.object(sources, "igor_accounts", return_value=set()):
             for _ in range(3):
                 poll()
         self.assertEqual(read, ["o/api", "o/web", "o/lore"] * 3)
@@ -1561,6 +1562,45 @@ class ItemAskedBack(unittest.TestCase):
                     self.assertEqual(w.rec(answered).get("status"), "answered")
                 self.assertIn("github:o/api#8:31", state.questions(state.load()))
 
+    def test_a_handed_back_item_is_shown_only_through_its_newest_handback(self) -> None:
+        # @scenario answer-service: A handed-back pull request is not also a review request
+        w = World(self)
+        w.lock()
+        qid, url, make, _ = self.cases()[0]
+        back = msg("29", "igor[bot]", sources.threads.HANDBACK_MARKER + "\nOpen questions:\n\n- Cap retries?\n",
+                   "2026-10-20T08:20:00Z", bot=True, url=f"{url}#issuecomment-29")
+        with mock.patch.object(sources, "igor_accounts", return_value={"igor[bot]"}):
+            item = make([self.description(qid, url), back])
+            item.assignees.append("adam")
+            self.poll_item(w, item)
+        self.assertEqual(list(state.questions(state.load())), ["github:o/api#8:29#1"])
+
+    def test_a_handback_that_replies_still_asks_its_questions(self) -> None:
+        # @scenario answer-service: A newer handback passes over an older unanswered one
+        qid, url, make, say = self.cases()[0]
+        body = sources.threads.HANDBACK_MARKER + "\nOpen questions:\n\n- {}?\n"
+        old = msg("29", "igor[bot]", body.format("Old"), "2026-10-20T08:20:00Z", bot=True,
+                  url=f"{url}#issuecomment-29")
+        new = msg("33", "igor[bot]", body.format("New"), "2026-10-20T09:30:00Z", bot=True,
+                  url=f"{url}#issuecomment-33")
+        desc = msg("desc", "igor[bot]", "Adds caching.", "2026-10-20T08:00:00Z", bot=True, kind="description", url=url)
+        for before, re in (([], url), ([old], old["url"])):
+            with self.subTest(re=re), mock.patch.object(sources, "igor_accounts", return_value={"igor[bot]"}):
+                w = World(self)
+                w.lock()
+                asks = say("30", "relay", f"User asks: {'question 1: ' if before else ''}why?\n\nRe: {re}",
+                           "2026-10-20T09:00:00Z")
+                for msgs in ([desc, *before], [desc, *before, asks], [desc, *before, asks, new]):
+                    item = make(msgs)
+                    item.assignees.append("adam")
+                    self.poll_item(w, item)
+                self.assertIn("github:o/api#8:33#1", state.questions(state.load()))
+                # The relay reads a thread without knowing the Igors' accounts.
+                self.assertIn("github:o/api#8:33#1", [f.id for f in sources.threads.read_thread(
+                    "github:o/api#8", [desc, *before, asks, new], ME, set(), False, url)])
+                if not before:
+                    self.assertEqual((w.rec(qid).get("status"), len(w.rec(qid).get("replies", []))), ("open", 1))
+
     def test_a_numbered_post_is_not_about_the_item(self) -> None:
         w = World(self)
         w.lock()
@@ -2877,8 +2917,8 @@ class DiscordThreads(unittest.TestCase):
         q_thread = msg("77", "maya", "<@900> ship it?", "2026-10-20T09:00:00Z", surface="discord",
                        url="discord:77/77")
         reply = msg("92", "maya", "the blue one", "2026-10-20T09:40:00Z", surface="discord", url="discord:77/92")
-        f = th.Found("discord:77", th.asked(q_channel)[0], False, False, "me")
-        g = th.Found("discord:77", th.asked(q_thread)[0], False, False, "me", replies=[reply])
+        f = th.Found("discord:77", th.asked(q_channel)[0], False, False, False, "me")
+        g = th.Found("discord:77", th.asked(q_thread)[0], False, False, False, "me", replies=[reply])
         item = surfaces.Item("discord:111", "", [q_channel])
         lead, _, place = sources._joined((f, item, "111"), (g, item, "77"))  # pyright: ignore[reportPrivateUsage]
         self.assertEqual(([m["id"] for m in lead.replies], place, lead.asked.msg["url"]), (["92"], "111", q_channel["url"]))
@@ -4782,7 +4822,7 @@ class PairedInThread(MutationGaps6):
         r["place"] = "55"
         cases: list[tuple[bool, list[tuple[str, list[str]]]]] = [(True, [("open", ["3"])]), (False, [("waiting", [])])]
         for in_thread, want in cases:
-            found = sources.threads.read_thread("discord:55", [q, asks, r], ME, "", in_thread)
+            found = sources.threads.read_thread("discord:55", [q, asks, r], ME, set(), False, "", in_thread)
             self.assertEqual([(f.state, [x["id"] for x in f.replies]) for f in found], want, in_thread)
 
 
@@ -4880,3 +4920,162 @@ class ItemPages(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _lore_clone(root: str, files: dict[str, str]) -> str:
+    """A clone of a lore repository whose default branch holds files, a map
+    from each path to its text, with
+    origin/HEAD set, as `git clone` leaves it."""
+    import subprocess
+    from pathlib import Path
+    src, bare, clone = Path(root, "src"), Path(root, "bare.git"), Path(root, "clone")
+
+    def git(*args: str, cwd: Path | None = None) -> None:
+        subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+    git("init", "-q", "-b", "main", str(src))
+    for name, text in files.items():
+        Path(src, name).parent.mkdir(parents=True, exist_ok=True)
+        Path(src, name).write_text(text, encoding="utf-8")
+    Path(src, "README").write_text("lore\n", encoding="utf-8")
+    git("add", "-A", cwd=src)
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "lore", cwd=src)
+    git("clone", "-q", "--bare", str(src), str(bare))
+    git("clone", "-q", str(bare), str(clone))
+    return str(clone)
+
+
+REVIEWER = "role: reviewer\napp_id: 12345\nbot_login: igor-acme-reviewer[bot]\nbot_user_id: 98765\n"
+
+
+class IgorAccounts(unittest.TestCase):
+    def accounts(self, files: dict[str, str]) -> set[str]:
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            clone = _lore_clone(root, files)
+            cfg = config.Config(login="adam", lore=(config.LoreRepo(path=clone, owners=("o",), repository="o/lore"),))
+            return sources.igor_accounts(cfg)
+
+    def test_an_identity_file_names_its_accounts(self) -> None:
+        # @scenario answer-service: An App an identity file names is an Igor's
+        linear = REVIEWER + "linear_app_user_id: 9f1c2d3e-0000-4000-8000-000000000001\n"
+        self.assertEqual(self.accounts({"igors/reviewer.yaml": REVIEWER, "igors/web.yaml":
+                                        REVIEWER.replace("reviewer", "web").replace("12345", "1")}),
+                         {"igor-acme-reviewer[bot]", "igor-acme-web[bot]"})
+        self.assertEqual(self.accounts({"igors/reviewer.yaml": linear}),
+                         {"igor-acme-reviewer[bot]", "9f1c2d3e-0000-4000-8000-000000000001"})
+        # igor compares text and sets no form for a role's name, so any name counts.
+        for r in ("123", "null"):
+            self.assertEqual(self.accounts({f"igors/{r}.yaml": REVIEWER.replace("role: reviewer", f"role: {r}")}),
+                             {"igor-acme-reviewer[bot]"})
+        # Accounts come lowercased: the poll compares them lowercased.
+        self.assertEqual(self.accounts({"igors/reviewer.yaml": REVIEWER.replace("igor-acme", "Igor-Acme")}),
+                         {"igor-acme-reviewer[bot]"})
+        # A file outside igors/, or in a folder below it, names no one.
+        self.assertEqual(self.accounts({"other/reviewer.yaml": REVIEWER, "igors/x/reviewer.yaml": REVIEWER}), set())
+
+    def test_an_identity_file_off_igors_form_names_no_account(self) -> None:
+        # @scenario answer-service: An identity file off igor's form names no account
+        for name, text in ([("igors/reviewer.yaml", REVIEWER + "extra: 1\n"),
+                           ("igors/web.yaml", REVIEWER),
+                           ("igors/reviewer.yaml", REVIEWER.replace("app_id: 12345\n", "")),
+                           ("igors/reviewer.yaml", REVIEWER.replace("12345", "abc")),
+                           ("igors/reviewer.yaml", REVIEWER.replace("98765", "-1")),
+                           ("igors/reviewer.yaml", REVIEWER.replace("[bot]", "")),
+                           ("igors/reviewer.yaml", REVIEWER + "role: reviewer\n"),
+                           ("igors/reviewer.yaml", REVIEWER + "linear_app_user_id: 5\n"),
+                           ("igors/reviewer.yml", REVIEWER),
+                           ("igors/reviewer.yaml", REVIEWER + 'linear_app_user_id: ""\n'),
+                           ("igors/reviewer.yaml", REVIEWER + 'linear_app_user_id: "a\\b"\n'),
+                           ("igors/reviewer.yaml", REVIEWER + "linear_app_user_id: 'it's'\n"),
+                           ("igors/reviewer.yaml", REVIEWER.replace("igor-acme-reviewer[bot]", '"igor-acme-reviewer[bot]')),
+                           ("igors/reviewer.yaml", REVIEWER.replace("igor-acme-reviewer[bot]", "&a igor-acme-reviewer[bot]")),
+                           ("igors/reviewer.yaml", REVIEWER.replace("12345", "'12345'")),
+                           ("igors/reviewer.yaml", REVIEWER.replace("bot_login", "---\nbot_login")),
+                           ("igors/reviewer.yaml", REVIEWER + '...\nlinear_app_user_id: "x"\n')]
+                          + [("igors/reviewer.yaml", REVIEWER + f"linear_app_user_id: {v}\n")
+                             for v in ("null", "~", "NULL", "true", "1.5", "1e5", "0x1f", "+5", ".inf")]
+                          + [("igors/web.yaml", REVIEWER.replace("role: reviewer", "role: web "))]
+                          + [("igors/reviewer.yaml", t.removesuffix("\n"))
+                             for t in (REVIEWER, REVIEWER + "linear_app_user_id: 9f1c2d3e-0000-4000-8000-000000000001\n")]
+                          + [("igors/reviewer.yaml", t) for t in (
+                              REVIEWER.replace("igor-acme-reviewer[bot]", "igor: acme[bot]"),
+                              REVIEWER.replace("igor-acme-reviewer[bot]", "igor:\tacme[bot]"),
+                              REVIEWER + "linear_app_user_id: abc:\n", REVIEWER + "\u00a0\n",
+                              REVIEWER + "\u3000# c\n", REVIEWER + "\x0c\n")]):
+            with self.subTest(name=name, text=text):
+                self.assertEqual(self.accounts({name: text}), set())
+
+    def test_the_poll_reads_the_igors_accounts(self) -> None:
+        # @scenario answer-service: An App an identity file names is an Igor's
+        w = World(self)
+        w.lock()
+        with mock.patch.object(sources, "igor_accounts", return_value={"igor[bot]"}) as read, \
+                mock.patch.object(sources, "IGOR_ACCOUNTS", set[str]()):
+            poll()
+            read.assert_called_once()
+            self.assertEqual(sources.IGOR_ACCOUNTS, {"igor[bot]"})
+
+    def test_a_clone_without_origin_head_reads_its_default_branch(self) -> None:
+        # @scenario answer-service: An App an identity file names is an Igor's
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            clone = _lore_clone(root, {"igors/reviewer.yaml": REVIEWER})
+            subprocess.run(["git", "-C", clone, "remote", "set-head", "origin", "-d"], check=True, capture_output=True)
+            cfg = config.Config(login="adam", lore=(config.LoreRepo(path=clone, owners=("o",), repository="o/lore"),))
+            self.assertEqual(sources.igor_accounts(cfg), {"igor-acme-reviewer[bot]"})
+            # A configured path that holds no clone names no one.
+            missing = config.Config(login="adam", lore=(config.LoreRepo(path=root + "/none", owners=("o",)),))
+            self.assertEqual(sources.igor_accounts(missing), set())
+
+    def test_an_identity_file_with_a_cr_line_end_names_no_account(self) -> None:
+        for text in (REVIEWER.replace("\n", "\r"), REVIEWER.replace("reviewer\n", "reviewer\r", 1)):
+            with self.subTest(text=text):
+                self.assertEqual(self.accounts({"igors/reviewer.yaml": text}), set())
+
+    def test_an_identity_file_in_any_other_layout_names_no_account(self) -> None:
+        # @scenario answer-service: An identity file off igor's form names no account
+        swapped = REVIEWER.replace("app_id: 12345\nbot_login: igor-acme-reviewer[bot]\n",
+                                   "bot_login: igor-acme-reviewer[bot]\napp_id: 12345\n")
+        quoted = REVIEWER.replace("igor-acme-reviewer[bot]", '"igor-acme-reviewer[bot]"')
+        for text in ["# reviewer Igor\n" + REVIEWER, REVIEWER.replace("98765", "98765  # bot user"),
+                     REVIEWER.replace("[bot]", "[bot] "), "---\n" + REVIEWER, REVIEWER + "\n",
+                     REVIEWER.replace("app_id: ", "app_id:  "), "\ufeff" + REVIEWER,
+                     REVIEWER.replace("role: ", "role:\t"), REVIEWER.replace("\n", "\r\n"), swapped, quoted,
+                     REVIEWER.replace("role: reviewer\n", "") + "role: reviewer\n",
+                     REVIEWER.replace("bot_user_id: 98765\n", ""),
+                     REVIEWER + "linear_app_user_id: 9f1c2d3e-0000-4000-8000-000000000001\n" + "extra: 1\n"]:
+            with self.subTest(text=text):
+                self.assertEqual(sources.identity_accounts("reviewer", text), set())
+
+    def test_an_unreadable_identity_entry_is_skipped(self) -> None:
+        # @scenario answer-service: An App an identity file names is an Igor's
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            clone = _lore_clone(root, {"igors/reviewer.yaml": REVIEWER})
+            head = subprocess.run(["git", "-C", clone, "rev-parse", "HEAD"], check=True, capture_output=True,
+                                  text=True).stdout.strip()
+            # A submodule entry named like an identity file: ls-tree lists it, git show can't read it.
+            for args in (["update-index", "--add", "--cacheinfo", f"160000,{head},igors/web.yaml"],
+                         ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "x"],
+                         ["update-ref", "refs/remotes/origin/main", "HEAD"]):
+                subprocess.run(["git", "-C", clone, *args], check=True, capture_output=True)
+            cfg = config.Config(login="adam", lore=(config.LoreRepo(path=clone, owners=("o",), repository="o/lore"),))
+            self.assertEqual(sources.igor_accounts(cfg), {"igor-acme-reviewer[bot]"})
+
+    def test_a_clone_git_cannot_read_names_no_account(self) -> None:
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            clone = _lore_clone(root, {"igors/reviewer.yaml": REVIEWER})
+            cfg = config.Config(login="adam", lore=(config.LoreRepo(path=clone, owners=("o",), repository="o/lore"),))
+            run = subprocess.run
+            for error in (OSError("no git"), subprocess.TimeoutExpired("git", 30)):
+                # Finding the default branch works; listing or reading igors/ fails.
+                def failing(args: list[str], *rest: Any, error: Exception = error, **kw: Any) -> Any:
+                    if "ls-tree" in args or "show" in args:
+                        raise error
+                    return cast(Any, run(args, *rest, **kw))
+                with mock.patch("subprocess.run", failing):
+                    self.assertEqual(sources.igor_accounts(cfg), set())

@@ -1,6 +1,6 @@
 """Tests for inquisitor.py, the command line: each command reaches its
-module's function with its flags, a refusal exits 1, and the script
-runs as `python3 -I` from any folder."""
+module's function with its flags, a refusal and an unbuilt command exit
+as documented, and the script runs as `python3 -I` from any folder."""
 
 import contextlib
 import io
@@ -82,13 +82,16 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(a, lore.LoreArgs(input="f", confirm_visible=True))
 
     # No scenario: how the commands' flags become their arguments.
-    def test_branch_search_and_miss_check(self) -> None:
+    def test_branch_search_miss_check_and_file_answer(self) -> None:
         a = self.called(branch_search, "run_branch_search",
-                        ["branch-search", "--repository", "o/api"])
-        self.assertEqual(a, branch_search.BranchSearchArgs(repository="o/api"))
+                        ["branch-search", "--repository", "o/api", "--item", "o/web"])
+        self.assertEqual(a, branch_search.BranchSearchArgs(repository="o/api", item="o/web"))
         a = self.called(branch_search, "run_miss_check",
                         ["miss-check", "--repository", "o/api", "--surface", "discord", "--id", "9"])
         self.assertEqual(a, branch_search.MissCheckArgs(repository="o/api", surface="discord", id="9"))
+        a = self.called(branch_search, "run_file_answer",
+                        ["file-answer", "--repository", "o/api", "--date", "2026-10-20", "--suffix", "a1b2c3"])
+        self.assertEqual(a, branch_search.FileAnswerArgs(repository="o/api", date="2026-10-20", suffix="a1b2c3"))
 
     # No scenario: the mod and hook commands take no flags; the hooks get
     # standard input as is.
@@ -110,6 +113,14 @@ class Dispatch(unittest.TestCase):
 
 
 class Exits(unittest.TestCase):
+    # Not tagged, since no spec scenario covers it: when a command raises
+    # NotBuilt, inquisitor.py exits 3 and says on standard error what is not
+    # built.
+    def test_not_built_exits_3(self) -> None:
+        with mock.patch.object(lore, "run", side_effect=common.NotBuilt("lore")):
+            self.assertEqual(run(["lore", "--input", "f"]),
+                             (common.EXIT_NOT_BUILT, "inquisitor: lore is not built\n"))
+
     # No scenario: a refusal exits 1 with its message on standard error.
     def test_refused_exits_1(self) -> None:
         with mock.patch.object(cite, "run", side_effect=common.Refused("no such entry")):
@@ -120,7 +131,8 @@ class Exits(unittest.TestCase):
     def test_usage_errors_exit_2(self) -> None:
         for argv in (["bogus"], [], ["tag"], ["miss-check", "--repository", "o/a", "--surface", "slack",
                                               "--id", "1"], ["misses", "--filter", "5"],
-                     ["vet", "Should we retry?"]):
+                     ["vet", "Should we retry?"],
+                     ["branch-search", "--repository", "o/a", "--item", "o/w", "--linear"]):
             with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()), \
                     self.assertRaises(SystemExit) as caught:
                 inquisitor.main(argv)

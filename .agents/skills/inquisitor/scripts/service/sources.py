@@ -14,6 +14,7 @@ Standard library only.
 """
 
 import datetime
+import re
 from dataclasses import dataclass
 import subprocess
 from pathlib import Path
@@ -22,6 +23,7 @@ from typing import Any, Literal, cast
 import branches
 import config
 import github
+import search
 from common import VERSION
 from formats import HandledFile, LogFile, parse
 from qtext import Question, question_hash, question_text, read_tag
@@ -38,7 +40,66 @@ GONE = (404, 410)
 # back, and is tried again this often.
 STUCK_AFTER = 3
 RETRY_STUCK = datetime.timedelta(hours=1)
+# The accounts of Igors, the agents igor runs, lowercased: the bot_login and
+# linear_app_user_id of each `igors/<role>.yaml` file igor_accounts reads.
+# Every poll empties this set and fills it again in place. Only a comment by
+# one of them whose first line is igor's marker is a handback (the
+# answer-service spec's first requirement).
+IGOR_ACCOUNTS: set[str] = set()
+# The keys of an identity file, in the order `igor identity` prints them;
+# the last only where the Igor acts on Linear.
+_IDENTITY_ORDER = ("role", "app_id", "bot_login", "bot_user_id", "linear_app_user_id")
+# role is checked apart: it must equal the <role> in the file's name, whatever that is,
+# since igor sets no form for a role's name.
+_IDENTITY_VALUE = {"app_id": r"[0-9]+", "bot_user_id": r"[0-9]+", "bot_login": r"[A-Za-z0-9][A-Za-z0-9-]*\[bot\]",
+                   "linear_app_user_id": r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"}
 
+
+def identity_accounts(role: str, text: str) -> set[str]:
+    """The accounts, lowercased, that an `igors/<role>.yaml` file names, or
+    none unless the file is in the form `igor identity <role>` prints: one
+    `key: value` line per key of _IDENTITY_ORDER, in that order, each ending
+    in a line feed, role equal to <role> and each other value in its
+    _IDENTITY_VALUE form (answer-service spec: *An identity file names an
+    account only in igor's form*). Like igor, it compares text and parses no
+    YAML."""
+    lines = text.split("\n")
+    if lines.pop() != "" or len(lines) not in (4, 5):
+        return set()
+    values: dict[str, str] = {}
+    for key, line in zip(_IDENTITY_ORDER, lines):
+        value = line.removeprefix(f"{key}: ")
+        if value == line or (value != role if key == "role" else not re.fullmatch(_IDENTITY_VALUE[key], value)):
+            return set()
+        values[key] = value
+    return {values[k].lower() for k in ("bot_login", "linear_app_user_id") if k in values}
+
+
+def igor_accounts(cfg: config.Config) -> set[str]:
+    """The accounts that the `igors/<role>.yaml` files name, read from each
+    configured lore clone's remote-tracking default branch as its last fetch
+    left it. Files below `igors/` in a subfolder don't count. A clone that
+    can't be read names none, and an entry that can't be read is skipped."""
+    out: set[str] = set()
+    for lore in cfg.lore:
+        def git(*args: str) -> str | None:
+            try:
+                done = subprocess.run(["git", "-C", lore.path, *args], capture_output=True, timeout=30)
+            except (OSError, subprocess.SubprocessError):
+                return None
+            # Decoded by hand: text mode would turn a CR into a line feed, and
+            # a CR puts a file off igor's form.
+            return done.stdout.decode("utf-8", "replace") if done.returncode == 0 else None
+        ref = search.default_ref(Path(lore.path)) if Path(lore.path).is_dir() else None
+        if ref is None:
+            continue
+        names = git("ls-tree", "-z", "--name-only", ref, "igors/")
+        for name in (names or "").split("\0"):
+            m = re.fullmatch(r"igors/([^/]+)\.yaml", name)
+            text = git("show", f"{ref}:{name}") if m else None
+            if m and text is not None:
+                out |= identity_accounts(m.group(1), text)
+    return out
 
 # -- who the person is ------------------------------------------------------------------------
 
@@ -120,7 +181,7 @@ def _take_replies(rec: state.QRec, found: threads.Found) -> None:
     """Give a question the replies its thread's latest read pairs with it."""
     replies: list[Reply] = [{"author": r["name"], "text": "" if rec.get("has_category") else r["text"],
                              "at": r["at"], "url": r["url"]} for r in found.replies]
-    # A new read of the thread can leave out a reply it paired before. Keep
+    # A new read of the thread can leave out a reply an earlier read paired. Keep
     # each one the person has already seen (in seen_urls).
     held = set(rec.get("seen_urls", [])) - {r["url"] for r in replies}
     rec["replies"] = sorted([r for r in rec.get("replies", []) if r["url"] in held] + replies,
@@ -129,15 +190,16 @@ def _take_replies(rec: state.QRec, found: threads.Found) -> None:
 
 def merge(store: state.Store, cfg: config.Config, person: threads.Me, found: threads.Found,
           item: surfaces.Item | None, channel: str, now: str) -> None:
-    """Add or update one question a thread asks. A question that is closed,
-    pending, ignored or judging keeps that status. Any other question gets
-    the status read_thread gave found."""
+    """Add or update one question a thread asks. A question from a handback that a
+    newer one replaced (found.passed) becomes passed. Otherwise a stored question
+    that is closed, pending, ignored or judging keeps that status, and any
+    other stored question gets the status read_thread gave found."""
     qs = state.questions(store)
     rec = qs.get(found.id)
     msg = found.asked.msg
     if rec is None:
         rec: state.QRec | None = {"id": found.id, "surface": msg["surface"], "kind": "message",
-               "asker": "agent" if found.agent else "person",
+               "asker": "item" if found.handback else "agent" if found.agent else "person",
                "agent": found.agent, "relayed": found.relayed, "asked_by": msg["name"],
                "asked_at": msg["at"], "url": msg["url"],
                "re_url": item.url if msg["kind"] == "description" and item is not None else msg["url"],
@@ -161,10 +223,14 @@ def merge(store: state.Store, cfg: config.Config, person: threads.Me, found: thr
         if found.replies_to is not None:
             rec["reply_to_relay"] = found.replies_to.msg["id"]
         qs[found.id] = rec
-        if found.state == "open":
+        if found.state == "open" and not found.passed:
             store.setdefault("judge", []).append({"message": found.id, "turn": 1})
         else:
             rec["status"] = "open"
+    if found.passed:
+        rec["status"] = "passed"
+        store["judge"] = [j for j in store.get("judge", []) if j["message"] != found.id]
+        return
     _take_replies(rec, found)
     status = rec.get("status")
     if status in ("closed", "pending", "ignored", "judging"):
@@ -179,9 +245,10 @@ def _request(person: threads.Me, item: surfaces.Item, found: list[threads.Found]
     """The question id and time of the item's review request or assignment
     when it may be a question of its own (answer-service spec: *An item
     that asks the person something is shown once*). The request or
-    assignment must name the person. Each question in the description must
-    have been answered, by a relay post naming it, before the request was
-    made; when that time is unknown, the description must ask nothing. A
+    assignment must name the person. Each question in the description
+    and the newest handback must have been answered, by a relay post naming
+    it, before the request was made; when that time is unknown, neither the
+    description nor the handback may ask anything. A
     later post is not enough, since it may answer the request itself. A
     `User asks: ` post answers nothing, so threads.ANSWERING leaves it
     out."""
@@ -194,7 +261,7 @@ def _request(person: threads.Me, item: surfaces.Item, found: list[threads.Found]
     at = item.request_at.get(lower, "")
     earlier = [p for p in (threads.relay_post(m, person) for m in item.msgs if m["at"] < at)
                if p is not None and p.prefix in threads.ANSWERING]
-    own = [f for f in found if f.asked.msg["kind"] == "description"]
+    own = [f for f in found if (f.asked.msg["kind"] == "description" or f.handback) and not f.passed]
     if not all(any(threads._names(p, f, item.url)  # pyright: ignore[reportPrivateUsage]
                    for p in earlier) for f in own):
         return None
@@ -202,8 +269,8 @@ def _request(person: threads.Me, item: surfaces.Item, found: list[threads.Found]
 
 
 def _merge_item(store: state.Store, item: surfaces.Item, found: threads.Found, channel: str, now: str) -> None:
-    """Add or update an item question, with the state the relay posts about
-    it give it."""
+    """Add or update an item question. Its state comes from the relay posts
+    about it."""
     qs = state.questions(store)
     rec = qs.get(found.id)
     if rec is None:
@@ -386,7 +453,13 @@ def _rate_limited(store: state.Store, notices: list[Notice], reset: str) -> None
 def take_item(store: state.Store, cfg: config.Config, person: threads.Me, item: surfaces.Item,
               channel: str, now: str) -> None:
     """Merge every question an issue or pull request asks."""
-    found = threads.read_thread(item.key, item.msgs, person, item.url)
+    login = person.person(item.msgs[0]["surface"]) if item.msgs else None
+    assignee_is_me = login is not None and any(a.lower() == login.lower() for a in item.assignees)
+
+    def read(requests: list[tuple[str, str]], closed: list[str]) -> list[threads.Found]:
+        return threads.read_thread(item.key, item.msgs, person, IGOR_ACCOUNTS, assignee_is_me, item.url,
+                                   requests=requests, closed=closed)
+    found = read([], [])
     prefix = f"{item.key}:request:"
     known = [(qid, "" if qid == f"{prefix}first" else qid.removeprefix(prefix))
              for qid in state.questions(store) if qid.startswith(prefix)]
@@ -394,14 +467,11 @@ def take_item(store: state.Store, cfg: config.Config, person: threads.Me, item: 
     closed = [at for qid, at in known if (qid, at) not in stored]
     request = _request(person, item, found)
     new = [request] if request is not None and request[0] not in state.questions(store) else []
-
-    def read(requests: list[tuple[str, str]]) -> list[threads.Found]:
-        return threads.read_thread(item.key, item.msgs, person, item.url, requests=requests, closed=closed)
     if known or new:
-        found = read(stored + new)
-        if new and any(f.asked.msg["kind"] == "description" and not f.id.startswith(prefix)
-                       and f.state in ("open", "waiting") for f in found):
-            found = read(stored)
+        found = read(stored + new, closed)
+        if new and any((f.asked.msg["kind"] == "description" or f.handback) and not f.passed
+                       and not f.id.startswith(prefix) and f.state in ("open", "waiting") for f in found):
+            found = read(stored, closed)
     for f in found:
         if f.id.startswith(prefix):
             _merge_item(store, item, f, channel, now)
@@ -513,7 +583,7 @@ SETTLES: dict[str, state.Status] = {"User says: ": "answered", "Recorded answer:
                                     "Inquisitor: ": "handled", "User asks: ": "waiting"}
 # The statuses a later message can no longer change. A question with any
 # other status is in play.
-OUT_OF_PLAY = ("answered", "handled", "closed", "ignored")
+OUT_OF_PLAY = ("answered", "handled", "closed", "passed", "ignored")
 
 
 def snowflake(mid: str) -> int:
@@ -779,7 +849,7 @@ def _take_discord(store: state.Store, cfg: config.Config, person: threads.Me, ci
         askers = {pid: qs[p["question"]].get("asker_id", "") for pid, p in posts.items()
                   if p["place"] == place and p["question"] in qs}
         elsewhere = [m for m in every if m.get("place", cid) != place and threads.relay_post(m, person) is not None]
-        for f in threads.read_thread(item.key, item.msgs, person, "", where is not None,
+        for f in threads.read_thread(item.key, item.msgs, person, IGOR_ACCOUNTS, False, "", where is not None,
                                      askers, elsewhere):
             if f.asked.msg["id"] not in ids or f.id in qs:
                 continue
@@ -1119,6 +1189,8 @@ def poll(request: SessionRequest) -> PollResponse | state.ErrorResponse:
         return state.lost()
     cfg = config.load()
     store = state.load()
+    IGOR_ACCOUNTS.clear()
+    IGOR_ACCOUNTS.update(igor_accounts(cfg))
     for rec in state.questions(store).values():
         rec["new"] = False
     now = state.now()
