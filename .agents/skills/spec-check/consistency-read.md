@@ -170,7 +170,9 @@ quotes the change and says what is missing.
     rejection a requirement guards against into that requirement's
     Rationale, reopen the decision, or strike the entry.
 
-Then check the evidence of each decision record listed above. From the
+Then check the evidence of each decision record of this repository listed
+above. This step skips a store's records; the checklist above still
+judges the change against them. From the
 repository's root, run the `scripts/spec_check.py` beside this brief:
 
   python3 "<this brief's directory>/scripts/spec_check.py" evidence --capability <capability>

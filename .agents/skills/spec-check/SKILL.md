@@ -171,9 +171,11 @@ reads the files there as they stand. It fetches nothing.
   for the consistency read. Records a store keeps elsewhere, through its
   own `spec-check.yaml`, are left out, so the consistency read does not see
   them.
-- spec-check never checks the form of a store's records, though the
-  consistency read judges a change against them. Only a change in the
-  store can fix their form, and spec-check run in the store checks it.
+- spec-check never checks a store's records: neither their form (the
+  entry format in [Decision records](#decision-records)) nor their
+  evidence. The consistency read still judges a change against them. Only
+  an edit in the store's repository can fix a store's record, and
+  spec-check run there checks it.
 - Each requirement in a delta for a capability that has no spec here but
   has one in a store gets a `store` finding, at the requirement's line, or
   a rename's FROM line. An `archive` refusal at that line is dropped, since
