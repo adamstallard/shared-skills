@@ -12,7 +12,7 @@ The change's files:
 <one path per line: every file under the change's directory, e.g.
 openspec/changes/keep-action-log/proposal.md>
 
-The decision records it must agree with:
+The decision records, and referenced stores' specs, it must agree with:
 <one path per line, as `spec_check.py records <change>` prints them, or "none">
 
 Read each of these files whole, every line, except proposal.md (item 1
@@ -20,7 +20,9 @@ of the reading order below). With the Read tool, page
 through a long file with offset and limit until you reach its end; from a
 ref, read `git show` in pieces with `sed -n` the same way. Do not skim, grep
 or sample them: a problem may sit anywhere in a long delta spec. Read each
-decision record listed above whole too, from the same place.
+decision record and store spec listed above whole too: a file of this
+repository from the place *Read it from* gives, and a store's file, listed
+by its absolute path, from disk, even when the change is read from a ref.
 
 Read, in this order:
 
@@ -28,7 +30,7 @@ Read, in this order:
    tasks.md, each specs/<capability>/spec.md, and design.md if present,
    which holds only open questions. proposal.md is a stub nobody keeps
    current: take only its `Builds on:` lines (reading-order item 3). Then
-   each decision record listed above. A change holds no record of its own: the
+   each decision record and store spec listed above. A change holds no record of its own: the
    branch edits a record directly, so for a record the list says the
    branch edits, also read its diff, `git diff <base>...<ref> -- <record>`
    (`git diff <base> -- <record>` for the working tree). What that diff adds,
@@ -133,17 +135,26 @@ quotes the change and says what is missing.
     calls, beside a record entry "Rejected: A retrieval tool the worker
     calls"). Quote the record entry as the other side. A change that means
     to reverse the entry edits or deletes it in the record, on its branch.
+    An entry in a store's record is a finding like any other, and its
+    *Who decides* is the author: a pull request here cannot edit the
+    store's files, so the author narrows or deletes the entry in a pull
+    request on the store and waits for it to merge, or changes the
+    approach.
 15. A record entry the change deletes whose rejection or constraint must
     still hold, and that no requirement or other entry holds instead.
-16. A Constraint or Rejected entry, in a record listed above, whose rule a requirement or scenario already
-    states (an entry "Constraint: Records are kept for thirty days" beside
-    a requirement that keeps them thirty days, with a scenario testing it).
+16. A Constraint or Rejected entry, in one of this repository's records
+    from the list at the top of this brief, whose rule a requirement or
+    scenario already states (an entry "Constraint: Sessions expire after
+    thirty days", while a requirement in the change or in a spec on the
+    base branch expires them after thirty days, with or without a
+    scenario).
     Quote the requirement or scenario as the other side. Say to cut the
     entry. If it gives a reason with evidence, that reason goes in a
     Rationale entry naming the requirement, however short. A reason
     without evidence becomes the requirement's plain *because* sentence
     when it has none yet, or is cut.
-17. An entry in a record listed above that does any of these:
+17. An entry, in one of this repository's records from the list at the
+    top of this brief, that does any of these:
     - names a person as its reason;
     - records who decided or amended a decision, or when ("(<name>,
       <date>)", "reversed by <name> on <date>", "<name> narrowed the
@@ -163,7 +174,9 @@ quotes the change and says what is missing.
     rejection a requirement guards against into that requirement's
     Rationale, reopen the decision, or strike the entry.
 
-Then check the evidence of each decision record listed above. From the
+Then check the evidence of each decision record of this repository listed
+above. This step skips a store's records; the checklist above still
+judges the change against them. From the
 repository's root, run the `scripts/spec_check.py` beside this brief:
 
   python3 "<this brief's directory>/scripts/spec_check.py" evidence --capability <capability>

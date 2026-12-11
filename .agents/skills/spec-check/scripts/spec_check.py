@@ -13,15 +13,6 @@
     spec_check.py evidence [--repo DIR] [--ref REF] [--capability NAME]
                            [--entry TITLE] [--publish]
 
-The `evolution` check flags a line that records history instead of what
-holds now. A person keeps such a line by listing it in a committed
-`.spec-check-kept` file, in the change's folder or beside the decision
-record holding the line; check and sign both stop reporting what it lists.
-It holds one entry per line, `<file>: «<line text>» kept (asked):
-<reason>`, with `kept (asked):` written as shown, recording that a person
-was asked and chose to keep the line (SKILL.md, "Keeping a line the
-evolution check flags").
-
 A target is a change name, a change directory (openspec/changes/<name>), or
 `specs` for every spec under openspec/specs. With no target, every open change
 is checked. `--ref` reads openspec/ from a git ref instead of the working tree,
@@ -36,10 +27,10 @@ OpenSpec 1.16.1 or later must be on PATH. It is an error, never skipped,
 when a dependency cannot be read, cannot be found to be merged or open,
 or cannot be archived.
 
-With the OpenSpec CLI on PATH, every checked change is also archived by
-`openspec archive`: into a scratch copy of the specs made for it alone,
-or, for a change with `Builds on:` lines, into the copy above, on top of
-its dependencies. Each refusal is an error.
+When OpenSpec 1.16.1 or later is on PATH, every checked change is also
+archived by `openspec archive`: into a scratch copy of the specs made for
+it alone, or, for a change with `Builds on:` lines, into the copy above,
+on top of its dependencies. Each refusal is an error.
 
 Specs and deltas are read only through the OpenSpec CLI, 1.16.1 or later:
 `openspec show --json` for their requirements, `openspec validate --strict
@@ -69,23 +60,24 @@ many amendments the read led to, and `--open N` how many open questions
 are left in design.md.
 
 ci is the GitHub workflow's check of a pull request event
-($GITHUB_EVENT_PATH): it fails when a change is unread: it has no
-consistency read, or has changed since its last one, the newest a
-`Spec-check:` trailer records among the commits up to the pull request's
-head. When it fails on an event that hands the pull request to a reviewer,
+($GITHUB_EVENT_PATH). It fails when a change is unread: no `Spec-check:`
+trailer among the commits up to the pull request's head records a
+consistency read of it, or the change has changed since the newest that
+does. When it fails on an event that hands the pull request to a reviewer,
 it makes the pull request a draft, and on review_requested it also
-withdraws that request; the template's header comment lists each event.
-setup-ci writes that workflow into a repository, from the workflow
-template (ci/spec-check.yml) as it stands at the commit setup-ci pins, so
-the workflow's steps match the spec_check.py each run downloads. The pin
-is chosen from two commits on shared-skills' main, since the workflow's
-steps and this script must match: the newest that changed this file
-(spec_check.py), and the newest that changed the template. When one is an
-ancestor of the other, the pin is the descendant, whose history holds
-both. When neither is, because they came from branches merged separately,
-the pin is the first commit on main's first-parent line that has both in
-its history. setup-ci reads the pin and the template from GitHub, so gh
-must be installed and signed in.
+withdraws that request. The header comment of the workflow template,
+ci/spec-check.yml, lists each event.
+
+setup-ci writes that workflow into a repository. It pins a commit of
+shared-skills' main: the workflow it writes is the template at that
+commit, and each run of the workflow downloads spec_check.py at that same
+commit, so the workflow's steps match the script. Take the newest commit
+that changed this file and the newest that changed the template. When
+one is in the other's history, the pin is the later of the two.
+Otherwise, as when they came from branches merged separately, the pin is
+the first commit on main's first-parent line whose history holds both.
+setup-ci reads the pin and the template from GitHub, so gh must be
+installed and signed in.
 
 verify-staged and verify-commit check a `Spec-check:` value against the
 staged tree or a commit. The shared commit library
@@ -97,19 +89,40 @@ Each capability's decision record (its constraints, rejected alternatives
 and rationale) is at the path that the `decision-records` key of
 openspec/spec-check.yaml gives, a pattern holding `<capability>`, by
 default openspec/specs/<capability>/decisions.md. A pull request edits
-that record directly; a decisions.md inside a change is refused. A record
-holds Rationale, Constraint and Rejected entries, in the form SKILL.md's
-"Decision records" gives. The check command gives each record format
-checks, reports a Rationale entry whose title names no requirement in
-force or in an open change, and runs the `evolution` check on the lines a
-branch changes in a record. It gives each requirement of a change a
-`rationale` finding when its text holds more than its SHALL statement and
-one *because* sentence: reasoning with evidence belongs in a Rationale
-entry of the decision record, and the author cuts any other added text.
-The records command prints the records a change's consistency read is
-given: the main record of each capability the change touches, and each
-main record holding a Constraint or Rejected entry that governs a file the
-branch changes (the entry's Paths line names the file).
+that record directly; check refuses a decisions.md inside a change. A
+record holds Rationale, Constraint and Rejected entries, in the form
+SKILL.md's "Decision records" gives. The check command gives each record
+format checks, and reports a Rationale entry whose title names no
+requirement in force or in an open change. It gives each requirement of a
+change a `rationale` check when its text holds more than its SHALL
+statement and one *because* sentence: reasoning with evidence belongs in a
+Rationale entry of the decision record, and the author cuts any other
+added text.
+
+The `evolution` check flags a line that records history instead of what
+holds now, in a change's files and among the lines a branch changes in a
+record. A person keeps such a line by listing it in a committed
+`.spec-check-kept` file, in the change's folder or beside the record
+holding the line; check and sign both stop reporting what it lists. It
+holds one entry per line, `<file>: «<line text>» kept (asked):
+<reason>`, with `kept (asked):` written as shown, recording that a person
+was asked and chose to keep the line (SKILL.md, "Keeping a line the
+evolution check flags").
+
+A store is another OpenSpec root, usually another repository, that
+openspec/config.yaml lists under `references:`. A person registers where
+their copy of each store is with `openspec store register`, and
+spec-check reads the store there, at the root `openspec doctor --json`
+reports. It lists a store's records for the consistency read, but never
+checks their form or evidence.
+
+The records command prints the files a change's consistency read is
+given:
+- the record of each capability the change touches;
+- each record with a Constraint or Rejected entry whose Paths line
+  (the files that entry governs) names a file the branch changes;
+- every spec, and every record at the default path, of each referenced
+  store.
 
 The evidence command checks each piece of evidence in the decision
 records, as the record format separates them: each Evidence line of a
@@ -117,27 +130,32 @@ Rationale entry, each semicolon-separated part of a Constraint's Evidence
 line, and each Lost because line. It reads two link forms, bare http(s)
 URLs and Markdown links [text](target), and follows each: a URL fails when
 it answers 404 or 410 or has no hostname, a file link when the tree lacks
-its file. Code cited at a commit (by a GitHub URL holding a commit hash,
-or by a file link right after `at <commit>`) needs a read, by a person or
-a consistency read, once its version at that commit differs from today's
-(in the checked tree, or on another repository's default branch) or, cited
-by a GitHub URL, is gone today. Each piece goes in the first group that
-fits: failed, needs a read, not checked, holding. A piece is not checked
-when its links fail in any other way; when it holds a link in another
-form; when it links to the repository's root, to a submodule, or to a file
-whose name holds a quote, a backslash or a control character or ends in a
-space; or when it has no link. The report lists each piece by group,
-except holding pieces, which it counts, and, for a recheck, lists each
-piece that contains a date; the command reruns nothing. It exits 0 once it
-has checked, whatever it found, and 2 when it cannot start: a `--ref` that
+its file. Code cited at a commit, by a GitHub URL holding a commit hash or
+by a file link right after `at <commit>`, needs a read by a person or a
+consistency read when the cited file differs from today's version: in
+the checked tree for a file of this repository, or on its default branch
+for another repository's file. Code cited by a GitHub URL
+also needs a read when its file is gone today.
+
+Each piece goes in the first group that fits: failed, needs a read, not
+checked, holding. A piece is not checked when its links fail in any other
+way; when it holds a link in another form; when it links to the
+repository's root, to a submodule, or to a file whose name holds a quote,
+a backslash or a control character or ends in a space; or when it has no
+link. The report lists the failed, needs-a-read and not-checked pieces
+one by one, and gives only a count of the holding pieces. It also lists each piece that contains a date, for someone to
+recheck by hand, since the command reruns nothing. It exits 0 once it has
+checked, whatever it found, and 2 when it cannot start: a `--ref` that
 does not resolve, an unknown capability or entry, or `--publish` with
-`--capability` or `--entry`. `--publish` writes the report to the evidence
-issue, the oldest open issue in this repository opened by the account gh
-runs as, whose body starts with `<!-- spec-check:evidence -->`. (GitHub's
-GraphQL API gives a bot's login as `name` and its REST API as `name[bot]`,
-so both count as one account.) It creates the issue when there is none,
-comments there on newly listed pieces when it already exists, and exits 1
-when it cannot write it.
+`--capability` or `--entry`.
+
+`--publish` writes the report to the evidence issue: the oldest open issue
+in the checked repository opened by the account gh runs as, whose body
+starts with `<!-- spec-check:evidence -->`. (GitHub's GraphQL API gives a
+bot's login as `name` and its REST API as `name[bot]`, so both count as
+one account.) When there is none, it creates the issue. When one exists,
+it replaces the issue's body with the new report and comments there on
+newly listed pieces. It exits 1 when it cannot write the issue.
 
 Standard library only.
 """
@@ -162,7 +180,7 @@ import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any
+from typing import Any, cast
 
 KEY = "Spec-check"
 
@@ -2411,6 +2429,144 @@ def records_checked_with(change, corpus, changed):
         {rel for rel in corpus.records if rel in edited or record_kept(rel) in edited}
 
 
+# -- referenced stores -------------------------------------------------------------
+
+# A store is a standalone OpenSpec root, usually another repository, that
+# openspec/config.yaml lists under `references:`. OpenSpec keeps each
+# machine's store roots in a registry and fetches none, so spec-check reads
+# a store's files where `openspec doctor --json` says its root is, as they
+# stand. It checks no store record: only a change in the store can fix one.
+REFERENCES = re.compile(r"^references[ \t]*:", re.M)
+STORE_SKIPS = ("so `spec_check.py records` and the check of deltas for a store's capability "
+               "skipped it")
+DELTA_SECTIONS = ("added requirements", "modified requirements", "renamed requirements",
+                  "removed requirements")
+
+
+def read_stores(root: str) -> tuple[list[tuple[str, str]], list[Finding]]:
+    """Two lists: the (store id, absolute root) of each referenced store
+    spec-check can read, and a `store` check for each store it cannot read,
+    or a single one when doctor lists no references at all.
+
+    Both are empty when config.yaml lists no references, or when the
+    OpenSpec CLI is missing or too old, which every check that needs the
+    CLI already reports."""
+    config = os.path.join(root, "openspec", "config.yaml")
+    try:
+        with open(config, encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+    except OSError:
+        return [], []
+    if not REFERENCES.search(text) or openspec_missing():
+        return [], []
+    code, doctor, tail = cast(tuple[int | None, dict[str, object] | None, str],
+                              openspec_json(root, "doctor", "--json"))
+    rel = "openspec/config.yaml"
+    refs = doctor.get("references") if doctor else None
+    # A failed doctor still prints an empty `references` list.
+    if not isinstance(refs, list) or (not refs and code != 0):
+        return [], [Finding(rel, 0, "check", "store",
+                            "`openspec doctor --json` gave no references, so "
+                            "`spec_check.py records` and the check of deltas for a store's "
+                            f"capability skipped every store: {cli_said(doctor, tail)}")]
+    stores: list[tuple[str, str]] = []
+    findings: list[Finding] = []
+    for item in cast(list[object], refs):
+        if not isinstance(item, dict):
+            continue
+        ref = cast(dict[str, object], item)
+        sid, where = ref.get("store_id"), ref.get("root")
+        if not isinstance(sid, str):
+            continue
+        if isinstance(where, str) and os.path.isdir(where):
+            stores.append((sid, where))
+            continue
+        # OpenSpec's own words say why, such as "not registered on this
+        # machine" or "registered but not usable", and what to run.
+        status = ref.get("status")
+        said = [f"{d.get('message')} {d.get('fix') or ''}".strip()
+                for d in (cast(dict[str, object], x)
+                          for x in (cast(list[object], status) if isinstance(status, list) else [])
+                          if isinstance(x, dict))
+                if d.get("message")]
+        findings.append(Finding(rel, 0, "check", "store",
+                                f"the referenced store {sid} cannot be read, {STORE_SKIPS}: "
+                                + ("; ".join(said) or "`openspec doctor` gave no root for it")))
+    return stores, findings
+
+
+def store_files(where: str) -> list[str]:
+    """The absolute path of each spec in a store, and of each decision record
+    at spec-check's default path, openspec/specs/<capability>/decisions.md,
+    whatever the store's own openspec/spec-check.yaml says."""
+    specs = os.path.join(where, "openspec", "specs")
+    found: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(specs):
+        dirnames.sort()
+        if dirpath == specs:
+            continue
+        found += [os.path.join(dirpath, f) for f in sorted(filenames)
+                  if f in ("spec.md", CHANGE_RECORD) and os.path.isfile(os.path.join(dirpath, f))]
+    return found
+
+
+def check_store_deltas(change: str, corpus: Corpus, stores: list[tuple[str, str]],
+                       held: set[str], out: list[Finding]) -> None:
+    """`store` findings for change's delta for a capability not in held
+    but in a referenced store: for each requirement, one per store holding
+    the capability. Each sits at the requirement's line, or a rename's FROM
+    line, which is where `openspec archive` puts any refusal of that
+    requirement, so run_checks can drop the refusal. held is the
+    capabilities of the specs the change is checked against: main's, plus
+    what its dependencies add. The finding is an error for a MODIFIED,
+    RENAMED or REMOVED requirement, which never reaches the store's spec,
+    and a check for an ADDED one, which creates this repository's own spec of
+    that name and may be meant."""
+    deltas = cast(dict[str, str], change_deltas(corpus, change))
+    for cap, rel in deltas.items():
+        if cap in held:
+            continue
+        holders = [sid for sid, where in stores
+                   if os.path.isfile(os.path.join(where, "openspec", "specs", cap, "spec.md"))]
+        if not holders:
+            continue
+        text = cast(str, corpus.texts[rel])
+        lines = normalize_line_endings(text.removeprefix("\ufeff")).split("\n")
+        mask = cast(list[bool], openspec_fence_mask(lines))
+        section = None
+        for n, (raw, fenced) in enumerate(zip(lines, mask), 1):
+            if fenced:
+                continue
+            m = H2.match(raw)
+            if m:
+                # OpenSpec drops a closing run of `#` from a section title.
+                section = CLOSING_HASHES.sub("", m.group(1)).strip(JS_SPACE).lower()
+                continue
+            if section not in DELTA_SECTIONS:
+                continue
+            kind = section.split()[0].upper()
+            title = (DELTA_FROM.match(raw) if kind == "RENAMED" else
+                     DELTA_TITLE.match(raw) or (REMOVED_BULLET.match(raw) if kind == "REMOVED"
+                                                else None))
+            if title is None:
+                continue
+            for sid in holders:
+                command = f"`openspec new change <name> --store {sid}`"
+                if kind == "ADDED":
+                    out.append(Finding(rel, n, "check", "store",
+                                       f"{cap} has no spec in this repository, but the referenced "
+                                       f"store {sid} has one: this ADDED delta creates this "
+                                       f"repository's own {cap} spec, apart from {sid}'s; to "
+                                       f"change {sid}'s spec, make the change in the store with "
+                                       f"{command}"))
+                else:
+                    out.append(Finding(rel, n, "error", "store",
+                                       f"{cap} has no spec in this repository, but the referenced "
+                                       f"store {sid} has one: a {kind} delta here never changes "
+                                       f"{sid}'s spec; make the change in the store with "
+                                       f"{command}"))
+
+
 # -- stacked changes -------------------------------------------------------------
 
 # A change that applies on top of another open change says so in its
@@ -3885,7 +4041,8 @@ def run_checks(root, repo, base_ref, targets, validate, base_required=False, cha
     # to each change's name. With "specs" a target, every record is checked,
     # so no list is needed.
     changed = changed_files(repo, base_ref, change) if not specs else None
-    findings, statuses, archives = list(corpus.config_findings), [], []
+    stores, store_findings = read_stores(root)
+    findings, statuses, archives = list(corpus.config_findings) + store_findings, [], []
     stacks, declared, kept = [], {}, []
     main_names = {(spec_cap(p), r.name) for p, rs in corpus.specs.items() for r in rs}
     for change in changes:
@@ -3929,10 +4086,20 @@ def run_checks(root, repo, base_ref, targets, validate, base_required=False, cha
         else:
             known = None
         check_records_of_change(change, corpus, findings)
+        # A capability a dependency creates is this repository's own. When
+        # a change has dependencies and its stack failed to build, what they
+        # create is unknown, so it gets no store check, as it gets no
+        # duplicate check.
+        if stack is None or complete:
+            held = set(stack.caps) if stack else {spec_cap(p) for p in corpus.specs}
+            check_store_deltas(change, corpus, stores, held, findings)
+        # A store finding says more than a refusal `openspec archive` gives
+        # at the same line, so it replaces that refusal.
+        store_at = {(f.path, f.line) for f in findings if f.kind == "store" and f.line}
         if stack is None:
             check_duplicates(reqs, corpus, findings)
             refusals, archived = archive_alone(change, corpus)
-            findings += refusals
+            findings += [f for f in refusals if (f.path, f.line) not in store_at]
         elif not complete:
             archived = f"not run: {corpus.missing}" if corpus.missing else "not run: see the stack error"
         else:
@@ -3947,7 +4114,8 @@ def run_checks(root, repo, base_ref, targets, validate, base_required=False, cha
             # requirement, so nothing check_drift says covers it.
             said = {(f.path, f.line) for f in findings
                     if f.severity == "error" and f.kind == "drift"}
-            findings += [f for f in stack.refusals if not f.line or (f.path, f.line) not in said]
+            findings += [f for f in stack.refusals
+                         if not f.line or (f.path, f.line) not in said | store_at]
             archived = "refused" if any(f.kind == "archive" for f in stack.refusals) else "passed"
         archives.append((change, archived))
         check_citations(corpus.files_of(change), corpus, base, findings)
@@ -4907,6 +5075,10 @@ def cmd_records(args):
         found = records_for(change, corpus, changed, merge_head(repo, args.ref) is None)
         for rel, why in found:
             print(f"{rel}  ({why})")
+        for sid, where in read_stores(root)[0]:
+            for path in store_files(where):
+                print(f"{path}  (in the referenced store {sid}: read it whole)")
+                found.append((path, sid))
         if not found:
             print("none")
         if changed is None:
