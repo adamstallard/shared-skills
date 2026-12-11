@@ -144,8 +144,10 @@ quotes the change and says what is missing.
     still hold, and that no requirement or other entry holds instead.
 16. A Constraint or Rejected entry, in one of this repository's records
     from the list at the top of this brief, whose rule a requirement or
-    scenario, in the change or any spec, already states (an entry "Constraint: Records are kept for thirty days" beside
-    a requirement that keeps them thirty days, with a scenario testing it).
+    scenario already states (an entry "Constraint: Sessions expire after
+    thirty days", while a requirement in the change or in a spec on the
+    base branch expires them after thirty days, with or without a
+    scenario).
     Quote the requirement or scenario as the other side. Say to cut the
     entry. If it gives a reason with evidence, that reason goes in a
     Rationale entry naming the requirement, however short. A reason
