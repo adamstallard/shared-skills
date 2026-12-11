@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Tests for post_reader.py, the shared post reader, which prose's posting
-hook and the inquisitor's post hook call. Each test checks one scenario of the
-gh-post spec (openspec/changes/inquisitor/specs/gh-post/spec.md).
+"""Tests for post_reader.py. Prose's posting hook and the inquisitor's post
+hook both call post_reader.py to learn what a shell command or tool call
+would post. Each test checks one scenario of the gh-post spec
+(openspec/specs/gh-post/spec.md).
 
     python3 test_post_reader.py
 """
@@ -424,8 +425,9 @@ class GithubApp(Reader):
 
 
 class GithubAppApi(Reader):
-    """github-app's api command, read as gh api (gh-post spec in
-    openspec/changes/github-app-relay-token)."""
+    """github-app's api command, read as gh api (gh-post spec,
+    openspec/specs/gh-post/spec.md; the rules came from the gh-post delta in
+    openspec/changes/archive/2026-12-10-github-app-relay-token)."""
 
     def setUp(self):
         super().setUp()
@@ -548,9 +550,9 @@ class GithubAppApi(Reader):
 
     # @scenario gh-post: The gh post verbs are a closed list
     # @scenario gh-post: A line the reader can't split is judged by what it mentions
-    # The closed list includes a github-app api call's words (gh-post spec: *A
-    # command mentions a gh post verb by one of a closed list of word
-    # sequences*). _api_word_text, the text check for a line the reader cannot
+    # The closed list of sequences includes a github-app api call's words
+    # (gh-post spec: *A command mentions a gh post verb by a skill's
+    # sequence*). _api_word_text, the text check for a line the reader cannot
     # split, finds those words. A line the reader can split is judged exactly
     # instead, so a read, or a commit message that only names the words, is no
     # post; a line it cannot split that holds them is unreadable.
@@ -893,7 +895,6 @@ class LinearApp(Reader):
             'declare L=/abs/linear_app.py && python3 "$L" edit --comment 9 --body-file m.md',
             'export D=/abs/discord_bot.py; python3 "$D" post --channel 1 --message-file m.md')
 
-    # Tests that pin behaviour bug-hunter's mutants showed unchecked.
     # @scenario gh-post: A Linear post or edit is read from its file
     def test_forms_beside_the_canonical_one_that_still_read(self):
         for command in (
@@ -1095,8 +1096,6 @@ class Regressions(Reader):
 
 
 class Pinned(Reader):
-    """Behaviour no other test checks, found by mutation testing."""
-
     # @scenario gh-post: A post chained to another command is unreadable and the block names the forms
     def test_a_post_followed_by_another_command(self):
         self.assert_unreadable("gh pr comment 5 --body-file c.md && gh pr comment 6 --body x",

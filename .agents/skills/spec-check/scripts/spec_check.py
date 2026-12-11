@@ -3208,22 +3208,36 @@ def refusal_place(said, items):
 
 def archive_own(change, corpus, copy, stacked):
     """[Finding] for the change itself, archived verbatim with `openspec
-    archive` into copy. For a stacked change, copy is a copy of the scratch
-    specs with its open dependencies archived; otherwise it is a copy of the
-    tree's specs. Each refusal is an archive error in the delta file of the
-    capability it names, at the requirement it is about or at line 0
-    (refusal_place), quoting the CLI. copy is never the specs the stack's
-    duplicate and drift checks read (Stack.caps), so those checks still read
-    the specs before the change is applied.
+    archive` into copy. For a stacked change, copy holds the tree's specs
+    with its open dependencies archived into them; otherwise it holds the
+    tree's specs alone. The caller must never pass the specs the stack's
+    duplicate and drift checks read (Stack.caps) as copy: those checks read
+    the specs as they were before the change.
 
-    check_purposes runs before the archive: after it, every capability the
-    change creates would already have a spec in copy. Its findings come
-    after the refusals in the list returned."""
+    The list returned holds, in this order:
+    - a no-spec error at each removal from a capability with no spec in
+      copy. For a stacked change, run_checks drops it when check_drift
+      reports the same line;
+    - an archive error for each refusal, in the delta file of the
+      capability it names, at the requirement it is about or at line 0
+      (refusal_place), quoting the CLI;
+    - check_purposes's findings.
+
+    The no-spec scan and check_purposes both run before the archive,
+    because the archive gives every capability the change creates a spec in
+    copy."""
     rels = change_deltas(corpus, change)
     files = {cap: corpus.texts[rel] for cap, rel in rels.items()}
     proposal = corpus.texts.get(f"openspec/changes/{change}/proposal.md")
     purposes = check_purposes(change, corpus, rels, copy)
-    out = []
+    # `openspec archive` refuses a modification or rename in a capability
+    # with no spec, but skips a removal there with only a warning.
+    out = [Finding(rels[cap], i.line, "error", "no-spec",
+                   f'"{i.name}" in {cap}: no spec named {cap} exists, so there is nothing to remove; '
+                   "`openspec archive` would skip this removal with only a warning")
+           for cap, items in sorted(corpus.items.get(change, {}).items())
+           if not os.path.lexists(os.path.join(copy.root, "openspec", "specs", cap, "spec.md"))
+           for i in items if i.kind == "REMOVED"]
     for said in copy.archive_files(change, files, proposal):
         cap, line, name = refusal_place(said, corpus.items.get(change, {}))
         rel = rels.get(cap) or next(iter(rels.values()))

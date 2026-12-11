@@ -300,12 +300,12 @@ def issue_hits(repository: str, wanted: set[str], checks: Checks) -> tuple[list[
 # -- questions branches -------------------------------------------------------------
 
 def branch_hits(labelled: list[Labelled], wanted: set[str], repository: str,
-                work: Path | None) -> list[SearchHit]:
+                work: Path | None, checks: Checks) -> list[SearchHit]:
     """Questions-branch hits as filter 1 shows them. A decision whose pinned
     commit has not landed is labelled as not yet merged: it stays a decision
     in work whose branch holds the commit, and is input elsewhere."""
     hits: list[SearchHit] = []
-    for h, n in rank(labelled, wanted):
+    for h, n in rank(labelled, wanted, checks):
         b = h.hit
         hit: SearchHit = {"source": "questions-branch", "label": b["label"], "repository": repository,
                           "where": b["path"],
@@ -323,7 +323,7 @@ def branch_hits(labelled: list[Labelled], wanted: set[str], repository: str,
             hit["asked_from"] = h.asked_from
         if b["label"] == "decision" and b["landed"] is False:
             held = (work is not None and h.pinned is not None
-                    and _git(work, "merge-base", "--is-ancestor", h.pinned[1], "HEAD") is not None)
+                    and _git(work, "merge-base", "--is-ancestor", h.pinned[2], "HEAD") is not None)
             hit["why"] = "not yet merged"
             if not held:
                 hit["label"] = "input"
@@ -531,4 +531,4 @@ def _branch(repository: str, lore_branch: bool, checks: Checks, wanted: set[str]
         not_searched.append(f"questions branch of {repository}: it cannot be read")
         return []
     labelled = label_branch(files, repository, lore_branch, checks)
-    return branch_hits(labelled, wanted, repository, work)
+    return branch_hits(labelled, wanted, repository, work, checks)

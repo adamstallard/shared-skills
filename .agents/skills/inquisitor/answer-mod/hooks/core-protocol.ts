@@ -1,14 +1,16 @@
 /**
  * The JSON commands between the answer mod and the answer service's Python
- * core, mirroring scripts/service/protocol.py field for field. The mod runs
- * `python3 -I <skill>/scripts/inquisitor.py service` once per command, with
- * one Request on standard input, and reads one Response from standard
- * output. scripts/fixtures/service/ holds an example of each, which both
- * sides' tests read. Change this file, protocol.py and those fixtures together.
+ * core, mirroring scripts/service/protocol.py field for field. For each
+ * command, one Request and its Response, the mod runs
+ * `python3 -I <skill>/scripts/inquisitor.py service` once, writes the
+ * Request to its standard input and reads the Response from its standard
+ * output. scripts/fixtures/service/ holds an example of each Request and
+ * Response type, which both sides' tests read. Change this file,
+ * protocol.py and those fixtures together.
  *
- * Terms such as filter, miss, category, place, relay and the two
- * calls are the inquisitor and answer-service specs' terms
- * (openspec/changes/inquisitor/specs/, or openspec/specs/ once archived).
+ * Terms such as filter, miss, category, place, relay and the inquisitor's
+ * first and second calls are defined in the inquisitor and answer-service
+ * specs, under openspec/specs/.
  */
 
 export type Surface = 'github' | 'linear' | 'discord'

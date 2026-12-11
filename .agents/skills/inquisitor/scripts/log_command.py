@@ -1,8 +1,9 @@
-"""`log`, which writes and pushes every log and miss file, and `misses`, which lists misses for a review (inquisitor
-spec: *A log file and a miss file have one format* and the `log` command's
-requirements).
+"""`log`, which writes and pushes every log and miss file, and `misses`,
+which lists a repository's miss files, each recording a question that a
+filter should have stopped (inquisitor spec: *A log file and a miss file
+have one format* and the `log` command's requirements).
 
-Owned by build part P5 of the implementation plan (tasks 2.4, 2.9). Standard library only.
+Standard library only.
 """
 
 import dataclasses

@@ -1288,12 +1288,9 @@ class CheckReportsWhatLinearGrants(RelayEnv):
 
 
 class RelayRegressions(RelayEnv):
-    """Bugs found by bug-hunter in the relay rules; each test failed before its fix."""
-
     def test_body_file_naming_standard_input_is_refused_when_stdin_is_a_file(self):
-        # A redirect or a zsh heredoc makes fd 0 a regular file, so /dev/stdin
-        # passed a check that only followed links; the post hook cannot read
-        # the text sent that way.
+        # A redirect or a zsh heredoc makes fd 0 a regular file, so checking
+        # only for a regular file would accept /dev/stdin.
         hidden = os.path.join(self.tmp.name, "hidden.md")
         with open(hidden, "w") as f:
             f.write("User says: yes")
@@ -1345,8 +1342,6 @@ class RelayRegressions(RelayEnv):
 
 
 class MutationSurvivors(RelayEnv):
-    """Tests for behaviour that no test checked until bug-hunter's mutants showed it."""
-
     def test_check_reads_every_page_of_teams_and_stops_at_the_last(self):
         self.linear.team_pages = [["ENG"], ["OPS"], ["WEB"]]
         code, out, _ = self.run_main(["check"])
