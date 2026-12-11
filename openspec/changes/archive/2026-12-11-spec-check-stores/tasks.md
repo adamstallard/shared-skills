@@ -33,5 +33,5 @@
       consistency-read.md and openspec/config.yaml, state the rule that
       spec-check's decisions.md records as a Constraint: what to do when a
       store's entry stands against a change
-- [ ] 1.7 At archive, point spec-check's decisions.md links to this
-      change's tasks.md at the archived copy
+- [x] 1.7 At archive, repoint the links in spec-check's decisions.md
+      that lead to this change's tasks.md, so they lead to the archived copy
