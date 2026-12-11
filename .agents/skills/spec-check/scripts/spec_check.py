@@ -2459,15 +2459,16 @@ def read_stores(root: str) -> tuple[list[tuple[str, str]], list[Finding]]:
         return [], []
     if not REFERENCES.search(text) or openspec_missing():
         return [], []
-    _, doctor, tail = cast(tuple[int | None, dict[str, object] | None, str],
-                           openspec_json(root, "doctor", "--json"))
+    code, doctor, tail = cast(tuple[int | None, dict[str, object] | None, str],
+                              openspec_json(root, "doctor", "--json"))
     rel = "openspec/config.yaml"
     refs = doctor.get("references") if doctor else None
-    if not isinstance(refs, list):
+    # A failed doctor still prints an empty `references` list.
+    if not isinstance(refs, list) or (not refs and code != 0):
         return [], [Finding(rel, 0, "check", "store",
-                            "`openspec doctor --json` reported no references, so "
+                            "`openspec doctor --json` gave no references, so "
                             "`spec_check.py records` and the check of deltas for a store's "
-                            f"capability skipped every store: {tail}")]
+                            f"capability skipped every store: {cli_said(doctor, tail)}")]
     stores: list[tuple[str, str]] = []
     findings: list[Finding] = []
     for item in cast(list[object], refs):

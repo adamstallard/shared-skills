@@ -2,7 +2,7 @@
 
 ## Constraints
 
-- **Constraint: When a store's Rejected or Constraint entry rules out a change, the author changes the approach, or narrows that entry in a pull request on the store and waits for it to merge.**
+- **Constraint: When a store's Rejected or Constraint entry rules out a change, the author changes the approach, or narrows or deletes that entry in a pull request on the store and waits for it to merge.**
   Because: the store is a separate OpenSpec root, so a pull request on the referencing repository cannot edit its files.
   Evidence: OpenSpec 2.0.0 tells an author to change a store with `openspec new change <change-id> --store <id>`, https://unpkg.com/@fission-ai/openspec@2.0.0/dist/commands/store.js
   Holds while: a store is an OpenSpec root outside the referencing repository.
@@ -33,10 +33,10 @@
   Evidence: the consistency read's brief has the reader read whole each record that `records` lists for a change, [spec-check's SKILL.md](../../../.agents/skills/spec-check/SKILL.md)
 
 - **Rationale: spec-check reads each store the repository references.**
-  OpenSpec keeps a registry of store roots on each machine, which `openspec store register` fills, and never fetches a store, so the store's root that OpenSpec reports is the only copy spec-check can read without fetching one itself. A CI machine registers no store, so spec-check reads none there. That costs little: spec-check's workflow template runs only `ci`, which reads no specs, and a repository whose CI runs `check`, as this one does, gets a `check` finding for each store while the run still passes.
+  OpenSpec keeps a registry of store roots on each machine, which `openspec store register` fills, and never fetches a store, so the store's root that OpenSpec reports is the only copy spec-check can read without fetching one itself. A CI machine has no store registered unless its workflow registers one, so by default spec-check reads none there. That costs little. spec-check's workflow template runs `ci`, which reads no specs, and `evidence`, which reads only the repository's own records. A repository whose CI runs `check`, as this one does, gets a `check` finding for each store, and the run still passes.
   Evidence: in OpenSpec 2.0.0, `openspec doctor --json` reports each reference's root, or a `reference_unresolved` warning for an unregistered one, measured on 2026-12-04 with a scratch store and repository, recorded in task 0.1, [tasks.md](../../changes/spec-check-stores/tasks.md)
   Evidence: OpenSpec's store code says "Nothing here clones, pulls, pushes, or syncs", https://unpkg.com/@fission-ai/openspec@2.0.0/dist/core/store/git.js
-  Evidence: the workflow's only spec-check step runs `spec_check.py ci`, which checks only that no change is unread, [ci/spec-check.yml](../../../.agents/skills/spec-check/ci/spec-check.yml)
+  Evidence: the workflow's spec-check steps run `spec_check.py ci`, which checks only that each change has had its consistency read since it last changed, and `spec_check.py evidence --publish` weekly, which reads only the records of the repository it runs in, [ci/spec-check.yml](../../../.agents/skills/spec-check/ci/spec-check.yml)
   Evidence: shared-skills' own CI runs `spec_check.py check`, [checks.yml](../../../.github/workflows/checks.yml)
 
 - **Rationale: The consistency read covers each referenced store.**

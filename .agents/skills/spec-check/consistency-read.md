@@ -142,15 +142,17 @@ quotes the change and says what is missing.
     approach.
 15. A record entry the change deletes whose rejection or constraint must
     still hold, and that no requirement or other entry holds instead.
-16. A Constraint or Rejected entry, in a record listed above, whose rule a requirement or scenario already
-    states (an entry "Constraint: Records are kept for thirty days" beside
+16. A Constraint or Rejected entry, in one of this repository's records
+    from the list at the top of this brief, whose rule a requirement or
+    scenario, in the change or any spec, already states (an entry "Constraint: Records are kept for thirty days" beside
     a requirement that keeps them thirty days, with a scenario testing it).
     Quote the requirement or scenario as the other side. Say to cut the
     entry. If it gives a reason with evidence, that reason goes in a
     Rationale entry naming the requirement, however short. A reason
     without evidence becomes the requirement's plain *because* sentence
     when it has none yet, or is cut.
-17. An entry in a record listed above that does any of these:
+17. An entry, in one of this repository's records from the list at the
+    top of this brief, that does any of these:
     - names a person as its reason;
     - records who decided or amended a decision, or when ("(<name>,
       <date>)", "reversed by <name> on <date>", "<name> narrowed the

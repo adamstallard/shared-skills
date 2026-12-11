@@ -411,6 +411,7 @@ elif sys.argv[1:2] == ["doctor"]:
     with open(os.environ["FAKE_LOG"], "a") as log:
         log.write("doctor\\n")
     print(os.environ["FAKE_DOCTOR"])
+    sys.exit(int(os.environ.get("FAKE_DOCTOR_EXIT", "0")))
 else:
     sys.exit(1)
 """
@@ -440,6 +441,28 @@ class FakeOpenSpecTests(unittest.TestCase):
         self.assertIn(": check [store]", line)
         self.assertIn("skipped every store", line)
 
+    # @scenario spec-check: A failed doctor gets one check
+    def test_a_failed_doctor_is_a_check(self) -> None:
+        # OpenSpec 2.0.0's doctor prints this payload when it fails.
+        failed = ('{\n  "root": null,\n  "store": null,\n  "references": [],\n'
+                  '  "status": [{"code": "no_root_with_registered_stores",\n'
+                  '              "message": "No OpenSpec root found"}]\n}')
+        r = self.repo.check("good", env=dict(self.env, FAKE_VERSION="2.0.0", FAKE_DOCTOR=failed,
+                                             FAKE_DOCTOR_EXIT="1"))
+        (line,) = store_lines(r)
+        self.assertIn(": check [store]", line)
+        self.assertIn("skipped every store", line)
+        self.assertIn("No OpenSpec root found", line)
+
+    def test_an_empty_references_list_runs_no_store_check(self) -> None:
+        # config.yaml has a `references:` key that lists nothing, and doctor
+        # succeeds with no references: no store, so no finding.
+        self.repo.write("openspec/config.yaml", "schema: spec-driven\nreferences: []\n")
+        r = self.repo.check("good", env=dict(self.env, FAKE_VERSION="2.0.0",
+                                             FAKE_DOCTOR='{"references": []}'))
+        self.assertEqual(store_lines(r), [], r.stdout + r.stderr)
+
+    # @scenario spec-check: Without OpenSpec 1.16.1 or later, stores add no finding
     def test_an_old_openspec_runs_no_doctor(self) -> None:
         r = self.repo.check("good", env=dict(self.env, FAKE_VERSION="1.0.0", FAKE_DOCTOR="{}"))
         self.assertEqual(store_lines(r), [], r.stdout + r.stderr)

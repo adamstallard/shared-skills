@@ -17,19 +17,20 @@ files stand, fetching nothing.
 ### Requirement: spec-check reports each store it cannot read
 
 A store spec-check cannot read SHALL get a `check` finding that names it,
-says that `spec_check.py records` and the store delta check below skipped
-it, and quotes `openspec doctor`'s reason and fix, such as `openspec store
-register`. When `openspec doctor --json` lists no references, as when it
-fails or predates stores, one `check` SHALL cover every store. Without
-OpenSpec 1.16.1 or later, which every check needs, spec-check SHALL skip
-stores with no finding of its own.
+says that `spec_check.py records` and the check of deltas for a store's
+capability skipped it, and quotes `openspec doctor`'s reason and fix, such
+as `openspec store register`. When `openspec doctor --json` fails, one
+`check` SHALL cover every store. Without OpenSpec 1.16.1 or later,
+spec-check's minimum, it SHALL skip stores with no `store` finding: the
+checks that read requirements already report the CLI as not run.
 
 #### Scenario: An unregistered store is reported, not failed
 
 - **WHEN** `references:` lists `platform`, and `platform` is not registered
   on this machine
 - **THEN** spec-check reports a `check` finding that names `platform`,
-  says that `records` and the store delta check skipped it, and gives the
+  says that `records` and the check of deltas for a store's capability
+  skipped it, and gives the
   `openspec store register` command, and it exits 0 when no other error is
   found
 
@@ -40,6 +41,20 @@ stores with no finding of its own.
 - **THEN** spec-check reports a `check` finding that names `platform`,
   says what it skipped, and quotes `openspec doctor`'s reason, and it exits
   0 when no other error is found
+
+#### Scenario: A failed doctor gets one check
+
+- **WHEN** `references:` lists `platform`, and `openspec doctor --json`
+  fails, exiting non-zero and printing an empty `references` list
+- **THEN** spec-check reports one `check` finding saying that it skipped
+  every store
+
+#### Scenario: Without OpenSpec 1.16.1 or later, stores add no finding
+
+- **WHEN** `references:` lists `platform`, and the OpenSpec on PATH is
+  older than 1.16.1
+- **THEN** spec-check runs no `openspec doctor` and reports no `store`
+  finding
 
 ### Requirement: A store's decision records are not checked
 
@@ -60,10 +75,7 @@ run in the store's repository checks them there.
 `spec_check.py records <change>` SHALL list, for each store spec-check can
 read, the absolute path of each spec in the store and of each decision record at
 the store's `openspec/specs/<capability>/decisions.md`, spec-check's default
-record path. It uses that path whatever the store's own
-`openspec/spec-check.yaml` says, because spec-check reads no file of a
-store but its specs and records, so records a store keeps elsewhere are
-not listed.
+record path.
 
 #### Scenario: records lists a store's specs and records
 
