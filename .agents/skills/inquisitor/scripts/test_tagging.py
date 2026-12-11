@@ -37,7 +37,7 @@ class Tag(unittest.TestCase):
             self.called.append(login)
             return self.access.get((repository, login))
 
-        def approver(repository: str, decision: str) -> str | None:
+        def approver(decision: str) -> str | None:
             return self.approver
 
         def author(repository: str, path: str) -> str | None:

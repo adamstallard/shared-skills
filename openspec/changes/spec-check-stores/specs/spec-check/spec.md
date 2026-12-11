@@ -1,8 +1,3 @@
-## Purpose
-
-spec-check checks an OpenSpec change for correctness and consistency before a
-person reviews it, so the reviewer judges only whether its rules are right.
-
 ## ADDED Requirements
 
 ### Requirement: spec-check reads each store the repository references
@@ -22,12 +17,12 @@ files stand, fetching nothing.
 ### Requirement: spec-check reports each store it cannot read
 
 A store spec-check cannot read SHALL get a `check` finding that names it,
-says that `spec_check.py records` and the check of deltas for a store's
-capability skipped it, and quotes `openspec doctor`'s reason and fix, such
-as `openspec store register` for an unregistered store. When doctor lists
-no references, one `check` SHALL cover every store. Without OpenSpec
-1.16.1 or later, spec-check SHALL skip every store and add no finding:
-other checks report the missing CLI.
+says that `spec_check.py records` and the store delta check below skipped
+it, and quotes `openspec doctor`'s reason and fix, such as `openspec store
+register`. When `openspec doctor --json` lists no references, as when it
+fails or predates stores, one `check` SHALL cover every store. Without
+OpenSpec 1.16.1 or later, which every check needs, spec-check SHALL skip
+stores with no finding of its own.
 
 #### Scenario: An unregistered store is reported, not failed
 
@@ -66,8 +61,9 @@ run in the store's repository checks them there.
 read, the absolute path of each spec in the store and of each decision record at
 the store's `openspec/specs/<capability>/decisions.md`, spec-check's default
 record path. It uses that path whatever the store's own
-`openspec/spec-check.yaml` says, so records a store keeps elsewhere are not
-listed.
+`openspec/spec-check.yaml` says, because spec-check reads no file of a
+store but its specs and records, so records a store keeps elsewhere are
+not listed.
 
 #### Scenario: records lists a store's specs and records
 

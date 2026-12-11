@@ -117,6 +117,7 @@ the `renamed-block` scan still run.
 | `scenario-incomplete` | error | A scenario has no WHEN or no THEN |
 | `duplicate` | error | A sentence of the rule also appears under another requirement, here or in another spec or change. Two requirements with one name may share sentences only when one is a MODIFIED requirement in the other's capability |
 | `archive` | error | `openspec archive` refuses the change: an ADDED requirement whose name is already there, a RENAMED onto a name already taken, a MODIFIED that drops a scenario, or a requirement modified, removed or renamed that is not there. The error quotes the CLI. See [Archive refusals](#archive-refusals) |
+| `no-spec` | error | A delta removes a requirement from a capability that has no spec, in main or in any change it builds on. `openspec archive` would only warn and skip the removal. Fix the capability's name, or drop the removal. For a change with a `Builds on:` line, this is a `drift` error, not `no-spec` |
 | `purpose` | error, or check | Error: a delta creates a capability (no spec in main or in what the change builds on), and the Purpose `openspec archive` would give the new spec fails `openspec validate --strict`: a missing, empty or unreadable `## Purpose` becomes "TBD - created by archiving change ...", which nobody replaces, and a `TBD` or `TODO` placeholder, or a Purpose under 50 characters, is copied as written. Write what the capability is for under `## Purpose` in the delta. Check: a delta's `## Purpose` for an existing capability differs from the spec's, which archive ignores. Runs with the archive, so not without the CLI |
 | `citation` | error, or check | A `path:line` with a `/` whose line is in neither the base branch nor the change is an error. Any other citation finding is a check: a bare name such as `config.py:50`, or a line only the change adds. Text in a code fence, and addresses such as `0.0.0.0:8080`, are skipped |
 | `openspec-validate` | error, or check | An issue `openspec validate --strict` reported, at its line and in its words, such as a section or text above the first `##` that the archive drops, or a requirement under a misspelt or other section. An ERROR is an error; a WARNING, an error when validation failed and a check when it passed; an INFO note, a check. To the INFO note for a `###` delta heading that is not a requirement header, spec-check adds where the rule goes: under MODIFIED when the specs have its title, else ADDED |
@@ -434,7 +435,9 @@ make it a proper entry; item 17 of the checklist flags noise in the round
 it appears, while that person can still be asked.
 
 A pull request that finds that a piece of an entry's evidence has failed
-(its link no longer resolves, or it is disproved) removes that piece, and
+(its link names something gone, which [Checking the
+evidence](#checking-the-evidence) finds, or a consistency read finds that
+its source no longer says what the entry claims) removes that piece, and
 gives the reason for each removal in the commit message. Delete an entry when no sound evidence is left, as after
 removing a *Lost because* line's last link, or when the entry no longer
 holds: its *Holds while* condition has ended, its *Lost because* no longer
@@ -526,6 +529,69 @@ wrap onto indented lines, with no blank line before a continuation.
   `check` refuses a `decisions.md` inside a change, so don't put it there.
   When you write an entry for a capability with no record, create one at
   the path in *Where*.
+
+### Checking the evidence
+
+```sh
+python3 "$SC/spec_check.py" evidence                                # every record, working tree
+python3 "$SC/spec_check.py" evidence --capability <capability>      # one record
+python3 "$SC/spec_check.py" evidence --entry "Rationale: <title>."  # one entry, by its bold title
+python3 "$SC/spec_check.py" evidence --ref origin/<branch>          # a branch, no checkout
+```
+
+It checks each piece of evidence, as the record format separates them:
+each *Evidence* line of a Rationale entry, each part of a Constraint's
+*Evidence* line between semicolons, and each *Lost because* line. It reads two kinds of link, bare
+`http(s)` URLs and Markdown links `[text](target)`, outside code spans. It
+follows them and runs nothing a record or a page names. The report puts
+each piece in the first group that fits:
+
+- **Failed:** a link names something gone. A URL answers `404` or `410`,
+  or has no hostname (such as `https:///x`), or a file link's file is
+  missing from the tree checked.
+- **Needs a read:** the piece cites code at a commit, by a GitHub URL
+  holding a commit hash, full or short, or by a file link written right after the
+  text `at <commit>`, with only a comma and spaces between them. The file
+  differs today, or, cited by a GitHub URL, is gone today. A file of this
+  repository (a file link, or a GitHub URL naming the `origin` remote's
+  repository) is compared with the tree checked, and a file in another
+  repository with that repository's default branch.
+- **Not checked,** with why: a link failed in another way, such as `403`
+  from a page that refuses automated clients; the piece holds a link in
+  another form, such as a Markdown target with spaces or a URL with a
+  non-ASCII character; it links to the repository's root, a submodule, or
+  a file whose name holds a quote, backslash, tab or newline or ends in a
+  space; or it holds no link at all. `#211` and a bare
+  commit hash are not links.
+- **Holding:** counted, not listed. Their links hold, but nobody read
+  whether their sources still say what the entries claim; only a
+  consistency read does that (section 2).
+
+Besides its group, each piece that contains a date written `YYYY-MM-DD`,
+such as when a measurement ran or a page was read, also goes on the
+**recheck list**, oldest first: the command reruns nothing, so what the
+piece measured or read may no longer hold. The [consistency
+read](#2-the-consistency-read-by-a-fresh-subagent) reports the piece as
+worth rechecking when its reader can see that the piece's cited page or
+code, or a tool its measurement ran, has changed since that date.
+It exits 0 once it has checked, whatever it found, and 2 when it cannot
+check: a `--ref` that does not resolve, or an unknown capability or
+entry.
+
+`--publish` writes the report to the **evidence issue**: the oldest open
+issue in this repository opened by the account gh is signed in as, whose
+body starts with `<!-- spec-check:evidence -->`, created if there is none.
+(GitHub's GraphQL API gives a bot's login as `name` and its REST API as
+`name[bot]`, so both count as one account.) The body becomes that marker
+line, the run's date and the report, with each `#N` and `@name` from a
+piece written as inline code, so GitHub neither links it nor notifies
+anyone. On an issue that already existed, it also comments, naming each
+piece newly failed or newly needing a read, compared with the issue's
+previous body; the recheck list is never announced. It exits 1 when it
+cannot write the issue, and refuses `--capability` and `--entry` (exit 2),
+since the issue covers every record. The workflow that `setup-ci` writes
+runs it once a week (see *Setting up a repository*, under
+[Commit](#commit)).
 
 ## Decisions and open questions
 
@@ -666,7 +732,10 @@ change, and the pin is the first commit on main's first-parent line whose
 history holds both, usually the second merge.
 setup-ci reads the pin and the template from GitHub, so gh must be
 installed and signed in. Commit it, and suggest making the `spec-check` check required
-in the base branch's protection rules.
+in the base branch's protection rules. The workflow also has a weekly job
+on the default branch that runs `evidence --publish` (see [Checking the
+evidence](#checking-the-evidence)), with the `issues: write` permission.
+It fails only when it cannot write the evidence issue, and calls no model.
 
 When the repository has `openspec/config.yaml` and its agents write changes
 through OpenSpec's workflow skills, offer to merge the `rules:` block of

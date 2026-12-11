@@ -165,6 +165,14 @@ class Picker(Base):
                 self.assertIn(f"latest verdict is {verdict}", err)
         self.record(digest, "answered", field={"citation": "lore#7"})
         self.assertIn("citation: lore#7", self.ask((self.Q, self.OPTIONS))[1])
+        self.record(digest, "deferred", field={"where": "docs/x.md"})
+        self.assertIn("deferred (where: docs/x.md), so", self.ask((self.Q, self.OPTIONS))[1])
+        # A record with a category holds no field, so the message names
+        # the verdict alone.
+        self.record(digest, "answered", category="personal")
+        code, err = self.ask((self.Q, self.OPTIONS))
+        self.assertEqual(code, 2)
+        self.assertIn("latest verdict is answered, so", err)
 
     def test_stale(self) -> None:
         self.record(picker_hash(self.Q, self.OPTIONS), "ask", age=2 * 3600 + 5)

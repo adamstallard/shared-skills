@@ -1,9 +1,8 @@
 """Tests that SKILL.md states the rules an agent follows. A scenario about
 what the agent does, rather than what a script does, is named by an
 `@scenario` tag on a test that checks SKILL.md states the scenario's
-rule, as task 4.2 in openspec/changes/inquisitor/tasks.md says. Where a script backs the rule,
-the test runs it too. The rules on an unpublished weakness are checked in
-bug-hunter's SKILL.md, where task 5.8 put them."""
+rule. Where a script backs the rule, the test runs that script too. The
+Weakness tests read bug-hunter's SKILL.md as well."""
 
 import io
 import json
@@ -165,9 +164,9 @@ class Categories(SkillText):
 
 
 class Weakness(unittest.TestCase):
-    """The rules on a weakness whose advisory is unpublished, in bug-hunter's
-    SKILL.md (tasks.md task 5.8), and the inquisitor SKILL.md's rule that
-    public text does not describe the weakness."""
+    """The rules on a weakness that no published advisory describes, in bug-hunter's
+    SKILL.md, and the inquisitor SKILL.md's rule that public text does not
+    describe the weakness."""
 
     def setUp(self) -> None:
         self.bug_hunter = text("bug-hunter")

@@ -105,6 +105,7 @@
 
 ## 5. Archive
 
-- [ ] 5.1 Archive with `openspec archive` and no flags. Point the github-app
-      record's links to this change's tasks.md and gh-post delta at the
-      archived files
+- [x] 5.1 Archive with `openspec archive` and no flags, so it applies the deltas
+      and validates them. In the github-app decision record,
+      `openspec/specs/github-app/decisions.md`, point each link that goes to
+      this change's tasks.md or gh-post delta at its archived copy

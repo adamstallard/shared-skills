@@ -5,18 +5,13 @@
                         [--no-validate] [--json]
     spec_check.py sign --read subagent|self|deferred [--amended N] [--open N]
                        [--base REF] [--no-validate]
-    spec_check.py verify-staged "Spec-check: <value>"   (ignores the commit message .agents/lib/commit-trailer pipes into it)
+    spec_check.py verify-staged "Spec-check: <value>"   (ignores its stdin, where .agents/lib/commit-trailer pipes the commit message; the value binds to the staged tree, not the message)
     spec_check.py verify-commit <sha> <value>
     spec_check.py ci [--event FILE] [--repo DIR]
     spec_check.py setup-ci [--repo DIR] [--sha SHA] [--force]
     spec_check.py records <change> [--repo DIR] [--ref REF] [--base REF]
-
-A committed `.spec-check-kept` file, in a change's folder or beside a
-decision record, lists lines a person chose to keep although the
-`evolution` check flags them as history. check and sign then report no
-error for those lines in that change's files or that record. The file
-has one entry per line, `<file>: «<line text>» kept (asked): <reason>`,
-with `kept (asked):` written as shown (SKILL.md, "Keeping a line the evolution check flags").
+    spec_check.py evidence [--repo DIR] [--ref REF] [--capability NAME]
+                           [--entry TITLE] [--publish]
 
 A target is a change name, a change directory (openspec/changes/<name>), or
 `specs` for every spec under openspec/specs. With no target, every open change
@@ -32,15 +27,16 @@ OpenSpec 1.16.1 or later must be on PATH. It is an error, never skipped,
 when a dependency cannot be read, cannot be found to be merged or open,
 or cannot be archived.
 
-When OpenSpec 1.16.1 or later is on PATH, `openspec archive` archives
-every checked change into a scratch copy of the specs: alone, or, for a
-stacked change, on top of its dependencies. Each refusal is an error.
+When OpenSpec 1.16.1 or later is on PATH, every checked change is also
+archived by `openspec archive`: into a scratch copy of the specs made for
+it alone, or, for a change with `Builds on:` lines, into the copy above,
+on top of its dependencies. Each refusal is an error.
 
 Specs and deltas are read only through the OpenSpec CLI, 1.16.1 or later:
 `openspec show --json` for their requirements, `openspec validate --strict
 --json` for what a delta drops, `openspec archive --json` for whether a
 change applies. Without it, every check that needs a requirement is
-reported as not run, and a stacked change gets an error.
+reported as not run, and a change with `Builds on:` lines gets an error.
 
 check exits 0 with no errors, 1 with errors, 2 when it cannot run. Each
 finding has a level, `error` or `check`. A `check`-level finding is a
@@ -54,28 +50,34 @@ each change against every other spec, change and open pull request: the
 consistency read. It happens outside this script; sign records it.
 
 sign runs check on the staged tree and, when no error remains, prints the
-`Spec-check:` trailer value bound to that tree. `--read` says what the value
-records of the consistency read: `subagent` or `self` for a read done this
-round, `deferred` for a commit before the round's end. sign searches the
-branch's git history for each change's last read to name the changes that
-are due, and ends the value with `no read due` when none is. `--amended N`
-records how many amendments the read led to, and `--open N` how many open
-questions are left in design.md.
+`Spec-check:` trailer value bound to that tree. `--read` says what the
+value records of the consistency read: `subagent` or `self` for a read
+done this round, `deferred` for a commit made during the round, before the
+round's read. sign searches the branch's git history for each change's
+last read to name the changes that are due (changed since that read), and
+ends the value with `no read due` when none is. `--amended N` records how
+many amendments the read led to, and `--open N` how many open questions
+are left in design.md.
 
-ci is the GitHub workflow's check of a pull request event ($GITHUB_EVENT_PATH):
-it fails when a change has changed since its last consistency read, as
-the `Spec-check:` trailers up to the pull request's head record that read.
-When it fails on a hand-back, it makes the pull request a draft again and
-withdraws the review request. setup-ci writes that workflow into a
-repository from the workflow template (ci/spec-check.yml), taken at the
-commit setup-ci pins, so the workflow's steps match the spec_check.py each
-run downloads. The pin comes from two commits on shared-skills' main: the
-newest that changed this file, and the newest that changed the template.
-When one of them is an ancestor of the other, the pin is the later one.
-When neither is, as when they came from branches merged separately, the
-pin is the first commit on main's first-parent line whose history holds
-both. setup-ci reads the pin and the template from GitHub,
-so gh must be installed and signed in.
+ci is the GitHub workflow's check of a pull request event
+($GITHUB_EVENT_PATH). It fails when a change is unread: no `Spec-check:`
+trailer among the commits up to the pull request's head records a
+consistency read of it, or the change has changed since the newest that
+does. When it fails on an event that hands the pull request to a reviewer,
+it makes the pull request a draft, and on review_requested it also
+withdraws that request. The header comment of the workflow template,
+ci/spec-check.yml, lists each event.
+
+setup-ci writes that workflow into a repository. It pins a commit of
+shared-skills' main: the workflow it writes is the template at that
+commit, and each run of the workflow downloads spec_check.py at that same
+commit, so the workflow's steps match the script. Take the newest commit
+that changed this file and the newest that changed the template. When
+one is in the other's history, the pin is the later of the two.
+Otherwise, as when they came from branches merged separately, the pin is
+the first commit on main's first-parent line whose history holds both.
+setup-ci reads the pin and the template from GitHub, so gh must be
+installed and signed in.
 
 verify-staged and verify-commit check a `Spec-check:` value against the
 staged tree or a commit. The shared commit library
@@ -84,32 +86,76 @@ passing the whole trailer line; the commit hook calls verify-commit after,
 passing the value alone.
 
 Each capability's decision record (its constraints, rejected alternatives
-and rationale) is at the path openspec/spec-check.yaml gives as
-`decision-records: <path with <capability>>`, by default
-openspec/specs/<capability>/decisions.md, outside any change: the main
-record. A pull request edits it directly; a decisions.md inside a change
-is refused. A record holds Rationale, Constraint and Rejected
-entries, in the form SKILL.md's "Decision records" gives. The check
-command gives each record format checks, reports a Rationale entry whose
-title names no requirement in force or in an open change, and runs the
-`evolution` check on the lines a branch changes in a record. It gives each
-requirement of a change a `rationale` finding when its text holds more
-than its SHALL statement and one *because* sentence. Reasoning with
-evidence belongs in a Rationale entry of the decision record; the author
-cuts reasoning without evidence.
+and rationale) is at the path that the `decision-records` key of
+openspec/spec-check.yaml gives, a pattern holding `<capability>`, by
+default openspec/specs/<capability>/decisions.md. A pull request edits
+that record directly; check refuses a decisions.md inside a change. A
+record holds Rationale, Constraint and Rejected entries, in the form
+SKILL.md's "Decision records" gives. The check command gives each record
+format checks, and reports a Rationale entry whose title names no
+requirement in force or in an open change. It gives each requirement of a
+change a `rationale` check when its text holds more than its SHALL
+statement and one *because* sentence: reasoning with evidence belongs in a
+Rationale entry of the decision record, and the author cuts any other
+added text.
+
+The `evolution` check flags a line that records history instead of what
+holds now, in a change's files and among the lines a branch changes in a
+record. A person keeps such a line by listing it in a committed
+`.spec-check-kept` file, in the change's folder or beside the record
+holding the line; check and sign both stop reporting what it lists. It
+holds one entry per line, `<file>: «<line text>» kept (asked):
+<reason>`, with `kept (asked):` written as shown, recording that a person
+was asked and chose to keep the line (SKILL.md, "Keeping a line the
+evolution check flags").
+
+A store is another OpenSpec root, usually another repository, that
+openspec/config.yaml lists under `references:`. A person registers where
+their copy of each store is with `openspec store register`, and
+spec-check reads the store there, at the root `openspec doctor --json`
+reports. It lists a store's records for the consistency read, but never
+checks their form or evidence.
 
 The records command prints the files a change's consistency read is
 given:
-- the main record of each capability the change touches;
-- each main record with a Constraint or Rejected entry whose Paths line
+- the record of each capability the change touches;
+- each record with a Constraint or Rejected entry whose Paths line
   (the files that entry governs) names a file the branch changes;
 - every spec, and every record at the default path, of each referenced
   store.
 
-A store is another OpenSpec root, usually another repository, that
-openspec/config.yaml lists under `references:`. Each machine registers
-where its copy of a store is, and spec-check reads the store there, at the
-root `openspec doctor --json` reports. It never checks a store's records.
+The evidence command checks each piece of evidence in the decision
+records, as the record format separates them: each Evidence line of a
+Rationale entry, each semicolon-separated part of a Constraint's Evidence
+line, and each Lost because line. It reads two link forms, bare http(s)
+URLs and Markdown links [text](target), and follows each: a URL fails when
+it answers 404 or 410 or has no hostname, a file link when the tree lacks
+its file. Code cited at a commit, by a GitHub URL holding a commit hash or
+by a file link right after `at <commit>`, needs a read by a person or a
+consistency read when the cited file differs from today's version: in
+the checked tree for a file of this repository, or on its default branch
+for another repository's file. Code cited by a GitHub URL
+also needs a read when its file is gone today.
+
+Each piece goes in the first group that fits: failed, needs a read, not
+checked, holding. A piece is not checked when its links fail in any other
+way; when it holds a link in another form; when it links to the
+repository's root, to a submodule, or to a file whose name holds a quote,
+a backslash or a control character or ends in a space; or when it has no
+link. The report lists the failed, needs-a-read and not-checked pieces
+one by one, and gives only a count of the holding pieces. It also lists each piece that contains a date, for someone to
+recheck by hand, since the command reruns nothing. It exits 0 once it has
+checked, whatever it found, and 2 when it cannot start: a `--ref` that
+does not resolve, an unknown capability or entry, or `--publish` with
+`--capability` or `--entry`.
+
+`--publish` writes the report to the evidence issue: the oldest open issue
+in the checked repository opened by the account gh runs as, whose body
+starts with `<!-- spec-check:evidence -->`. (GitHub's GraphQL API gives a
+bot's login as `name` and its REST API as `name[bot]`, so both count as
+one account.) When there is none, it creates the issue. When one exists,
+it replaces the issue's body with the new report and comments there on
+newly listed pieces. It exits 1 when it cannot write the issue.
 
 Standard library only.
 """
@@ -118,7 +164,9 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import datetime
 import difflib
+import http.client
 import io
 import json
 import os
@@ -129,8 +177,10 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import urllib.error
 import urllib.parse
-from typing import cast
+import urllib.request
+from typing import Any, cast
 
 KEY = "Spec-check"
 
@@ -3313,22 +3363,36 @@ def refusal_place(said, items):
 
 def archive_own(change, corpus, copy, stacked):
     """[Finding] for the change itself, archived verbatim with `openspec
-    archive` into copy. For a stacked change, copy is a copy of the scratch
-    specs with its open dependencies archived; otherwise it is a copy of the
-    tree's specs. Each refusal is an archive error in the delta file of the
-    capability it names, at the requirement it is about or at line 0
-    (refusal_place), quoting the CLI. copy is never the specs the stack's
-    duplicate and drift checks read (Stack.caps), so those checks still read
-    the specs before the change is applied.
+    archive` into copy. For a stacked change, copy holds the tree's specs
+    with its open dependencies archived into them; otherwise it holds the
+    tree's specs alone. The caller must never pass the specs the stack's
+    duplicate and drift checks read (Stack.caps) as copy: those checks read
+    the specs as they were before the change.
 
-    check_purposes runs before the archive: after it, every capability the
-    change creates would already have a spec in copy. Its findings come
-    after the refusals in the list returned."""
+    The list returned holds, in this order:
+    - a no-spec error at each removal from a capability with no spec in
+      copy. For a stacked change, run_checks drops it when check_drift
+      reports the same line;
+    - an archive error for each refusal, in the delta file of the
+      capability it names, at the requirement it is about or at line 0
+      (refusal_place), quoting the CLI;
+    - check_purposes's findings.
+
+    The no-spec scan and check_purposes both run before the archive,
+    because the archive gives every capability the change creates a spec in
+    copy."""
     rels = change_deltas(corpus, change)
     files = {cap: corpus.texts[rel] for cap, rel in rels.items()}
     proposal = corpus.texts.get(f"openspec/changes/{change}/proposal.md")
     purposes = check_purposes(change, corpus, rels, copy)
-    out = []
+    # `openspec archive` refuses a modification or rename in a capability
+    # with no spec, but skips a removal there with only a warning.
+    out = [Finding(rels[cap], i.line, "error", "no-spec",
+                   f'"{i.name}" in {cap}: no spec named {cap} exists, so there is nothing to remove; '
+                   "`openspec archive` would skip this removal with only a warning")
+           for cap, items in sorted(corpus.items.get(change, {}).items())
+           if not os.path.lexists(os.path.join(copy.root, "openspec", "specs", cap, "spec.md"))
+           for i in items if i.kind == "REMOVED"]
     for said in copy.archive_files(change, files, proposal):
         cap, line, name = refusal_place(said, corpus.items.get(change, {}))
         rel = rels.get(cap) or next(iter(rels.values()))
@@ -5028,6 +5092,516 @@ def cmd_records(args):
     return run(repo)
 
 
+# -- evidence: whether decision records' evidence still holds -----------------------
+
+# The evidence command checks each piece of evidence in the decision
+# records, as record_pieces separates them. It follows the links in a
+# piece and runs nothing a record or a fetched page names; only a consistency read judges whether a source still
+# says what its entry claims.
+EVIDENCE_TIMEOUT = 30
+EVIDENCE_MAX_BYTES = 5_000_000
+EVIDENCE_MARKER = "<!-- spec-check:evidence -->"
+EVIDENCE_TITLE = "spec-check: the evidence behind the decision records"
+ISSUES_PAGE = 100
+ISSUE_BODY_MAX = 65536
+FAILED, NEEDS_READ, UNCHECKED, HOLDING = "Failed", "Needs a read", "Not checked", "Holding"
+RECHECK = "Due a recheck"
+# `--publish` posts an issue comment naming each piece newly listed under one of these.
+ANNOUNCED = (FAILED, NEEDS_READ)
+CODE_SPAN = re.compile(r"(`+)(.+?)(?<!`)\1(?!`)")
+QUOTED = re.compile(r"\"[^\"]*\"|“[^”]*”")
+DATED = re.compile(r"(?<![0-9])([0-9]{4}-[0-9]{2}-[0-9]{2})(?![0-9])")
+GITHUB_BLOB = re.compile(r"https?://(?:www\.)?github\.com/([\w.-]+)/([\w.-]+)/blob/([0-9a-f]{7,40})/([^#?]+)")
+MD_OPEN = re.compile(r"(?<!\\)\[[^\]\n]*\]\(")
+MD_LINK = re.compile(r"\[[^\]\n]*\]\(([^()\s<>]+)\)")
+MD_ODD = re.compile(r"\[[^\]\n]*\]\(\S*")
+BARE_URL = re.compile(r"https?://\S+")
+URL_TRAILER = ".,;:!?'\"*_`>]"
+
+
+def real_day(text: str) -> bool:
+    try:
+        datetime.date.fromisoformat(text)
+    except ValueError:
+        return False
+    return True
+
+
+class Piece:
+    """One piece of evidence, where it sits, and what checking it found."""
+
+    def __init__(self, record: str, entry: str, text: str) -> None:
+        self.record = record    # the record's path
+        self.entry = entry      # the entry's bold title, such as "Rationale: X."
+        self.text = text
+        self.group = HOLDING
+        self.why: list[str] = []
+        dates = [d for d in DATED.findall(text) if real_day(d)]
+        self.date: str | None = min(dates) if dates else None
+
+    def line(self) -> str:
+        """The piece's bullet in a report. `--publish` compares bullets across
+        runs to find newly listed pieces, so a change to this format
+        announces every piece again."""
+        return f"- `{self.record}` · **{self.entry}** · {self.text}"
+
+
+def code_spans(text: str) -> list[tuple[int, int]]:
+    return [m.span() for m in CODE_SPAN.finditer(text)]
+
+
+def in_spans(at: int, spans: list[tuple[int, int]]) -> bool:
+    return any(start <= at < end for start, end in spans)
+
+
+def split_pieces(value: str) -> list[str]:
+    """The pieces of a Constraint's Evidence value: its parts between
+    semicolons outside code spans and double-quoted text, without the
+    empty ones."""
+    spans = code_spans(value) + [m.span() for m in QUOTED.finditer(value)]
+    out: list[str] = []
+    start = 0
+    for i, ch in enumerate(value):
+        if ch == ";" and not in_spans(i, spans):
+            out.append(value[start:i])
+            start = i + 1
+    out.append(value[start:])
+    return [p.strip() for p in out if p.strip()]
+
+
+def record_pieces(rel: str, text: str) -> list[Piece]:
+    pieces: list[Piece] = []
+    rec: Any = parse_record(text)
+    for e in rec.entries:
+        parts: dict[str, list[Any]] = e.parts
+        evidence: list[list[Any]] = e.evidence
+        entry = f"{e.kind}: {e.title}"
+        # The record format separates pieces in one place only: a
+        # Constraint's single Evidence line, at semicolons. parse_record
+        # puts each Evidence line of a Rationale in e.evidence, one piece
+        # each, and a Constraint's Evidence or a Rejected entry's Lost
+        # because in e.parts; a Lost because line is one piece too.
+        values = [str(v).strip() for _, v in evidence]
+        if "Evidence" in parts:
+            values += split_pieces(str(parts["Evidence"][1]))
+        if "Lost because" in parts:
+            values.append(str(parts["Lost because"][1]).strip())
+        pieces += [Piece(rel, entry, v) for v in values if v]
+    return pieces
+
+
+def trim_url(url: str) -> str:
+    """A bare URL without the punctuation that ends the sentence around it."""
+    while url:
+        if url[-1] in URL_TRAILER:
+            url = url[:-1]
+        elif url[-1] == ")" and url.count(")") > url.count("("):
+            url = url[:-1]
+        else:
+            break
+    return url
+
+
+def piece_links(text: str) -> list[tuple[str, str]]:
+    """(kind, value) for each link in a piece, outside code spans. The
+    command reads two forms only: a Markdown link `[text](target)`, whose
+    target holds no space, parenthesis or angle bracket, and a bare http(s)
+    URL. kind is `url`; `file` for a target with no scheme, which names a
+    repository file; or `other` for a link it does not read: a Markdown
+    link in another form, another scheme, or a URL holding a character
+    outside ASCII. Nothing else in a piece, such as #211 or a commit hash,
+    is a link."""
+    spans = code_spans(text)
+    out: list[tuple[str, str]] = []
+    taken: list[tuple[int, int]] = []
+    for m in MD_OPEN.finditer(text):
+        if in_spans(m.start(), spans):
+            continue
+        link = MD_LINK.match(text, m.start())
+        if link is None:
+            # Where a link in another form ends is unclear, so the rest of
+            # the word is taken: a URL inside it is not read either.
+            odd = MD_ODD.match(text, m.start())
+            assert odd is not None  # MD_ODD matches wherever MD_OPEN does
+            taken.append(odd.span())
+            out.append(("other", odd[0]))
+            continue
+        taken.append(link.span())
+        target = link[1]
+        if re.match(r"https?://", target):
+            out.append(("url", target))
+        elif re.match(r"[a-z][a-z0-9+.-]*:", target, re.I):
+            out.append(("other", link[0]))
+        else:
+            out.append(("file", target))
+    for m in BARE_URL.finditer(text):
+        if in_spans(m.start(), spans) or in_spans(m.start(), taken):
+            continue
+        out.append(("url", trim_url(m.group(0))))
+    return [("other", v) if k == "url" and not v.isascii() else (k, v) for k, v in out]
+
+
+def http_get(url: str) -> tuple[int | None, bytes | None, str]:
+    """(status, body, why it failed) for a GET of url, following redirects.
+    The status is None when no answer came."""
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "spec-check"})
+        with urllib.request.urlopen(req, timeout=EVIDENCE_TIMEOUT) as r:
+            return int(r.status), bytes(r.read(EVIDENCE_MAX_BYTES)), ""
+    except urllib.error.HTTPError as e:
+        return int(e.code), None, f"answers {e.code}"
+    except urllib.error.URLError as e:
+        return None, None, f"no answer ({e.reason})"
+    except (OSError, ValueError, http.client.HTTPException) as e:
+        return None, None, f"no answer ({e})"
+
+
+class EvidenceChecker:
+    """Checks pieces against one tree: the working tree, or a ref's."""
+
+    def __init__(self, repo: str, ref: str | None) -> None:
+        self.repo, self.ref = repo, ref
+        self.fetched: dict[str, tuple[int | None, bytes | None, str]] = {}
+        origin = git(repo, "remote", "get-url", "origin", check=False)
+        self.slug = remote_slug(origin.stdout) if origin.returncode == 0 else ""
+
+    def get(self, url: str) -> tuple[int | None, bytes | None, str]:
+        if url not in self.fetched:
+            self.fetched[url] = http_get(url)
+        return self.fetched[url]
+
+    def exists(self, path: str) -> bool:
+        """Whether a path, relative to the root, is in the checked tree."""
+        if path in ("", ".", "..") or path.startswith("../") or path.startswith("/"):
+            return False
+        if self.ref is None:
+            # Each name exactly as written: a file system that ignores case
+            # would open F.MD for f.md, but GitHub would not resolve that link.
+            folder = self.repo
+            for name in path.split("/"):
+                try:
+                    if name not in os.listdir(folder):
+                        return False
+                except OSError:
+                    return False
+                folder = os.path.join(folder, name)
+            return True
+        return git(self.repo, "cat-file", "-e", f"{self.ref}:{path}", check=False).returncode == 0
+
+    def unread(self, path: str) -> str | None:
+        """Why a repository path is not checked, or None if it is."""
+        if path == ".":
+            return "a link to the repository's root is not checked"
+        if any(c in '"\\' or ord(c) < 32 or ord(c) == 127 for c in path) or path.endswith(" "):
+            return f"{path!r} has a name git quotes, which this command does not check"
+        # The path itself, or a folder above it, may be a submodule.
+        parts = path.split("/")
+        for i in range(1, len(parts) + 1):
+            prefix = "/".join(parts[:i])
+            # The index lists the working tree's submodules; a ref's tree lists its own.
+            listing = ["ls-files", "--stage"] if self.ref is None else ["ls-tree", self.ref]
+            out = git(self.repo, *listing, "-z", "--", f":(literal){prefix}", check=False).stdout
+            # Each entry is "<mode> <hash> ...\t<path>". Listing a folder also
+            # lists what it holds, so only an entry for the prefix itself counts.
+            if any(e.startswith("160000 ") and e.split("\t", 1)[-1] == prefix
+                   for e in out.split("\0")):
+                return f"{prefix} is a submodule, which this command does not check"
+        return None
+
+    def url(self, url: str) -> tuple[str, str]:
+        try:
+            host = urllib.parse.urlsplit(url).hostname
+        except ValueError:  # such as a placeholder in brackets: https://[host]/
+            host = None
+        if not host:
+            return FAILED, f"{url} has no host"
+        status, _, why = self.get(url)
+        if status in (404, 410):
+            return FAILED, f"{url} answers {status}"
+        if status is not None and status < 400:
+            return HOLDING, ""
+        return UNCHECKED, f"{url}: {why}"
+
+    def blob(self, url: str, m: re.Match[str]) -> tuple[str, str]:
+        """Code cited at a commit by a GitHub URL, compared with the file now:
+        in the checked tree for this repository, else on the other
+        repository's default branch."""
+        owner, name, sha, path = m.groups()
+        if f"{owner}/{name}".lower() == self.slug:
+            # The path as GitHub resolves it, without `..`, `.` or extra slashes.
+            local = posixpath.normpath(urllib.parse.unquote(path))
+            return self.local_code(sha, local, by_url=True)
+        status, old, why = self.get(f"https://raw.githubusercontent.com/{owner}/{name}/{sha}/{path}")
+        if status in (404, 410):
+            return FAILED, f"{url} answers {status}"
+        if old is None:
+            return UNCHECKED, f"cannot read {path} at {sha[:12]}: {why}"
+        status, now, why = self.get(f"https://raw.githubusercontent.com/{owner}/{name}/HEAD/{path}")
+        if status in (404, 410):
+            return NEEDS_READ, f"{path} is gone from {owner}/{name}'s default branch since {sha[:12]}"
+        if now is None:
+            return UNCHECKED, f"cannot read {path} on {owner}/{name}'s default branch: {why}"
+        if now != old:
+            return NEEDS_READ, f"{path} has changed on {owner}/{name}'s default branch since {sha[:12]}"
+        return HOLDING, ""
+
+    def local_code(self, sha: str, path: str, by_url: bool = False) -> tuple[str, str]:
+        """A repository file cited at a commit, compared with the checked
+        tree's. When the file is gone from the tree but the cited commit holds
+        it, a GitHub URL still shows that version, so only a file link fails."""
+        here = self.exists(path)
+        if not here and not by_url:
+            return FAILED, f"{path} is missing from the checked tree"
+        if git(self.repo, "cat-file", "-e", f"{sha}:{path}", check=False).returncode != 0:
+            # A URL to a path its commit lacks answers 404 on GitHub; a file
+            # link's file is in the tree, so it is just not checked. ls-tree
+            # distinguishes a path the commit lacks from one whose objects
+            # this clone lacks, as in a partial clone.
+            listed = git(self.repo, "ls-tree", "-z", "--name-only", sha, "--",
+                         f":(literal){path}", check=False)
+            if by_url and listed.returncode == 0 and not listed.stdout:
+                return FAILED, f"{path} is not in {sha}, so its URL answers 404"
+            return UNCHECKED, f"cannot read {path} at {sha}"
+        if not here:
+            return NEEDS_READ, f"{path} is gone from the checked tree since {sha}"
+        # git diff, not a byte comparison, so that a folder, and a file under
+        # a filter such as eol=crlf, compare as git stores them.
+        diff = git(self.repo, "diff", "--quiet", sha, *([self.ref] if self.ref else []),
+                   "--", f":(literal){path}", check=False)
+        if diff.returncode == 1:
+            return NEEDS_READ, f"{path} has changed since {sha}"
+        if diff.returncode != 0:
+            return UNCHECKED, f"cannot compare {path} with {sha}: {diff.stderr.strip()}"
+        return HOLDING, ""
+
+    def judge(self, piece: Piece) -> None:
+        found: list[tuple[str, str]] = []
+        for kind, value in piece_links(piece.text):
+            if kind == "other":
+                found.append((UNCHECKED, f"{value} is a link in a form this command does not read"))
+            elif kind == "url":
+                m = GITHUB_BLOB.match(value)
+                found.append(self.blob(value, m) if m else self.url(value))
+            else:
+                target = urllib.parse.unquote(value.split("#")[0].split("?")[0])
+                # A target starting with `/` is read from the repository's root.
+                path = posixpath.normpath(target.lstrip("/") if target.startswith("/") else
+                                          posixpath.join(posixpath.dirname(piece.record), target))
+                # `at <commit>`, with an optional comma, right before the link
+                # cites the file at that commit.
+                at = re.search(rf"\bat\s+([0-9a-f]{{7,40}})\s*,?\s*\[[^\]\n]*\]\({re.escape(value)}\)",
+                               piece.text)
+                why = self.unread(path)
+                found.append((UNCHECKED, why) if why
+                             else self.local_code(at[1], path) if at
+                             else (HOLDING, "") if self.exists(path)
+                             else (FAILED, f"{path} is missing from the checked tree"))
+        if not found:
+            piece.group, piece.why = UNCHECKED, ["it holds no link to check"]
+            return
+        for group in (FAILED, NEEDS_READ, UNCHECKED):
+            whys = [why for g, why in found if g == group]
+            if whys:
+                piece.group, piece.why = group, whys
+                return
+        piece.group = HOLDING
+
+
+def evidence_report(pieces: list[Piece], records: int, where: str) -> str:
+    """The report: each piece in its group, the holding ones counted, and
+    the dated ones listed for a recheck, oldest first."""
+    out = [f"Checked {len(pieces)} pieces of evidence in {records} decision records, {where}."]
+    for group in (FAILED, NEEDS_READ, UNCHECKED):
+        listed = [p for p in pieces if p.group == group]
+        out += ["", f"## {group} ({len(listed)})"]
+        if listed:
+            out.append("")
+        for p in listed:
+            out.append(p.line())
+            out += [f"  - {why}" for why in p.why]
+    holding = sum(1 for p in pieces if p.group == HOLDING)
+    out += ["", f"## {HOLDING} ({holding})", "",
+            f"{holding} pieces whose links hold. Their claims were not read: only a consistency "
+            "read checks whether a source still says what its entry claims."]
+    dated = sorted((p for p in pieces if p.date), key=lambda p: str(p.date))
+    out += ["", f"## {RECHECK} ({len(dated)})", "",
+            "Pieces holding a date, such as when a measurement ran, oldest first. This command "
+            "reruns none of them."]
+    if dated:
+        out.append("")
+    out += [f"- {p.date} · {p.line()[2:]}" for p in dated]
+    return "\n".join(out) + "\n"
+
+
+def listed_lines(report: str) -> set[tuple[str, str]]:
+    """(group, bullet) for each piece a report lists under a group in
+    ANNOUNCED."""
+    out: set[tuple[str, str]] = set()
+    group = None
+    for line in report.splitlines():
+        if line.startswith("## "):
+            group = line[3:].rsplit(" (", 1)[0]
+        elif line.startswith("- ") and group in ANNOUNCED:
+            out.add((group, line))
+    return out
+
+
+def evidence_issue_api(repo: str, method: str, path: str,
+                       payload: dict[str, str] | None = None) -> Any:
+    """GitHub's answer to one REST call on this repository's issues, through
+    gh, which fills {owner} and {repo} from the repository."""
+    args = ["api", path, "-X", method]
+    if payload is None:
+        return json.loads(gh(repo, *args))
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as fh:
+        json.dump(payload, fh)
+    try:
+        return json.loads(gh(repo, *args, "--input", fh.name))
+    finally:
+        os.unlink(fh.name)
+
+
+# An issue number or an @mention standing alone, which GitHub would link
+# or notify, with its `owner/repo` if it has one. It may not follow a word
+# character or `-` (inside a word), `/` or `#` (a URL's path or fragment, or
+# a reference joined to another), `?`, `=`, `&` or `~` (a URL's query), `.`
+# or `@` (an email address), or `\` (an escape).
+GITHUB_REFERENCE = re.compile(
+    r"(?<![\w/#&.@=?~\\-])(?:(?:[\w.-]+/[\w.-]+)?#\d+|@[A-Za-z0-9][\w-]*)\b")
+
+
+def issue_safe(report: str) -> str:
+    """The report with each `#N` and `@name` outside code spans written as
+    inline code, so that GitHub neither links nor notifies."""
+    out: list[str] = []
+    for line in report.split("\n"):
+        spans = code_spans(line)
+        out.append(GITHUB_REFERENCE.sub(
+            lambda m: m.group(0) if in_spans(m.start(), spans) else f"`{m.group(0)}`", line))
+    return "\n".join(out)
+
+
+def same_account(a: str, b: str) -> bool:
+    """Whether two logins name one account. GitHub's GraphQL API reports a
+    GitHub App bot's login as `name`, and its REST API as `name[bot]`, so
+    the two forms are one account here. publish_evidence passes the GraphQL
+    viewer's login, and find_evidence_issue the REST opener's. A person
+    `foo` and an App's bot `foo[bot]` would match too, which needs an App
+    named after the person who runs the check."""
+    return a.removesuffix("[bot]") == b.removesuffix("[bot]")
+
+
+def find_evidence_issue(repo: str, login: str) -> dict[str, Any] | None:
+    """The oldest open issue, not a pull request, that the account `login`
+    opened and whose body starts with the marker."""
+    page = 1
+    while True:
+        issues = evidence_issue_api(
+            repo, "GET", "repos/{owner}/{repo}/issues?state=open&sort=created&direction=asc"
+            f"&per_page={ISSUES_PAGE}&page={page}")
+        for issue in issues:
+            if "pull_request" not in issue and same_account(issue["user"]["login"], login) \
+                    and str(issue.get("body") or "").startswith(EVIDENCE_MARKER):
+                return issue
+        if len(issues) < ISSUES_PAGE:
+            return None
+        page += 1
+
+
+def publish_evidence(repo: str, report: str, today: str) -> None:
+    """Writes the report to the evidence issue, and comments there on each
+    piece under an announced group that the old body did not list under
+    that group. Raises StackError, ValueError,
+    KeyError or TypeError when it cannot."""
+    # The account the token acts as, which must be the account that opened
+    # the issue (by same_account), or each run opens a new one. Actions'
+    # GITHUB_TOKEN is an installation token. GitHub's docs run this query
+    # with one, but do not say what it returns, so same_account accepts
+    # both forms of a bot's login:
+    # https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-as-a-github-app-installation
+    viewer = json.loads(gh(repo, "api", "graphql", "-f", "query={viewer{login}}"))
+    login = viewer["data"]["viewer"]["login"]
+    report = issue_safe(report)
+    body = f"{EVIDENCE_MARKER}\n{today}\n\n{report}"
+    # Checked before any write. Otherwise the comment would post, GitHub
+    # would refuse the body, and every later run would post it again.
+    if len(body) > ISSUE_BODY_MAX:
+        raise StackError(f"the report is {len(body)} characters, over GitHub's {ISSUE_BODY_MAX}-"
+                         "character limit for an issue body")
+    issue = find_evidence_issue(repo, login)
+    if issue is None:
+        evidence_issue_api(repo, "POST", "repos/{owner}/{repo}/issues",
+                           {"title": EVIDENCE_TITLE, "body": body})
+        return
+    number = issue["number"]
+    # Bullets compare without backticks, so how issue_safe quoted the old
+    # body, or whether it did, never makes a bullet look new.
+    old = {(g, line.replace("`", "")) for g, line in
+           listed_lines(str(issue.get("body") or ""))}
+    new = sorted((gl for gl in listed_lines(report) if (gl[0], gl[1].replace("`", "")) not in old),
+                 key=lambda gl: (ANNOUNCED.index(gl[0]), gl[1]))
+    # The comment goes first: if it fails, the old body stays, and the
+    # next run announces the same pieces again rather than none.
+    if new:
+        lines = [f"Newly listed in the evidence report of {today}:"]
+        for group in ANNOUNCED:
+            bullets = [line for g, line in new if g == group]
+            if bullets:
+                lines += ["", f"## {group}", "", *bullets]
+        evidence_issue_api(repo, "POST", f"repos/{{owner}}/{{repo}}/issues/{number}/comments",
+                           {"body": "\n".join(lines) + "\n"})
+    evidence_issue_api(repo, "PATCH", f"repos/{{owner}}/{{repo}}/issues/{number}", {"body": body})
+
+
+def cmd_evidence(args: argparse.Namespace) -> int:
+    if args.publish and (args.capability or args.entry):
+        print("spec-check evidence: --publish covers every record, so it takes no --capability "
+              "or --entry; nothing was written", file=sys.stderr)
+        return 2
+    repo = repo_root(args.repo)
+
+    def read(root: str) -> tuple[dict[str, str], str]:
+        corpus: Any = Corpus(root, requirements=False)
+        return {str(k): str(v) for k, v in corpus.records.items()}, str(corpus.template)
+
+    if args.ref:
+        if git(repo, "rev-parse", "-q", "--verify", f"{args.ref}^{{commit}}",
+               check=False).returncode != 0:
+            raise Fatal(f"no commit {args.ref}")
+        with tempfile.TemporaryDirectory(prefix="spec-check-") as tmp:
+            materialize(repo, args.ref, tmp)
+            records, template = read(tmp)
+    else:
+        records, template = read(repo)
+    if args.capability:
+        rel = record_path(template, args.capability)
+        if rel not in records:
+            raise Fatal(f"no decision record for {args.capability} (looked for {rel})")
+        records = {rel: records[rel]}
+    pieces = [p for rel in sorted(records) for p in record_pieces(rel, records[rel])]
+    if args.entry:
+        title = args.entry.strip().strip("*").strip()
+        pieces = [p for p in pieces if p.entry == title]
+        if not pieces:
+            raise Fatal(f"no entry titled {title!r} holds evidence")
+    checker = EvidenceChecker(repo, args.ref)
+    for p in pieces:
+        checker.judge(p)
+    where = f"at {args.ref}" if args.ref else "in the working tree"
+    report = evidence_report(pieces, len({p.record for p in pieces}) if args.entry
+                             else len(records), where)
+    print(report, end="")
+    if args.publish:
+        today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+        try:
+            publish_evidence(repo, report, today)
+        except (StackError, ValueError, KeyError, TypeError) as e:
+            print(f"spec-check evidence: could not write the evidence issue: {e}",
+                  file=sys.stderr)
+            return 1
+    return 0
+
+
 def main(argv=None):
     # A file name that is not UTF-8 reaches messages as git() reads it, with
     # its bytes escaped. A stream whose error handler already writes them
@@ -5095,6 +5669,17 @@ def main(argv=None):
     r.add_argument("--ref", help="read openspec/ from this git ref, not the working tree")
     r.add_argument("--base", help="the branch the change targets (default: origin/HEAD, origin/main, main)")
     r.set_defaults(fn=cmd_records)
+
+    ev = sub.add_parser("evidence", help="check that the evidence in decision records still holds")
+    ev.add_argument("--repo")
+    ev.add_argument("--ref", help="read the records and files from this git ref, not the working "
+                                  "tree")
+    ev.add_argument("--capability", help="check only this capability's record")
+    ev.add_argument("--entry", help="check only the entry with this bold title, such as "
+                                    "\"Rationale: X.\"")
+    ev.add_argument("--publish", action="store_true",
+                    help="write the report to the evidence issue (every record only)")
+    ev.set_defaults(fn=cmd_evidence)
 
     args = p.parse_args(sys.argv[1:] if argv is None else argv)
     try:
