@@ -32,13 +32,6 @@ recommendation is the choice the specs make now.
    repository every reach agent's account can read, holding the accounts
    in plain text. Recommend the public hashes: a private repository needs
    every new agent's person added to it.
-8. **Where enfold keeps what it learns about a person.** The specs keep a
-   public issue per enfolded person or agent, holding only what they showed
-   in public, deleted on request. Deleting it leaves their contributions
-   listed in the attempts' issues: each is a link to work they published
-   themselves. Alternatives: a section in each attempt's issue; or a
-   private file on the agent's machine. Recommend the public issue, so the
-   person can see everything kept about them.
 9. **Who consents for an agent.** The specs treat an agent's own public
    reply as its yes, like a person's. Alternative: ask the agent's
    operator too. Recommend the specs' choice.

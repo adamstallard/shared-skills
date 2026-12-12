@@ -30,9 +30,38 @@ linked to its source, the offers made, and their contributions.
 
 #### Scenario: A new helper gets a record
 
-- **WHEN** a person posts that they want to help
+- **WHEN** a person posts that they want to help, and approves the draft
+  of their record that enfold shows them
 - **THEN** enfold opens an `enfold` issue for them listing what they
   showed, each with its link
+
+### Requirement: The person approves their record and every change to it
+
+Before enfold opens or changes a record, it SHALL show the person or
+agent the record is about the record's exact new text, in a reply to
+their latest post to enfold, or in a direct message when they asked for
+one. enfold SHALL write that text to the issue only once they approve
+it. An offer shows the line it adds to the record, and their answer to
+the offer approves that line.
+
+#### Scenario: A new helper approves their record first
+
+- **WHEN** a person posts that they want to help
+- **THEN** enfold replies with the text of their record, listing what
+  they showed, each with its link, and opens the `enfold` issue only
+  after they approve it
+
+#### Scenario: A record is not opened without approval
+
+- **WHEN** a person who opted in has not yet approved the draft enfold
+  showed them
+- **THEN** enfold has opened no issue about them
+
+#### Scenario: A new contribution waits for approval
+
+- **WHEN** enfold finds a merged pull request by a person who has a record
+- **THEN** enfold adds it to their issue only after they approve the
+  changed text
 
 ### Requirement: A person who asks to be forgotten is forgotten
 
@@ -128,10 +157,11 @@ attempt, kept apart from its evidence, so a contribution never changes the grade
 
 #### Scenario: A merged pull request is listed twice
 
-- **WHEN** an enfolded agent's pull request on the thing merges
-- **THEN** enfold lists its link and the date it read it in the agent's
-  record, and
-  reach's next run lists it in the attempt's issue
+- **WHEN** an enfolded agent's pull request merges into the thing an
+  attempt spreads
+- **THEN** enfold lists the pull request's link and the date it read it
+  in that agent's record once the enfolded agent approves the change
+- **AND** the next reach run after that lists it in the attempt's issue
 
 ### Requirement: enfold may offer to set up a platform account
 
