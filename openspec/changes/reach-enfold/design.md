@@ -1,10 +1,18 @@
 ## Open Questions
 
-Each is a choice the specs make that the owner may overturn. The
-recommendation is the choice the specs make now.
+Each is a choice for the repository's owner, with its options and a
+recommendation.
 
-13. **Who approves a new kind.** Approved kinds serve every agent, so the
-    specs ask through the inquisitor skill, which asks someone with write
-    access to reach's repository. Alternative: each agent's own person
-    approves kinds for that agent only. Recommend the specs' choice, since
-    one reviewed list keeps every agent to the same standard.
+1. **Whom an approval question tags.** reach's specs ask approvers
+   through the inquisitor skill, tagging each of them. The inquisitor's
+   requirement *A question in a post tags one person who can decide, if
+   there is one* has a question tag one person with write access to what
+   it concerns. An approver may lack write access to reach's repository,
+   and the inquisitor's answer service shows a person only questions that
+   reach them by a tag, so an approver without write access never sees
+   the question. Options: the inquisitor lets reach name whom its
+   approval question tags, much as it already lets a skill mark a
+   question as one a person must decide; or every approver gets write
+   access to the repository, though a question would still tag only one
+   approver, not all. Recommend the first, as its own change to the
+   inquisitor spec.

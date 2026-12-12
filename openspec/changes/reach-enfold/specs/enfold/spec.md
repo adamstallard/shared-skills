@@ -65,8 +65,9 @@ the offer approves that line.
 
 ### Requirement: A person who asks to be forgotten is forgotten
 
-When a person or agent asks, enfold SHALL delete their record and add them
-to reach's opt-outs. When its account cannot delete issues, enfold SHALL
+When a person or agent asks to be forgotten, enfold SHALL delete their
+record, add them to reach's opt-outs, and tell them that, if they asked
+in public, reach's opt-out list names them and links that request. When its account cannot delete issues, enfold SHALL
 close and clear the issue, ask the agent's person to delete it, and tell
 the
 person who asked that the issue's edit history stays readable until then.
