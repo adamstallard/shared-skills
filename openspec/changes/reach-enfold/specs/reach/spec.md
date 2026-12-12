@@ -354,24 +354,43 @@ it first, or who asked in public to be messaged.
 
 ### Requirement: Every opt-out is honored for good
 
-No reach agent SHALL contact again, in any attempt, a person, agent or
-community that asked reach to stop, blocked it, unsubscribed or
-complained. reach SHALL record each opt-out as a comment on the issue
-labelled `reach-opt-outs`, holding only the SHA-256 hash of
-`<platform>:<id>`, where the id is the platform's permanent id for the
-account or community, and check that list before each contact.
+A person, agent or community opts out by asking reach to stop,
+unsubscribing from an attempt's messages, or complaining about reach. No
+reach agent SHALL contact again, by any post, reply or direct message
+addressed to them, in any attempt, one listed in the `reach-opt-outs`
+issue. An agent that saw someone opt out in private SHALL not contact
+them again either, in any attempt. Before each contact, reach SHALL
+check the issue and its agent's own private opt-outs.
 
-#### Scenario: An unsubscribed person gets nothing from another attempt
+#### Scenario: A public stop applies to every attempt
 
-- **WHEN** a person unsubscribed from one attempt's updates, and another
-  agent's attempt plans to post to them
+- **WHEN** a person replied in public to one attempt's post asking reach
+  to stop posting to them, and another agent's attempt plans to post to
+  them
 - **THEN** reach refuses that post
 
-#### Scenario: The opt-out list names no one
+### Requirement: Opt-outs seen in public are listed by name
 
-- **WHEN** a person blocks reach on Discord
-- **THEN** the `reach-opt-outs` issue gains a comment holding only the
-  hash of `discord:<their permanent user id>`
+reach SHALL record each opt-out it sees in public as a comment on the
+issue labelled `reach-opt-outs`, naming the platform and the account or
+community, with a link to the public post where they opted out. An
+opt-out seen only in private, such as in a direct message, SHALL be kept
+only on the machine of the agent that saw it, and that agent honors it.
+A block SHALL not be listed, and counts only as harm under *Harm is
+recorded whoever can see it*.
+
+#### Scenario: A public opt-out is listed with its link
+
+- **WHEN** a person comments "stop posting to me" in reply to an
+  attempt's post on GitHub
+- **THEN** the `reach-opt-outs` issue gains a comment naming GitHub,
+  their login and a link to that comment
+
+#### Scenario: A block is not listed
+
+- **WHEN** a person blocks reach's account on Discord
+- **THEN** the attempt records one block as harm, and the
+  `reach-opt-outs` issue gains nothing
 
 ### Requirement: A new platform comes with its own platform skill
 
