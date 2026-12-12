@@ -173,7 +173,7 @@ def phrase(e: Edge, target: str | None, subject: str | None = None) -> str:
     elif e.kind == "branch":
         obj = "its branch" if target is None else f"{target}'s branch"
     elif e.kind == "code":
-        found = "it" if subject is None or subject == "it" else subject
+        found = subject or "it"
         where = "" if target is None else f" after {target}"
         return f"the model step found {found}{where}: {inline_code(e.detail)}" if target or subject \
             else f"the model step found: {inline_code(e.detail)}"
