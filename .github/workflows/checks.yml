@@ -66,3 +66,29 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .agents/skills/spec-check/scripts/spec_check.py check --base origin/main
+  tlc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      # A model's <Name>.cfg needs a <Name>.tla beside it, or its run fails.
+      # Every model runs even after one fails; the step fails if any did.
+      # Each model caps its events, so a run ends when they are used up,
+      # and TLC reports such an end as a deadlock: -deadlock stops that check.
+      - name: TLC on every model
+        run: |
+          jar="$RUNNER_TEMP/tla2tools.jar"
+          curl -fsSL -o "$jar" https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+          echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  $jar" | sha256sum -c -
+          status=0
+          for cfg in openspec/specs/*/model/*.cfg; do
+            [ -e "$cfg" ] || continue
+            echo "::group::$cfg"
+            java -XX:+UseParallelGC -cp "$jar" tlc2.TLC -deadlock -workers auto \
+              -metadir "$RUNNER_TEMP/states/$cfg" -config "$cfg" "${cfg%.cfg}.tla" || status=1
+            echo "::endgroup::"
+          done
+          exit $status
