@@ -185,8 +185,7 @@ def shortest_rows(keys: list[str], unchecked: set[frozenset[str]],
         a, b = sorted(pair, key=key_value)
         lists.setdefault(b, []).append(a)
     rows = list(all_but.values()) + [Row(k, False, tuple(sorted(v, key=key_value))) for k, v in lists.items()]
-    order = {"all": 0, "list": 1}
-    return sorted(rows, key=lambda r: (key_value(r.key), order["all" if r.all_but else "list"]))
+    return sorted(rows, key=lambda r: key_value(r.key))
 
 
 def render(rec: Record) -> str:
