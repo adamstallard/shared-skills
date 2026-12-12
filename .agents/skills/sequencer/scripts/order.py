@@ -122,7 +122,7 @@ class Inputs:
 
 @dataclass
 class Line:
-    number: int
+    number: int  # issue or PR number
     place: int
     segments: list[str]
     block: list[str]
