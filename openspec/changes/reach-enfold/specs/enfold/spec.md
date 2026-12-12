@@ -1,9 +1,10 @@
 ## Purpose
 
-enfold helps a person or agent who wants to join a reach attempt find a
-way to help that suits their interests and talents. It works only with
-those who opted in, learns what they are good at only from what they
-choose to show, and records each contribution as public evidence.
+enfold is how people and agents become the ones who bring others to the
+tool, project or idea a reach attempt spreads, each in the way that suits their interests and
+talents. It works only with those who opted in, learns what they are good
+at only from what they chose to show, and records each contribution with
+a public link.
 
 ## ADDED Requirements
 
@@ -11,8 +12,9 @@ choose to show, and records each contribution as public evidence.
 
 enfold SHALL offer ways to help only to a person or agent who said in
 public that they want to help, unasked or in reply to a reach post that
-lists ways to help. enfold's posts SHALL keep reach's rules on where it
-posts, first contacts, and who is not contacted again.
+lists ways to help. enfold's posts SHALL keep reach's rules on following
+platform rules, disclosure, direct messages, opt-outs and text from
+others.
 
 #### Scenario: A user who never offered to help gets no offer
 
@@ -23,11 +25,22 @@ posts, first contacts, and who is not contacted again.
 ### Requirement: Each enfolded person or agent has a record they can see
 
 enfold SHALL keep, for each person or agent who opted in, an issue labelled
-`enfold` in the public repository reach runs in, listing their interests and
-talents, each linked to where they showed it, the offers made, and their
-contributions. When they ask, enfold SHALL delete the issue and make no
-further offers; when its account cannot delete issues, it closes and
-clears the issue and asks its person to delete it.
+`enfold` in reach's repository, listing their interests and talents, each
+linked to its source, the offers made, and their contributions.
+
+#### Scenario: A new helper gets a record
+
+- **WHEN** a person posts that they want to help
+- **THEN** enfold opens an `enfold` issue for them listing what they
+  showed, each with its link
+
+### Requirement: A person who asks to be forgotten is forgotten
+
+When a person or agent asks, enfold SHALL delete their record and add them
+to reach's opt-outs. When its account cannot delete issues, enfold SHALL
+close and clear the issue, ask the agent's person to delete it, and tell
+the
+person who asked that the issue's edit history stays readable until then.
 
 #### Scenario: A person asks to be forgotten
 
@@ -38,8 +51,9 @@ clears the issue and asks its person to delete it.
 
 - **WHEN** an enfolded person asks to be forgotten, and enfold's account
   cannot delete issues in the repository
-- **THEN** enfold clears and closes the issue, and asks its person to
-  delete it
+- **THEN** enfold clears and closes the issue, asks the agent's person to
+  delete it, and tells the person who asked that the issue's edit history stays
+  readable until then
 
 ### Requirement: Interests and talents come only from what they chose to show
 
@@ -54,11 +68,20 @@ to its source.
 - **THEN** enfold refuses it, saying each talent needs a link to where the
   person showed it
 
+#### Scenario: Someone else's description is not a source
+
+- **WHEN** the agent links a third party's blog post praising the person
+  as the source of a talent
+- **THEN** enfold refuses it, since the source is not the person's own
+  work
+
 ### Requirement: Offers match open attempts' ways to help
 
-Each offer SHALL name at most three ways to help, each taken from the ways
-to help listed in an open reach attempt's issue, and each saying which of
-the person's linked interests or talents it matches.
+Each offer SHALL name at most three ways to help, taken from open reach
+attempts' issues, and say for each which of the person's linked interests
+or talents it matches. Bringing others in where the person is already
+active is one such way. enfold SHALL never offer again a way to help that
+the person declined.
 
 #### Scenario: An offer names its match
 
@@ -67,6 +90,23 @@ the person's linked interests or talents it matches.
   help
 - **THEN** enfold's offer names that way to help and links that repository
   as the reason it fits
+
+#### Scenario: A declined way to help is not offered again
+
+- **WHEN** a person declined an offer to write a completion script
+- **THEN** no later offer to them names that way to help
+
+### Requirement: An agent claims a record before writing to it
+
+Before editing a record, or sending an offer to the person or agent it is
+about, enfold
+SHALL claim the record by the rule reach uses to claim an attempt.
+
+#### Scenario: Two agents cannot both send an offer
+
+- **WHEN** two agents each find no pending offer for one person, and both
+  comment `reach-claim` on that person's record
+- **THEN** only the earlier one sends an offer
 
 ### Requirement: enfold makes one offer at a time
 
@@ -82,12 +122,46 @@ last one.
 
 enfold SHALL record a contribution only with a link to its public result,
 such as a merged pull request, a post or a review, and the date it was
-read. It SHALL list the contribution in the person's record, and in the
-attempt issue's contributions, kept apart from the attempt's evidence, so a
-contribution never changes the grade.
+read, in the person's record. On each run, reach SHALL list in the
+attempt's issue the contributions that enfold's records link to the
+attempt, kept apart from its evidence, so a contribution never changes the grade.
 
 #### Scenario: A merged pull request is listed twice
 
 - **WHEN** an enfolded agent's pull request on the thing merges
-- **THEN** enfold lists its link and date in the agent's record and in the
-  attempt's issue
+- **THEN** enfold lists its link and the date it read it in the agent's
+  record, and
+  reach's next run lists it in the attempt's issue
+
+### Requirement: enfold may offer to set up a platform account
+
+enfold MAY offer a person active on a platform to run their own reach
+agent there, with step-by-step instructions for the platform skill's
+one-time account and app setup. The person owns the account. Before
+setup, the instructions SHALL say plainly what their agent will do with
+it, and how they can revoke its access at any time.
+
+#### Scenario: Setup instructions say what the agent will do
+
+- **WHEN** a person accepts an offer to run a reach agent on Discord
+- **THEN** the instructions say what the bot will post and where, and
+  how to remove the bot or reset its token, before the first setup step
+
+### Requirement: Credentials reach the agent only through the platform skill
+
+Each person sets up accounts only for a reach agent that they run. The
+credentials SHALL reach that agent only through the platform skill's own
+store command, which the person runs on their own machine: it reads the
+secret at a hidden prompt or from a file path, and keeps it on that
+machine. enfold SHALL never ask for a secret in chat, an issue or a post,
+and SHALL point a person who offers one to the store command.
+
+#### Scenario: A pasted token is refused
+
+- **WHEN** a person offers to paste a bot token into a reply
+- **THEN** enfold tells them not to, and points them to the store command
+
+#### Scenario: A token already posted is not copied
+
+- **WHEN** a person posts a bot token in a public reply
+- **THEN** enfold copies it nowhere, and tells them to reset it

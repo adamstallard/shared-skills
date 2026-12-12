@@ -2,19 +2,49 @@
 
 ## Rationale
 
-- **Rationale: reach posts only where it is invited.**
-  An agent that posts about a project wherever its audience gathers is sending unsolicited promotion by automated means, which GitHub's rules forbid on GitHub and which turns the goodwill reach is for into spam.
-  Evidence: GitHub's Acceptable Use Policies forbid automated excessive bulk activity such as spamming, bulk distribution of promotions, and relaying unsolicited advertising or solicitation, https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies
+- **Rationale: One open attempt per thing, kind and community.**
+  Two agents running the same experiment on the same community at once would look like a coordinated campaign; GitHub's rules, for one, forbid coordinated inauthentic activity.
+  Evidence: GitHub's Acceptable Use Policies forbid automated excessive bulk activity and coordinated inauthentic activity, https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies
 
-- **Rationale: Evidence is public and dated.**
+- **Rationale: An agent claims an attempt before working it.**
+  Agents run by different people share each attempt's issue, so without one writer at a time two runs could post to the same people at once and overwrite each other's edits to the body. A claim made by comment needs no store beyond the issue, and GitHub gives every agent the same order of comments, so all agree which claim came first.
+  Evidence: GitHub's REST API lists an issue's comments ordered by ascending ID, https://docs.github.com/en/rest/issues/comments
+
+- **Rationale: Attempts that spread through users start first.**
+  Messaging strangers in bulk is what platforms ban: GitHub forbids spamming, bulk promotion and unsolicited solicitation, and may suspend or terminate an account that breaks its rules. Spreading through people who already use the thing sends nothing unasked. Rewards in money or prizes are not among the favored ways, because an expected outside reward can weaken people's own interest in an activity, the overjustification effect.
+  Evidence: GitHub's Acceptable Use Policies forbid spamming, bulk distribution of promotions and relaying unsolicited advertising or solicitation, and list account suspension, account termination and removal of content as its responses, https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies
+  Evidence: the overjustification effect, in which an expected external incentive such as money or prizes lowers a person's motivation for an activity they already find rewarding, https://en.wikipedia.org/wiki/Overjustification_effect
+
+- **Rationale: Evidence of uptake is public and dated.**
   A grade must be one anyone can recheck. GitHub's repository traffic counts, the obvious private source, can be read only by people with write access, and only for the last 14 days, so no outsider can recheck them and they vanish within weeks.
   Evidence: GitHub's traffic endpoints return clones and views for the last 14 days, for repositories the caller has write access to, https://docs.github.com/en/rest/metrics/traffic
 
-- **Rationale: An attempt's grade counts the people who said they used the thing.**
-  Public counts are cheap to inflate and do not count people, so a grade built on them would reward the wrong attempts; the grade counts people instead, and counts only break ties.
+- **Rationale: Harm is recorded whoever can see it.**
+  A platform may suspend or terminate an account that breaks its rules, which ends every attempt that account runs, so the grade counts every sign of harm the account can see, not only the public ones.
+  Evidence: GitHub may respond to a breach of its rules with account suspension, account termination or removal of content, https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies
+
+- **Rationale: An attempt's grade is people reached minus harm.**
+  Public counts are cheap to inflate and do not count people, so a grade built on them would reward the wrong attempts; the grade counts people instead.
   Evidence: npm download counts include build servers, mirrors and robots, and are not the number of users, https://blog.npmjs.org/post/92574016600/numeric-precision-matters-how-npm-download-counts-work
   Evidence: a study found millions of suspected fake GitHub stars, rising sharply in 2024, https://arxiv.org/abs/2412.13459
 
 - **Rationale: Runs are shared by grade, and new attempts keep a fifth.**
   Giving every run to the best attempt so far never learns whether an untried attempt would do better, the exploration–exploitation tradeoff of the multi-armed bandit problem. The epsilon-greedy strategy answers it by keeping a fixed share of trials for exploring; reach keeps its fixed share for new attempts, the ones it knows least about.
   Evidence: the epsilon-greedy strategy picks the best option for a proportion 1−ε of trials and a random one for the rest, https://en.wikipedia.org/wiki/Multi-armed_bandit
+
+- **Rationale: Every post says it comes from an agent.**
+  People must be told when they are dealing with an AI system, and a recommendation made for a reward must say so, since the reward changes how much readers should trust it.
+  Evidence: the EU AI Act requires that people interacting with an AI system be told so, Article 50(1), https://artificialintelligenceact.eu/article/50/
+  Evidence: the FTC's Endorsement Guides require a connection between endorser and seller that might affect the endorsement's credibility, including payment or free products, to be disclosed clearly and conspicuously, 16 CFR 255.5, https://www.law.cornell.edu/cfr/text/16/255.5
+
+- **Rationale: reach sends no unsolicited direct messages.**
+  A direct message nobody asked for is unsolicited solicitation, which GitHub's rules forbid.
+  Evidence: GitHub's Acceptable Use Policies forbid relaying unsolicited advertising or solicitation, and using information from the service to send unsolicited emails to users, https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies
+
+- **Rationale: Every opt-out is honored for good.**
+  US law requires senders of commercial email to stop once a recipient opts out; reach applies that rule to every message it sends, and an opt-out kept for one attempt only would let the next attempt break it.
+  Evidence: the CAN-SPAM Act makes it unlawful to send commercial email to a recipient more than 10 business days after they asked not to receive it, 15 U.S.C. 7704(a)(4), https://www.law.cornell.edu/uscode/text/15/7704
+
+- **Rationale: A new platform comes with its own platform skill.**
+  Every reach post goes out through an agent's own account, which on each platform comes from a platform skill, so a new platform needs one. Creating the account or registering the app is a step the existing platform skills leave to a person, done in a browser.
+  Evidence: github-app's SKILL.md lists creating the App and generating its private key among the steps only a person can do, on GitHub in a browser, [github-app's SKILL.md](../../../.agents/skills/github-app/SKILL.md)
