@@ -165,6 +165,7 @@ class Replies(unittest.TestCase):
         bare = "Here it is: " + fenced.split("```json\n")[1].split("\n```")[0] + " Done."
         api_publish(r, FakeApi((200, text_reply(bare))))
         self.assertIn("after #82: the model step found: `calls claim_item()`", r.issues[40].body)
+        self.assertNotIn("did not check", r.issues[40].body)
 
     def test_reply_with_no_edges_file_waits(self) -> None:
         r = two_changes()

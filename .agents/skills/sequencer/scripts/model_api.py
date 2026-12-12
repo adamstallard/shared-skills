@@ -106,7 +106,7 @@ def run(rec: record.Record, inp: Inputs, order: Order, today: str, send: Post | 
     its rows. Returns the statement for the order's issue when the step
     failed or could not run, else None. Makes no call when no pair is left
     to check."""
-    called = {p for p in record.real_unchecked(rec, order.pairs) if not record.excluded(rec, p, today)}
+    called = record.real_unchecked(rec, order.pairs) - record.excluded_pairs(rec, today)
     if not called:
         return None
     key = os.environ.get("ANTHROPIC_API_KEY", "")

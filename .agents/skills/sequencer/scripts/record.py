@@ -455,13 +455,18 @@ def take(rec: Record, f: EdgesFile, pairs: set[Pair], asked: set[Pair] | None = 
     return taken
 
 
-def excluded(rec: Record, pair: frozenset[str], today: str) -> bool:
-    """Whether every row covering the pair carries today's ` failed` mark
-    (spec: *With an API key, a pair whose call failed waits for a revision
-    or the next day*)."""
+def excluded_pairs(rec: Record, today: str) -> set[frozenset[str]]:
+    """The pairs of legend keys that the model step leaves out of its call:
+    each is covered by some row, and every row covering it carries a
+    ` failed <date>` mark with today's date (spec requirement: *With an API
+    key, a pair whose call failed waits for a revision or the next day*). A
+    revision frees a pair because the next publish drops its rows' marks."""
     keys = sorted(rec.legend)
-    covering = [r for r in rec.rows if pair in r.covers(keys)]
-    return bool(covering) and all(r.failed == today for r in covering)
+    failed: set[frozenset[str]] = set()
+    other: set[frozenset[str]] = set()
+    for r in rec.rows:
+        (failed if r.failed == today else other).update(r.covers(keys))
+    return failed - other
 
 
 def mark_failed(rec: Record, called: set[frozenset[str]], today: str) -> None:

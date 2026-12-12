@@ -105,6 +105,71 @@ class RecordText(unittest.TestCase):
                                                          shortest_rows(keys, un))))
             self.assertEqual(reparsed.unchecked(), un)
 
+    def test_excluded_pairs_match_the_rule_pair_by_pair(self) -> None:
+        # @scenario sequencer: A pair whose call failed waits for a revision or the next day
+        # Property, on random records: a pair is excluded exactly when some
+        # row covers it and every row covering it is marked failed today.
+        # Several rows may cover one pair, and rows may name keys the legend
+        # lacks, whose pairs no row covers.
+        rng = random.Random(109)
+        today = "2026-11-30"
+        seen = {True: 0, False: 0}
+        for _ in range(500):
+            pool = [record.key_of(v) for v in range(rng.randint(2, 8))]
+            legend = [k for k in pool if rng.random() < 0.85]
+            rec = Record({k: ((APP, k), "h") for k in legend})
+            for _ in range(rng.randint(0, 5)):
+                key = rng.choice(pool)
+                others = tuple(k for k in pool if k != key and rng.random() < 0.4)
+                rec.rows.append(Row(key, rng.random() < 0.4, others,
+                                    rng.choice([None, today, "2026-11-29"])))
+            keys = sorted(rec.legend)
+            got = record.excluded_pairs(rec, today)
+            for i, a in enumerate(pool):
+                for b in pool[i + 1:]:
+                    pair = frozenset((a, b))
+                    covering = [r for r in rec.rows if pair in r.covers(keys)]
+                    want = bool(covering) and all(r.failed == today for r in covering)
+                    self.assertEqual(pair in got, want, (pair, rec.rows))
+                    seen[want] += 1
+            self.assertLessEqual(got, rec.unchecked())
+        self.assertTrue(seen[True] and seen[False])
+
+    def test_rows_one_per_key_in_key_order(self) -> None:
+        # Property: shortest_rows gives no key two rows, and returns rows in
+        # key order, with its `pairs` argument passed or left out. It sorts
+        # rows by key alone, so two rows of one key would come out in
+        # whatever order they were built.
+        rng = random.Random(321)
+        for _ in range(400):
+            keys = [record.key_of(v) for v in sorted(rng.sample(range(80), rng.randint(2, 10)))]
+            allp = [frozenset((a, b)) for i, a in enumerate(keys) for b in keys[i + 1:]]
+            un = {p for p in allp if rng.random() < rng.random()}
+            exist = None if rng.random() < 0.5 else un | {p for p in allp if rng.random() < 0.7}
+            got = [r.key for r in shortest_rows(rng.sample(keys, len(keys)), un, exist)]
+            self.assertEqual(got, sorted(set(got), key=record.key_value), (keys, un, exist))
+
+    def excluded(self, rows: list[Row]) -> set[frozenset[str]]:
+        rec = Record({k: ((APP, k), "h") for k in ("a1", "a2", "a3")}, {}, rows)
+        return record.excluded_pairs(rec, "2026-11-30")
+
+    def test_pair_whose_covering_rows_all_failed_today_is_excluded(self) -> None:
+        got = self.excluded([Row("a1", False, ("a2",), "2026-11-30"), Row("a2", True, (), "2026-11-30")])
+        self.assertIn(frozenset(("a1", "a2")), got)
+
+    def test_pair_with_a_covering_row_not_failed_today_is_not_excluded(self) -> None:
+        got = self.excluded([Row("a1", False, ("a2",), "2026-11-30"), Row("a2", False, ("a1",))])
+        self.assertNotIn(frozenset(("a1", "a2")), got)
+
+    def test_pair_failed_on_an_earlier_day_is_not_excluded(self) -> None:
+        got = self.excluded([Row("a1", False, ("a2",), "2026-11-29")])
+        self.assertNotIn(frozenset(("a1", "a2")), got)
+
+    def test_pair_no_row_covers_is_not_excluded(self) -> None:
+        got = self.excluded([Row("a1", False, ("a2",), "2026-11-30")])
+        self.assertEqual(got, {frozenset(("a1", "a2"))})
+        self.assertNotIn(frozenset(("a1", "a3")), got)
+
     def test_reason_with_marker_stays_in_row(self) -> None:
         # @scenario sequencer: A reason holding a marker stays in its row
         rec = Record({"a1": (cid("x"), "h1"), "a2": (cid("y"), "h2")},
