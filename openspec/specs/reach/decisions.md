@@ -24,9 +24,12 @@
   Evidence: GitHub may respond to a breach of its rules with account suspension, account termination or removal of content, https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies
 
 - **Rationale: An attempt's grade is people reached minus harm.**
-  Public counts are cheap to inflate and do not count people, so a grade built on them would reward the wrong attempts; the grade counts people instead.
-  Evidence: npm download counts include build servers, mirrors and robots, and are not the number of users, https://blog.npmjs.org/post/92574016600/numeric-precision-matters-how-npm-download-counts-work
+  Stars can be bought, so a grade that counted them would reward whoever bought them.
   Evidence: a study found millions of suspected fake GitHub stars, rising sharply in 2024, https://arxiv.org/abs/2412.13459
+
+- **Rationale: A download lift counts one person per 100 downloads.**
+  Downloads include build servers, mirrors and robots, and a thing's usual downloads go on whatever an attempt does. So the grade counts only how far downloads since the attempt started exceed those over as many days before it, divides that by 100, a round guess at downloads per person, and splits it between the thing's open attempts, since any of them may have caused it.
+  Evidence: npm download counts include build servers, mirrors and robots, and are not the number of users, https://blog.npmjs.org/post/92574016600/numeric-precision-matters-how-npm-download-counts-work
 
 - **Rationale: Runs are shared by grade, and new attempts keep a fifth.**
   Giving every run to the best attempt so far never learns whether an untried attempt would do better, the exploration–exploitation tradeoff of the multi-armed bandit problem. The epsilon-greedy strategy answers it by keeping a fixed share of trials for exploring; reach keeps its fixed share for new attempts, the ones it knows least about.

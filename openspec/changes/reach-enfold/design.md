@@ -3,14 +3,6 @@
 Each is a choice the specs make that the owner may overturn. The
 recommendation is the choice the specs make now.
 
-1. **What counts as evidence of uptake.** The specs take public counts
-   anyone can recheck, and links to public posts saying someone used the
-   thing, each dated, so stale pieces get read again after 30 days. A
-   post counts for an attempt only when it replies to the attempt's post
-   or holds a link tagged for the attempt. Alternative: count only people
-   who confirmed their use to the agent directly, such as by answering the
-   agent's question. Recommend the
-   specs' choice.
 2. **Where attempts are tracked.** The specs use one GitHub issue per
    attempt and a ranked summary issue rebuilt on each run. Alternative: a
    tracked file in the repository. Recommend issues: a body is easy to

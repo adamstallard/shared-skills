@@ -109,10 +109,11 @@ first.
 
 Each piece of uptake evidence SHALL be one of two types, each with the
 date it was read, written `YYYY-MM-DD`: a public count, such as stars,
-downloads or dependents, with its value and the URL it was read from; or
-a statement of use, a link to a public post in which a person or agent
-says they used the thing, with the post's own date. reach SHALL read each
-piece with no credentials, and refuse it when that read fails.
+downloads, installs or dependents, with its value and the URL it was read
+from; or a statement of use, a link to a public post in which a person or
+agent says they used the thing, with the post's own date as well. reach
+SHALL read each piece with no credentials, and refuse a piece it cannot
+read that way.
 
 #### Scenario: A count from a page only maintainers see is refused
 
@@ -123,9 +124,24 @@ piece with no credentials, and refuse it when that read fails.
 
 #### Scenario: A public download count is kept with its source and date
 
-- **WHEN** an agent adds the npm download count for a package, read from
-  `https://api.npmjs.org/downloads/point/last-week/<package>`
+- **WHEN** an agent adds the npm download count for a package over the
+  days since the attempt started, read from
+  `https://api.npmjs.org/downloads/point/<start>:<end>/<package>`
 - **THEN** the issue body lists the value, that URL and the day it was read
+
+### Requirement: A statement of use traces to the attempt it answers
+
+reach SHALL count a statement of use for an attempt only when it replies
+to one of the attempt's posts or holds a link carrying the attempt's
+tag, a code reach adds to every link it posts or hands out, referral
+links included.
+
+#### Scenario: A statement holding a referral link counts
+
+- **WHEN** a referred person posts that they used the thing, with the
+  referral link a referrer gave them
+- **THEN** the statement counts for the attempt whose tag that link
+  carries
 
 ### Requirement: Harm is recorded whoever can see it
 
@@ -151,23 +167,45 @@ checked each kind of harm the platform does not show the account.
 ### Requirement: An attempt's grade is people reached minus harm
 
 An attempt's grade SHALL be the number of distinct people and agents with
-a statement of use that traces to the attempt, minus its harm events. A
-statement traces to the attempt when it replies to the attempt's post or
-holds a link carrying the attempt's tag, a code reach adds to every link
-it posts. Public counts are shown in the issue but SHALL not change the
-grade.
+a statement of use that traces to the attempt, plus its download lift,
+minus each block, report, removed post, unsubscribe and complaint
+recorded against it. Public counts other than downloads and installs, such
+as stars, are shown in the issue but SHALL not change the grade.
 
-#### Scenario: Counts alone do not raise the grade
+#### Scenario: Stars do not raise the grade
 
-- **WHEN** an attempt's star count rises from 10 to 500 and nobody posts
-  that they used the thing
+- **WHEN** an attempt's star count rises from 10 to 500, its downloads
+  show no lift, and nobody posts that they used the thing
 - **THEN** the attempt's grade stays 0
 
 #### Scenario: Harm lowers the grade
 
 - **WHEN** 5 people reply to the attempt's posts that they used the
-  thing, and the attempt drew 2 blocks
+  thing, its downloads show no lift, and the attempt drew 2 blocks
 - **THEN** the grade is 3
+
+### Requirement: A download lift counts one person per 100 downloads
+
+reach SHALL find an attempt's download lift this way: add up the
+download and install counts in its uptake evidence over the days since
+the attempt started, subtract the same counts over as many days before
+it, divide by 100 and by the number of the thing's attempts open on the
+day reach reads the counts, and round down. A lift below 0 SHALL count
+as 0. Someone with a statement of use may be among the downloads too;
+the grade does not try to remove them.
+
+#### Scenario: Downloads raise the grade
+
+- **WHEN** a package with no other open attempt was downloaded 300 times
+  in the 20 days before an attempt started and 900 times in the 20 days
+  since, and nobody posts that they used it
+- **THEN** the attempt's grade is 6
+
+#### Scenario: Two open attempts share a lift
+
+- **WHEN** a thing has two open attempts, and its downloads since one of
+  them started are 600 more than over as many days before
+- **THEN** that attempt's download lift is 3
 
 ### Requirement: Referrals are rewarded only when they stick
 
