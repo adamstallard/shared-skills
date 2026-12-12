@@ -66,3 +66,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .agents/skills/spec-check/scripts/spec_check.py check --base origin/main
+  tlc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # TLC runs on each model/<Name>.cfg under openspec/specs/ with its
+      # <Name>.tla, checking the invariants the .cfg lists. Any TLC failure,
+      # such as a broken invariant or a parse error, fails the job, as does a
+      # failed download or a jar whose hash differs. There is no Java setup
+      # step because the runner image already has Java.
+      # v1.7.4 is TLC's latest full release. v1.8.0 is a prerelease whose
+      # jar is rebuilt from TLC's main branch, so no hash could pin it.
+      - name: Download TLC
+        run: |
+          curl -fsSLO https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+          echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  tla2tools.jar" | sha256sum -c -
+      - name: TLC on every model
+        run: |
+          shopt -s nullglob
+          for cfg in openspec/specs/*/model/*.cfg; do
+            java -cp tla2tools.jar tlc2.TLC -workers auto -config "$cfg" "${cfg%.cfg}.tla" || exit 1
+          done

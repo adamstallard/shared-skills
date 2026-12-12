@@ -1,10 +1,3 @@
-## 0. Before building
-
-- [ ] 0.1 A TLA+ model of claims, beside the reach spec, with TLC run in
-      CI: each invariant names the requirement it proves (reach spec: *An
-      agent claims an attempt before working it*; enfold spec: *An agent
-      claims a record before writing to it*)
-
 ## 1. reach
 
 - [ ] 1.1 `.agents/skills/reach/`: SKILL.md and a script that opens and

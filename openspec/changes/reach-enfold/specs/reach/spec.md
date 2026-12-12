@@ -74,21 +74,40 @@ channel or other group on one platform.
 
 Before a run, an agent SHALL claim the attempt by commenting
 `reach-claim` on its issue. The claim is the agent's when its comment is
-the earliest `reach-claim` after the previous claim ended, and lasts until the agent
-comments `reach-release` or 6 hours pass. Only the agent holding the
-claim SHALL post for the attempt or edit its issue, and it SHALL check the
-claim is still live before each write.
+the first `reach-claim` in GitHub's order made at or after the moment
+the previous claim ended, if there was one. It lasts until the agent
+comments `reach-release`, or until 6 hours after its comment, whichever
+comes first. Only the agent holding the claim SHALL post for the attempt or
+edit its issue's body.
 
 #### Scenario: The later of two claims loses
 
 - **WHEN** two agents comment `reach-claim` on one attempt a second apart
 - **THEN** the earlier one works the attempt, and the later one picks
   another attempt
+- **AND** the later comment never takes effect, even once the earlier
+  claim ends, and a holder's own second `reach-claim` neither renews its
+  claim nor starts a new one
 
 #### Scenario: A stale claim is released by time
 
 - **WHEN** an agent claimed an attempt 7 hours ago and never released it
 - **THEN** another agent may claim it
+
+### Requirement: No write starts in a claim's last hour
+
+Right before each post for an attempt or edit to its issue's body, the
+agent holding the claim SHALL check that its claim has more than an hour
+left, by GitHub's clock as the Date header of its latest GitHub response
+gives it. It SHALL abandon any post or edit not sent within an hour of
+that check, and comment `reach-release` only once none of its posts or
+edits is still in flight.
+
+#### Scenario: A claim with under an hour left allows no write
+
+- **WHEN** an agent's claim on an attempt lapses in 50 minutes
+- **THEN** it makes no further post for the attempt and no edit to its
+  issue's body under that claim
 
 ### Requirement: Attempts that spread through users start first
 

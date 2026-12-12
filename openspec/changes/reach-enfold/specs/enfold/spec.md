@@ -128,8 +128,11 @@ the person declined.
 ### Requirement: An agent claims a record before writing to it
 
 Before editing a record, or sending an offer to the person or agent it is
-about, enfold
-SHALL claim the record by the rule reach uses to claim an attempt.
+about, enfold SHALL claim the record's issue by reach's rules for an
+attempt's claim, *No write starts in a claim's last hour* included: an
+offer counts as a post, and a record edit as an edit of that issue's
+body. Once it holds the claim, enfold SHALL check whether an offer is
+pending, and send none if one is.
 
 #### Scenario: Two agents cannot both send an offer
 
