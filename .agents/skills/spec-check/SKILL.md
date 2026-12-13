@@ -773,8 +773,13 @@ GitHub, so push the read before you hand back:
   a change in that pull request, at its head on GitHub, was edited after
   its last consistency read.
 - After the call, the hook judges only a command holding exactly one gh
-  call, the hand-back, with no `$`, backtick, glob, brace or leading `~`
-  in any word, and no variable assigned but `GH_REPO`. Beside a hand-back
+  call, the hand-back. No word may hold a `$` or backtick outside single
+  quotes, or a brace, `*`, `?` or `[` outside any quotes, and the command
+  may set no variable (`NAME=value`) except `GH_REPO`, as in `GH_REPO=o/r
+  gh pr ready 7`. A `~` at a word's start, or after `=` or `:`, must have
+  a `/` right after it, as in `--body-file ~/pr.md`: `~/` only names a
+  path under your home folder, never a pull request, repository or
+  reviewer. Beside a hand-back
   that names its pull request by number (`gh pr ready 12`, or its URL),
   only `git`, `cd`, `echo`, `printf`, `true` or `sleep` may stand. Beside
   one that names none by number (`gh pr create`, or `gh pr ready` by
