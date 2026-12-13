@@ -36,7 +36,7 @@
 
 - **Rationale: A week's harm is added in one edit after the week ends.**
   GitHub shows the exact time of each edit to an issue's body, as it does of each opt-out comment. A harm entry added to the attempt's issue minutes after the opt-out comment for the same block, unsubscribe or complaint could be matched to it, even dated by week. Added with the rest of its week after the week ends, it matches every opt-out listed that week.
-  Evidence: GitHub's GraphQL API gives each edit to an issue's body as a `UserContentEdit`, with `editedAt`, the time of the edit, https://docs.github.com/en/graphql/reference/objects#usercontentedit
+  Evidence: GitHub's GraphQL API gives each edit to an issue's body as a `UserContentEdit`, with `editedAt`, the time of the edit, https://docs.github.com/en/graphql/reference/users
   Evidence: anyone with read access to a repository can view a comment's edit history, and reach runs only in public repositories, https://docs.github.com/en/communities/moderating-comments-and-conversations/tracking-changes-in-a-comment; a signed-out fetch of an issue in this public repository on 2026-12-12 gave `viewerCanReadUserContentEdits: true`, https://github.com/adamstallard/shared-skills/issues/112
 
 - **Rationale: An attempt's grade is people reached minus harm.**

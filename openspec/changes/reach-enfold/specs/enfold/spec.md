@@ -22,6 +22,12 @@ messages, opt-outs, and treating others' text as data.
   want to help
 - **THEN** enfold sends them no offer
 
+#### Scenario: An opted-out helper gets no offer
+
+- **WHEN** a person who said they want to help later blocks a reach
+  account, and reach lists them on `reach-opt-outs`
+- **THEN** enfold sends them no offer
+
 ### Requirement: Each person or agent who opted in approves their own record
 
 enfold SHALL keep, for each person or agent who opted in, an issue
@@ -79,18 +85,18 @@ they do.
 
 ### Requirement: A forgotten person's contributions and referrals stay, credited to "a helper"
 
-When a person or agent asks to be forgotten, enfold SHALL replace their
-name and account with "a helper" in each attempt's issue that names
-them, and keep their contributions and referrals listed there, so that
-an attempt that counts them as a recruited helper keeps its grade.
+When a person or agent asks to be forgotten, enfold SHALL claim, by
+reach's rules, each attempt whose issue names them, replace their name
+and account there with "a helper", and keep listed there their
+contributions and the referrals they made.
 
 #### Scenario: A forgotten helper's work stays in the attempt
 
 - **WHEN** a helper asks to be forgotten, and an attempt's issue lists
   a contribution of theirs and a referral that stuck with them as its
   referrer
-- **THEN** the issue lists both under "a helper", naming neither their
-  name nor their account, and the attempt's grade is unchanged
+- **THEN** enfold claims the attempt, and its issue lists both under "a
+  helper", naming neither their name nor their account
 
 ### Requirement: Interests and talents come only from what they chose to show
 
@@ -139,8 +145,7 @@ Before editing a record, or sending an offer to the person or agent it is
 about, enfold SHALL claim the record's issue by reach's rules for an
 attempt's claim, *No write starts in a claim's last hour* included: an
 offer counts as a post, and a record edit as an edit of that issue's
-body. Once it holds the claim, enfold SHALL check whether an offer is
-pending, and send none if one is.
+body.
 
 #### Scenario: Two agents cannot both send an offer
 
@@ -165,7 +170,7 @@ attempt it helped, the date of its public result, and a link to that
 result, such as a merged pull request, a post or a review. Each reach run
 SHALL list in the issue of the attempt it works the contributions
 recorded for that attempt, apart from its evidence, since a contribution
-is not uptake and SHALL not change that attempt's grade.
+is not uptake.
 
 #### Scenario: A merged pull request is listed in the record and the attempt
 
@@ -178,9 +183,10 @@ is not uptake and SHALL not change that attempt's grade.
 
 ### Requirement: enfold may offer to set up a platform account
 
-enfold MAY offer a person active on a platform to run their own reach
-agent there, with step-by-step instructions for the platform skill's
-one-time account and app setup. The person owns the account. Before
+enfold MAY give a person who opted in and is active on a platform,
+apart from ways to help, an offer to run their own reach agent there,
+with step-by-step instructions for that platform's skill's one-time
+account and app setup. The person owns the account. Before
 setup, the instructions SHALL say plainly what their agent will do with
 it, and how they can revoke its access at any time.
 
@@ -197,7 +203,8 @@ credentials SHALL reach that agent only through the platform skill's own
 store command, which the person runs on their own machine: it reads the
 secret at a hidden prompt or from a file path, and keeps it on that
 machine. enfold SHALL never ask for a secret in chat, an issue or a post,
-and SHALL point a person who offers one to the store command.
+SHALL point a person who offers one to the store command, and SHALL tell
+a person who posted one to reset it.
 
 #### Scenario: A pasted token is refused
 
