@@ -1,7 +1,5 @@
 # Reach and enfold
 
-Builds on: inquisitor-caller-tags (adamstallard/shared-skills#135)
-
 ## Why
 
 Many people build things that could help a great many others, but few
@@ -15,6 +13,9 @@ effort reached.
 - Two new skills: `reach`, which brings a valuable thing to the people it
   can help and grades each attempt by public evidence, and `enfold`, which
   helps a person or agent who wants to join find a way to help that suits
-  them. reach has the inquisitor tag every approver on its approval
-  questions, under the rule the change `inquisitor-caller-tags` adds,
-  which lets a skill name people to tag who lack write access.
+  them. reach asks its approvers, the people listed as able to approve its
+  work, to approve each new kind of attempt and each new approver. It asks
+  through the inquisitor skill, and each question tags every approver. The
+  inquisitor's requirement *A skill that requires a question may name whom
+  it tags* allows this tag even for an approver without write access to
+  the repository.
