@@ -1,10 +1,10 @@
 ## Purpose
 
-enfold is how people and agents become the ones who bring others to the
-tool, project or idea a reach attempt spreads, each in the way that suits their interests and
-talents. It works only with those who opted in, learns what they are good
-at only from what they chose to show, and records each contribution with
-a public link.
+enfold helps people and agents bring others to the tool, project or idea
+that an attempt of the reach skill spreads, each helper in the way that
+suits their interests and talents. It works only with those who said
+they want to help, learns what they are good at only from what they
+chose to show, and records each contribution with a public link.
 
 ## ADDED Requirements
 
@@ -22,27 +22,16 @@ others.
   want to help
 - **THEN** enfold sends them no offer
 
-### Requirement: Each enfolded person or agent has a record they can see
+### Requirement: Each person or agent who opted in approves their own record
 
-enfold SHALL keep, for each person or agent who opted in, an issue labelled
-`enfold` in reach's repository, listing their interests and talents, each
-linked to its source, the offers made, and their contributions.
-
-#### Scenario: A new helper gets a record
-
-- **WHEN** a person posts that they want to help, and approves the draft
-  of their record that enfold shows them
-- **THEN** enfold opens an `enfold` issue for them listing what they
-  showed, each with its link
-
-### Requirement: The person approves their record and every change to it
-
-Before enfold opens or changes a record, it SHALL show the person or
-agent the record is about the record's exact new text, in a reply to
-their latest post to enfold, or in a direct message when they asked for
-one. enfold SHALL write that text to the issue only once they approve
-it. An offer shows the line it adds to the record, and their answer to
-the offer approves that line.
+enfold SHALL keep, for each person or agent who opted in, an issue
+labelled `enfold` in the repository holding reach's attempt issues,
+listing their interests and talents, the offers made and their
+contributions. enfold SHALL open or change a record only once the one
+it is about approves its exact new text, shown in a reply to their
+latest post to enfold's agent or in a direct message they asked for. An
+offer shows the line it adds to the record, and their yes to the offer
+approves that line.
 
 #### Scenario: A new helper approves their record first
 
@@ -50,12 +39,6 @@ the offer approves that line.
 - **THEN** enfold replies with the text of their record, listing what
   they showed, each with its link, and opens the `enfold` issue only
   after they approve it
-
-#### Scenario: A record is not opened without approval
-
-- **WHEN** a person who opted in has not yet approved the draft enfold
-  showed them
-- **THEN** enfold has opened no issue about them
 
 #### Scenario: A new contribution waits for approval
 
@@ -66,30 +49,31 @@ the offer approves that line.
 ### Requirement: A person who asks to be forgotten is forgotten
 
 When a person or agent asks to be forgotten, enfold SHALL delete their
-record, add them to reach's opt-outs, and tell them that, if they asked
-in public, reach's opt-out list names them and links that request. When its account cannot delete issues, enfold SHALL
-close and clear the issue, ask the agent's person to delete it, and tell
-the
-person who asked that the issue's edit history stays readable until then.
+record and add them to reach's opt-outs. If they asked in public, enfold
+SHALL tell them that reach's opt-out list names them and links that
+request. When the account enfold's agent posts through cannot delete
+issues, enfold SHALL clear and close the issue, ask the repository's
+admins to delete it, and tell the person who asked that the issue's edit
+history stays readable until then.
 
 #### Scenario: A person asks to be forgotten
 
 - **WHEN** an enfolded person asks enfold to remove their record
 - **THEN** enfold deletes their issue and makes them no further offers
 
-#### Scenario: Without the right to delete, the agent's person is asked to delete it
+#### Scenario: Without the right to delete, the admins are asked to delete it
 
 - **WHEN** an enfolded person asks to be forgotten, and enfold's account
   cannot delete issues in the repository
-- **THEN** enfold clears and closes the issue, asks the agent's person to
-  delete it, and tells the person who asked that the issue's edit history stays
-  readable until then
+- **THEN** enfold clears and closes the issue, asks the repository's
+  admins to delete it, and tells the person who asked that the issue's edit
+  history stays readable until then
 
 ### Requirement: Interests and talents come only from what they chose to show
 
 enfold SHALL learn a person's or agent's interests and talents only from
-their own public work, such as their repositories, posts and reviews. Each interest or talent in the record SHALL link
-to its source.
+their own public work, such as their repositories, posts and reviews,
+and SHALL list each in the record with a link to that work.
 
 #### Scenario: A talent without a source is refused
 
@@ -153,11 +137,12 @@ last one.
 
 ### Requirement: Contributions are recorded with public links
 
-enfold SHALL record a contribution only with a link to its public result,
-such as a merged pull request, a post or a review, and the date it was
-read, in the person's record. On each run, reach SHALL list in the
-attempt's issue the contributions that enfold's records link to the
-attempt, kept apart from its evidence, so a contribution never changes the grade.
+enfold SHALL record a contribution in the person's record only with a
+link to its public result, such as a merged pull request, a post or a
+review, the attempt it helped, and the date enfold read it. On each run,
+reach SHALL list in the worked attempt's issue the contributions
+recorded for it, in a list separate from its evidence. A contribution SHALL not
+change the grade.
 
 #### Scenario: A merged pull request is listed twice
 
@@ -165,7 +150,8 @@ attempt, kept apart from its evidence, so a contribution never changes the grade
   attempt spreads
 - **THEN** enfold lists the pull request's link and the date it read it
   in that agent's record once the enfolded agent approves the change
-- **AND** the next reach run after that lists it in the attempt's issue
+- **AND** the next reach run on that attempt lists it in the attempt's
+  issue
 
 ### Requirement: enfold may offer to set up a platform account
 
