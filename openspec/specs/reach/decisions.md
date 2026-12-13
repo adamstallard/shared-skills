@@ -3,7 +3,7 @@
 ## Rationale
 
 - **Rationale: An approver's yes counts from their comment, answer file or relay.**
-  A relay's `User says: ` comment shows only that a bot posted it, so the inquisitor counts the answer file the answer service pushes instead, taking the file at its word while it is unchanged since that push. reach counts an answer file the same way. But the push needs write access, which an approver may lack, so reach also counts a post by the relay named in the approver's list entry, which ties that bot to the approver.
+  A relay's `User says: ` comment shows only that a bot posted it, so the inquisitor counts the answer file the answer service pushes instead, taking the file at its word while it is unchanged since that push. reach counts an answer file the same way. But the answer service pushes as the approver, which needs write access the approver may lack. So reach also counts a `User says: ` post by the approver's relay, a bot account that posts for that one approver, once the approver names it in their own comment and reach copies it into their list entry.
   Evidence: the inquisitor spec's requirements *An agent logs a bot's comment only as input* and *A questions-branch decision counts only unchanged and by write access*, [inquisitor spec](../inquisitor/spec.md)
   Evidence: the answer-service spec's requirement *An owed push refused for good is not retried* drops an answer file whose push is refused for lack of access, [answer-service spec](../answer-service/spec.md)
 
@@ -39,7 +39,7 @@
   Evidence: a study found millions of suspected fake GitHub stars, rising sharply in 2024, https://arxiv.org/abs/2412.13459
 
 - **Rationale: A download lift counts one person per 100 downloads.**
-  Downloads include build servers, mirrors and robots, and a thing's usual downloads go on whatever an attempt does. So the grade counts only how far downloads since the attempt started exceed those over as many days before it, divides that by 100, a round guess at downloads per person, and splits it between the thing's open attempts, since any of them may have caused it.
+  Downloads include build servers, mirrors and robots, and a thing's usual downloads continue whatever an attempt does. So the grade counts only how far downloads since the attempt started exceed those over as many days before it. It converts that to people at the requirement's 100 downloads each, and splits it evenly between the thing's attempts open on the day reach reads the counts, since any of them may have caused it.
   Evidence: npm download counts include build servers, mirrors and robots, and are not the number of users, https://blog.npmjs.org/post/92574016600/numeric-precision-matters-how-npm-download-counts-work
 
 - **Rationale: Runs are shared by grade, and new attempts keep a fifth.**

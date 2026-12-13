@@ -40,14 +40,15 @@ given, grade, evidence, harm and contributions.
 An approver SHALL be a person with admin access to the repository, which
 reach reads from GitHub each time it needs the approvers, or a person
 listed in the body of the oldest open issue labelled `reach-approvers`
-whose entry links a yes to adding them that counts, given by someone
-else who is an approver when reach reads the list. A listed person whose
-entry lacks such a link is not an approver.
+whose entry links a counting yes to adding them, given by an admin or by
+an approver listed above them. reach SHALL append each entry it adds,
+and add to an entry only the ids of the relay, account and place that
+its approver gives in their own unedited comment on the list's issue.
 
 #### Scenario: An entry without an approver's yes does not count
 
 - **WHEN** someone edits the list to add a login whose link is not a yes
-  to adding them
+  to adding them, or is a yes from someone listed below them
 - **THEN** reach does not take that login's yes as an approval
 
 ### Requirement: Helpers with a track record are proposed as approvers
@@ -69,12 +70,13 @@ an attempt's, and add the person beside a link to that yes.
 ### Requirement: An approver's yes counts from their comment, answer file or relay
 
 A yes approves what was asked, with no condition. An approver's yes
-SHALL count when posted unedited where reach asked the question, by the
-approver or by their relay, the bot account their answer service posts
-as, if their list entry names it. It SHALL also count when an answer
-file, which an answer service pushes to the repository's `questions`
-branch to record an answer, names them as `answered_by` and is unchanged
-since that push.
+SHALL count when the approver posts it unedited where reach asked the
+question, or when their relay, the bot account their own answer service
+posts as, posts it there unedited after `User says: `, if their list
+entry names that relay. It SHALL also count when an answer file, which
+an answer service pushes to the repository's `questions` branch to
+record an answer, names them as `answered_by` and is unchanged since
+that push.
 
 #### Scenario: A yes given in the answer service counts
 
@@ -100,9 +102,10 @@ since that push.
 A kind is approved once an issue labelled `reach-kind` names it and
 links an approver's yes that counts. Before an attempt of a kind not
 approved, reach SHALL ask the approvers, through the inquisitor skill,
-in an open issue proposing the kind, opening one if there is none. Once
-one approver's yes counts, reach SHALL label that issue `reach-kind`,
-link the yes in its body, and only then start the attempt.
+in the oldest open issue whose title names the kind, opening one if
+there is none. Once one approver's yes counts, the next run SHALL label
+that issue `reach-kind`, link the yes in a comment there, and start the
+attempt.
 
 #### Scenario: A new kind waits for approval
 
@@ -121,11 +124,11 @@ link the yes in its body, and only then start the attempt.
 
 Each question reach asks the approvers SHALL tag every approver, by the
 inquisitor's *A skill that requires a question may name whom it tags*
-(adamstallard/shared-skills#135). An approver's entry in the
-`reach-approvers` list MAY name their account and a place they read on
-any platform the inquisitor's answer service relays, such as a Discord
-channel or a Linear team. reach SHALL then ask them there too, and say in
-the question's issue each place where its post failed.
+(adamstallard/shared-skills#135). An approver's `reach-approvers` entry
+MAY name a place they read, such as a Discord channel, on any platform
+their answer service relays, and their account on that platform. reach
+SHALL then post the question in each place named, tagging the approvers
+with an account on that platform, and say in its issue where it failed.
 
 #### Scenario: A yes from Discord approves a kind
 
@@ -149,12 +152,12 @@ channel or other group on one platform.
 ### Requirement: An agent claims an attempt before working it
 
 Before a run, an agent SHALL claim the attempt by commenting
-`reach-claim` on its issue. The claim is the agent's when its comment is
-the first `reach-claim` in GitHub's order made at or after the moment
-the previous claim ended, if there was one. It lasts until the agent
-comments `reach-release`, or until 6 hours after its comment, whichever
-comes first. Only the agent holding the claim SHALL post for the attempt or
-edit its issue's body.
+`reach-claim` on its issue. A claim lasts until its holder comments
+`reach-release`, or until 6 hours after its `reach-claim` by GitHub's
+comment times, whichever comes first. The claim is the agent's when its
+comment is the first `reach-claim` after the previous claim's release in
+GitHub's order, or at or after its lapse. Only the agent holding the
+claim SHALL post for the attempt or edit its issue's body.
 
 #### Scenario: The later of two claims loses
 
@@ -208,7 +211,7 @@ or stars, carries its value and URL. A statement of use, a link to a
 public post in which someone says they used the thing, also carries the
 post's date. reach SHALL refuse a piece that cannot be read without
 credentials. Discord shows messages only to accounts allowed in the
-channel, so attempts posting on Discord gain grade only from downloads.
+channel, so a Discord post never counts as a statement of use.
 
 #### Scenario: A count from a page only maintainers see is refused
 
