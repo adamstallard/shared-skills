@@ -1,7 +1,9 @@
 The code already does what this change's requirements say: no task below
 changes it. Where a test of one of its requirements fails, the spec is more likely wrong than
-the code: correct the requirement. design.md's open question does not
-block archiving.
+the code: correct the requirement. spec-check's review of this change
+found that gh-shell's rules for which words of a command make a hand-back
+disagree with each other. That finding stays open until issue #141 fixes
+the rules.
 
 ## 1. Tests
 
