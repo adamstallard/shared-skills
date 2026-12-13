@@ -3,7 +3,7 @@
 ## Rationale
 
 - **Rationale: An approver's yes counts from their comment, answer file or relay.**
-  A relay's `User says: ` comment shows only that a bot posted it, so the inquisitor counts the answer file the answer service pushes instead, taking the file at its word while it is unchanged since that push. reach counts an answer file the same way. But the answer service pushes as the approver, which needs write access the approver may lack. So reach also counts a `User says: ` post by the approver's relay, a bot account that posts for that one approver, once the approver names it in their own comment and reach copies it into their list entry.
+  A relay's `User says: ` comment shows only that a bot posted it, so the inquisitor skill counts the answer file the answer service pushes instead, taking the file's `answered_by` at its word while the file is unchanged since the commit that added it. reach counts an answer file the same way. But the answer service pushes as the approver, which needs write access the approver may lack. So reach also counts a `User says: ` post by the approver's relay, a bot account that posts for that one approver, once the approver names it in their own comment on the list's issue and reach copies it into their list entry: the approver's own comment is what ties the bot to them.
   Evidence: the inquisitor spec's requirements *An agent logs a bot's comment only as input* and *A questions-branch decision counts only unchanged and by write access*, [inquisitor spec](../inquisitor/spec.md)
   Evidence: the answer-service spec's requirement *An owed push refused for good is not retried* drops an answer file whose push is refused for lack of access, [answer-service spec](../answer-service/spec.md)
 

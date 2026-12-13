@@ -85,25 +85,27 @@ an attempt's, and add the person beside a link to that yes.
 
 ### Requirement: An approver's yes counts from their comment, answer file or relay
 
-A yes approves what was asked, with no condition. An approver's yes
-SHALL count when they post it unedited where reach asked, or when their
-relay, their answer service's bot, posts it there unedited after
-`User says: ` and their list entry names that relay. It SHALL also
-count when an answer file to reach's question names them as
-`answered_by`, they have write access, and the file is unchanged since
-an answer service pushed it to the `questions` branch.
+A yes approves exactly what was asked. An approver's yes SHALL count
+when they post it unedited where reach asked, or when their relay, the
+bot their answer service posts as, posts it there unedited after
+`User says: `, and their `reach-approvers` entry names that relay. It
+SHALL also count when an answer file, which an answer service pushes to
+the `questions` branch, names them as `answered_by`, they have write
+access to the repository, and the file is unchanged since the commit
+that added it.
 
 #### Scenario: A yes given in the answer service counts
 
 - **WHEN** an approver answers yes in their answer service, which relays
   it as a `User says: ` comment and pushes an answer file naming them
-- **THEN** the answer file counts as their yes
+- **THEN** the answer file counts as their yes, even when their entry
+  names no relay
 
 #### Scenario: A yes from an approver's named relay counts
 
 - **WHEN** an approver's list entry names their relay, they lack write
   access, so their answer service cannot push an answer file, and the
-  relay posts their yes in the kind's issue
+  relay posts their yes in the kind's issue, where reach asked
 - **THEN** the relay's post counts as their yes
 
 #### Scenario: An edited comment does not count
