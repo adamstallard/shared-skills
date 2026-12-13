@@ -74,8 +74,27 @@ class SkillMd(unittest.TestCase):
 
     def test_the_tag_line_on_linear_or_discord(self) -> None:
         # @scenario inquisitor: A Discord question tags the decider the agent knows there
-        self.states("On Linear or Discord, tag that person when you know their account there",
+        self.states("tag the person `tag`'s line names when you know their account there",
                     "with no one, add no tag line.")
+
+    def test_a_requiring_skill_names_whom_it_tags(self) -> None:
+        # @scenario inquisitor: Each person a requiring skill names is tagged
+        # @scenario inquisitor: Each person a requiring skill names gets a tag line
+        # @scenario inquisitor: A Discord question tags each person its requiring skill names
+        # test_tagging and test_hooks check the script's and the hook's part of these
+        # scenarios; this checks that SKILL.md tells the agent its part.
+        self.states("pass each, in order, as `--person <login>`",
+                    "Add each of its `lines` as a tag line, in order.",
+                    "On Linear or Discord, tag each person a requiring skill names by their account "
+                    "there.")
+
+    def test_the_posts_own_login_is_asked(self) -> None:
+        # `tag` prints no line for the login the post goes out as, and sets picker when a
+        # person is in the session; SKILL.md tells the agent what to do with that.
+        # @scenario inquisitor: The post's own login is asked, not tagged
+        self.states("With no `lines`, leave the question out of the post.",
+                    "When `picker` is true, also ask the question through the picker; this is how "
+                    "the login the post goes out as is asked instead of tagged.")
 
     def test_the_concerns_line(self) -> None:
         # @scenario inquisitor: A collective's question names its lore repository

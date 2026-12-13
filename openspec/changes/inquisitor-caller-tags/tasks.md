@@ -8,8 +8,10 @@
       question may name whom it tags*, *The post's own login is asked,
       not tagged*, *A plain post never tags a login that may be its
       own*)
-- [ ] 1.2 The inquisitor's SKILL.md, its *Tag* step: tag the people a requiring skill names,
+- [x] 1.2 The inquisitor's SKILL.md, its *Tag* step: tag the people a requiring skill names,
       on GitHub through `--person`, on Discord or Linear by their accounts
-      there
+      there (inquisitor spec: *Each person a requiring skill names gets a
+      tag line*, *A Discord question tags each person its requiring skill
+      names*)
 - [ ] 1.3 Tests for each scenario, tagged with `@scenario`, including the
       answer service's item with two tag lines
