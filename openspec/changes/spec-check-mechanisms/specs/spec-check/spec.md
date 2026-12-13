@@ -342,28 +342,33 @@ nothing, as in `gh pr create`, names none by number.
 
 ### Requirement: A judged command holds one hand-back and only the commands listed here beside it
 
-A judged command SHALL be one GitHub MCP call, or a shell command holding
-one gh call, the hand-back, with no variable assigned but `GH_REPO`, no
-word the shell expands, and no `echo` or `printf` printing a pull
-request's URL or state line. Beside a hand-back named by number, only
-`git`, `cd`, `echo`, `printf`, `true` and `sleep` may stand; beside
-another, where gh may print nothing, only `cd`, `true`, `sleep` and `git
-push`, `add` or `commit` without options that print a diff or run a
-command.
+A judged command SHALL be an MCP hand-back or a shell command whose one
+gh call is the hand-back, setting no variable except `GH_REPO`, with no
+word gh-shell's `expands` flags except `~/` paths. Beside a hand-back
+naming its pull request by number stand only `git`, `cd`, `true`,
+`sleep`, and `echo` or `printf` holding no pull request URL or `Pull
+request o/r#n`; beside one naming none by number, only `cd`, `true`,
+`sleep`, and `git push`, `add` or `commit` with only options
+`GIT_OPTIONS` lists.
 
-#### Scenario: A printed URL is not taken for the hand-back's
+#### Scenario: An echo printing a pull request URL stops the take-back
 
-- **WHEN** an agent runs `echo https://github.com/o/r/pull/13 && git
-  push; gh pr create`, while `cache` is due at the head of the pull
-  request it creates
-- **THEN** the hook takes nothing back, since the `echo` makes the
-  command no judged command
+- **WHEN** an agent runs `echo https://github.com/o/r/pull/13 && gh pr
+  ready 7`, while `cache` is due at pull request 7's head
+- **THEN** the hook leaves pull request 7 as it is
 
 #### Scenario: A hand-back that names nothing gets the narrower list
 
 - **WHEN** an agent runs `git log && gh pr create --fill`
-- **THEN** the hook takes nothing back, and its note names the narrower
-  list
+- **THEN** the hook takes nothing back, and the note it gives the agent
+  lists the commands allowed beside a hand-back naming no pull request by
+  number
+
+#### Scenario: A hand-back with a body file under the home folder is made a draft
+
+- **WHEN** an agent runs `gh pr create --title x --body-file ~/pr.md`,
+  while `cache` is due at the head of the pull request it creates
+- **THEN** the hook makes that pull request a draft
 
 ### Requirement: The hook sees through github-app's script
 

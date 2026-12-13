@@ -6810,11 +6810,17 @@ class FoundByBugHunterHandbackRun4Tests(HandbackAfterTests):
                                extra_env=self.prs(seven, eight)))
         self.assertEqual(self.calls(), [])
 
-    def test_a_hand_back_with_words_only_the_shell_reads_is_judged(self):
+    # @scenario spec-check: A hand-back with a body file under the home folder is made a draft
+    def test_a_hand_back_with_a_body_file_under_the_home_folder_is_made_a_draft(self):
         self.deferred()
         pr = self.pr()
-        for command in ("gh pr create --title x --body-file ~/pr.md",
-                        'gh pr create --title x --body "line one\\nline two"',
+        self.taken_back(self.hook("gh pr create --title x --body-file ~/pr.md", pr=pr,
+                                  output=pr["url"]), "good")
+
+    def test_an_escape_or_a_letter_outside_ascii_leaves_the_command_judged(self):
+        self.deferred()
+        pr = self.pr()
+        for command in ('gh pr create --title x --body "line one\\nline two"',
                         "gh pr create --title café"):
             with self.subTest(command=command):
                 self.taken_back(self.hook(command, pr=pr, output=pr["url"]), "good")
@@ -7161,7 +7167,6 @@ class FoundByBugHunterHandbackRun6Tests(HandbackBase):
         self.assertNotIn(other["url"], json.dumps(self.undos()))
         self.assertNotEqual(r.returncode, 2, r.stderr)
 
-    # @scenario spec-check: A printed URL is not taken for the hand-back's
     def test_a_url_echo_prints_is_not_taken_for_the_hand_back_s(self):
         self.deferred()
         seven = self.pr(7)
@@ -7173,6 +7178,17 @@ class FoundByBugHunterHandbackRun6Tests(HandbackBase):
         r = self.run_hook(payload, extra_env=self.env(seven, other))
         self.assertEqual(self.undos(), [])
         self.assertNotEqual(r.returncode, 2, r.stderr)
+
+    # @scenario spec-check: An echo printing a pull request URL stops the take-back
+    def test_an_echo_printing_a_pull_request_url_stops_the_take_back(self):
+        self.deferred()
+        seven = self.pr(7)
+        other = self.other(seven)
+        r = self.hook(f"echo {other['url']} && gh pr ready 7",
+                      output=other["url"] + "\n" + self.READY.format(n=7),
+                      extra_env=self.env(seven, other))
+        self.assertEqual(self.undos(), [])
+        self.noted(r, "`echo` prints a pull request's URL or state")
 
     def test_an_indented_url_or_state_line_is_not_gh_s(self):
         self.deferred()
