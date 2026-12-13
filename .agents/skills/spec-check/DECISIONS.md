@@ -906,9 +906,19 @@ is still bound to the tree, which is the parent's. #51 never needed one: its
 round ended at a push, so the last commit was still unpushed and could be
 committed again with `git reset --soft`.
 
+**One read still finds a root cause.** The read ends by grouping its
+findings by mechanism, and a mechanism behind three or more findings gets a
+finding of its own, which `sign` checks for form and counts as open
+(spec-check's spec, *The consistency read of a change ends with mechanism
+findings*). Its evidence is in [the capability's decision
+record](../../../openspec/specs/spec-check/decisions.md).
+
 **Rejected:**
 - **Ending a round at a push** (pull request #51). See *Why a hand-back and
   not a push*.
+- **Reading again in the round until the findings stop.** See its Rejected
+  entry in [the capability's decision
+  record](../../../openspec/specs/spec-check/decisions.md).
 - **A state file under `.git/`.** It is per clone: another machine, or a
   reviewer, would read everything again, and nothing in the history would
   show that a read happened.

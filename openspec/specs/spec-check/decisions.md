@@ -16,6 +16,12 @@
   Instead: the read quotes a store's text whatever the visibility of either repository, and spec-check posts none of the read's findings.
   Paths: .agents/skills/spec-check/consistency-read.md, .agents/skills/spec-check/scripts/spec_check.py
 
+- **Rejected: reading again in the same round until the findings stop.**
+  Facing: findings that come back after each fix, because one cause keeps producing them.
+  Lost because: repeated reads of one text do not converge while one part of it keeps drawing findings: in the igor repository, 21 prose cold reads of one commit, run on 2026-12-13 (UTC), never converged, because one paragraph made every reader stop, https://github.com/adamstallard/igor/pull/140
+  Instead: one read per round, which ends by grouping its findings by mechanism.
+  Paths: .agents/skills/spec-check/SKILL.md, .agents/skills/spec-check/consistency-read.md
+
 ## Rationale
 
 - **Rationale: A link fails only when what it names is gone.**
@@ -48,3 +54,12 @@
   A change in the referencing repository never applies to the store's spec. `openspec archive` refuses a MODIFIED or RENAMED delta for a spec the repository lacks, skips a REMOVED one with a warning, and turns an ADDED one into a second spec of the same name, with no tie to the store's, which an author may still mean. No other spec-check finding names the store.
   Evidence: measured with OpenSpec 2.0.0 on 2026-12-04, with a scratch store and repository, before spec-check read stores. `spec_check.py check` caught a change modifying a requirement of the store's capability only as an `archive` error, since `openspec archive`, run on a copy, refused it. A change removing that requirement got 0 errors and 0 checks, so nothing caught it. Recorded in task 0.2, [tasks.md](../../changes/archive/2026-12-11-spec-check-stores/tasks.md)
   Evidence: `openspec archive` warns "REMOVED requirement(s) ignored for new spec" and builds a new spec, https://unpkg.com/@fission-ai/openspec@2.0.0/dist/core/specs-apply.js
+
+- **Rationale: The consistency read of a change ends with mechanism findings.**
+  Amending findings one at a time leaves their common cause in place, so the next round finds more of the same class. In the reviews below, grouping the findings by cause traced most of them to one cause, which no round's read had named. The reader judges the grouping, since one mechanism spans requirements with different titles, which no count of titles can group.
+  Evidence: igor pull request #150: a root-cause review on 2026-12-13 (UTC) of spec rounds 42 to 44 traced about 30 of 40 real findings to one mechanism, a drafts probe built as exceptions to another change's rules, and removing it removed them; the commit that removed it lists eight groups of rules cut with it, [48752c2d](https://github.com/adamstallard/igor/commit/48752c2dd36db2b4b6ba3617bdf12db5749eb6dc)
+  Evidence: igor pull request #228: a root-cause review on 2026-12-13 (UTC) of rounds 33 to 38 traced about 16 of 29 findings to one cause, that each row kind needed its own counting rule, and one sentence drew findings in three rounds running, https://github.com/adamstallard/igor/pull/228
+
+- **Rationale: A mechanism finding stays open until its structure changes or a person keeps the mechanism.**
+  A mechanism whose findings are each amended stays in the change, and the next read finds new findings in it. So amending the findings does not close the mechanism finding: it counts as open until a person keeps the mechanism, or the structure changes and a later read no longer reports it.
+  Evidence: in igor pull request #150, rounds 35 and 37 each amended their read's findings on the drafts probe's cooldown rules, [c0ffbef8](https://github.com/adamstallard/igor/commit/c0ffbef80e00c54b68c4e410be7e2f4d83356839), [6cb009fd](https://github.com/adamstallard/igor/commit/6cb009fd49c6417ef235cc8e4ea3883ff8ec89d8), and the probe drew findings until a later commit removed it, [48752c2d](https://github.com/adamstallard/igor/commit/48752c2dd36db2b4b6ba3617bdf12db5749eb6dc)
