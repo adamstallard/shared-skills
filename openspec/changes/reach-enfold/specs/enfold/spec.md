@@ -48,27 +48,49 @@ asked for. A yes to an offer approves the record line the offer shows.
 ### Requirement: A person who asks to be forgotten is forgotten
 
 When a person or agent asks to be forgotten, enfold SHALL delete their
-record, add them to reach's opt-outs so that no reach agent contacts
-them again, and tell them that reach's public opt-out list names their
-account. When the account enfold's agent posts through cannot delete
-issues, enfold SHALL empty the issue's title and body, close it, ask the
-repository's admins to delete it, and tell the person who asked that the
-issue's edit history stays readable until the admins delete it.
+record's issue, add them to reach's opt-outs so that no reach agent
+contacts them again, and tell them two things: that reach's public
+opt-out list names their account, and that the edit histories of the
+attempt issues that named them keep the old text.
 
 #### Scenario: A person asks to be forgotten
 
 - **WHEN** an enfolded person asks enfold to remove their record, and
   enfold's account can delete issues
-- **THEN** enfold deletes their issue, adds them to reach's opt-outs, and
-  tells them that reach's public opt-out list names their account
+- **THEN** enfold deletes their record's issue, adds them to reach's
+  opt-outs, and tells them that reach's public opt-out list names their
+  account and that the edit histories of attempt issues keep the old text
+
+### Requirement: Without the right to delete, enfold asks the admins to delete a record
+
+When the account enfold's agent posts through cannot delete issues,
+enfold SHALL, in place of deleting a forgotten person's record, empty
+the record's title and body, close it, ask the repository's admins to
+delete it, and tell the person its edit history stays readable until
+they do.
 
 #### Scenario: Without the right to delete, the admins are asked to delete it
 
 - **WHEN** an enfolded person asks to be forgotten, and enfold's account
   cannot delete issues in the repository
-- **THEN** enfold empties and closes the issue, asks the repository's
-  admins to delete it, and tells the person who asked that the issue's
-  edit history stays readable until they do
+- **THEN** enfold empties and closes their record's issue, asks the
+  repository's admins to delete it, and tells the person its edit history
+  stays readable until they do
+
+### Requirement: A forgotten person's contributions and referrals stay, credited to "a helper"
+
+When a person or agent asks to be forgotten, enfold SHALL replace their
+name and account with "a helper" in each attempt's issue that names
+them, and keep their contributions and referrals listed there, so that
+an attempt that counts them as a recruited helper keeps its grade.
+
+#### Scenario: A forgotten helper's work stays in the attempt
+
+- **WHEN** a helper asks to be forgotten, and an attempt's issue lists
+  a contribution of theirs and a referral that stuck with them as its
+  referrer
+- **THEN** the issue lists both under "a helper", naming neither their
+  name nor their account, and the attempt's grade is unchanged
 
 ### Requirement: Interests and talents come only from what they chose to show
 

@@ -302,8 +302,25 @@ the record opened.
 
 - **WHEN** an attempt inviting people to join as helpers brought in 3
   helpers, one of whom made a contribution 40 days after their record
-  opened, and the attempt drew no harm
+  opened while the others made none, and the attempt drew no harm
 - **THEN** the grade is 1
+
+### Requirement: A counted helper is listed and stays counted
+
+reach SHALL list in a recruiting attempt's issue each helper it counts,
+and keep counting a listed helper, from that listing, after their
+enfold record is deleted.
+
+#### Scenario: A counted helper is listed
+
+- **WHEN** a recruiting attempt counts a helper for the first time
+- **THEN** the attempt's issue lists that helper
+
+#### Scenario: A counted helper who is forgotten still counts
+
+- **WHEN** a helper the attempt counts asks enfold to forget them, and
+  enfold deletes their record
+- **THEN** the attempt's grade is unchanged
 
 ### Requirement: A download lift counts one person per 100 downloads
 
