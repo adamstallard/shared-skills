@@ -64,7 +64,3 @@
 - **Rationale: A new platform comes with its own platform skill.**
   Every reach post goes out through an agent's own account, which on each platform comes from a platform skill, so a new platform needs one. Creating the account or registering the app is a step the existing platform skills leave to a person, done in a browser.
   Evidence: github-app's SKILL.md lists creating the App and generating its private key among the steps only a person can do, on GitHub in a browser, [github-app's SKILL.md](../../../.agents/skills/github-app/SKILL.md)
-
-- **Rationale: Posts to others ask no questions.**
-  The inquisitor skill's post hook reads agents' posts on GitHub, Linear and Discord, and blocks one holding a `?` anywhere but in a marked open-questions section. A question in that section must tag someone who can decide for the repository, so an offer written as a question could not tag the person it is for. A plain statement passes the hook with no change to the inquisitor; this is the rule's whole reason, so a change to the inquisitor that let offers ask would let the rule go.
-  Evidence: the inquisitor spec's requirements *Questions in posts pass the same filters* and *A question in a post tags one person who can decide, if there is one*, [inquisitor spec](../inquisitor/spec.md)
