@@ -129,6 +129,19 @@ their answer service relays, and their account on that platform. reach
 SHALL then post the question in each place named, tagging the approvers
 with an account on that platform, and say in its issue where it failed.
 
+#### Scenario: A question tags every approver
+
+- **WHEN** reach asks approvers to approve a new kind, and the approvers
+  are 2 admins and 3 other people on the list
+- **THEN** the question tags all 5 of them
+
+#### Scenario: A failed post is reported in the issue
+
+- **WHEN** reach cannot post a question in the Discord channel an
+  approver's entry names
+- **THEN** reach comments on the issue that holds the question, saying it
+  could not post in that channel
+
 #### Scenario: A yes from Discord approves a kind
 
 - **WHEN** an approver's entry names a Discord channel, their Discord
