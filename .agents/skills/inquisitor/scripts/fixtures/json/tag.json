@@ -1,17 +1,36 @@
 [
   {
     "version": 1,
-    "action": "tag",
-    "line": "@alice"
+    "lines": [
+      "@alice"
+    ],
+    "picker": false
   },
   {
     "version": 1,
-    "action": "untagged",
-    "line": "Inquisitor: no one could be tagged; name deciders in .inquisitor/reviewers."
+    "lines": [
+      "@alice",
+      "@zed"
+    ],
+    "picker": false
   },
   {
     "version": 1,
-    "action": "picker",
-    "line": null
+    "lines": [
+      "Inquisitor: no one could be tagged; name deciders in .inquisitor/reviewers."
+    ],
+    "picker": false
+  },
+  {
+    "version": 1,
+    "lines": [],
+    "picker": true
+  },
+  {
+    "version": 1,
+    "lines": [
+      "@zed"
+    ],
+    "picker": true
   }
 ]

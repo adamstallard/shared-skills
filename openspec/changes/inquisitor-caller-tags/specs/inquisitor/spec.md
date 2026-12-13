@@ -60,6 +60,25 @@ person in the session, it SHALL not ask that login.
   the agent asks only through the picker, or, with no person in the
   session, asks no one
 
+### Requirement: A plain post never tags a login that may be its own
+
+When the script cannot read the login `gh api user` reads, any login
+given as `--person` may be that login. The script SHALL then refuse
+`--person` for a post that is not an App's. For an App's post, it SHALL
+record the identity whenever a tag line names that login or the login
+cannot be read, so the post hook blocks the question posted with plain
+`gh`, as *A tag made for an App's post goes out only through github-app*
+says.
+
+#### Scenario: A plain post never tags a login that may be its own
+
+- **WHEN** an agent asks the script whom to tag reach's question with
+  `--person alice --person zed`, and `gh api user` fails
+- **THEN** the script refuses, prints no tag line, and records nothing
+- **AND** when the agent also passes the identity `bot`, the script
+  prints `@alice` and `@zed`, and the post hook blocks the question
+  posted with a plain `gh pr comment`
+
 ## MODIFIED Requirements
 
 ### Requirement: A question in a post tags one person who can decide, if there is one
