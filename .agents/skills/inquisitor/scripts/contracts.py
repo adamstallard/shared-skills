@@ -152,13 +152,14 @@ class VerdictRecord(TypedDict):
 # -- tag ----------------------------------------------------------------------
 
 class TagResult(TypedDict):
-    """`tag`: action "tag" puts line (`@login`) on the question's tag line;
-    "untagged" puts line (qtext.UNTAGGED_LINE) there; "picker" asks the
-    question through the picker instead, with line null."""
+    """`tag`: lines are the question's tag lines, in the order to add
+    them: `@login` lines, or the one line qtext.UNTAGGED_LINE. With no
+    lines, the question goes in no post. picker: whether to ask the
+    question through the picker, whether or not it is also posted."""
 
     version: int
-    action: Literal["tag", "untagged", "picker"]
-    line: str | None
+    lines: list[str]
+    picker: bool
 
 
 # -- filter 1's hits ------------------------------------------------------------

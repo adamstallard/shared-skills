@@ -354,6 +354,31 @@ class Answers(Fakes):
         self.assertEqual((labelled[0].hit["label"], labelled[0].hit.get("reason")),
                          ("input", "input"))
 
+    def test_tagged_answer_without_write_access_is_input(self) -> None:
+        # @scenario inquisitor: A tagged person's answer without write access stays input
+        # The question tags zed, whom self.write gives no write access to o/api. Logged
+        # as a decision, zed's answer is written as input, and filter 1 counts it as the
+        # answer to no question, this one included, although the question tags zed.
+        asked = render(LogFile(name=Q1, asked="2026-10-20", question="Should retries back off?\n@zed",
+                               repository="o/api", asked_from="o/api"))
+        self.add("o/api", "questions/" + Q1, asked)
+        self.comments[REPLY] = github.Comment(url=REPLY, text="Back off.", login="zed",
+                                              author_type="User", node_id="N")
+        self.log(answer({"answered_by": "zed", "authority": "decision", "answer_link": REPLY,
+                         "answers": [Q1]}))
+        push = self.pushed[-1]
+        f = self.written()
+        assert isinstance(f, LogFile) and f.answer is not None
+        self.assertEqual((f.answer.answered_by, f.answer.authority), ("zed", "input"))
+        files = [branches.BranchFile(path="questions/" + Q1, content=asked, added_by="b" * 40),
+                 branches.BranchFile(path=push["path"], content=push["content"], added_by="c" * 40)]
+        hits = {h.hit["path"]: h.hit for h in
+                branch_search.label_branch(files, "o/api", False, branch_search.Checks())}
+        self.assertIsNone(hits["questions/" + Q1]["answer"])
+        self.assertEqual(hits["questions/" + Q1].get("reason"), "unanswered")
+        self.assertEqual((hits[push["path"]]["label"], hits[push["path"]].get("reason")),
+                         ("input", "input"))
+
     def test_thread_answer_is_not_logged_on_a_more_visible_lore_branch(self) -> None:
         # @scenario inquisitor: An answer given only in the thread is not logged on the lore repository
         # The question was asked in an issue of the private o/api (POST). Without

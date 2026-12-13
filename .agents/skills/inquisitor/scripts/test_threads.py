@@ -166,6 +166,16 @@ class Reach(unittest.TestCase):
         found = read([msg("1", "b[bot]", text, bot=True)])
         self.assertEqual({(f.asked.item, f.reach) for f in found}, {(2, "me"), (3, "writers")})
 
+    def test_an_item_with_two_tag_lines_reaches_both(self) -> None:
+        # @scenario answer-service: An item with two tag lines reaches both people
+        # reaches checks no write access: zed, whom no fixture gives any, is reached like
+        # maya, and the person (ME), whom no tag line names, is not.
+        m = msg("1", "b[bot]", listed("Should we try a referral program?", "@maya\n  @zed"), bot=True)
+        [asked] = threads.asked(m)
+        maya, zed = threads.Me(login="maya"), threads.Me(login="zed")
+        self.assertEqual([threads.reaches(m, who, asked, False) for who in (maya, zed, ME)],
+                         ["me", "me", "other"])
+
     def test_a_tag_line_naming_the_relay_reaches_its_person(self) -> None:
         # @scenario answer-service: A tag line naming the relay reaches the relay's person
         labels = {"relay": "lin-relay", "maya": "lin-maya"}

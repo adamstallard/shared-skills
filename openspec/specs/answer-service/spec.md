@@ -1270,25 +1270,33 @@ message, or a relayed question, SHALL reach each person it mentions.
 
 ### Requirement: Each item of a bot's message reaches the person its tag line mentions
 
-In a bot account's message (*Whom a message reaches is set by its
-mentions*), an item of an open-questions section with a tag line (the
-inquisitor's *A tag line names the person a posted question tags*)
-that mentions someone SHALL reach only the person it mentions.
+In a bot account's message, an item of an open-questions section whose
+tag lines mention someone SHALL reach only the people those lines
+mention. The inquisitor's *A tag line names the person a posted question
+tags* defines tag lines.
 
 #### Scenario: Each item of a bot's post reaches the person its tag line names
 
 - **WHEN** an agent's bot account posts two questions in one
-  open-questions section, item 1 with the tag line `@maya` and item 2
-  with the tag line naming the person
+  open-questions section of an `o/web` issue, item 1 with the tag line
+  `@maya` and item 2 with a tag line naming the person
 - **THEN** the person's answer service shows item 2 and not item 1, and
-  Maya's shows item 1, if she subscribes to that repository
+  Maya's shows item 1, if she subscribes to `o/web`
 - **AND** a third item, with no tag line or only the fixed line that says no
   one could be tagged, reaches each subscriber with write access to what it
   concerns
 - **AND** on Discord an item with the tag line `<@222>` reaches only the
-  person whose Discord user id is `222`, and in a Linear comment one whose
-  tag line is Maya's profile link or `@maya`, for her Linear display name,
-  reaches only Maya
+  person whose Discord user id is `222`, and in a Linear comment an item
+  whose tag line is Maya's profile link, or `@maya` where `maya` is her
+  Linear display name, reaches only Maya
+
+#### Scenario: An item with two tag lines reaches both people
+
+- **WHEN** an agent's bot account asks a question in an `o/web` issue,
+  with the tag lines `@maya` and `@zed`, where `zed` has no write access
+  to `o/web`, and the person, Maya and Zed all subscribe to `o/web`
+- **THEN** Maya's and Zed's answer services show it, and the person's
+  does not
 
 ### Requirement: A team or role mention reaches its members
 
@@ -2284,12 +2292,12 @@ relay by hand.
 ### Requirement: A pending answer returns to the queue once its channel works again
 
 A pending answer SHALL return to the queue, its text kept, posted only
-once confirmed again. One kept because its channel was off, unsubscribed or
-refused the post for lack of permission returns once that channel is
-subscribed and on; one whose fetch before posting failed returns once a later
-poll of its channel succeeds and its thread is not stuck. For this, a channel whose posting check
-could not run turns on when the relay's own check passes: at opening, or
-at a poll if that check had failed.
+once confirmed again. One kept because its channel was off, unsubscribed
+or refused the post for lack of permission returns once that channel is
+subscribed and on. A channel whose posting check could not run turns on
+when the relay identity's own check passes, at opening or at a later
+poll. One whose fetch before posting failed returns once a later poll of
+its channel succeeds and its thread is not a stuck item.
 
 #### Scenario: A pending answer returns to the queue once its channel passes its check
 
@@ -3257,21 +3265,20 @@ registered mid-turn is offered to the model within that turn.
 
 ### Requirement: A rephrased question is answered with its rephrasing
 
-When the person answers a question rephrased after a discussion, the
-answer service SHALL post, once they confirm all of it:
+When the person confirms an answer, the model's rephrased
+question and a discussion summary, the answer service SHALL post:
 
 ```
 User says: <the answer>
 
-Rephrased question: <the question as rephrased>
-Discussion: <the discussion in one sentence>
+Rephrased question: <the rephrasing>
+Discussion: <the summary, one sentence>
 ```
 
-with its `Re: ` line where *A GitHub or Linear relay post names its
-question in a Re line* requires one. The service SHALL post the
-`Rephrased question: ` and `Discussion: ` lines as one line each, with
-every line break made a space. It SHALL keep a rephrasing anywhere only
-once the person confirms a post carrying it, even a post kept pending.
+with a `Re: ` line where *A GitHub or Linear relay post names its
+question in a Re line* requires one, with line breaks in the last two
+template lines made spaces. It SHALL store a rephrasing only once the
+person confirms its post, even if it is kept pending.
 
 #### Scenario: A Discussion line is posted as one line
 
@@ -4417,7 +4424,7 @@ collective's question.
 ### Requirement: The answer service writes no miss it cannot place privately
 
 The answer service SHALL write no miss file, even where another
-requirement logs one, telling the person why, when any of these holds:
+requirement logs one, telling the person why, when any holds:
 
 - the question has a category;
 - it concerns no place the code lists for `record_verdict`;
