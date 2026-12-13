@@ -768,15 +768,20 @@ it on an empty commit, signed with nothing staged, as below.
 it requests a review), `gh pr ready`, `gh pr edit --add-reviewer`, or the
 GitHub MCP's equivalents. Each is judged at the pull request's head on
 GitHub, so push the read before you hand back:
-- A hook blocks one that names its pull request (`gh pr ready 7 -R o/r`,
-  or its URL) while a change there was edited after its last read.
-- After the call, the hook judges a command that holds just that one gh
-  call and no `$`, backtick, glob, brace or leading `~` in any word, with
-  no variable assigned but `GH_REPO`. Beside a hand-back that names its pull
-  request by number or URL (`gh pr ready 12`), only `git`, `cd`, `echo`,
-  `printf`, `true` or `sleep` may stand. Beside one that names none
-  (`gh pr create`, or `gh pr ready` by branch), only `git push`, `git add`
-  and `git commit` with plain options, `cd`, `true` or `sleep`. If a change
+- Before the call, the hook blocks a hand-back that names its pull
+  request with its repository (its URL, or `gh pr ready 7 -R o/r`) while
+  a change in that pull request, at its head on GitHub, was edited after
+  its last consistency read.
+- After the call, the hook judges only a command holding exactly one gh
+  call, the hand-back, with no `$`, backtick, glob, brace or leading `~`
+  in any word, and no variable assigned but `GH_REPO`. Beside a hand-back
+  that names its pull request by number (`gh pr ready 12`, or its URL),
+  only `git`, `cd`, `echo`, `printf`, `true` or `sleep` may stand. Beside
+  one that names none by number (`gh pr create`, or `gh pr ready` by
+  branch), gh may print no pull request, and another command's could be
+  taken for it, so only `git push`, `git add` and `git commit` with no
+  option that prints a diff or runs a command, `cd`, `true` or `sleep`
+  may stand. If a change
   is unread, the hook makes the pull request a draft again, withdraws the
   review requests the call made, and tells you. Any other form gets a
   note saying why it was not checked, without blocking; to have it checked, run `gh pr ...` alone or with only those programs beside it.

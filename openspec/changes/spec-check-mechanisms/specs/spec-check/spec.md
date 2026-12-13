@@ -302,50 +302,40 @@ read-only, it SHALL only fail the check.
   pull request
 - **THEN** the check fails and the pull request stays ready
 
-### Requirement: The session hook blocks a hand-back that names a pull request with an unread change
+### Requirement: The shared reader tells how a hand-back names its pull request
 
-Before the call, the hook SHALL block a hand-back that names its pull
-request with its repository (by URL, by `-R` or `GH_REPO` with a number or branch, or by the
-MCP's owner, repository and number) while a change is due at that pull
-request's head on GitHub, whatever is checked out locally.
+spec-check's and prose's hooks SHALL find hand-backs through one shared
+module, `.agents/lib/gh-shell/`, so they never disagree about a command.
+It SHALL count a hand-back as naming its pull request by number when it
+gives the number or URL, as `gh pr ready 12` does, and with its
+repository when it gives the URL, a number or a branch with `-R` or
+`GH_REPO`, or the MCP's owner, repository and number. A branch alone, or
+nothing, as in `gh pr create`, names none by number.
 
-#### Scenario: A named hand-back is judged on GitHub
+#### Scenario: Both skills read a hand-back alike
 
-- **WHEN** an agent runs `cd elsewhere && gh pr ready 12 -R o/r` while
-  `cache` is due at pull request 12's head
-- **THEN** the hook blocks the call
+- **WHEN** spec-check and prose each read `gh pr ready 12 -R o/r`, each
+  through its own hook
+- **THEN** both find a hand-back of pull request 12 in `o/r`
 
-### Requirement: After the call, the hook takes back a hand-back on its allowlist
+### Requirement: A judged command holds one hand-back and only the commands listed here beside it
 
-After the call, even a failed one, the hook SHALL take back a hand-back
-whose pull request has a change due at its head: make it a draft again
-and remove the reviewers the call requested. It SHALL do so only for one
-GitHub MCP call, or for a shell command holding exactly one gh call, a
-hand-back, with no variable assigned but `GH_REPO` and no word holding
-`$`, a backtick, a glob (`*`, `?` or `[`), a brace, or a `~` that
-begins a word or follows `=` or `:` and is not followed by `/`.
+A judged command SHALL be one GitHub MCP call, or a shell command holding
+one gh call, the hand-back, with no variable assigned but `GH_REPO`, no
+word the shell expands, and no `echo` or `printf` printing a pull
+request's URL or state line. Beside a hand-back named by number, only
+`git`, `cd`, `echo`, `printf`, `true` and `sleep` may stand; beside
+another, where gh may print nothing, only `cd`, `true`, `sleep` and `git
+push`, `add` or `commit` without options that print a diff or run a
+command.
 
-#### Scenario: A hand-back whose command fails is still made a draft
+#### Scenario: A printed URL is not taken for the hand-back's
 
-- **WHEN** `git push && gh pr create` exits non-zero after printing the
-  new pull request's URL, while `cache` is due at its head
-- **THEN** the hook makes it a draft again
-
-#### Scenario: A created pull request with an unread change is taken back
-
-- **WHEN** `git push && gh pr create --fill` prints a new pull request
-  while `cache` is due at its head
-- **THEN** the hook makes it a draft, removes the reviewers the call
-  requested, and tells the agent to read, sign, push and hand back again
-
-### Requirement: Only listed commands may stand beside the hand-back
-
-The hook SHALL judge a command only when every other command beside the gh call starts with `git`, `cd`,
-`echo`, `printf`, `true` or `sleep`. Beside a hand-back that names no
-pull request by number or URL, such as `gh pr create`, only `git push`,
-`git add` and `git commit` with no option that prints a diff or runs a
-command, `cd`, `true` and `sleep` may stand, because a pull request
-another command printed would be taken for the hand-back's.
+- **WHEN** an agent runs `echo https://github.com/o/r/pull/13 && git
+  push; gh pr create`, while `cache` is due at the head of the pull
+  request it creates
+- **THEN** the hook takes nothing back, since the `echo` makes the
+  command no judged command
 
 #### Scenario: A hand-back that names nothing gets the narrower list
 
@@ -364,15 +354,47 @@ runs a command as a GitHub App, as the command it wraps.
   change is due at pull request 7's head
 - **THEN** the hook makes pull request 7 a draft again
 
+### Requirement: The session hook blocks a hand-back that names a pull request with an unread change
+
+Before the call, the hook SHALL block a hand-back that names its pull
+request with its repository, in any command, judged or not, while a
+change is due (see *A change is due when it differs from its last read*)
+at that pull request's head on GitHub, whatever is checked out locally.
+
+#### Scenario: A named hand-back is judged on GitHub
+
+- **WHEN** an agent runs `cd elsewhere && gh pr ready 12 -R o/r` while
+  `cache` is due at pull request 12's head
+- **THEN** the hook blocks the call
+
+### Requirement: After a judged command, the hook takes back a hand-back with an unread change
+
+After a judged command, even a failed one, the hook SHALL take back its
+hand-back when the pull request the command printed has a change due at
+its head: make that pull request a draft, remove the reviewers the call
+requested, and tell the agent to read, sign, push and hand back again.
+When the command printed no pull request, it SHALL take nothing back.
+
+#### Scenario: A hand-back whose command fails is still made a draft
+
+- **WHEN** `git push && gh pr create` exits non-zero after printing the
+  new pull request's URL, while `cache` is due at its head
+- **THEN** the hook makes it a draft
+
+#### Scenario: A created pull request with an unread change is taken back
+
+- **WHEN** `git push && gh pr create --fill` prints a new pull request
+  while `cache` is due at its head
+- **THEN** the hook makes it a draft, removes the reviewers the call
+  requested, and tells the agent to read, sign, push and hand back again
+
 ### Requirement: The hook takes back only the pull request the hand-back printed
 
 The hook SHALL read as a pull request only a line that is a URL alone,
 gh's `Pull request owner/repo#N is` line, or an MCP result's `html_url`.
-It SHALL take back a pull request only when it is the only one printed
-and, for a hand-back that names one, the one named. It SHALL take back
-nothing for a command whose `echo` or `printf` holds such a URL or line,
-or that uses `printf -v`, and never the pull request gh names as already
-existing.
+It SHALL take back a pull request only when that pull request is the
+only one the command printed and, for a hand-back that names its pull request by number, the one
+named, and never the pull request gh names as already existing.
 
 #### Scenario: An existing pull request is not taken back
 
@@ -385,21 +407,13 @@ existing.
 - **WHEN** `gh pr ready 12` prints the URL of pull request 13
 - **THEN** the hook takes nothing back
 
-#### Scenario: A printed URL is not taken for the hand-back's
+### Requirement: A hand-back outside a judged command gets a note, never a take-back
 
-- **WHEN** an agent runs `echo https://github.com/o/r/pull/12 && gh pr
-  ready 12`
-- **THEN** the hook takes nothing back
-
-### Requirement: A hand-back off the allowlist gets a note, never a take-back
-
-For a command that holds a hand-back but is off the allowlist, the hook
-SHALL take nothing back after the call, and SHALL tell the agent why it
-did not judge it (a program off the list or the narrower list, a word
-that expands, a variable assigned, a second gh call, `printf -v`, or an
-`echo` or `printf` that prints a pull request) and to run the gh call
-alone. A
-command holding no hand-back SHALL get no note.
+For a command that holds a hand-back but is not a judged command, the
+hook SHALL take nothing back after the call, whether or not a change is
+due, and SHALL tell the agent which condition of a judged command it
+breaks and to run the gh call alone. The block before the call still
+applies. A command holding no hand-back SHALL get no note.
 
 #### Scenario: A wrapped hand-back gets a note
 
@@ -411,16 +425,3 @@ command holding no hand-back SHALL get no note.
 
 - **WHEN** an agent runs `timeout 60 gh pr view 12`
 - **THEN** the hook adds nothing
-
-### Requirement: spec-check and prose read hand-backs with one shared reader
-
-spec-check's hook and prose's hooks SHALL tell what is a hand-back, and
-which pull request it names, through the one reader in
-`.agents/lib/gh-shell/`, so the two skills never disagree about a
-command.
-
-#### Scenario: Both skills read a hand-back alike
-
-- **WHEN** spec-check's hook and prose's hook each read `gh pr ready 12
-  -R o/r`
-- **THEN** both find a hand-back of pull request 12 in `o/r`
