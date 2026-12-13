@@ -378,10 +378,13 @@ class SignTests(unittest.TestCase):
         self.assertIn("read by a fresh subagent: good;", r.stdout.strip().splitlines()[-1])
         self.assertNotIn("decisions.md", r.stdout.strip().splitlines()[-1])
 
+    # @scenario spec-check: A record due on its own is named by its path
+    # @scenario spec-check: A record read on its own needs no report
     def test_a_record_edit_no_open_change_touches_is_due_on_its_own(self):
         self.repo.write("openspec/specs/cap/decisions.md", record())
         self.repo.git("add", "-A")
-        r = self.sign("subagent")
+        r = self.repo.run("sign", "--read", "subagent", "--base", "main", "--no-validate",
+                          reports=False)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("read by a fresh subagent: openspec/specs/cap/decisions.md;",
                       r.stdout.strip().splitlines()[-1])
@@ -402,6 +405,71 @@ class SignTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("read by a fresh subagent: openspec/specs/other/decisions.md;",
                       r.stdout.strip().splitlines()[-1])
+
+KEPT_MECHANISM = """- **Constraint: The retry policy (Records expire, Records are counted) stays, though it draws findings on its retry limits.**
+  Because: one retry rule for every record would cut the longer limit audits need.
+  Evidence: a disputed record was lost when audit records shared the short limit, https://example.com/incident/4
+  Holds while: no read finds a new kind of finding in it.
+  Paths: openspec/specs/cap/spec.md
+"""
+
+
+class KeptMechanismTests(unittest.TestCase):
+    """A kept mechanism's Constraint entry, and what SKILL.md and the
+    consistency read's brief say about keeping one."""
+
+    def setUp(self):
+        here = pathlib.Path(__file__).resolve().parent.parent
+        self.skill = " ".join((here / "SKILL.md").read_text().split())
+        self.brief = " ".join((here / "consistency-read.md").read_text().split())
+
+    # @scenario spec-check: A kept mechanism is recorded
+    def test_a_kept_mechanism_is_recorded(self):
+        for words in ("ask a person whether to keep the mechanism, through the inquisitor skill, "
+                      "naming spec-check in the question's `requires` field",
+                      "add a Constraint entry to the record of each capability whose spec, or "
+                      "whose delta spec in the change, holds one of the mechanism's requirements",
+                      "the title names the mechanism, its requirements, and the kinds of finding "
+                      "it draws", "*Because* says why it stays",
+                      "*Holds while* is `no read finds a new kind of finding in it`",
+                      "a rule the code or the specs must keep"):
+            self.assertIn(words, self.skill)
+        # The entry passes the record check.
+        self.assertEqual(findings(record(constraints=(KEPT_MECHANISM,), rejected=()),
+                                  names=("openspec/specs/cap/spec.md",)), [])
+
+    # @scenario spec-check: A keep with only the person's answer is not recorded
+    def test_a_keep_with_only_the_persons_answer_is_not_recorded(self):
+        for words in ("*Evidence* holds that evidence, never the person's answer",
+                      "With nothing but the answer behind the reason, add no entry and tell the "
+                      "person why: the next read reports the mechanism again"):
+            self.assertIn(words, self.skill)
+
+    # @scenario spec-check: A kept mechanism is reported again only for what is new
+    def test_a_kept_mechanism_is_reported_again_only_for_what_is_new(self):
+        for words in ("A mechanism that a Constraint entry in one of the listed records says a "
+                      "person kept gets no mechanism finding, unless at least one of its 3 or "
+                      "more findings is of a kind the entry does not name",
+                      "New: <the kind of finding the entry does not name>"):
+            self.assertIn(words, self.brief)
+
+
+class OnTheBaseBranchTests(unittest.TestCase):
+    # @scenario spec-check: On the base branch, every open change is the branch's own
+    def test_on_the_base_branch_every_open_change_is_the_branchs_own(self):
+        repo = Repo(self)
+        repo.change("cache")
+        repo.write("openspec/specs/other/decisions.md", record(cap="other"))
+        repo.git("add", "-A")
+        repo.git("commit", "-q", "-m", "A change and a record, unread, on main")
+        repo.write("openspec/changes/cache/tasks.md", TASKS + "- [ ] 1.2 More\n")
+        repo.git("add", "-A")
+        r = repo.run("sign", "--read", "subagent", "--base", "main", "--no-validate")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        line = r.stdout.strip().splitlines()[-1]
+        self.assertIn("; read by a fresh subagent: cache;", line)
+        self.assertNotIn("decisions.md", line)
+
 
 class RecordsForTheReaderTests(unittest.TestCase):
     def setUp(self):

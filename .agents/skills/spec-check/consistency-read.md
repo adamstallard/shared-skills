@@ -237,6 +237,35 @@ Write each finding as:
     Who decides: author | a person (a question for design.md's Open Questions) |
                  another change or PR (report it; do not edit it)
 
+Last, group your checklist findings by mechanism: a set of requirements, under any
+titles, that serve one purpose, such as a retry policy spread over
+several requirements. You judge the grouping: one mechanism often spans
+requirements with different titles. For each mechanism behind 3 or more
+of your findings, write a mechanism finding, numbered from 1 apart from
+the findings:
+
+  Mechanism <n>: <the mechanism's name>
+    Requirements: <the title of each of its requirements>
+    Findings: <the numbers of the findings it explains, e.g. 2, 5, 9>
+    Cause: <what those findings share>
+    Simpler structure: <a structure without that cause>
+    Gives up: <what that structure gives up>
+
+Write the heading and the labels as shown, list only finding numbers
+after Findings, and put each part on one line or wrap it onto lines
+indented further. The author's signing script refuses a heading or a
+label not written as shown, and a mechanism finding that lacks a part,
+names fewer than 3 findings, or names a finding your report does not
+hold.
+
+A mechanism that a Constraint entry in one of the listed records says a
+person kept gets no mechanism finding, unless at least one of its 3 or
+more findings is of a kind the entry does not name, judged by what the
+findings are about, not by their checklist items. Then report it, adding
+after its parts a line for what is new:
+
+    New: <the kind of finding the entry does not name>
+
 End with one line per checklist item you found nothing for, and, when
 this brief lists records, one for the evidence step when it gave no
 finding:
@@ -257,8 +286,8 @@ Its base branch: <base, e.g. origin/main>
 Read the record whole, its diff against the base (`git diff
 <base>...<ref> -- <record>`, or `git diff <base> -- <record>` from the
 working tree), and its capability's spec on the base branch, `git show
-<base>:openspec/specs/<capability>/spec.md`, whole. Skip the reading list
-and items 1 to 13 above. Do the evidence step above for the record, then
+<base>:openspec/specs/<capability>/spec.md`, whole. Skip three things
+above: the reading list, items 1 to 13, and the mechanism findings. Do the evidence step above for the record, then
 go through items 14 to 17 with the spec in place of the change:
 
 - [14] a requirement of the spec that brings back an approach an entry

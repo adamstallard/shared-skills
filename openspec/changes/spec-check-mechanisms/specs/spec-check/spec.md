@@ -22,11 +22,13 @@ that cause, and what that structure gives up.
 ### Requirement: sign checks the form of each mechanism finding
 
 `sign`, which prints a commit's `Spec-check:` value, SHALL take the
-report of each change due a read, as `--report <change>=<file>`, when run
-with `--read subagent` or `--read self`. When a due change has no report,
-it SHALL sign nothing, name the change and exit 3. It SHALL refuse, exiting 1, a mechanism finding
-that lacks a part, names fewer than 3 findings, or names a finding its
-report does not hold, and SHALL NOT judge the grouping.
+report of each change due a read as `--report <change>=<file>` with
+`--read subagent` or `--read self`, but none for a record due on its own,
+whose read has no mechanism findings. Lacking a change's report, it
+SHALL sign nothing, name the change and exit 3. It SHALL refuse, exiting
+1, a mechanism finding that lacks a part, names fewer than 3 findings, or
+names a finding its report does not hold, and SHALL NOT judge the
+grouping.
 
 #### Scenario: A mechanism finding that breaks the form is refused
 
@@ -39,9 +41,15 @@ report does not hold, and SHALL NOT judge the grouping.
 
 #### Scenario: A read signed without its report is refused
 
-- **WHEN** `sign --read subagent` runs while the change `cache` is due a
-  read, with no `--report`
+- **WHEN** `sign --read subagent`, or `sign --read self`, runs while the
+  change `cache` is due a read, with no `--report`
 - **THEN** sign signs nothing, names `cache`, and exits 3
+
+#### Scenario: A record read on its own needs no report
+
+- **WHEN** `sign --read subagent` runs with no `--report` while only
+  `openspec/specs/cache/decisions.md` is due
+- **THEN** it signs, naming that record
 
 ### Requirement: A mechanism finding stays open until its structure changes or a person keeps the mechanism
 
@@ -64,9 +72,10 @@ mechanism and its Constraint entry (below) makes later reads skip it.
 
 A value with no read of its own, `read deferred to the round's end` or
 `no read due`, SHALL carry the open count, mechanisms included, of the
-last read of each change the branch touches, added together; a change
-with no last read adds nothing. So an open mechanism stays visible until
-a read no longer reports it.
+last read of each change the branch touches, added together, counting a
+read that names several of them once; a change with no last read, or a
+total of 0, SHALL add nothing to the value. So an open mechanism stays
+visible until a read no longer reports it.
 
 #### Scenario: A later commit still shows the open mechanism
 
@@ -213,14 +222,14 @@ would count as edited.
 
 ### Requirement: A read with nothing to commit lands on an empty commit
 
-With nothing staged and a change due, `sign --read subagent` SHALL sign,
-and the shared commit script,
-`.agents/lib/commit-trailer/commit-with-trailers.sh`, SHALL commit the
-value on an empty commit with `--allow-empty`. With nothing due, `sign`,
-whatever its `--read`, SHALL sign only a commit staging files under
-`openspec/`, with `no read due`. For a commit staging nothing under
-`openspec/`, which needs no `Spec-check:` value, it SHALL sign nothing,
-say so on stderr and exit 1.
+With nothing staged and a change due, `sign --read subagent`, given each
+due change's report, SHALL sign, and the shared commit script
+(`.agents/lib/commit-trailer/`) SHALL commit the value with
+`--allow-empty`. With nothing due, `sign` SHALL sign a commit
+staging files under `openspec/` with `no read due`. It SHALL sign a commit
+staging nothing there only to record a read, with `--read subagent` or
+`self` while a change or record is due, and otherwise SHALL say so on
+stderr and exit 1.
 
 #### Scenario: A read that amends nothing is still recorded
 

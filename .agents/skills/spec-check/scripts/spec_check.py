@@ -4,7 +4,7 @@
     spec_check.py check [<target>...] [--repo DIR] [--ref REF] [--base REF]
                         [--no-validate] [--json]
     spec_check.py sign --read subagent|self|deferred [--amended N] [--open N]
-                       [--base REF] [--no-validate]
+                       [--report <change>=<file>]... [--base REF] [--no-validate]
     spec_check.py verify-staged "Spec-check: <value>"   (ignores its stdin, where .agents/lib/commit-trailer pipes the commit message; the value binds to the staged tree, not the message)
     spec_check.py verify-commit <sha> <value>
     spec_check.py ci [--event FILE] [--repo DIR]
@@ -55,9 +55,24 @@ value records of the consistency read: `subagent` or `self` for a read
 done this round, `deferred` for a commit made during the round, before the
 round's read. sign searches the branch's git history for each change's
 last read to name the changes that are due (changed since that read), and
-ends the value with `no read due` when none is. `--amended N` records how
+ends the value with `no read due` (and any open counts it carries, below)
+when none is. `--amended N` records how
 many amendments the read led to, and `--open N` how many open questions
 are left in design.md.
+
+A read of a change ends with its mechanism findings: each names a set of
+requirements behind 3 or more of the read's findings. With `--read
+subagent` or `self`, sign takes each due change's report as `--report
+<change>=<file>` (a record read on its own needs none). It exits 3,
+naming each change, when one has no report, and refuses (exit 1) a
+mechanism finding that lacks a part, names fewer than 3 findings, or
+names a finding the report does not hold. Each mechanism finding counts
+as open, as in `3 amended, 1 open (1 mechanism)`, until a later read no
+longer reports it. A value with no read of its own, `read deferred to the
+round's end` or `no read due`, carries the open counts of the last read
+of each change the branch adds or edits, as in `no read due; 1 open (1
+mechanism)`; a read that named several changes adds its counts once, and
+nothing is added when they come to 0.
 
 ci is the GitHub workflow's check of a pull request event
 ($GITHUB_EVENT_PATH). It fails when a change is unread: no `Spec-check:`
@@ -155,7 +170,7 @@ starts with `<!-- spec-check:evidence -->`. (GitHub's GraphQL API gives a
 bot's login as `name` and its REST API as `name[bot]`, so both count as
 one account.) When there is none, it creates the issue. When one exists,
 it replaces the issue's body with the new report and comments there on
-newly listed pieces. It exits 1 when it cannot write the issue.
+pieces newly failed or newly needing a read. It exits 1 when it cannot write the issue.
 
 Standard library only.
 """
@@ -4285,9 +4300,11 @@ def read_record(repo, sha, tree, value):
 
 
 def last_reads(repo, head, names):
-    """{change: (commit, tree)}: for each change in names, the newest commit
-    in head's history, within READ_HISTORY commits, whose Spec-check:
-    trailer records a read of it. A change with no such commit is left out."""
+    """{name: (commit, tree, value)}: for each read unit in names (a change,
+    or a record read on its own), the newest
+    commit in head's history, within READ_HISTORY commits, whose Spec-check:
+    trailer records a read of it, with that trailer's value. A change with no
+    such commit is left out."""
     want, found = set(names), {}
     if not want:
         return found
@@ -4304,7 +4321,7 @@ def last_reads(repo, head, names):
         for value in values.split("\x1f"):
             covered = read_record(repo, sha, tree, value) if value.strip() else None
             for c in sorted((covered or set()) & want - set(found)):
-                found[c] = (sha, tree)
+                found[c] = (sha, tree, value)
         if len(found) == len(want):
             break
     return found
@@ -4399,22 +4416,207 @@ def due_reads(repo, head, base_ref, units, files_now):
     judged."""
     reads = last_reads(repo, head, units)
     start = None if base_ref == "HEAD" else merge_base_tree(repo, head, base_ref)
-
-    def ids(treeish, paths):
-        out = {}
-        for p in paths:
-            out.update(files_now(p) if treeish is None else blob_ids(repo, treeish, p))
-        return out
-
     due = []
-    for c in sorted(units):
-        now = ids(None, units[c])
-        if start is not None and ids(start, units[c]) == now:
-            continue
+    for c in branch_units(repo, start, units, files_now):
         since = reads.get(c)
-        if since is None or ids(since[1], units[c]) != now:
+        if since is None or unit_ids(repo, since[1], units[c], files_now) != \
+                unit_ids(repo, None, units[c], files_now):
             due.append((c, since))
     return due
+
+
+def unit_ids(repo, treeish, paths, files_now):
+    """{path: blob id} of a read unit's files (a unit is a change, or a
+    record read on its own: see read_units): in a git tree, or with treeish
+    None, in the state files_now gives."""
+    out = {}
+    for p in paths:
+        out.update(files_now(p) if treeish is None else blob_ids(repo, treeish, p))
+    return out
+
+
+def branch_units(repo, start, units, files_now):
+    """The read units (read_units), sorted, that the branch adds or edits:
+    those that differ from start, the merge base's tree. With no start, every
+    unit counts as the branch's."""
+    return [c for c in sorted(units) if start is None or unit_ids(repo, start, units[c], files_now)
+            != unit_ids(repo, None, units[c], files_now)]
+
+
+# A read's counts at the end of a value: `3 amended, 1 open`, or with
+# mechanism findings among the open, `3 amended, 2 open (1 mechanism)`.
+OPEN_FIELD = re.compile(r"; \d+ amended, (\d+) open(?: \((\d+) mechanisms?\))?$")
+
+
+def open_count(total, mechanisms):
+    """`2 open`, or `2 open (1 mechanism)` when mechanism findings are among them."""
+    if not mechanisms:
+        return f"{total} open"
+    return f"{total} open ({mechanisms} mechanism{'' if mechanisms == 1 else 's'})"
+
+
+def carried_open(repo, head, start, units, files_now):
+    """(open, mechanisms) that a value with no read of its own carries: the
+    counts of the last read of each unit the branch adds or edits, added
+    together. A read that names several units is counted once."""
+    if head is None:
+        return 0, 0
+    reads = {(sha, value) for sha, _, value in
+             last_reads(repo, head, branch_units(repo, start, units, files_now)).values()}
+    total = mechanisms = 0
+    for _, value in reads:
+        m = OPEN_FIELD.search(value.strip())
+        if m:
+            total += int(m.group(1))
+            mechanisms += int(m.group(2) or 0)
+    return total, mechanisms
+
+
+# -- the read's report: mechanism findings ---------------------------------
+#
+# consistency-read.md has the reader end a change's read with a mechanism
+# finding for each set of requirements, serving one purpose, behind 3 or
+# more of its findings. sign reads the report the agent saved, checks the
+# form of each mechanism finding, and counts each as open. It never judges
+# the grouping, which only a reader can.
+
+# The form of a report's mechanism findings is strict, and sign refuses a
+# line about one that strays from it rather than guess what it means: a guess that drops a mechanism finding
+# would hide it from the trailer.
+#
+# A finding's first line, `Finding <n> [<item>] ...`, and a mechanism
+# finding's, `Mechanism <n>: <name>`, may carry markdown before them (`**`,
+# `###`, `- `). Neither counts when indented deeper than the first line of
+# the finding or mechanism finding it sits in, since it then continues that
+# one's text.
+REPORT_FINDING = re.compile(r"^\s*(?:[-#*_>]+\s*)*Finding (\d+)[*_]*\s+\[")
+REPORT_MECHANISM = re.compile(r"^\s*(?:[-#*_>]+\s*)*Mechanism (\d+)[*_]*:")
+# A line where a heading could start that begins with the word
+# `mechanism` and holds a number, such as `Mechanism finding 1` or
+# `mechanism #1`: a heading in other words.
+LOOSE_MECHANISM = re.compile(r"^\s*(?:[-#*_>]+\s*)*mechanism\b.*\d", re.I)
+REPORT_PART = re.compile(r"^\s*(?:[-#*_>]+\s*)*([A-Z][a-z]*(?: [a-z]+)*)[*_]*:[*_]*(.*)$")
+MECHANISM_PARTS = ("Requirements", "Findings", "Cause", "Simpler structure", "Gives up")
+MECHANISM_MIN = 3
+# A Findings part lists finding numbers and nothing else: `2, 5 and 9`,
+# `1-3`, `findings 1 to 3`.
+FINDINGS_LIST = re.compile(r"(?i)^(?:findings?\s*)?\d+(?:\s*(?:,|and|&|to|[-–])\s*"
+                           r"(?:findings?\s*)?\d+)*\.?$")
+
+
+def indent_of(line):
+    return len(line) - len(line.lstrip())
+
+
+def read_report(text):
+    """(finding numbers, [(mechanism number, {part: text})], [problem]) of a
+    consistency read's report. A mechanism finding holds the `Label: text`
+    lines after its heading, at its heading's indent or deeper, up to the
+    next heading or the first line that is not a part and is no deeper
+    than its heading. A
+    finding ends at a blank line. After a part, a line indented deeper
+    than the heading continues that part. A problem is a line sign will
+    not guess at: a heading naming a mechanism in other words, a mechanism
+    finding's part outside one, or a part given twice."""
+    findings, mechanisms, problems = set(), [], []
+    block, parts, last, indent = None, None, None, 0
+    for line in text.splitlines():
+        if not line.strip():
+            # A finding holds no blank line; a mechanism finding may.
+            block = None if block == "finding" else block
+            last = None
+            continue
+        deeper = block is not None and indent_of(line) > indent
+        if not deeper:
+            m = REPORT_FINDING.match(line)
+            if m:
+                findings.add(int(m.group(1)))
+                block, parts, last, indent = "finding", None, None, indent_of(line)
+                continue
+            m = REPORT_MECHANISM.match(line)
+            if m:
+                block, parts, last, indent = "mechanism", {}, None, indent_of(line)
+                mechanisms.append((int(m.group(1)), parts))
+                continue
+            if LOOSE_MECHANISM.match(line):
+                problems.append(f"a heading not in the form `Mechanism <n>: <name>`: "
+                                f"{line.strip()}")
+                block, parts, last = None, None, None
+                continue
+        p = REPORT_PART.match(line)
+        label = p.group(1) if p and p.group(1) in MECHANISM_PARTS else None
+        if parts is not None and label and (deeper or indent_of(line) == indent):
+            if label in parts:
+                problems.append(f"mechanism finding {mechanisms[-1][0]} gives {label} twice")
+            else:
+                parts[label] = p.group(2).strip()
+            last = label
+        elif parts is not None and deeper and last is not None and not p:
+            parts[last] = f"{parts[last]} {line.strip()}".strip()
+        elif block == "finding" and deeper:
+            pass  # the finding's own text
+        else:
+            if label:
+                problems.append(f"a mechanism finding's part under no `Mechanism <n>:` "
+                                f"heading: {line.strip()}")
+            if not deeper:
+                block, parts = None, None
+            last = None
+    return findings, mechanisms, problems
+
+
+def finding_numbers(text):
+    """The sorted finding numbers a Findings part names. A range such as
+    1-3 or 1 to 3 names each finding in it. One spanning more than 100,
+    such as a typo like 1-1000, or a reversed one names only its ends."""
+    named = set()
+    for start, end in re.findall(r"(\d+)(?:\s*(?:[-–]|to)\s*(?:findings?\s*)?(\d+))?", text):
+        first, last = int(start), int(end or start)
+        named |= set(range(first, last + 1)) if 0 <= last - first <= 100 else {first, last}
+    return sorted(named)
+
+
+def report_problems(name, path, text):
+    """([problem], number of mechanism findings) of one read's report: each line
+    read_report will not guess at, and each mechanism finding that lacks a
+    part, lists anything but finding numbers, names fewer than
+    MECHANISM_MIN findings, or names a finding the report does not hold."""
+    findings, mechanisms, found = read_report(text)
+    problems = [f"{name} ({path}): {line}" for line in found]
+    for n, parts in mechanisms:
+        where = f"{name} ({path}): mechanism finding {n}"
+        missing = [label for label in MECHANISM_PARTS if not parts.get(label)]
+        if missing:
+            problems.append(f"{where} has no {', no '.join(missing)}")
+        if "Findings" in missing:
+            continue
+        if not FINDINGS_LIST.match(parts["Findings"]):
+            problems.append(f"{where} lists more than finding numbers in Findings: "
+                            f"{parts['Findings']}")
+            continue
+        named = finding_numbers(parts["Findings"])
+        if len(named) < MECHANISM_MIN:
+            problems.append(f"{where} names {len(named)} finding{'' if len(named) == 1 else 's'}; "
+                            f"a mechanism finding names {MECHANISM_MIN} or more")
+        absent = [x for x in named if x not in findings]
+        if absent:
+            problems.append(f"{where} names finding{'' if len(absent) == 1 else 's'} "
+                            f"{', '.join(map(str, absent))}, which the report does not hold")
+    return problems, len(mechanisms)
+
+
+def parse_reports(values):
+    """{name: file} from --report <change>=<file> values; raises Fatal on a
+    value without both parts or a name given twice."""
+    reports = {}
+    for v in values or []:
+        name, eq, path = v.partition("=")
+        if not eq or not name or not path:
+            raise Fatal(f"--report takes <change>=<file>, got {v!r}")
+        if name in reports:
+            raise Fatal(f"--report names {name} twice")
+        reports[name] = path
+    return reports
 
 
 def open_changes(repo, treeish):
@@ -4465,10 +4667,11 @@ def on_base_branch(repo, base_ref):
 
 def cmd_sign(args):
     repo = repo_root(args.repo)
-    if args.read == "deferred" and (args.amended or args.open):
-        print("spec-check sign: --amended and --open count what a read led to; a deferred read "
-              "has none", file=sys.stderr)
+    if args.read == "deferred" and (args.amended or args.open or args.report):
+        print("spec-check sign: --amended, --open and --report give what a read led to; a "
+              "deferred read has none", file=sys.stderr)
         return 1
+    reports = parse_reports(args.report)
     paths, changes, specs = staged_targets(repo)
     tree = git(repo, "write-tree").stdout.strip()
     refuse_links(openspec_links(repo, tree))
@@ -4488,6 +4691,43 @@ def cmd_sign(args):
         print("spec-check sign: nothing staged under openspec/, and nothing waits for its "
               "consistency read, so this commit needs no Spec-check trailer", file=sys.stderr)
         return 1
+    mechanisms = 0
+    if reading and due:
+        due_names = [c for c, _ in due]
+        # A record read on its own, named by its path, ends with no mechanism
+        # findings, so it needs no report.
+        unreported = [c for c in due_names if "/" not in c and c not in reports]
+        if unreported:
+            others = [c for c in due_names if c not in unreported]
+            print("spec-check sign: not signed. No --report gives the consistency read of:\n"
+                  + "".join(f"  {c}\n" for c in unreported)
+                  + ("Also due, needing no report:\n" + "".join(f"  {c}\n" for c in others)
+                     if others else "")
+                  + "Do each read (spec-check's SKILL.md, section 2), save its report outside "
+                  "the repository, and pass it with --report <change>=<file>.", file=sys.stderr)
+            return 3
+        problems = []
+        for name in sorted(reports):
+            if name not in due_names:
+                print(f"spec-check sign: --report {name}: {name} is not due a read; its report "
+                      "is not read", file=sys.stderr)
+                continue
+            try:
+                with open(reports[name], encoding="utf-8", errors="replace") as fh:
+                    text = fh.read()
+            except OSError as e:
+                problems.append(f"{name}: cannot read the report {reports[name]}: {e.strerror}")
+                continue
+            found, count = report_problems(name, reports[name], text)
+            problems += found
+            mechanisms += count
+        if problems:
+            print("spec-check sign: not signed. Give these lines to the subagent that did "
+                  "the read, to correct its report in the form consistency-read.md gives:\n"
+                  + "".join(f"  {line}\n" for line in problems), end="", file=sys.stderr)
+            return 1
+    elif reports:
+        print("spec-check sign: no read is due, so no --report is read", file=sys.stderr)
     with tempfile.TemporaryDirectory(prefix="spec-check-") as tmp:
         materialize(repo, tree, tmp, allow_empty=True)
         staged = Corpus(tmp)
@@ -4550,14 +4790,15 @@ def cmd_sign(args):
         validate = f"show, validate and archive not run ({NEEDS_OPENSPEC})"
     else:
         validate = f"validate {validate}"
-    if not due:
-        read = NO_READ_DUE
-    elif args.read == "deferred":
-        read = DEFERRED
+    if not due or args.read == "deferred":
+        read = NO_READ_DUE if not due else DEFERRED
+        carried = carried_open(repo, head, start, units, lambda prefix: blob_ids(repo, tree, prefix))
+        if carried[0]:
+            read += f"; {open_count(*carried)}"
     else:
         reader = "a fresh subagent" if args.read == "subagent" else "its author, no subagent"
         read = (f"read by {reader}: {', '.join(c for c, _ in due)}; "
-                f"{args.amended} amended, {args.open} open")
+                f"{args.amended} amended, {open_count(args.open + mechanisms, mechanisms)}")
     kept = res[7]
     counts = f"0 errors, {len(res[2])} checks" + (f", {len(kept)} evolution kept" if kept else "")
     print(f"\n{KEY}: \u2713 {tree[:12]} {counts}; {validate}; {read}")
@@ -4831,7 +5072,8 @@ def cmd_ci(args):
             return 0
         print(f"::error::spec-check: {', '.join(unread)} changed after its last consistency read "
               f"(head {head[:12]}). Do the read (spec-check's SKILL.md, section 2), commit with "
-              "`spec_check.py sign --read subagent`, push, and hand back again.")
+              "`spec_check.py sign --read subagent --report <change>=<file>`, push, and hand "
+              "back again.")
     if action in CI_HANDBACKS:
         undo = []
         if not draft:
@@ -5628,6 +5870,8 @@ def main(argv=None):
                    help="who did the round's consistency read, or deferred inside a round")
     g.add_argument("--amended", type=int, default=0, help="amendments the read led to")
     g.add_argument("--open", type=int, default=0, help="open questions left in design.md")
+    g.add_argument("--report", action="append", metavar="CHANGE=FILE",
+                   help="the consistency read's report of a due change (repeat for each)")
     g.add_argument("--repo")
     g.add_argument("--base")
     g.add_argument("--no-validate", action="store_true")
