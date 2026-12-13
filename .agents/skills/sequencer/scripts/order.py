@@ -143,7 +143,6 @@ class Order:
     edges: list[Edge]
     listings: list[Listing]
     changes: list[Change]
-    issues_items: set[int]
 
 
 def opened(item: Issue | PullRequest) -> tuple[str, int]:
@@ -354,7 +353,6 @@ def compute(inp: Inputs) -> Order:
                 graph.append(Edge(a, b, e.kind, e.detail, e.setters, va, vb))
     graph = sorted(set(graph), key=lambda e: (e.after, e.before, e.kind, e.detail, e.via_after or 0, e.via_before or 0))
     nodes = sorted(set(pulls) | (selected - set(tied)))
-    issues_items = selected
 
     # Cycles and places.
     after_of: dict[int, set[int]] = {n: set() for n in nodes}
@@ -475,7 +473,7 @@ def compute(inp: Inputs) -> Order:
     shared = _shared_names(pairs, by_id)
     reviews = _next_reviews(inp, pulls, writer, nodes, graph, position)
     return Order(lines, not_counted, statements, reviews, upd.record, upd.revised, pairs, shared,
-                 cycles, graph, listings, inp.changes, issues_items)
+                 cycles, graph, listings, inp.changes)
 
 
 def _uniq(xs: list[str]) -> list[str]:
