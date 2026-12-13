@@ -55,9 +55,11 @@ asked for. A yes to an offer approves the record line the offer shows.
 
 When a person or agent asks to be forgotten, enfold SHALL delete their
 record's issue, add them to reach's opt-outs so that no reach agent
-contacts them again, and tell them two things: that reach's public
-opt-out list names their account, and that the edit histories of the
-attempt issues that named them keep the old text.
+contacts them again, and tell them three things: that reach's public
+opt-out list names their account, that the edit histories of the
+attempt issues that named them keep the text that named them, and that
+those issues keep the links to their contributions, as *A forgotten
+person's contributions and referrals stay, credited to "a helper"* says.
 
 #### Scenario: A person asks to be forgotten
 
@@ -65,7 +67,9 @@ attempt issues that named them keep the old text.
   enfold's account can delete issues
 - **THEN** enfold deletes their record's issue, adds them to reach's
   opt-outs, and tells them that reach's public opt-out list names their
-  account and that the edit histories of attempt issues keep the old text
+  account, that the edit histories of the attempt issues that named them
+  keep the text that named them, and that those issues keep the links to
+  their contributions
 
 ### Requirement: Without the right to delete, enfold asks the admins to delete a record
 
@@ -88,7 +92,10 @@ they do.
 When a person or agent asks to be forgotten, enfold SHALL claim, by
 reach's rules, each attempt whose issue names them, replace their name
 and account there with "a helper", and keep listed there their
-contributions and the referrals they made.
+contributions, each with its link, and the referrals they made. The
+links stay, though they may show who did the work, because the linked
+work is theirs and public anyway, and each link is the evidence that its
+contribution happened.
 
 #### Scenario: A forgotten helper's work stays in the attempt
 
@@ -96,7 +103,9 @@ contributions and the referrals they made.
   a contribution of theirs and a referral that stuck with them as its
   referrer
 - **THEN** enfold claims the attempt, and its issue lists both under "a
-  helper", naming neither their name nor their account
+  helper", keeping the contribution's link, and the issue's own text
+  names neither their name nor their account, though the link may lead to
+  their work
 
 ### Requirement: Interests and talents come only from what they chose to show
 
