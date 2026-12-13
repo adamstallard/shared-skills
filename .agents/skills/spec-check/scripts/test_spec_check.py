@@ -5340,6 +5340,91 @@ class MechanismTests(unittest.TestCase):
                       self.repo.report("cache", report(4, mechanism("1 and 2 (both [4])"))))
         self.refused(r, "lists more than finding numbers in Findings")
 
+    def test_a_malformed_heading_with_parts_inside_a_finding_is_refused(self):
+        findings = "".join(f"Finding {n} [1] a.md:1\n  Change: «x»\n" for n in (1, 2, 3))
+        for heading, indent in (("Mechanism 1 — the retry policy", "    "),
+                                ("mechanism 1: the retry policy", "    "),
+                                ("Mechanism 1 (the retry policy):", "    "),
+                                ("Mechanism 1. The retry policy", "    "),
+                                ("Mechanism 1 — the retry policy", "  ")):
+            with self.subTest(heading=heading, indent=indent):
+                parts = "".join(f"{indent}{label}: {value}\n"
+                                for label, value in mechanism().items())
+                text = findings + f"  {heading}\n" + parts + "\n[2] nothing found\n"
+                problems, _ = spec_check.report_problems("cache", "r.md", text)
+                self.assertTrue(problems, "a mechanism finding went uncounted and unrefused")
+
+    def test_a_malformed_heading_with_parts_inside_a_mechanism_finding_is_refused(self):
+        deeper = "".join(f"      {label}: {value}\n" for label, value in mechanism().items())
+        text = report(3, mechanism()).replace(
+            "  Gives up: a longer limit for audit records\n",
+            "  Gives up: a longer limit for audit records\n    Mechanism 2 — caching\n" + deeper)
+        problems, count = spec_check.report_problems("cache", "r.md", text)
+        self.assertTrue(problems, f"mechanism finding 2 went unrefused, count {count}")
+
+    def test_a_line_the_layout_does_not_hold_is_refused(self):
+        for lines in ("| Mechanism | Requirements | Findings | Cause | Simpler structure | Gives up |\n"
+                      "|---|---|---|---|---|---|\n"
+                      "| 1: retry policy | «Records expire» | 1, 2, 3 | c | s | g |\n",
+                      "Mechanisms\n- Retry policy (findings 1, 2, 3): each kind has its own rule\n",
+                      "Retry policy mechanism (findings 1, 2, 3)\n  one rule would do\n"):
+            with self.subTest(lines=lines):
+                text = report(3).replace("[2] nothing found", lines + "\n[2] nothing found")
+                problems, _ = spec_check.report_problems("cache", "r.md", text)
+                self.assertTrue(problems, "a mechanism finding went uncounted and unrefused")
+
+    def test_a_report_with_no_blank_line_anywhere_is_read(self):
+        text = "".join(f"Finding {n} [1] a.md:1\n  Change: «x»\n  Who decides: author\n"
+                       for n in (1, 2, 3))
+        for n in (1, 2):
+            text += f"Mechanism {n}: retries\n" + "".join(
+                f"  {label}: {value}\n" for label, value in mechanism().items())
+        text += "[2] nothing found\n[3] nothing found\n"
+        self.assertEqual(spec_check.report_problems("cache", "r.md", text), ([], 2))
+
+    def test_a_part_given_twice_is_refused(self):
+        for twice in ("  Cause: each kind of record has its own retry rule\n",
+                      "  Findings: 1, 2, 3\n"):
+            with self.subTest(twice=twice):
+                text = report(3, mechanism("1, 2, 9")).replace("  Gives up:", twice + "  Gives up:")
+                if "Findings" not in twice:
+                    text = text.replace("1, 2, 9", "1, 2, 3")
+                problems, _ = spec_check.report_problems("cache", "r.md", text)
+                self.assertIn("gives " + twice.split(":")[0].strip() + " twice",
+                              " ".join(p for _, p in problems))
+
+    def test_a_mechanism_finding_numbered_as_a_finding_is_refused(self):
+        parts = "".join(f"  {label}: {value}\n" for label, value in mechanism().items())
+        for heading in ("Finding 4 [mechanism] Retry policy", "Finding 4 [M] Mechanism 1: retries"):
+            with self.subTest(heading=heading):
+                text = report(3).replace("[2] nothing found",
+                                         f"{heading}\n{parts}\n[2] nothing found")
+                problems, _ = spec_check.report_problems("cache", "r.md", text)
+                self.assertTrue(problems, "a mechanism finding went uncounted and unrefused")
+
+    def test_a_deeper_line_giving_a_part_again_is_refused(self):
+        text = report(3, mechanism()).replace("  Simpler structure:",
+                                              "    Findings: 7, 8\n  Simpler structure:")
+        problems, _ = spec_check.report_problems("cache", "r.md", text)
+        self.assertTrue(problems, "a second Findings list was signed")
+
+    def test_an_empty_report_is_refused(self):
+        for text in ("", "\n\n"):
+            with self.subTest(text=text):
+                problems, _ = spec_check.report_problems("cache", "r.md", text)
+                self.assertTrue(problems, "an empty report was signed")
+
+    def test_a_wrap_after_a_deeper_part_joins_no_part(self):
+        text = report(3, mechanism("1, 2,")).replace(
+            "  Cause:", "    Cause: x\n    3\n  Cause:")
+        problems, _ = spec_check.report_problems("cache", "r.md", text)
+        self.assertTrue(problems, "a Findings part that lists «1, 2,» was signed")
+
+    def test_parts_after_a_line_that_ends_a_mechanism_finding_are_refused(self):
+        text = report(3, mechanism()).replace("  Cause:", "[2] nothing found\n  Cause:")
+        problems, _ = spec_check.report_problems("cache", "r.md", text)
+        self.assertIn("has no Cause", " ".join(p for _, p in problems))
+
     # @scenario spec-check: A read signed without its report is refused
     def test_a_read_signed_without_its_report_is_refused(self):
         for read in ("subagent", "self"):

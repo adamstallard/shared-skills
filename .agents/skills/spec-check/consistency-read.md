@@ -260,8 +260,9 @@ each after a comma and a space, as in `2, 5, 9`. The author's signing
 script refuses any line of a mechanism finding that strays from this
 layout. It also refuses a
 mechanism finding that lacks a part, names fewer than 3 findings, or
-names a finding your report does not hold; a finding counts only on a
-line starting `Finding <n> [`.
+names a finding your report does not hold. Your report holds a finding
+only when a line starts `Finding <n> [<checklist number>]` or
+`Finding <n> [evidence]`.
 
 A mechanism kept by a Constraint entry in one of the listed records (an
 entry whose *Holds while* is `no read finds a new kind of finding in it`)

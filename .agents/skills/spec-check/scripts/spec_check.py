@@ -53,8 +53,8 @@ sign runs check on the staged tree and, when no error remains, prints the
 `Spec-check:` trailer value bound to that tree. `--read` says what the
 value records of the consistency read: `subagent` or `self` for a read
 done this round, `deferred` for a commit made during the round, before the
-round's read. sign searches the branch's git history for each change's
-last read to name the changes that are due (changed since that read), and
+round's read. sign searches the branch's git history for the last read
+of each change the branch adds or edits, to name the changes that are due (changed since that read), and
 ends the value with `no read due` (and any open counts it carries, below)
 when none is. `--amended N` records how
 many amendments the read led to, and `--open N` how many open questions
@@ -65,12 +65,12 @@ requirements behind 3 or more of the read's findings. With `--read
 subagent` or `self`, sign takes each due change's report as `--report
 <change>=<file>` (a record read on its own needs none). It exits 3,
 naming each change, when one has no report, and refuses (exit 1) a report
-line about a mechanism finding that strays from consistency-read.md's
-layout, or a mechanism
-finding that lacks a part, names fewer than 3 findings, or names a
-finding the report does not hold. Each mechanism finding counts
-as open, as in `3 amended, 1 open (1 mechanism)`, until a later read no
-longer reports it. A value with no read of its own, `read deferred to the
+line that strays from consistency-read.md's layout, such as one that is
+not part of a finding, a mechanism finding or a nothing-found line, or a
+mechanism finding that lacks a part, names fewer than 3 findings, or names a
+finding the report does not hold. A read's value counts the mechanism
+findings in its reports as open, as in `3 amended, 1 open (1
+mechanism)`. A value with no read of its own, `read deferred to the
 round's end` or `no read due`, carries the open counts of the last read
 of each change the branch adds or edits, as in `no read due; 1 open (1
 mechanism)`; a read that named several changes adds its counts once, and
@@ -110,8 +110,8 @@ that record directly; check refuses a decisions.md inside a change. A
 record holds Rationale, Constraint and Rejected entries, in the form
 SKILL.md's "Decision records" gives. The check command gives each record
 format checks, and reports a Rationale entry whose title names no
-requirement in force or in an open change. It gives each requirement of a
-change a `rationale` check when its text holds more than its SHALL
+requirement in force or in an open change. It reports a `rationale` check on a
+requirement of a change when its text holds more than its SHALL
 statement and one *because* sentence: reasoning with evidence belongs in a
 Rationale entry of the decision record, and the author cuts any other
 added text.
@@ -120,8 +120,8 @@ The `evolution` check flags a line that records history instead of what
 holds now, in a change's files and among the lines a branch changes in a
 record. A person keeps such a line by listing it in a committed
 `.spec-check-kept` file, in the change's folder or beside the record
-holding the line; check and sign both stop reporting what it lists. It
-holds one entry per line, `<file>: «<line text>» kept (asked):
+holding the line; check and sign both stop reporting what it lists. The
+file holds one entry per kept line, `<file>: «<line text>» kept (asked):
 <reason>`, with `kept (asked):` written as shown, recording that a person
 was asked and chose to keep the line (SKILL.md, "Keeping a line the
 evolution check flags").
@@ -4503,7 +4503,7 @@ Mechanism <n>: <the mechanism's name>
   Simpler structure: <a structure without that cause>
   Gives up: <what that structure gives up>"""
 # Every pattern below is matched against a line with its indent stripped.
-REPORT_FINDING = re.compile(r"Finding (\d+) \[")
+REPORT_FINDING = re.compile(r"Finding (\d+) \[(?:\d+|evidence)\]")
 REPORT_MECHANISM = re.compile(r"Mechanism (\d+): \S")
 REPORT_PART = re.compile(rf"({'|'.join(MECHANISM_PARTS + (MECHANISM_EXTRA,))}):(?: (.*))?")
 REPORT_NOTHING_FOUND = re.compile(r"\[[^\]]+\] nothing found")
@@ -4523,7 +4523,9 @@ NEAR_PART = re.compile(rf"[\W_]*({'|'.join(MECHANISM_PARTS + (MECHANISM_EXTRA,))
 # heading: one in the layout, or a near one that starts with a capital
 # `Mechanism` after any markdown markup and has a colon after its number.
 # Prose that wraps onto a line starting
-# `mechanism 2's`, or a quote starting `«Mechanism 1:`, is neither.
+# `mechanism 2's`, or a quote starting `«Mechanism 1:`, is not matched;
+# read_report also calls heading_with_parts, which catches such a line
+# when the line under it starts like a part.
 NESTED_HEADING = re.compile(r"[-#*_> ]*Mechanism\s*(?:finding\s*)?#?\s*(\d+)[*_]*:")
 FINDINGS_LIST = re.compile(r"\d+(?:, \d+)*")
 
@@ -4541,34 +4543,49 @@ def indent_of(line):
     return len(line) - len(line.lstrip())
 
 
+def heading_with_parts(lines: list[str], i: int, indent: int) -> re.Match[str] | None:
+    """NEAR_HEADING's match of line i (counted from 1) when the next line is
+    indented at least as deep as line i (indent) and starts like a part: a mechanism finding's heading in
+    any form, which inside another finding's text would otherwise be read as
+    that text. None for any other line."""
+    m = NEAR_HEADING.match(lines[i - 1].strip())
+    below = lines[i] if i < len(lines) else ""
+    return m if m and below.strip() and indent_of(below) >= indent \
+        and NEAR_PART.match(below.strip()) else None
+
+
 def read_report(text):
     """(findings, mechanisms, problems) of a consistency read's report:
     - findings: the set of finding numbers;
     - mechanisms: one (number, parts, where, deep) per mechanism finding
       under a heading in the layout, where parts maps each label to its
       text, where maps it to its line number, and deep maps a label to the
-      (line number, line) of a line indented deeper than the first part
-      that starts like that part;
+      (line number, line) of the first line that starts like that part
+      but is indented deeper than the first part;
     - problems: (line number, line, problem) for each line that strays
       from the layout.
 
-    A finding starts at a line `Finding <n> [`, and a mechanism finding at a
+    A finding starts at a line `Finding <n> [<item>]`, where the item is a
+    checklist number or `evidence`, and a mechanism finding at a
     line `Mechanism <n>: <name>`. Each holds the lines indented deeper than
     its first line, up to a blank line or a line no deeper. In a mechanism
     finding, each part's line, `<Label>: <text>`, sits at the indent of its
     first part, and the lines indented further continue the part above
-    them."""
+    them, unless they start like a part. Any line outside these that is
+    not a `[<n>] nothing found` line is a problem."""
     findings, mechanisms, problems = set(), [], []
     block, parts, where, deep, last, head, part_indent, number = \
         None, {}, {}, {}, None, 0, None, 0
     after_mechanism = False
-    for i, line in enumerate(text.splitlines(), 1):
+    lines = text.splitlines()
+    for i, line in enumerate(lines, 1):
         stripped = line.strip()
         if not stripped:
             block, after_mechanism = None, False
             continue
         indent = indent_of(line)
-        nested = NESTED_HEADING.match(stripped) if block and indent > head else None
+        nested = NESTED_HEADING.match(stripped) or heading_with_parts(lines, i, indent) \
+            if block and indent > head else None
         if nested:
             problems.append((i, stripped, f"a mechanism heading inside "
                              f"{'' if block == 'finding' else 'mechanism '}finding {number}'s "
@@ -4653,6 +4670,13 @@ def read_report(text):
                              "heading: indent each part under its heading, with no blank line "
                              "between them; if it belongs to no mechanism finding, delete it, "
                              "since the report holds no other line"))
+        elif not (wrapped or REPORT_NOTHING_FOUND.fullmatch(stripped)):
+            # A mechanism finding in a form sign cannot read, such as a
+            # table, would otherwise go uncounted.
+            problems.append((i, stripped, "a line outside any finding that is no finding, "
+                             "mechanism finding or `[<n>] nothing found` line: if it gives a "
+                             "mechanism finding, write it in the layout below; otherwise delete "
+                             "it, since the report holds no other line"))
     return findings, mechanisms, problems
 
 
@@ -4664,18 +4688,26 @@ def report_problems(name, path, text):
     numbers. One of kind "form" is a mechanism finding that lacks a part,
     names fewer than MECHANISM_MIN findings, or names a finding the report
     does not hold, which only the subagent that did the read can fix."""
+    if not text.strip():
+        # A read always writes a line, at least `[<n>] nothing found`, so an
+        # empty file is a reply that was never saved.
+        return [("file", f"{name}: the report {path} is empty; save the reader's whole "
+                 "report to it")], 0
     findings, mechanisms, found = read_report(text)
     problems = [("layout", f"{name} ({path}) line {i}: «{line}»: {what}")
                 for i, line, what in found]
     for n, parts, where, deep in mechanisms:
         about = f"{name} ({path}): mechanism finding {n}"
         missing = [label for label in MECHANISM_PARTS if not parts.get(label)]
-        for label in [x for x in missing if x in deep]:
-            i, line = deep[label]
+        # A part line indented too deep is refused (the first per label),
+        # even when the mechanism finding also gives that part at the right
+        # indent: a second Findings list there would otherwise go unchecked.
+        for label, (i, line) in deep.items():
             problems.append(("layout", f"{name} ({path}) line {i}: «{line}»: a part indented "
-                             f"deeper than mechanism finding {n}'s first part; write it as "
-                             "`<Label>: <text>` at the first part's indent"))
-            missing.remove(label)
+                             f"deeper than mechanism finding {n}'s first part; write each part "
+                             "once, as `<Label>: <text>` at the first part's indent"))
+            if label in missing:
+                missing.remove(label)
         if missing:
             problems.append(("form", f"{about} has no {', no '.join(missing)}"))
         if not parts.get("Findings"):
@@ -4695,7 +4727,7 @@ def report_problems(name, path, text):
         if absent:
             problems.append(("form", f"{about} names finding{'' if len(absent) == 1 else 's'} "
                              f"{', '.join(map(str, absent))}, which the report does not hold "
-                             "(a finding counts only on a line starting `Finding <n> [`)"))
+                             "(a finding counts only on a line starting `Finding <n> [<checklist number>]`)"))
     return problems, len(mechanisms)
 
 
