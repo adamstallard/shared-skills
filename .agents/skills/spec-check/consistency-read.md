@@ -226,7 +226,7 @@ and report your findings as you would without it.
 Report a finding that is not worth fixing too, under its own item's
 number; its *Why* line says why it is not worth fixing.
 
-Write each finding as:
+Write each finding as follows, with no blank line inside it:
 
   Finding <n> [<checklist number>] <change file>:<line>
     Change: «exact words»
@@ -251,19 +251,24 @@ the findings:
     Simpler structure: <a structure without that cause>
     Gives up: <what that structure gives up>
 
-Write the heading and the labels as shown, list only finding numbers
-after Findings, and put each part on one line or wrap it onto lines
-indented further. The author's signing script refuses a heading or a
-label not written as shown, and a mechanism finding that lacks a part,
-names fewer than 3 findings, or names a finding your report does not
-hold.
+Write each mechanism finding in plain text, with no markup such as `**`
+or `#`, and no blank line inside it. Put the heading on one line, starting `Mechanism`.
+Start each part on its own line with its label, every part indented
+alike under the heading. A part too long for one line wraps onto lines
+indented further than its label. After Findings, list only the numbers,
+each after a comma and a space, as in `2, 5, 9`. The author's signing
+script refuses any line of a mechanism finding that strays from this
+layout. It also refuses a
+mechanism finding that lacks a part, names fewer than 3 findings, or
+names a finding your report does not hold; a finding counts only on a
+line starting `Finding <n> [`.
 
 A mechanism kept by a Constraint entry in one of the listed records (an
 entry whose *Holds while* is `no read finds a new kind of finding in it`)
 gets no mechanism finding, unless at least one of its 3 or
 more findings is of a kind the entry does not name, judged by what the
 findings are about, not by their checklist items. Then report it, adding
-after its parts a line for what is new:
+a last part, indented like the others, for what is new:
 
     New: <the kind of finding the entry does not name>
 
@@ -273,6 +278,8 @@ finding:
 
   [<checklist number>] nothing found
   [evidence] nothing found
+
+Write nothing else in the report: no headings, summaries or other lines.
 
 ## A record read on its own
 

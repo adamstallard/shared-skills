@@ -729,9 +729,14 @@ staged tree, ending with what it records of the consistency read:
   design.md files now list, added together. To `--open`, `sign` adds each
   mechanism finding in the reports that `--report <change>=<file>` gives,
   one report for each due change. Without a due change's report it signs
-  nothing and exits 3, naming the change. It refuses (exit 1) a mechanism
-  finding whose form is wrong; resume the subagent that wrote the report with that
-  message, to correct it, or do the read again. `--read self`, which takes
+  nothing and exits 3, naming the change. It refuses (exit 1) a line about a
+  mechanism finding that strays from the layout consistency-read.md
+  gives: correct that line in the report as sign's message says, without
+  changing what any finding says, and sign again. It also refuses (exit
+  1) a mechanism finding that lacks a part, names fewer than 3 findings
+  or names a finding the report does not hold: give that message to the
+  subagent that wrote the report, to correct it, or do the read again
+  when it cannot be resumed or you did the read yourself. `--read self`, which takes
   the same reports, writes `read by its author, no subagent: ...`;
 - `no read due`, whichever `--read` is given, when no change is due.
 

@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 import unittest
 from unittest import mock
@@ -5094,7 +5095,7 @@ class MechanismTests(unittest.TestCase):
     # @scenario spec-check: A mechanism finding that breaks the form is refused
     def test_a_mechanism_finding_that_breaks_the_form_is_refused(self):
         r = self.sign("subagent", "--report",
-                      self.repo.report("cache", report(8, mechanism("2, 5 and 9"))))
+                      self.repo.report("cache", report(8, mechanism("2, 5, 9"))))
         self.refused(r, "mechanism finding 1 names finding 9, which the report does not hold")
         r = self.sign("subagent", "--report",
                       self.repo.report("cache", report(8, mechanism("2, 5, 7", Cause=None))))
@@ -5116,11 +5117,12 @@ class MechanismTests(unittest.TestCase):
         r = self.sign("subagent", "--report", self.repo.report("cache", text))
         self.assertTrue(self.value(r).endswith("; 0 amended, 1 open (1 mechanism)"))
 
-    def test_parts_written_as_bold_bullets_are_read(self):
+    def test_parts_written_as_bold_bullets_are_refused(self):
         text = report(3) + "**Mechanism 1: retries**\n" + "".join(
             f"- **{label}:** {value}\n" for label, value in mechanism().items())
         r = self.sign("subagent", "--report", self.repo.report("cache", text))
-        self.assertTrue(self.value(r).endswith("; 0 amended, 1 open (1 mechanism)"), r.stderr)
+        self.refused(r, "line 20: «**Mechanism 1: retries**»: a heading not in the form",
+                     "line 22: «- **Findings:** 1, 2, 3»: a mechanism finding's part under no")
 
     def test_a_wrapped_line_starting_with_a_finding_continues_the_part(self):
         text = report(3, mechanism()).replace(
@@ -5141,9 +5143,13 @@ class MechanismTests(unittest.TestCase):
         r = self.sign("subagent", "--report", self.repo.report("cache", text))
         self.refused(r, "a mechanism finding's part under no `Mechanism <n>:` heading")
 
-    def test_a_range_written_with_to_names_each_finding_in_it(self):
-        r = self.sign("subagent", "--report", self.repo.report("cache", report(3, mechanism("1 to 3"))))
-        self.assertTrue(self.value(r).endswith("; 0 amended, 1 open (1 mechanism)"), r.stderr)
+    def test_a_range_of_findings_is_refused(self):
+        for findings in ("1 to 3", "1-3", "1, 2 and 3", "1,2,3", "1, 2, 3."):
+            with self.subTest(findings=findings):
+                r = self.sign("subagent", "--report",
+                              self.repo.report("cache", report(3, mechanism(findings))))
+                self.refused(r, f"line 21: mechanism finding 1 lists more than finding numbers "
+                             f"in Findings: «{findings}»", "as in `Findings: 2, 5, 9`")
 
     def test_an_unindented_line_ends_a_part(self):
         text = report(3, mechanism()).replace(
@@ -5156,10 +5162,6 @@ class MechanismTests(unittest.TestCase):
             "  Cause: each kind of record has its own retry rule\n", "  Cause:\n\n    more\n")
         self.refused(self.sign("subagent", "--report", self.repo.report("cache", text)),
                      "mechanism finding 1 has no Cause")
-
-    def test_a_range_spans_at_most_100_findings(self):
-        self.assertEqual(len(spec_check.finding_numbers("1-101")), 101)
-        self.assertEqual(spec_check.finding_numbers("1-102"), [1, 102])
 
     def test_a_finding_after_a_mechanism_finding_ends_it(self):
         text = report(3, mechanism(Cause=None)) + \
@@ -5178,7 +5180,8 @@ class MechanismTests(unittest.TestCase):
         text = report(3, mechanism("1, 2")).replace("\n[2] nothing found",
                                                     "Findings: 1, 2, 3\n[2] nothing found")
         self.refused(self.sign("subagent", "--report", self.repo.report("cache", text)),
-                     "mechanism finding 1 gives Findings twice")
+                     "«Findings: 1, 2, 3»: a mechanism finding's part under no",
+                     "mechanism finding 1 names 2 findings")
 
     def test_a_wrapped_line_inside_a_finding_opens_nothing(self):
         text = report(3, mechanism()).replace(
@@ -5192,14 +5195,150 @@ class MechanismTests(unittest.TestCase):
         self.refused(self.sign("subagent", "--report", self.repo.report("cache", text)),
                      "names finding 9, which the report does not hold")
 
+    def test_a_layout_refusal_names_the_line_and_shows_the_layout(self):
+        text = report(3, mechanism()).replace("  Cause: each", "  **Cause:** each")
+        r = self.sign("subagent", "--report", self.repo.report("cache", text))
+        self.refused(r, "Correct each line in the report as its message says, without "
+                     "changing what any finding or mechanism finding says, and sign again:\n"
+                     "  cache (", "line 22: «**Cause:** each kind of record has its own "
+                     "retry rule»: not a part of mechanism finding 1: write each part as "
+                     "`<Label>: <text>`")
+        layout = r.stderr.split("its label:\n", 1)[1].split("Once", 1)[0]
+        self.assertEqual(layout, "".join(f"  {line}\n"
+                                         for line in spec_check.MECHANISM_LAYOUT.splitlines()))
+        self.assertIn("Once the layout is right, sign again before acting on these", r.stderr)
+
+    def test_a_form_refusal_goes_to_the_reader_without_the_layout(self):
+        r = self.sign("subagent", "--report", self.repo.report("cache", report(3, mechanism("1, 2"))))
+        self.refused(r, "Give these lines to the subagent that did the read, to correct its "
+                     "report:\n  cache (")
+        self.assertNotIn("layout", r.stderr)
+
+    def test_the_layout_is_the_one_the_brief_gives(self):
+        brief = (HERE.parent / "consistency-read.md").read_text()
+        form = brief.split("\n\n  Mechanism <n>:", 1)[1].split("\n\n", 1)[0]
+        self.assertEqual(textwrap.dedent("  Mechanism <n>:" + form),
+                         spec_check.MECHANISM_LAYOUT)
+
+    def test_the_brief_puts_no_blank_line_inside_a_finding(self):
+        brief = " ".join((HERE.parent / "consistency-read.md").read_text().split())
+        self.assertIn("Write each finding as follows, with no blank line inside it:", brief)
+
+    def test_a_kept_mechanism_reported_again_adds_what_is_new(self):
+        text = report(3, mechanism()).replace("  Gives up: a longer limit for audit records\n",
+                                              "  Gives up: a longer limit for audit records\n"
+                                              "  New: how retries back off\n")
+        r = self.sign("subagent", "--report", self.repo.report("cache", text))
+        self.assertTrue(self.value(r).endswith("; 0 amended, 1 open (1 mechanism)"), r.stderr)
+
+    def test_a_heading_and_parts_indented_as_in_the_brief_are_read(self):
+        text = "".join(f"  Finding {n} [1] a.md:1\n    Change: «x»\n" for n in (1, 2, 3)) + \
+            "\n  Mechanism 1: retries\n" + "".join(
+                f"    {label}: {value}\n" for label, value in mechanism().items()) + \
+            "      wrapped onto a deeper line\n\n  [2] nothing found\n"
+        r = self.sign("subagent", "--report", self.repo.report("cache", text))
+        self.assertTrue(self.value(r).endswith("; 0 amended, 1 open (1 mechanism)"), r.stderr)
+
+    def test_an_unindented_wrap_is_refused(self):
+        text = report(3, mechanism()).replace("  Cause: each kind of record has its own retry rule\n",
+                                              "  Cause: each kind of record\nhas its own retry rule\n")
+        self.refused(self.sign("subagent", "--report", self.repo.report("cache", text)),
+                     "line 23: «has its own retry rule»: a line after mechanism finding 1 that is "
+                     "not indented under its heading")
+
+    def test_a_blank_line_inside_a_mechanism_finding_is_refused(self):
+        text = report(3, mechanism()).replace("  Cause:", "\n  Cause:")
+        self.refused(self.sign("subagent", "--report", self.repo.report("cache", text)),
+                     "line 23: «Cause: each kind of record has its own retry rule»: a mechanism "
+                     "finding's part under no `Mechanism <n>:` heading")
+
+    def test_a_part_not_indented_under_its_heading_is_refused(self):
+        text = report(3, mechanism()).replace("  Cause:", "Cause:")
+        self.refused(self.sign("subagent", "--report", self.repo.report("cache", text)),
+                     "line 22: «Cause: each kind of record has its own retry rule»: a mechanism "
+                     "finding's part under no `Mechanism <n>:` heading")
+        text = report(3, mechanism()).replace("  Cause:", " Cause:").replace(
+            "  Requirements:", "   Requirements:")
+        self.refused(self.sign("subagent", "--report", self.repo.report("cache", text)),
+                     "line 22: «Cause: each kind of record has its own retry rule»: not a part "
+                     "of mechanism finding 1")
+
+    def test_a_mechanism_heading_inside_a_finding_is_refused(self):
+        text = report(2) + "Finding 3 [1] a.md:1\n  Change: «x»\n  Mechanism 1: retries\n"
+        self.refused(self.sign("subagent", "--report", self.repo.report("cache", text)),
+                     "line 16: «Mechanism 1: retries»: a mechanism heading inside finding 3's "
+                     "text")
+
+    def test_a_part_indented_deeper_than_the_first_is_a_layout_problem(self):
+        text = report(3, mechanism()).replace("  Findings:", "    Findings:").replace(
+            "  Cause:", "    Cause:")
+        r = self.sign("subagent", "--report", self.repo.report("cache", text))
+        self.refused(r, "line 21: «Findings: 1, 2, 3»: a part indented deeper than mechanism "
+                     "finding 1's first part", "line 22: «Cause: each kind")
+        self.assertNotIn("Give these lines to the subagent", r.stderr)
+
+    def test_a_wrapped_heading_is_blamed_on_its_wrap_not_on_the_parts(self):
+        text = report(3, mechanism()).replace("Mechanism 1: the retry policy\n",
+                                              "Mechanism 1: the retry\n      policy\n")
+        r = self.sign("subagent", "--report", self.repo.report("cache", text))
+        self.refused(r, "line 20: «policy»: mechanism finding 1's heading wraps onto this "
+                     "line; write the heading on one line")
+        self.assertNotIn("line 21", r.stderr)
+        self.assertNotIn("Give these lines to the subagent", r.stderr)
+
+    def test_a_line_outside_any_mechanism_finding_says_to_delete_it(self):
+        for line in ("Findings:", "Mechanism findings: 1"):
+            with self.subTest(line=line):
+                r = self.sign("subagent", "--report",
+                              self.repo.report("cache", f"{line}\n" + report(3, mechanism())))
+                self.refused(r, f"line 1: «{line}»:",
+                             "delete it, since the report holds no other line")
+
+    def test_parts_under_a_malformed_heading_are_not_blamed(self):
+        for heading in ("**Mechanism 1: the retry policy**", "Mechanism 1:"):
+            with self.subTest(heading=heading):
+                text = report(3, mechanism()).replace("Mechanism 1: the retry policy", heading)
+                r = self.sign("subagent", "--report", self.repo.report("cache", text))
+                self.refused(r, f"line 19: «{heading}»: a heading not in the form")
+                for n in range(20, 25):
+                    self.assertNotIn(f"line {n}:", r.stderr)
+
+    def test_a_marked_up_part_deeper_than_the_first_is_a_layout_problem(self):
+        text = report(3, mechanism()).replace("  Gives up:", "    - Gives up:")
+        r = self.sign("subagent", "--report", self.repo.report("cache", text))
+        self.refused(r, "line 24: «- Gives up: a longer limit for audit records»: a part "
+                     "indented deeper than mechanism finding 1's first part")
+        self.assertNotIn("Give these lines to the subagent", r.stderr)
+
+    def test_a_mechanism_heading_inside_a_mechanism_finding_is_refused(self):
+        text = report(3, mechanism()).replace(
+            "  Gives up: a longer limit for audit records\n",
+            "  Gives up: a longer limit for audit records\n    Mechanism 2: other\n"
+            "      Findings: 1\n")
+        self.refused(self.sign("subagent", "--report", self.repo.report("cache", text)),
+                     "line 25: «Mechanism 2: other»: a mechanism heading inside mechanism "
+                     "finding 1's text")
+
+    def test_a_malformed_heading_inside_a_finding_is_refused(self):
+        text = report(2) + "Finding 3 [1] a.md:1\n  Change: «x»\n  **Mechanism 1: retries**\n" \
+            "    Requirements: a\n    Findings: 1\n    Gives up: g\n"
+        self.refused(self.sign("subagent", "--report", self.repo.report("cache", text)),
+                     "line 16: «**Mechanism 1: retries**»: a mechanism heading inside finding 3's "
+                     "text")
+
+    def test_a_heading_between_a_heading_and_its_parts_blames_only_itself(self):
+        second = "".join(f"    {label}: {value}\n" for label, value in mechanism().items())
+        text = report(3) + "Mechanism 1: retries\n" + second + "  Mechanism 2: caching\n" + second
+        r = self.sign("subagent", "--report", self.repo.report("cache", text))
+        self.refused(r, "line 26: «Mechanism 2: caching»: a mechanism heading inside mechanism "
+                     "finding 1's text")
+        self.assertNotIn("twice", r.stderr)
+        self.assertNotIn("not a part", r.stderr)
+
     def test_findings_listing_more_than_numbers_is_refused(self):
         r = self.sign("subagent", "--report",
                       self.repo.report("cache", report(4, mechanism("1 and 2 (both [4])"))))
         self.refused(r, "lists more than finding numbers in Findings")
-
-    def test_a_range_of_findings_names_each_finding_in_it(self):
-        r = self.sign("subagent", "--report", self.repo.report("cache", report(3, mechanism("1-3"))))
-        self.assertTrue(self.value(r).endswith("; 0 amended, 1 open (1 mechanism)"), r.stderr)
 
     # @scenario spec-check: A read signed without its report is refused
     def test_a_read_signed_without_its_report_is_refused(self):
