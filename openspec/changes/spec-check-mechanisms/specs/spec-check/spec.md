@@ -78,22 +78,37 @@ a read no longer reports it.
 
 ### Requirement: A kept mechanism is recorded in its capabilities' decision records
 
-When a person keeps a mechanism, the agent SHALL add a Constraint entry,
-in the record form of spec-check's SKILL.md, to the decision record of
-each capability holding one of its requirements. The entry's title SHALL
-name the mechanism, its requirements and the kinds of finding it draws,
-and say it stays anyway; *Because*, why; *Holds while*, `no read finds a
-new kind of finding in it`; *Evidence*, a link to the person's recorded
-answer, whose question states the mechanism finding.
+When a person keeps a mechanism, leaving it in place rather than
+simplifying it, and evidence supports that (see below), the agent SHALL
+add a Constraint entry, in SKILL.md's record form, to the decision record
+of each capability whose spec holds one of the mechanism's requirements.
+Its title SHALL name the mechanism, its requirements and the kinds of
+finding it draws; its *Because* SHALL say why it stays; its *Holds
+while* SHALL be `no read finds a new kind of finding in it`.
 
 #### Scenario: A kept mechanism is recorded
 
 - **WHEN** a person, asked through the inquisitor (the skill that asks a
-  person and records the answer), keeps the retry policy
-  mechanism of the change `cache`
+  person and records the answer), keeps the retry policy mechanism of
+  the change `cache`, and a measurement supports the reason for keeping
+  it
 - **THEN** the agent adds a Constraint entry naming the retry policy and
   its requirements to the record of each capability holding one of them,
-  linking the recorded answer
+  linking the measurement
+
+### Requirement: A kept mechanism's entry needs evidence beyond the person's answer
+
+The entry's *Evidence* SHALL be a failure (a linked incident or bug), a
+measurement or an outside fact
+supporting *Because*, not the person's answer alone; without it, no
+entry SHALL be written.
+
+#### Scenario: A keep with only the person's answer is not recorded
+
+- **WHEN** a person keeps the retry policy mechanism, and nothing but
+  their answer supports the reason
+- **THEN** the agent adds no entry and tells the person why, and the next
+  read reports the retry policy again
 
 ### Requirement: A kept mechanism is reported again only for a new kind of finding
 

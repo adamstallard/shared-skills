@@ -15,7 +15,8 @@
       `--report <change>=<file>`; a mechanism finding stays open while its
       findings are amended; ask whether to keep a mechanism through the
       inquisitor, naming spec-check in the question's `requires` field;
-      for a mechanism a person kept, add the Constraint entry *A kept
+      for a mechanism a person kept, when evidence supports it, add the
+      Constraint entry *A kept
       mechanism is recorded in its capabilities' decision records*
       describes. Two passages run `sign --read
       subagent` with no `--report`: one to see what is due, one before a
@@ -23,7 +24,8 @@
       due, not as an error (spec-check spec: *sign checks the form of each
       mechanism finding*; *A mechanism finding stays open until its
       structure changes or a person keeps the mechanism*; *A kept
-      mechanism is recorded in its capabilities' decision records*)
+      mechanism is recorded in its capabilities' decision records*; *A
+      kept mechanism's entry needs evidence beyond the person's answer*)
 
 ## 3. sign
 
