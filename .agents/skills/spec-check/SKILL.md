@@ -646,10 +646,18 @@ one. This skill does not write models for you.
 - **Mapping:** each invariant's comment names the requirement it proves,
   by its exact `### Requirement:` title. A requirement the model cannot
   express says so in the spec.
-- **CI:** run TLC on every model in the repository's CI:
+- **CI:** run TLC on every model in the repository's CI. The snippet
+  downloads the jar from the tlaplus tools release v1.7.4, which holds
+  TLC 2.19. The step fails unless the jar's sha256 matches the one in the
+  snippet, computed from that release's jar. Don't move it to v1.8.0: it
+  is a prerelease whose jar is replaced with new builds of TLC's main
+  branch, so no fixed hash would keep matching. To change the version,
+  download the new release's jar and put its sha256 in the snippet.
 
   ```yaml
-  - run: curl -sLO https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+  - run: |
+      curl -fsSLO https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+      echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  tla2tools.jar" | sha256sum -c -
   - run: |
       for cfg in openspec/specs/*/model/*.cfg; do
         java -cp tla2tools.jar tlc2.TLC -workers auto -config "$cfg" "${cfg%.cfg}.tla" || exit 1
