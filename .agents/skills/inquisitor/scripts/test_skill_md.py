@@ -74,7 +74,7 @@ class SkillMd(unittest.TestCase):
 
     def test_the_tag_line_on_linear_or_discord(self) -> None:
         # @scenario inquisitor: A Discord question tags the decider the agent knows there
-        self.states("tag the person `tag`'s line names when you know their account there",
+        self.states("tag the person its `@login` line names when you know their account there",
                     "with no one, add no tag line.")
 
     def test_a_requiring_skill_names_whom_it_tags(self) -> None:
@@ -85,8 +85,8 @@ class SkillMd(unittest.TestCase):
         # scenarios; this checks that SKILL.md tells the agent its part.
         self.states("pass each, in order, as `--person <login>`",
                     "Add each of its `lines` as a tag line, in order.",
-                    "On Linear or Discord, tag each person a requiring skill names by their account "
-                    "there.")
+                    "On Linear or Discord, tag each person a requiring skill names whose account "
+                    "there you know, and no one else.")
 
     def test_the_posts_own_login_is_asked(self) -> None:
         # `tag` prints no line for the login the post goes out as, and sets picker when a

@@ -13,5 +13,6 @@
       there (inquisitor spec: *Each person a requiring skill names gets a
       tag line*, *A Discord question tags each person its requiring skill
       names*)
-- [ ] 1.3 Tests for each scenario, tagged with `@scenario`, including the
-      answer service's item with two tag lines
+- [x] 1.3 Tests for each scenario, tagged with `@scenario`, including the
+      answer-service scenario *An item with two tag lines reaches both
+      people*

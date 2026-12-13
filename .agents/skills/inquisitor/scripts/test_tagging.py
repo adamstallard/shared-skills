@@ -264,13 +264,20 @@ class Tag(unittest.TestCase):
 
     def test_named_own_login_for_an_app_post_records_the_identity(self) -> None:
         # @scenario inquisitor: A tag made for an App's post blocks a plain gh post
-        # Tagging alice, the login a plain gh post would go out as, is safe only for the
-        # App's post, so the identity is recorded (test_hooks' test_app_identity shows it
-        # blocking a plain gh post). Naming only others records none.
+        # @scenario inquisitor: A plain post never tags a login that may be its own
+        # gh_user makes alice the login a plain gh post goes out as. Tagging her, in any
+        # letter case, is safe only for the App's post, so `tag` records the identity in
+        # the verdict record; test_hooks' test_app_identity shows a recorded identity
+        # blocking a plain gh post. A later run naming only others removes it, as does
+        # one where gh reads carol.
         self.record(requires="reach")
         self.tag(identity="bot", persons=("Alice", "zed"))
         self.assertEqual(self.recorded().get("identity"), "bot")
         self.tag(identity="bot", persons=("zed",))
+        self.assertNotIn("identity", self.recorded())
+        self.tag(identity="bot", persons=("alice", "zed"))
+        self.gh_user = "carol"
+        self.tag(identity="bot", persons=("alice", "zed"))
         self.assertNotIn("identity", self.recorded())
 
     def test_person_only_for_a_required_question(self) -> None:

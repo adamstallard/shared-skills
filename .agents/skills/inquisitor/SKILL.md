@@ -160,11 +160,12 @@ instead.
   `picker` is true, also ask the question through the picker; this is
   how the login the post goes out as is asked instead of tagged. With no
   `lines`, leave the question out of the post. On Linear or Discord, tag
-  each person a requiring skill names by their account there. For a
-  question no skill names people for, tag the person `tag`'s line names
-  when you know their account there, else someone the thread points to,
-  such as whoever answered similar questions or owns what it concerns;
-  with no one, add no tag line.
+  each person a requiring skill names whose account there you know, and
+  no one else. For any other Linear or Discord question, run `tag` as
+  on GitHub, and tag the person its `@login` line names when you know
+  their account there. Else tag someone the thread shows as likely to
+  decide, such as whoever answered similar questions or owns what it
+  concerns; with no one, add no tag line.
 - **Batch**: ask a round's questions together at its end, in one picker
   call or one post section. Ask at once only a question that blocks your
   current step. Until the round's end, go on with your recommended

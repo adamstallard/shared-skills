@@ -43,10 +43,11 @@ login breaks GitHub's login syntax.
 
 A post's own login is the one it goes out as (*A post goes out as a
 GitHub App only through github-app's commands*). When a login given as
-`--person` is the post's own, the script SHALL print no tag line for it.
-With a person in the session, the agent SHALL also ask them the question
-through the picker, and not post it if no tag line is left. With no
-person in the session, it SHALL not ask that login.
+`--person` is the post's own, the script SHALL print no tag line for it,
+and the agent SHALL not post the question if no tag line is left. With a
+person in the session, the agent SHALL ask that person the question
+through the picker, besides posting it when tag lines remain; with none,
+it SHALL not ask that login.
 
 #### Scenario: The post's own login is asked, not tagged
 
@@ -78,6 +79,8 @@ says.
 - **AND** when the agent also passes the identity `bot`, the script
   prints `@alice` and `@zed`, and the post hook blocks the question
   posted with a plain `gh pr comment`
+- **AND** with the identity `bot`, the post hook also blocks the plain
+  post when `gh api user` reads `alice`, but not when it reads `carol`
 
 ## MODIFIED Requirements
 
@@ -116,6 +119,57 @@ for a question about files, the author of the last commit to them.
   has no `.inquisitor/reviewers`
 - **THEN** the question tags the author of the last commit to the files
   it concerns, when that author has write access
+
+### Requirement: A question no candidate can decide turns to the session's login
+
+Unless its requiring skill names whom it tags, when no tagging
+candidate has write access, the script SHALL tag the login the
+inquisitor's configuration names, when gh is logged in as it (*A
+configured login counts only when gh is logged in as it*), if that login
+has write access and the post goes out as a GitHub App. Any other post
+goes out as that login, which is never tagged on its own post.
+Otherwise the question SHALL tag no one. With a person in the session,
+the agent SHALL ask it through the picker, unless gh, logged in as that
+login, confirms the login lacks write access. In every other case the
+question SHALL carry the untagged tag line of *A question no one can
+decide is posted untagged*.
+
+#### Scenario: The configured login is tagged when no candidate can decide
+
+- **WHEN** no candidate has write access, the configured login is the
+  account `gh` is logged in as and has write access, and the post goes out
+  as a GitHub App
+- **THEN** the question tags the configured login
+
+#### Scenario: A post by the configured login asks through the picker
+
+- **WHEN**, with a person in the session, no candidate has write access, the
+  configured login has it, and the post would go out as that login
+- **THEN** the agent asks the question through the picker, and posts no
+  question tagging that login
+
+#### Scenario: No configured login means asking through the picker
+
+- **WHEN**, with a person in the session, no candidate has write access, and
+  the configuration names no login, or names `maintainer` while `gh` is
+  logged in as `contributor`
+- **THEN** the agent asks the question through the picker, not in the post
+
+#### Scenario: A headless session does not tag its own login
+
+- **WHEN** a session with no person in it posts a question, no candidate has
+  write access, and no login is configured, or the post goes out as the
+  configured login
+- **THEN** the question tags no one, with the untagged tag line of the
+  next scenario, and uses no picker
+
+#### Scenario: A question no one can decide is posted untagged
+
+- **WHEN** no candidate has write access, and gh, logged in as the
+  configured login, confirms that the login lacks it, whether or not a person is in the session
+- **THEN** the question tags no one, and its tag line is the untagged
+  tag line:
+  `Inquisitor: no one could be tagged; name deciders in .inquisitor/reviewers.`
 
 ### Requirement: A tag line names the person a posted question tags
 
@@ -157,12 +211,14 @@ Discord question tags* says to tag.
 
 ### Requirement: An agent picks whom a Linear or Discord question tags
 
-An agent's Linear or Discord question SHALL tag the people its requiring
-skill names, by their accounts there; else the person *A question in a
-post tags one person who can decide, if there is one* finds, if the agent
-knows their account; else a person the thread points to, such as whoever
-answered similar questions or owns what it concerns. Picking no one, it
-SHALL carry no tag line. It tags by `<@id>` or a role's `<@&id>` on
+An agent's Linear or Discord question whose requiring skill names
+people SHALL tag each of them whose account there the agent knows, and
+no one else. Any other such question SHALL tag the person the inquisitor
+script finds by *A question in a post tags one person who can decide, if
+there is one*, if the agent knows their account; else a person the
+thread shows as likely to decide, such as whoever answered similar
+questions or owns what it concerns. Picking no
+one, it SHALL carry no tag line. It tags by `<@id>` or a role's `<@&id>` on
 Discord, and by `@` and a display name or profile link on Linear.
 
 #### Scenario: A Discord question tags the decider the agent knows there
@@ -184,3 +240,5 @@ Discord, and by `@` and a display name or profile link on Linear.
   `alice` and `zed` and giving their Discord user ids, `222` and `444`
 - **THEN** the question's tag lines are `<@222>` and `<@444>`, whoever
   the inquisitor script would find
+- **AND** when reach gives only `zed`'s id, the only tag line is
+  `<@444>`
