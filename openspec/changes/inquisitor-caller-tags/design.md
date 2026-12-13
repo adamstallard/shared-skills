@@ -1,32 +1,20 @@
 ## Open Questions
 
-Each is a choice for the repository's owner, with its options and a
-recommendation.
+1. **Whether the session's own login may be among the people a skill
+   names.** Reach, a skill that requires its approvers' yes, passes a
+   repository's admins as `--person`, and the person running the agent
+   may be one of them. When the agent posts as that person's own login,
+   not as a GitHub App, the question tags them on their own post. *A
+   question no candidate can decide turns to the session's login* avoids
+   this: it tags the session's login only on a post that goes out as an
+   App, and otherwise asks through the picker. Options:
+   - (a) Accept the self-tag.
+   - (b) The script leaves that login out of the tag lines. The agent
+     posts for the others and, with a person in the session, also asks
+     that person through the picker, an exception to the scenario *Each
+     person a requiring skill names is tagged*. With no person in the
+     session, that person is not asked.
+   - (c) The script refuses such a `--person`.
 
-1. **How a tagged person without write access gets an answer recorded.**
-   Their answer service pushes its answer file to the questions branch of
-   the repository the question concerns, and pushing there needs write
-   access, so the push is refused for good (answer-service *An owed push
-   refused for good is not retried*). Their answer still reaches the
-   thread: on GitHub as their own comment or as a `User says: ` post by
-   their relay, the bot account their answer service posts as; on Discord
-   or Linear as their relay's post. With no answer file, the reach skill,
-   which counts a relay post only through an answer file, ignores a yes
-   that such an approver gives in their answer service. Options: (a) the
-   calling skill counts a relay post itself, from a relay it links to the
-   person, such as one named in reach's approver entry; (b) the asking
-   agent logs a GitHub relay post as the answer of the user who owns the
-   relay's App, when the question tags that user. GitHub's
-   `GET /apps/{slug}` gives an App's owner; Discord and Linear give no such
-   link, so they would still need (a). Recommend (a), a change to reach's
-   spec: it works on all three surfaces and adds no new way for the
-   inquisitor to credit a post to a person.
-2. **Whether the people a skill names replace the inquisitor's own pick
-   or join it.** Replacing it, as this change's inquisitor spec has it,
-   tags exactly whom the skill needs. Joining it would make sure someone
-   who can decide sees every question, but would also tag someone the
-   skill may not count, such as a listed reviewer who is not one of
-   reach's approvers. That person's answer would settle the question for
-   filter 1 while reach still waits for an approver. Recommend replacing
-   it: a skill that wants someone who can decide to see the question can
-   name them, as reach does by naming the repository's admins.
+   Recommend (b): like the existing rule, it never tags a person on their
+   own post, and still asks them when they are present.

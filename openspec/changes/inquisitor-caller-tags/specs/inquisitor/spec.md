@@ -2,14 +2,13 @@
 
 ### Requirement: A skill that requires a question may name whom it tags
 
-A skill that requires a question (*A question another skill requires
-skips filters 2 and 4*) MAY name the people the question tags, with or
-without write access; their answers count by the usual rules.
-When the agent asks the script whom to tag, passing each login as
-`--person`, the script SHALL print a tag line `@<login>` for each, in
-order, and no other line. It SHALL refuse `--person` when the question's
-`ask` verdict names no requiring skill, or a login breaks GitHub's
-login syntax.
+A skill that requires a question MAY name the people it tags, with or
+without write access. When the agent passes each named login to the inquisitor
+script's `tag` command as `--person`, the script SHALL print a tag line
+`@<login>` for each, in order, in place of its usual pick. It SHALL
+refuse `--person` when the question's `ask` verdict names no requiring
+skill (*A question another skill requires skips filters 2 and 4*), or a
+login breaks GitHub's login syntax.
 
 #### Scenario: Each person a requiring skill names is tagged
 
@@ -20,6 +19,9 @@ login syntax.
   order, checks no one's write access, and does not fall back to the
   configured login of *A question no candidate can decide turns to the
   session's login*
+- **AND** the agent posts the question with both tag lines, rather than
+  asking a person in the session through the picker, since the people
+  named are the ones who must see it
 
 #### Scenario: A person is named only for a question a skill requires
 
@@ -35,9 +37,6 @@ login syntax.
 - **THEN** the log file names `zed` as `answered_by`, with
   `authority: input`, and filter 1 treats it as an answer for no
   question, this one included
-- **AND** a question that tags no one with write access stays
-  unanswered for filter 1, since an answer file answers it only when its
-  `answered_by` is a person the question tags
 
 ## MODIFIED Requirements
 
