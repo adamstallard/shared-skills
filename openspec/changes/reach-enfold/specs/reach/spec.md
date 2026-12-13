@@ -110,6 +110,24 @@ link the yes in its body, and only then start the attempt.
   run
 - **THEN** reach asks no one to approve those posts
 
+### Requirement: Approvers are also asked where their list entries say
+
+Each question reach asks the approvers SHALL tag every approver, by the
+inquisitor's *A skill that requires a question may name whom it tags*
+(adamstallard/shared-skills#135). An approver's entry in the
+`reach-approvers` list MAY name their account and a place they read on
+any platform the inquisitor's answer service relays, such as a Discord
+channel or a Linear team. reach SHALL then ask them there too, and say in
+the question's issue each place where its post failed.
+
+#### Scenario: A yes from Discord approves a kind
+
+- **WHEN** an approver with write access to the repository names a
+  Discord channel and their Discord account in their entry, and answers
+  yes to reach's question there in their answer service, which pushes
+  an answer file naming them
+- **THEN** that answer file approves the kind
+
 ### Requirement: One open attempt per thing, kind and community
 
 reach SHALL refuse to open an attempt while another open attempt brings
@@ -374,11 +392,13 @@ giving the grade as the reason.
   use
 - **THEN** reach closes its issue, giving the grade of -3
 
-### Requirement: reach links each platform's rules before posting there
+### Requirement: reach posts only on relayed platforms whose rules it links
 
 Before reach's first post on a platform, the attempt's issue SHALL link
-that platform's rules on automated accounts and promotion, and reach
-SHALL refuse to post on a platform whose rules the issue does not link.
+that platform's rules on automated accounts and promotion. reach SHALL
+refuse to post on a platform whose rules the issue does not link, or
+that the inquisitor's answer service does not relay, so that approvers
+active on any platform reach works on can answer there.
 
 #### Scenario: A platform with no linked rules is refused
 
@@ -386,6 +406,12 @@ SHALL refuse to post on a platform whose rules the issue does not link.
   issue does not link
 - **THEN** reach refuses the post, saying the platform's rules must be
   linked first
+
+#### Scenario: A platform the answer service does not relay is refused
+
+- **WHEN** an agent tries to post on a forum whose rules the attempt's
+  issue links, and the answer service does not relay that forum
+- **THEN** reach refuses the post
 
 ### Requirement: Every post says it comes from an agent
 

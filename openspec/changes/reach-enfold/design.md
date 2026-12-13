@@ -3,18 +3,17 @@
 Each is a choice for the repository's owner, with its options and a
 recommendation.
 
-1. **Whom an approval question tags.** reach's specs ask approvers
-   through the inquisitor skill. The inquisitor's requirement *A
-   question in a post tags one person who can decide, if there is one*
-   has a question tag one person with write access to what it concerns.
-   An approver may lack write access to reach's repository, and the
-   inquisitor's answer service shows a person only questions that reach
-   them by a tag, so an approver without write access never sees the
-   question. Nor can their answer service push an answer file for them,
-   so only a yes they comment themselves can count. Options: the
-   inquisitor lets reach name whom its approval question tags, much as
-   it already lets a skill mark a question as one a person must decide;
-   or every approver gets write access to the repository, which also
-   lets their answer files count, though a question would still tag only
-   one approver, not all. Recommend the first, as its own change to the
-   inquisitor spec.
+1. **How an approver without write access approves from their answer
+   service.** An approver may run their own inquisitor answer service,
+   which posts their answers through a bot account of theirs, its relay.
+   reach tags every approver in its questions
+   (adamstallard/shared-skills#135), so every approver sees them. But
+   reach counts a relay's `User says: ` post only through the answer file
+   the answer service pushes to the repository's `questions` branch, and
+   that push needs the approver to have write access. A place on reach's
+   approver list grants none, so an approver without it can approve only
+   by commenting themselves. Options: reach counts a relay's post as the
+   approver's yes when their list entry names that relay, which works on
+   every platform the answer service relays; or every approver gets
+   write access, which also lets them change the repository. Recommend
+   the first.
