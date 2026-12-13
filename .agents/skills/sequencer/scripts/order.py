@@ -293,9 +293,9 @@ def compute(inp: Inputs) -> Order:
 
     counted: list[Edge] = []
     for e in candidates:
-        bad = [s for s in e.setters if not writer[s]]
-        if bad:
-            listing(bad[0], "edge", "", e)
+        bad = next((s for s in e.setters if not writer[s]), None)
+        if bad is not None:
+            listing(bad, "edge", "", e)
         else:
             counted.append(e)
 
