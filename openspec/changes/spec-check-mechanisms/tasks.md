@@ -17,9 +17,10 @@
       findings are amended; ask whether to keep a mechanism through the
       inquisitor, naming spec-check in the question's `requires` field;
       for one a person kept, add the Rejected entry to the record of each
-      capability holding one of its requirements, and pass
-      `--kept-mechanism` in that round; the skill's final report to its
-      caller names each mechanism finding. Two passages run `sign --read
+      capability holding one of its requirements, and, in the round the
+      person answered, pass `--kept-mechanism` with the link to the
+      recorded answer; the skill's final report to its caller names each
+      mechanism finding, open or kept. Two passages run `sign --read
       subagent` with no `--report`: one to see what is due, one before a
       hand-back in conversation. Both treat exit 3 as meaning a read is
       due, not as an error (spec-check spec: *sign checks the form of each
@@ -32,10 +33,12 @@
 - [ ] 3.1 spec_check.py `sign --report <change>=<file>`: exit 3 when a due
       change has no report, and check each mechanism finding's form
       (spec-check spec: *sign checks the form of each mechanism finding*)
-- [ ] 3.2 Count mechanism findings as open in the value, and
-      `--kept-mechanism <change>:<number>` (spec-check spec: *A mechanism
-      finding stays open until its structure changes or a person keeps the
-      mechanism*)
+- [ ] 3.2 Count mechanism findings as open in the value; add
+      `--kept-mechanism <change>:<number>=<link>`, refused with no link,
+      or when the linked answer file does not exist (spec-check spec: *A mechanism finding
+      stays open until its structure changes or a person keeps the
+      mechanism*; *sign keeps a mechanism only with a link to its recorded
+      answer*)
 - [ ] 3.3 Update the module docstring and the README's trailer example
 
 ## 4. Tests

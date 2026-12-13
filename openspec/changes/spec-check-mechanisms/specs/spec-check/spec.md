@@ -2,13 +2,13 @@
 
 ### Requirement: The consistency read of a change ends with mechanism findings
 
-Each consistency read of a change SHALL end by grouping its findings by
-mechanism: requirements, under any titles, that serve one purpose, as
-the reader judges. For each mechanism behind 3 or more findings, unless
-kept, the read SHALL report a mechanism finding, numbered apart from the
-others, giving the mechanism's requirements, the findings it explains by
-number, the cause they share, a simpler structure without that cause,
-and what that structure gives up.
+A change's consistency read SHALL end by grouping its findings by
+mechanism: requirements, under any titles, serving one purpose, as the
+consistency reader judges. For each mechanism behind 3 or more findings,
+except a kept one with no new kind of finding (see below), it SHALL
+report a mechanism finding, numbered from 1 on its own, giving the mechanism's requirements, the
+findings it explains, the cause they share, a simpler structure without
+that cause, and what that structure gives up.
 
 #### Scenario: Three findings on one mechanism get a mechanism finding
 
@@ -49,8 +49,9 @@ report does not hold, and SHALL NOT judge the grouping.
 `--open` and shown as in `3 amended, 3 open (2 mechanisms)`. Amending its
 findings SHALL NOT close it. It closes when a later read no longer
 reports it, as after the structure changes, or when the author passes
-`--kept-mechanism <change>:<number>`, with the mechanism finding's own
-number, in the round in which a person chose to keep the mechanism.
+`--kept-mechanism <change>:<number>=<link>`, with the mechanism finding's
+own number, only in the round in which a person chose to keep the
+mechanism.
 
 #### Scenario: Amending a mechanism's findings leaves it open
 
@@ -63,8 +64,24 @@ number, in the round in which a person chose to keep the mechanism.
 
 - **WHEN** a person, asked through the inquisitor, chose to keep the
   mechanism of the first mechanism finding in the report for `cache`, and
-  sign runs with `--kept-mechanism cache:1 --open 0`
+  sign runs with `--read subagent --report cache=r.md --kept-mechanism
+  cache:1=<link to the answer> --open 0`
 - **THEN** the value ends `0 open, 1 mechanism kept`
+
+### Requirement: sign keeps a mechanism only with a link to its recorded answer
+
+`sign` SHALL refuse, exiting 1 and naming the mechanism finding, a
+`--kept-mechanism` with no `<link>`, or whose link names no answer file
+on the repository's `questions` branch, where the inquisitor records
+answers. It SHALL also refuse when GitHub's API cannot say whether the
+file exists.
+
+#### Scenario: A keep without a recorded answer is refused
+
+- **WHEN** sign runs with `--kept-mechanism cache:1`, or with a link to an
+  answer file that does not exist
+- **THEN** sign signs nothing, names mechanism finding 1 of `cache`, and
+  exits 1
 
 ### Requirement: A kept mechanism is recorded in its capabilities' decision records
 
@@ -73,8 +90,8 @@ commit, a Rejected entry for the simpler structure to the decision record
 of each capability holding one of its requirements. The entry SHALL name
 the mechanism, its requirements and the kinds of finding it draws, give
 a reason a later reader can check for keeping it, and link the
-inquisitor's record of the question, which states the mechanism finding,
-and of the answer. Without that record, the mechanism is not kept.
+inquisitor's records of the question, which states the mechanism
+finding, and of its answer.
 
 #### Scenario: A kept mechanism is recorded
 
@@ -102,12 +119,12 @@ kind the entry does not name, as the consistency reader judges, and that mechani
 ### Requirement: The consistency read runs once per review round
 
 A review round SHALL be the agent's work between two hand-backs to a
-person: a call *A hand-back is a call that puts a pull request before a
-reviewer* lists, or telling a person the work is ready. A push SHALL NOT
-end one. The agent SHALL sign each commit inside a round with `sign
+person: a call listed below, or telling a person the work is ready. A
+push SHALL NOT end one. The agent SHALL sign each commit inside a round with `sign
 --read deferred`, and the round's last commit, the one it hands back,
-with `sign --read subagent`, which names each due change whatever that
-commit changes.
+with `sign --read subagent`, or `--read self` when the agent's host
+cannot start a subagent. That `sign` names each due change, even when the
+commit changes none of them.
 
 #### Scenario: A pushed commit inside a round needs no read
 
@@ -188,9 +205,11 @@ would count as edited.
 With nothing staged and a change due, `sign --read subagent` SHALL sign,
 and the shared commit script,
 `.agents/lib/commit-trailer/commit-with-trailers.sh`, SHALL commit the
-value on an empty commit with `--allow-empty`. With nothing due, the value SHALL end `no read due`; with
-nothing staged as well, `sign` SHALL sign nothing, print `nothing waits
-for its consistency read` on stderr and exit 1.
+value on an empty commit with `--allow-empty`. With nothing due, `sign`,
+whatever its `--read`, SHALL sign only a commit staging files under
+`openspec/`, ending `no read due`; for a commit staging nothing there, it
+SHALL sign nothing, print `nothing waits for its consistency read` on
+stderr and exit 1.
 
 #### Scenario: A read that amends nothing is still recorded
 
@@ -207,10 +226,10 @@ for its consistency read` on stderr and exit 1.
 
 ### Requirement: A hand-back is a call that puts a pull request before a reviewer
 
-spec-check's checks SHALL treat these as hand-backs: `gh pr create`,
-except with `--dry-run`, and except with `--draft` but no `--reviewer`; `gh pr ready`,
-unless `--undo`; `gh pr edit --add-reviewer`; the GitHub MCP server's
-`create_pull_request` without `draft: true`; and its
+spec-check's hook and workflow SHALL treat these as hand-backs: `gh pr create` or
+`gh pr new`, unless `--dry-run` or a draft with no `--reviewer`; `gh pr
+ready`, unless `--undo`; `gh pr edit --add-reviewer`; the GitHub MCP
+server's `create_pull_request`, unless a draft with no reviewers; and its
 `update_pull_request` with `draft: false` or with `reviewers`.
 
 #### Scenario: A draft is a hand-back only when it requests a review
@@ -259,7 +278,8 @@ whose pull request has a change due at its head: make it a draft again
 and remove the reviewers the call requested. It SHALL do so only for one
 GitHub MCP call, or for a shell command holding exactly one gh call, a
 hand-back, with no variable assigned but `GH_REPO` and no word holding
-`$`, a backtick, a glob, a brace or a leading `~`.
+`$`, a backtick, a glob (`*`, `?` or `[`), a brace, or a `~` that
+begins a word or follows `=` or `:` and is not followed by `/`.
 
 #### Scenario: A created pull request with an unread change is taken back
 
