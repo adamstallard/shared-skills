@@ -7107,5 +7107,35 @@ class PassDueTests(unittest.TestCase):
         self.assertNotIn("current-state pass due for:", ci("synchronize").stdout)
 
 
+class TlcSnippetTests(unittest.TestCase):
+    """These tests fail when SKILL.md's TLA+ CI snippet (*When to write a
+    TLA+ model*) stops downloading TLC's v1.7.4 jar or stops checking its
+    sha256, such as by moving to the v1.8.0 prerelease, whose jar is
+    rebuilt. download_step expects exactly two snippet lines that name
+    tla2tools.jar without java: the download and the hash check."""
+
+    def download_step(self):
+        text = (HERE.parent / "SKILL.md").read_text()
+        section = text.split("## When to write a TLA+ model", 1)[1].split("\n## ", 1)[0]
+        block = section.split("```yaml\n", 1)[1].split("```", 1)[0]
+        return [line.strip() for line in block.splitlines()
+                if "tla2tools.jar" in line and "java" not in line]
+
+    def test_the_snippet_pins_v1_7_4_and_checks_its_hash(self):
+        download, check = self.download_step()
+        self.assertEqual(download, "curl -fsSLO https://github.com/tlaplus/tlaplus/releases/"
+                                   "download/v1.7.4/tla2tools.jar")
+        self.assertEqual(check, 'echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e'
+                                '050e88  tla2tools.jar" | sha256sum -c -')
+
+    @unittest.skipIf(shutil.which("sha256sum") is None, "needs sha256sum")
+    def test_a_jar_with_another_hash_fails_the_step(self):
+        check = self.download_step()[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            pathlib.Path(tmp, "tla2tools.jar").write_bytes(b"a rebuilt jar\n")
+            r = subprocess.run(["sh", "-c", check], cwd=tmp, capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

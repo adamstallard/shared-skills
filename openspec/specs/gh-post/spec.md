@@ -479,8 +479,8 @@ For a Linear MCP tool named `save_*`, `create_*`, `update_*` or
 judge each string by the nearest object key above it: under a key on
 the **no-text list** it holds no text; under `title`, `name`, `summary`
 or `description` it is read, as the next requirement says; under any
-other key it makes the call unreadable. A call holding only text-free strings sends no post, and so
-does a Linear MCP tool with a name of any other form.
+other key it makes the call unreadable. A call holding only text-free
+strings sends no post, nor does a Linear MCP tool without those prefixes.
 
 #### Scenario: The no-text list names keys that hold no text
 
