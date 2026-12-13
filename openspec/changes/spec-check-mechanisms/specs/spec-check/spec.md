@@ -53,22 +53,22 @@ grouping.
 
 ### Requirement: sign refuses a report line outside the layout and says how to fix it
 
-`sign` SHALL sign nothing and exit 1 when a report strays from the
-layout in consistency-read.md, the reader's brief: a line outside every
-finding, mechanism finding and nothing-found line, a mechanism finding's
-heading or labelled part in another form, or its Findings part holding
-more than finding numbers. For each such line it SHALL name the
-report's file and line number, quote the line and give its fix, and
-show the whole layout, for the agent running `sign` to fix, changing
-no finding.
+`sign` SHALL sign nothing and exit 1 when a report strays from
+consistency-read.md's layout: a line in no finding, mechanism finding or
+nothing-found line; a mechanism finding's heading or labelled part in
+another form; or its `Findings:` part holding more than finding numbers.
+For each such line it SHALL name the report's file and the line's
+number, quote the line, say how to fix it, and show the whole layout.
+The agent running `sign` fixes these lines, since doing so changes no
+finding.
 
-#### Scenario: A report line outside the layout is refused with its fix
+#### Scenario: sign refuses a bolded part label and says how to write the part
 
-- **WHEN** a report's mechanism finding writes a part as `**Cause:** each
-  kind of record has its own retry rule`
-- **THEN** sign signs nothing, exits 1, names the report and that line,
-  quotes it, says to write each part as `<Label>: <text>`, and shows the
-  layout
+- **WHEN** a report's mechanism finding writes its `Cause:` part as
+  `**Cause:** each kind of record has its own retry rule`
+- **THEN** sign signs nothing, exits 1, names the report's file and that
+  line's number, quotes the line, says to write each part as `<Label>:
+  <text>`, and shows the whole layout
 
 ### Requirement: A mechanism finding stays open until its structure changes or a person keeps the mechanism
 

@@ -5195,7 +5195,8 @@ class MechanismTests(unittest.TestCase):
         self.refused(self.sign("subagent", "--report", self.repo.report("cache", text)),
                      "names finding 9, which the report does not hold")
 
-    def test_a_layout_refusal_names_the_line_and_shows_the_layout(self):
+    # @scenario spec-check: sign refuses a bolded part label and says how to write the part
+    def test_sign_refuses_a_bolded_part_label_and_says_how_to_write_the_part(self):
         text = report(3, mechanism()).replace("  Cause: each", "  **Cause:** each")
         r = self.sign("subagent", "--report", self.repo.report("cache", text))
         self.refused(r, "Correct each line in the report as its message says, without "
