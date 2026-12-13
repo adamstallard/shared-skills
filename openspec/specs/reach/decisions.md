@@ -2,9 +2,10 @@
 
 ## Rationale
 
-- **Rationale: An approver's yes counts from their comment or their answer file.**
-  A relay's `User says: ` comment shows only that a bot posted it, so the inquisitor counts the answer file the answer service pushes instead, taking the file at its word while the file is unchanged. reach counts a yes the same way, unchanged files and unedited comments only, so the two skills read one answer alike; it asks for no write access, since an approver may lack it.
+- **Rationale: An approver's yes counts from their comment, answer file or relay.**
+  A relay's `User says: ` comment shows only that a bot posted it, so the inquisitor counts the answer file the answer service pushes instead, taking the file at its word while it is unchanged since that push. reach counts an answer file the same way. But the push needs write access, which an approver may lack, so reach also counts a post by the relay named in the approver's list entry, which ties that bot to the approver.
   Evidence: the inquisitor spec's requirements *An agent logs a bot's comment only as input* and *A questions-branch decision counts only unchanged and by write access*, [inquisitor spec](../inquisitor/spec.md)
+  Evidence: the answer-service spec's requirement *An owed push refused for good is not retried* drops an answer file whose push is refused for lack of access, [answer-service spec](../answer-service/spec.md)
 
 - **Rationale: One open attempt per thing, kind and community.**
   Two agents running the same experiment on the same community at once would look like a coordinated campaign; GitHub's rules, for one, forbid coordinated inauthentic activity.

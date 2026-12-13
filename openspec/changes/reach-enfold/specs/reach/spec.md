@@ -66,21 +66,28 @@ an attempt's, and add the person beside a link to that yes.
   runs and has a grade of 4, and one approver says yes to adding them
 - **THEN** reach lists them as an approver, beside a link to that yes
 
-### Requirement: An approver's yes counts from their comment or their answer file
+### Requirement: An approver's yes counts from their comment, answer file or relay
 
 A yes approves what was asked, with no condition. An approver's yes
-SHALL count when they comment it, unedited, in the thread of the
-question, or when the inquisitor's answer file for that question,
-unchanged on the repository's `questions` branch, names them as
-`answered_by`; reach takes the file at its word, as the inquisitor does.
-A `User says: ` comment that their answer service's relay bot posts
-SHALL count only through that answer file.
+SHALL count when posted unedited where reach asked the question, by the
+approver or by their relay, the bot account their answer service posts
+as, if their list entry names it. It SHALL also count when an answer
+file, which an answer service pushes to the repository's `questions`
+branch to record an answer, names them as `answered_by` and is unchanged
+since that push.
 
 #### Scenario: A yes given in the answer service counts
 
 - **WHEN** an approver answers yes in their answer service, which relays
   it as a `User says: ` comment and pushes an answer file naming them
 - **THEN** the answer file counts as their yes
+
+#### Scenario: A yes from an approver's named relay counts
+
+- **WHEN** an approver's list entry names their relay, they lack write
+  access, so their answer service cannot push an answer file, and the
+  relay posts their yes in the kind's issue
+- **THEN** the relay's post counts as their yes
 
 #### Scenario: An edited comment does not count
 
@@ -122,11 +129,10 @@ the question's issue each place where its post failed.
 
 #### Scenario: A yes from Discord approves a kind
 
-- **WHEN** an approver with write access to the repository names a
-  Discord channel and their Discord account in their entry, and answers
-  yes to reach's question there in their answer service, which pushes
-  an answer file naming them
-- **THEN** that answer file approves the kind
+- **WHEN** an approver's entry names a Discord channel, their Discord
+  account and their Discord relay, reach asks there, and that relay
+  posts the approver's yes in that channel
+- **THEN** that post counts as their yes to the kind
 
 ### Requirement: One open attempt per thing, kind and community
 
