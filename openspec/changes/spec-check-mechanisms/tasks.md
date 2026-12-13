@@ -7,6 +7,27 @@ Where a test of one fails, whether new or existing, the spec is more
 likely wrong than the code: correct the requirement, and list the
 correction when you hand back your work.
 
+## 0. Measurements
+
+- [x] 0.1 Rerun with OpenSpec 2.4.1 task 0.1 of the spec-check-stores
+      change, which ran with 2.0.0: what `openspec doctor --json` reports
+      for a referenced store. Done 2026-12-13. `HOME`, `XDG_CONFIG_HOME`,
+      `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME` pointed into
+      a temporary directory. There, `openspec store setup` made a store
+      holding one capability's spec, and a git repository listed the
+      store under `references:` in its `openspec/config.yaml`. With the
+      store not registered, doctor gave a `reference_unresolved` warning
+      whose fix names `openspec store register`; once `openspec store
+      register` had run, doctor gave the store's root.
+- [x] 0.2 Rerun with OpenSpec 2.4.1 task 0.2 of the spec-check-stores
+      change: what `spec_check.py check` reports for a delta on a
+      capability only the store holds, using spec_check.py as it was
+      before spec-check learned to read stores (the parent of 5b932806).
+      Done 2026-12-13, with the same store and repository. A change
+      removing a requirement of the store's capability got 0 errors and
+      0 checks, the two counts `check` prints; a change modifying that
+      requirement got one `archive` error and nothing else.
+
 ## 1. The consistency read
 
 - [x] 1.1 consistency-read.md: a last step, in a change's read, that
@@ -63,4 +84,6 @@ correction when you hand back your work.
 ## 5. Archive
 
 - [ ] 5.1 Archive with `openspec archive`, which writes the requirements
-      into openspec/specs/spec-check/spec.md
+      into openspec/specs/spec-check/spec.md, and repoint the links in
+      spec-check's decisions.md that lead to this tasks.md, so they lead
+      to the archived copy
