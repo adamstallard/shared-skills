@@ -155,12 +155,19 @@ so `openspec archive` works as usual.
 
 Each commit that changes `openspec/` carries a `Spec-check:` trailer, such as
 `Spec-check: ✓ 4d593e935186 0 errors, 2 checks; validate passed; read by a
-fresh subagent: keep-action-log; 3 amended, 1 open`. The hash is the tree the
+fresh subagent: keep-action-log; 3 amended, 2 open (1 mechanism)`. The hash is the tree the
 checks ran on, so staging anything afterwards breaks it. The end names the
 changes, and any record read on its own, that the round's read covered at
 that tree; a change is read again only
-once it differs from that tree. A commit inside a round ends `read deferred to the round's end`
-instead. "read by its author, no subagent" means no fresh reader was
+once it differs from that tree. The open count adds the open questions in
+the changes' design.md files to the read's mechanism findings: sets of
+requirements serving one purpose that the read found behind 3 or more of
+its findings. Each mechanism finding stays open until a read no longer
+reports it: the change was simplified, or a person kept the mechanism and
+a decision record entry now tells reads to skip it. A commit inside a round ends `read deferred to the round's end`
+instead, followed by the open counts of the last reads of the changes the
+branch touches, added together, such as `; 2 open (1 mechanism)`, when
+they are not 0. "read by its author, no subagent" means no fresh reader was
 available. When a person kept a flagged line (one recording how the change
 got to its shape) as written, the value adds a count after the checks, such
 as "1 evolution kept", on any commit, inside a round or at its end.

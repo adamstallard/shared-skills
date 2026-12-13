@@ -295,10 +295,12 @@ read**: the newest commit in the branch's history whose `Spec-check:`
 trailer records a read that names it (see [Commit](#commit)). A decision
 record the branch edits, for a capability no open change touches, is due on
 its own the same way, named by its path. To see what is due, run `sign
---read subagent` on the staged tree and throw the value away: it names
-them, or says `no read due`. `--amended` and `--open` default to 0, so this
-value says `0 amended, 0 open`. After the read, run it again with the counts (see
-[Commit](#commit)) to sign the commit.
+--read subagent` on the staged tree with no `--report`, and throw away any
+value it prints, since no read has run yet. Exit 3 is no error: it lists each change due, and any
+record due on its own. Since a due change with no report stops it at exit
+3, a value it prints names only records due on their own, or says `no
+read due`. After the read, sign again with the reports and counts
+(see [Commit](#commit)).
 
 For each due change, start a general-purpose subagent (not Explore) that
 did not write the change. Don't read [consistency-read.md](consistency-read.md)
@@ -338,6 +340,12 @@ If no subagent can be started in this environment, do the read yourself from
 the same brief, and say in your report and in the trailer (`--read self`)
 that the author did it.
 
+Save each change's report, as its reader wrote it, to a file outside the
+repository, such as `$TMPDIR/read-<change>.txt`: a report may quote a
+private store's text, so it must never be committed. `sign` reads it (see
+[Commit](#commit)). A record read on its own needs none, since its read has
+no mechanism findings.
+
 ## 3. Fixing
 
 - **Amend the spec itself.** Never answer a finding in a pull request comment:
@@ -348,6 +356,15 @@ that the author did it.
   checklist) when its finding's *Who decides* line names the author.
 - **A question only a person can decide** goes into design.md's *Open
   Questions*.
+- **A mechanism finding** names requirements, under any titles, that
+  serve one purpose, and the findings those requirements cause. Amending those
+  findings leaves it open: `sign` counts it as open until a later read
+  no longer reports it. Close it by building the finding's simpler
+  structure, or ask a person whether to keep the mechanism, through the
+  inquisitor skill, naming spec-check in the question's `requires` field,
+  which tells the inquisitor that only a person may decide it.
+  When the person keeps it, see
+  [Keeping a mechanism](#keeping-a-mechanism).
 - **A conflict with another change or pull request** is reported, not edited:
   name it, quote both sides, and leave the other change alone.
 - **A fact about the platform nobody has measured** is measured while you
@@ -372,6 +389,28 @@ that the author did it.
   outcome:** a spec describes the software as built.
 
 Run the mechanical checks again after amending.
+
+### Keeping a mechanism
+
+A person may keep a mechanism, leaving it in place rather than
+simplifying it. When evidence supports their reason (a failure, a
+measurement or an outside fact, as in [Decision records](#decision-records)),
+add a Constraint entry to the record of each capability whose spec, or
+whose delta spec in the change, holds one of the mechanism's requirements:
+
+- the title names the mechanism, its requirements, and the kinds of
+  finding it draws, by what the findings are about;
+- *Because* says why it stays;
+- *Evidence* holds that evidence, never the person's answer: an entry
+  records no one's decision (item 17 of consistency-read.md's checklist), so link no
+  recorded answer;
+- *Holds while* is `no read finds a new kind of finding in it`;
+- *Paths* names each such capability's `openspec/specs/<capability>/spec.md`.
+
+Later reads skip the mechanism unless it draws a kind of finding the
+entry does not name. With nothing but the answer behind the reason, add
+no entry and tell the person why: the next read reports the mechanism
+again.
 
 ## Decision records
 
@@ -400,8 +439,9 @@ one-line reason for the deletion.
 
 Each entry is stated as it stands now, with no history:
 
-- **Constraint:** a rule the code must keep that no test can check, such as
-  a cost policy or a choice of tool. Its *Because* line, required, gives the
+- **Constraint:** a rule the code or the specs must keep that no test can
+  check, such as a cost policy, a choice of tool or keeping a mechanism
+  unsimplified. Its *Because* line, required, gives the
   reason in one sentence. Its *Holds while* line names the condition that
   keeps it in force, so a later reader can tell when it no longer holds.
 - **Rationale:** a reason for a requirement, in the record of that
@@ -669,8 +709,10 @@ one. This skill does not write models for you.
 After the last fix and the final `git add`:
 
 ```sh
-python3 "$SC/spec_check.py" sign --read deferred                            # inside a round
-python3 "$SC/spec_check.py" sign --read subagent --amended <n> --open <n>   # the round's last commit
+python3 "$SC/spec_check.py" sign --read deferred         # inside a round
+python3 "$SC/spec_check.py" sign --read subagent --report <change>=<file> \
+    --amended <n> --open <n>                                 # the round's last commit
+# one --report for each due change; none for a record due on its own
 ```
 
 It runs the mechanical checks on the staged tree and refuses when any error
@@ -679,14 +721,32 @@ staged tree, ending with what it records of the consistency read:
 
 - `read deferred to the round's end`, from `--read deferred`, on a commit
   inside a round;
-- `read by a fresh subagent: <change>, <change>; 3 amended, 1 open`, from
-  `--read subagent`, on the commit that ends the round. It names every due
-  change and the path of every record due on its own, and records that the
-  read covered each at this tree. `--amended` counts the read's amendments;
-  `--open`, the open questions the due changes' design.md files now list,
-  added together. `--read self` writes `read by its author, no subagent:
-  ...`;
+- `read by a fresh subagent: <change>, <change>; 3 amended, 2 open (1
+  mechanism)`, from `--read subagent`, on the commit that ends the round.
+  It names every due change and the path of every record due on its own,
+  and records that the read covered each at this tree. `--amended` gives
+  the number of amendments the read led to; `--open`, the open questions the due changes'
+  design.md files now list, added together. To `--open`, `sign` adds each
+  mechanism finding in the reports that `--report <change>=<file>` gives,
+  one report for each due change. Without a due change's report it signs
+  nothing and exits 3, naming the change. It refuses (exit 1) a report
+  line that strays from the layout consistency-read.md gives, including
+  any line that is not part of a finding, a mechanism finding or a
+  nothing-found line: rewrite each such line in the layout, or delete it,
+  as sign's message says, without changing what any finding says, and
+  sign again. It also refuses (exit 1) a mechanism
+  finding that lacks a part, names fewer than 3 findings
+  or names a finding the report does not hold: give that message to the
+  subagent that wrote the report, to correct it, or do the read again
+  when it cannot be resumed or you did the read yourself. `--read self`, which takes
+  the same reports, writes `read by its author, no subagent: ...`;
 - `no read due`, whichever `--read` is given, when no change is due.
+
+A value with no read of its own, deferred or `no read due`, ends with the
+open counts of the last read of each change the branch adds or edits,
+added together, a read that named several changes counted once: as in
+`read deferred to the round's end; 1 open (1 mechanism)`, or with nothing
+when they come to 0.
 
 An older value, `read by a fresh subagent; ...` with no names, counts as a
 last read of every change its commit touched, when deciding which are due.
@@ -708,15 +768,25 @@ it on an empty commit, signed with nothing staged, as below.
 it requests a review), `gh pr ready`, `gh pr edit --add-reviewer`, or the
 GitHub MCP's equivalents. Each is judged at the pull request's head on
 GitHub, so push the read before you hand back:
-- A hook blocks one that names its pull request (`gh pr ready 7 -R o/r`,
-  or its URL) while a change there was edited after its last read.
-- After the call, the hook judges a command that holds just that one gh
-  call and no `$`, backtick, glob, brace or leading `~` in any word, with
-  no variable assigned but `GH_REPO`. Beside a hand-back that names its pull
-  request by number or URL (`gh pr ready 12`), only `git`, `cd`, `echo`,
-  `printf`, `true` or `sleep` may stand. Beside one that names none
-  (`gh pr create`, or `gh pr ready` by branch), only `git push`, `git add`
-  and `git commit` with plain options, `cd`, `true` or `sleep`. If a change
+- Before the call, the hook blocks a hand-back that names its pull
+  request with its repository (its URL, or `gh pr ready 7 -R o/r`) while
+  a change in that pull request, at its head on GitHub, was edited after
+  its last consistency read.
+- After the call, the hook judges only a command holding exactly one gh
+  call, the hand-back. No word may hold a `$` or backtick outside single
+  quotes, or a brace, `*`, `?` or `[` outside any quotes, and the command
+  may set no variable (`NAME=value`) except `GH_REPO`, as in `GH_REPO=o/r
+  gh pr ready 7`. A `~` at a word's start, or after `=` or `:`, must have
+  a `/` right after it, as in `--body-file ~/pr.md`: `~/` only names a
+  path under your home folder, never a pull request, repository or
+  reviewer. Beside a hand-back
+  that names its pull request by number (`gh pr ready 12`, or its URL),
+  only `git`, `cd`, `echo`, `printf`, `true` or `sleep` may stand. Beside
+  one that names none by number (`gh pr create`, or `gh pr ready` by
+  branch), gh may print no pull request, and another command's could be
+  taken for it, so only `git push`, `git add` and `git commit` with no
+  option that prints a diff or runs a command, `cd`, `true` or `sleep`
+  may stand. If a change
   is unread, the hook makes the pull request a draft again, withdraws the
   review requests the call made, and tells you. Any other form gets a
   note saying why it was not checked, without blocking; to have it checked, run `gh pr ...` alone or with only those programs beside it.
@@ -728,7 +798,8 @@ again. Neither sees a hand-back in conversation, so before telling a person the
 work is ready, run `sign --read subagent` with nothing staged. With nothing
 staged and no read due, there is nothing to sign, so it refuses: it exits 1
 saying `nothing waits for its consistency read` on stderr. That refusal is
-the result you want. If it signs instead, a read is due: do it first.
+the result you want. If it exits 3 or signs instead, a read is due: throw
+any value away and do the read first.
 
 **Setting up a repository.** When it has `.github/workflows/`, offer to add
 spec-check's workflow: `python3 $SC/spec_check.py setup-ci` writes
@@ -896,4 +967,6 @@ Say, in this order: the mechanical result (errors fixed, checks judged, the
 `openspec archive` and `openspec validate` results), who did the consistency
 read and which changes it covered, or that it is deferred to the round's
 end, the findings and what each became (amended, open question, reported to
-another change), and anything not checked.
+another change), each mechanism finding and whether the change simplified
+the mechanism or a person kept it, and
+anything not checked.
