@@ -24,12 +24,14 @@
   Evidence: the overjustification effect, in which an expected external incentive such as money or prizes lowers a person's motivation for an activity they already find rewarding, https://en.wikipedia.org/wiki/Overjustification_effect
 
 - **Rationale: Evidence of uptake is public and dated.**
-  A grade must be one anyone can recheck. GitHub's repository traffic counts, the obvious private source, can be read only by people with write access, and only for the last 14 days, so no outsider can recheck them and they vanish within weeks.
+  A grade must be one anyone can recheck. GitHub's repository traffic counts, the obvious source of uptake numbers that is not public, can be read only by people with write access, and only for the last 14 days, so no outsider can recheck them and they vanish within weeks. Discord messages can be read only by an account the server lets into the channel, which the server grants as it chooses, so not everyone can recheck them.
   Evidence: GitHub's traffic endpoints return clones and views for the last 14 days, for repositories the caller has write access to, https://docs.github.com/en/rest/metrics/traffic
+  Evidence: Discord's API returns a server channel's messages only to a caller with permission to view that channel, https://docs.discord.com/developers/resources/message
 
 - **Rationale: Harm is recorded whoever can see it.**
-  A platform may suspend or terminate an account that breaks its rules, which ends every attempt that account runs, so the grade counts every sign of harm the account can see, not only the public ones.
+  A platform may suspend or terminate an account that breaks its rules, ending every attempt that account runs. A private sign of harm, such as a block, warns of that as much as a public one, so the grade counts every sign the account can see. A block, unsubscribe or complaint is also an opt-out, listed by account in a comment on the `reach-opt-outs` issue, which GitHub stamps with its exact time. A harm entry dated by day could be matched to that comment, showing who complained or blocked; dated by week, it matches every opt-out listed that week.
   Evidence: GitHub may respond to a breach of its rules with account suspension, account termination or removal of content, https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies
+  Evidence: GitHub's REST API gives every issue comment a `created_at` time, https://docs.github.com/en/rest/issues/comments
 
 - **Rationale: An attempt's grade is people reached minus harm.**
   Stars can be bought, so a grade that counted them would reward whoever bought them.

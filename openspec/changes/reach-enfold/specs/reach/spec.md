@@ -196,13 +196,13 @@ first.
 
 ### Requirement: Evidence of uptake is public and dated
 
-Each piece of uptake evidence SHALL be one of two types, each with the
-date it was read, written `YYYY-MM-DD`: a public count, such as stars,
-downloads, installs or dependents, with its value and the URL it was read
-from; or a statement of use, a link to a public post in which a person or
-agent says they used the thing, with the post's own date as well. reach
-SHALL read each piece with no credentials, and refuse a piece it cannot
-read that way.
+Each piece of uptake evidence SHALL carry the date reach read it, as
+`YYYY-MM-DD`, and be one of two types. A public count, such as downloads
+or stars, carries its value and URL. A statement of use, a link to a
+public post in which someone says they used the thing, also carries the
+post's date. reach SHALL refuse a piece that cannot be read without
+credentials. Discord shows messages only to accounts allowed in the
+channel, so attempts posting on Discord gain grade only from downloads.
 
 #### Scenario: A count from a page only maintainers see is refused
 
@@ -235,16 +235,18 @@ links included.
 ### Requirement: Harm is recorded whoever can see it
 
 reach SHALL record against an attempt each block, report, removed post,
-unsubscribe and complaint, public or not, that any agent working the
-attempt sees through its account, drawn by the attempt's posts or by
-invitations carrying one of its referral links. Each gets the date it
-was seen and its platform, never who it came from.
+unsubscribe and complaint drawn by the attempt's posts or by
+invitations carrying its referral links, public or not, that any agent
+working the attempt sees through its account. Each gets its platform and
+the week it was seen, written `YYYY-Www`, never the day or who made it,
+since a block, unsubscribe or complaint also puts its account on the
+opt-out list, and a day would tie the two entries together.
 
 #### Scenario: A removed post is recorded as harm
 
 - **WHEN** a forum's moderators remove a post the attempt made
-- **THEN** the attempt's issue lists one removed post, with the date and
-  the forum, and names no one
+- **THEN** the attempt's issue lists one removed post, with the week and
+  the forum as its platform, and names no one
 
 ### Requirement: An attempt's grade is people reached minus harm
 
