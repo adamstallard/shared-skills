@@ -70,7 +70,7 @@ finding.
   line's number, quotes the line, says to write each part as `<Label>:
   <text>`, and shows the whole layout
 
-### Requirement: A mechanism finding stays open until its structure changes or a person keeps the mechanism
+### Requirement: A mechanism finding stays open until a read no longer reports it
 
 `sign` SHALL count each mechanism finding in a report as open, adding
 them to the author's `--open`, the open questions in design.md, since
@@ -120,6 +120,22 @@ visible until a read no longer reports it.
   with `sign --read deferred`
 - **THEN** that commit's value ends `read deferred to the round's end; 1
   open (1 mechanism)`
+
+### Requirement: Only a person keeps a mechanism
+
+The agent running spec-check SHALL NOT decide on its own that a
+mechanism stays. It SHALL ask a person whether to keep it, through the
+inquisitor (the skill that asks a person and records the answer), naming
+spec-check in the question's `requires` field, which leaves the decision
+to a person.
+
+#### Scenario: The agent asks a person before keeping a mechanism
+
+- **WHEN** a read reports the retry policy mechanism of the change
+  `cache`, and the agent would leave it in place
+- **THEN** the agent asks a person through the inquisitor, naming
+  spec-check in `requires`, and writes no Constraint entry unless the
+  person keeps it
 
 ### Requirement: A kept mechanism is recorded in its capabilities' decision records
 
@@ -303,8 +319,9 @@ On a pull request's `opened`, `reopened`, `ready_for_review` and
 `review_requested` events, spec-check's workflow SHALL fail the
 `spec-check` check while a change is due at the pull request's head, make
 the pull request a draft and remove the review request. On `synchronize`
-it SHALL only fail the check. On a fork's pull request, whose token is
-read-only, it SHALL only fail the check.
+it SHALL only fail the check. On a fork's pull request, where the
+workflow's token is read-only, it SHALL only fail the check, with a
+warning annotation that the hand-back could not be taken back.
 
 #### Scenario: A fork's pull request only fails the check
 

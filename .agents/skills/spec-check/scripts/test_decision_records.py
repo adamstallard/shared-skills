@@ -424,6 +424,7 @@ class KeptMechanismTests(unittest.TestCase):
         self.brief = " ".join((here / "consistency-read.md").read_text().split())
 
     # @scenario spec-check: A kept mechanism is recorded
+    # @scenario spec-check: The agent asks a person before keeping a mechanism
     def test_a_kept_mechanism_is_recorded(self):
         for words in ("ask a person whether to keep the mechanism, through the inquisitor skill, "
                       "naming spec-check in the question's `requires` field",

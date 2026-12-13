@@ -51,8 +51,8 @@ correction when you hand back your work.
       subagent` with no `--report`: one to see what is due, one before a
       hand-back in conversation. Both treat exit 3 as meaning a read is
       due, not as an error (spec-check spec: *sign checks the form of each
-      mechanism finding*; *A mechanism finding stays open until its
-      structure changes or a person keeps the mechanism*; *A kept
+      mechanism finding*; *A mechanism finding stays open until a read
+      no longer reports it*; *Only a person keeps a mechanism*; *A kept
       mechanism is recorded in its capabilities' decision records*; *A
       kept mechanism's entry needs evidence beyond the person's answer*)
 
@@ -66,9 +66,9 @@ correction when you hand back your work.
       how to fix it*)
 - [x] 3.2 Count mechanism findings as open in the value, and carry the
       last reads' open counts onto a value with no read of its own
-      (spec-check spec: *A mechanism finding stays open until its
-      structure changes or a person keeps the mechanism*; *A value with no
-      read of its own carries the last reads' open counts*)
+      (spec-check spec: *A mechanism finding stays open until a read no
+      longer reports it*; *A value with no read of its own carries the
+      last reads' open counts*)
 - [x] 3.3 Update the module docstring and the README's trailer example
 
 ## 4. Tests
