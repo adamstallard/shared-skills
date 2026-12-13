@@ -257,8 +257,10 @@ so the reader needs nothing else.
    `fixed`. "Keep as is": make its line `kept (asked): <reason>`. The token
    stays unspent. `(asked)` is your statement that a person answered; the
    script cannot check it.
-6. Run the signing call again, adding `--cold-read cold-read.txt
-   --dispositions dispositions.txt`.
+6. Run the signing call again, `--pass <token>` as before, adding
+   `--cold-read cold-read.txt --dispositions dispositions.txt`. After
+   fixing, never run the call without `--pass`: it issues a new token, and
+   a new token needs a new cold read. Your fixes are not read cold again.
 
 **When you cannot ask** (you are a subagent or a background job, or your host
 has no picker), don't sign or commit. Write each line you would keep
