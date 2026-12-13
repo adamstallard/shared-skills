@@ -39,9 +39,9 @@ given, grade, evidence, harm and contributions.
 An approver SHALL be a person with admin access to the repository, which
 reach reads from GitHub each time it needs the approvers, or a person
 listed in the body of the oldest open issue labelled `reach-approvers`
-whose entry links a comment, never edited, in which someone else said
-yes to adding them while that someone was an approver. A listed person
-whose entry lacks such a link is not an approver.
+whose entry links a yes to adding them that counts, given by someone
+else who is an approver when reach reads the list. A listed person whose
+entry lacks such a link is not an approver.
 
 #### Scenario: An entry without an approver's yes does not count
 
@@ -52,12 +52,12 @@ whose entry lacks such a link is not an approver.
 ### Requirement: An approver's yes counts from their comment or their answer file
 
 A yes approves what was asked, with no condition. An approver's yes
-SHALL count when they comment it, unedited, in the thread where reach
-asked, or when the inquisitor's answer file for that question, unchanged
-on the repository's `questions` branch, names them as `answered_by`;
-reach takes the file at its word, as the inquisitor does. A
-`User says: ` comment that their answer service's relay bot posts SHALL
-count only through that answer file.
+SHALL count when they comment it, unedited, in the thread of the
+question, or when the inquisitor's answer file for that question,
+unchanged on the repository's `questions` branch, names them as
+`answered_by`; reach takes the file at its word, as the inquisitor does.
+A `User says: ` comment that their answer service's relay bot posts
+SHALL count only through that answer file.
 
 #### Scenario: A yes given in the answer service counts
 
@@ -73,13 +73,12 @@ count only through that answer file.
 
 ### Requirement: An approver approves each new kind of attempt
 
-A kind is approved while an open issue labelled `reach-kind` names it.
-An approach on a platform that no platform skill in shared-skills covers
-is not approved. Before the first attempt of a kind not approved, reach
-SHALL ask the approvers, through the inquisitor skill, in an open issue
-proposing the kind, opening one if there is none. Once one approver's
-yes counts, reach SHALL label that issue `reach-kind`, link the yes in
-its body, and only then start the attempt.
+A kind is approved once an issue labelled `reach-kind` names it and
+links an approver's yes that counts. Before an attempt of a kind not
+approved, reach SHALL ask the approvers, through the inquisitor skill,
+in an open issue proposing the kind, opening one if there is none. Once
+one approver's yes counts, reach SHALL label that issue `reach-kind`,
+link the yes in its body, and only then start the attempt.
 
 #### Scenario: A new kind waits for approval
 
@@ -93,14 +92,6 @@ its body, and only then start the attempt.
 - **WHEN** a referral attempt of an approved kind makes 5 posts in one
   run
 - **THEN** reach asks no one to approve those posts
-
-#### Scenario: A first attempt on a new platform waits for approval
-
-- **WHEN** referral programs are an approved kind, and an agent proposes
-  the first referral program on a platform shared-skills has no skill
-  for
-- **THEN** reach starts it only once an approver's yes to referral
-  programs on that platform counts
 
 ### Requirement: One open attempt per thing, kind and community
 
@@ -315,7 +306,8 @@ issue, and lists every approved kind.
 New attempts, those given fewer than 3 runs or started less than 30
 days ago, SHALL together get one fifth of all runs given to open
 attempts, split evenly. The other open attempts
-SHALL get the rest, split in proportion to grade. A group that is empty
+SHALL get the rest, split in proportion to grade, or evenly when all
+their grades are 0. A group that is empty
 gives its share to the other. Each run SHALL work the unclaimed open
 attempt whose runs given fall furthest below its share times all runs
 given.
