@@ -27,10 +27,15 @@
   record, and in no file of the pull request's change beyond a
   requirement's one plain reason. A pull request edits that record directly, beside the spec files
   its change adds or edits under `openspec/changes/<change>/specs/`; a
-  change holds no record of its own. A skill with no spec keeps in
-  its `SKILL.md` everything an agent needs to act on it, the reasons
-  included. Where new reasoning replaces older
+  change holds no decision record of its own. Where new reasoning replaces older
   reasoning in a record, rewrite the older reasoning rather than
   appending.
+- **Every skill uses OpenSpec, even one with no spec yet.** So new work
+  on a skill starts as an OpenSpec change, spec first. That change also
+  handles each entry of `.agents/skills/<skill>/DECISIONS.md` about what
+  it changes (issue #57): it moves the entry into the skill's specs and
+  decision records, as the bullet above says, creating them if needed,
+  or drops the entry if it has no evidence. The change deletes
+  `DECISIONS.md` once it is empty. Nothing new goes in one.
 - **Tests tag the OpenSpec scenario they check** with
   `@scenario <capability>: <Scenario name>`; see the spec-trace skill.
