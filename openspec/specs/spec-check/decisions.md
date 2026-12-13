@@ -63,3 +63,11 @@
 - **Rationale: A mechanism finding stays open until its structure changes or a person keeps the mechanism.**
   A mechanism whose findings are each amended stays in the change, and the next read finds new findings in it. So amending the findings does not close the mechanism finding: it counts as open until a person keeps the mechanism, or the structure changes and a later read no longer reports it.
   Evidence: in igor pull request #150, rounds 35 and 37 each amended their read's findings on the drafts probe's cooldown rules, [c0ffbef8](https://github.com/adamstallard/igor/commit/c0ffbef80e00c54b68c4e410be7e2f4d83356839), [6cb009fd](https://github.com/adamstallard/igor/commit/6cb009fd49c6417ef235cc8e4ea3883ff8ec89d8), and the probe drew findings until a later commit removed it, [48752c2d](https://github.com/adamstallard/igor/commit/48752c2dd36db2b4b6ba3617bdf12db5749eb6dc)
+
+- **Rationale: The consistency read runs once per review round.**
+  A round ended at each push would make almost every commit a round's last, since agents push after most commits to keep work safe, so nearly every commit would need a read. Telling when a push happened was also where an earlier design's bugs were.
+  Evidence: shared-skills pull request #51, which ended a round at a push: its last bug-hunter run, on the push-detection logic, stopped at its 3-iteration cap with bugs found in each iteration, such as `@{push}` resolving to the base branch for a branch that had pushed nothing, https://github.com/adamstallard/shared-skills/pull/51
+
+- **Rationale: After the call, the hook takes back a hand-back on its allowlist.**
+  Wider designs, which judged the branch checked out where gh would run, every command that might hand back, or every command but a list of programs that may hide gh, kept missing shell forms and misreading which pull request was handed back. An allowlist skips a form it does not list instead of misreading it, and the workflow still fails the check on that form's hand-back.
+  Evidence: shared-skills pull request #55: bug-hunter found 76 bugs over seven runs and four designs of the hand-back check, 12 of them in the allowlist design that ships, whose last run ended clean in its second iteration, https://github.com/adamstallard/shared-skills/pull/55

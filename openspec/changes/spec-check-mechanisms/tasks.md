@@ -42,6 +42,11 @@
 
 - [ ] 4.1 Each test names the scenario it checks with an
       `@scenario spec-check: <Scenario name>` tag (spec-trace skill)
+- [ ] 4.2 Tag the existing tests of the round, due-change and hand-back
+      rules with the scenarios of the requirements from *The consistency
+      read runs once per review round* to the end of this change's
+      spec.md, and add a test for each such scenario no existing test
+      checks
 
 ## 5. Archive
 
