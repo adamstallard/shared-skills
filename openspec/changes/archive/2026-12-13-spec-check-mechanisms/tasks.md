@@ -83,7 +83,7 @@ correction when you hand back your work.
 
 ## 5. Archive
 
-- [ ] 5.1 Archive with `openspec archive`, which writes the requirements
-      into openspec/specs/spec-check/spec.md, and repoint the links in
-      spec-check's decisions.md that lead to this tasks.md, so they lead
-      to the archived copy
+- [x] 5.1 Archive with `openspec archive`, which writes the requirements
+      into the spec-check and inquisitor specs and moves this tasks.md
+      under openspec/changes/archive/, and repoint the links in
+      spec-check's decisions.md that lead to this tasks.md to its new path
