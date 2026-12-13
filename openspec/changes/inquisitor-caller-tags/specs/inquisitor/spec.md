@@ -5,7 +5,8 @@
 A skill that requires a question MAY name the people it tags, with or
 without write access. When the agent passes each named login to the inquisitor
 script's `tag` command as `--person`, the script SHALL print a tag line
-`@<login>` for each, in order, in place of its usual pick. It SHALL
+`@<login>` for each but the post's own login, in order, and no
+other tag line. It SHALL
 refuse `--person` when the question's `ask` verdict names no requiring
 skill (*A question another skill requires skips filters 2 and 4*), or a
 login breaks GitHub's login syntax.
@@ -14,14 +15,14 @@ login breaks GitHub's login syntax.
 
 - **WHEN** an agent asks the script whom to tag reach's approval
   question, whose `ask` names reach, with `--person alice --person zed`,
-  and `zed` has no write access to the repository
+  `zed` has no write access to the repository, and the post goes out as
+  a GitHub App
 - **THEN** the script prints the tag lines `@alice` and `@zed`, in that
   order, checks no one's write access, and does not fall back to the
   configured login of *A question no candidate can decide turns to the
   session's login*
-- **AND** the agent posts the question with both tag lines, rather than
-  asking a person in the session through the picker, since the people
-  named are the ones who must see it
+- **AND** the agent posts the question with both tag lines, and uses no
+  picker
 
 #### Scenario: A person is named only for a question a skill requires
 
@@ -37,6 +38,27 @@ login breaks GitHub's login syntax.
 - **THEN** the log file names `zed` as `answered_by`, with
   `authority: input`, and filter 1 treats it as an answer for no
   question, this one included
+
+### Requirement: The post's own login is asked, not tagged
+
+A post's own login is the one it goes out as (*A post goes out as a
+GitHub App only through github-app's commands*). When a login given as
+`--person` is the post's own, the script SHALL print no tag line for it.
+With a person in the session, the agent SHALL also ask them the question
+through the picker, and not post it if no tag line is left. With no
+person in the session, it SHALL not ask that login.
+
+#### Scenario: The post's own login is asked, not tagged
+
+- **WHEN**, with a person in the session, an agent asks the script whom
+  to tag reach's question with `--person alice --person zed`, and the
+  post would go out as `alice`
+- **THEN** the script prints only `@zed`, and the agent posts the
+  question with that tag line and also asks the question through the
+  picker
+- **AND** with `--person alice` alone, the script prints no tag line, and
+  the agent asks only through the picker, or, with no person in the
+  session, asks no one
 
 ## MODIFIED Requirements
 
