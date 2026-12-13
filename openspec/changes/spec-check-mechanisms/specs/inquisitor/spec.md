@@ -3,10 +3,10 @@
 ### Requirement: A question round ends at a hand-back or at the end of the agent's turn
 
 A **question round**, which a question that blocks no step waits out,
-SHALL end at a hand-back to a person: a pull request opened or marked
-ready, or another call listed by spec-check's requirement *A hand-back is
-a call that puts a pull request before a reviewer*, or telling a person
-the work is ready. With a person in the session, the round SHALL also
+SHALL end at a hand-back to a person, which is either a call listed in
+spec-check's requirement *A hand-back is a call that puts a
+pull request before a reviewer*, or the agent telling a person that the
+work is ready for their review. With a person in the session, the round SHALL also
 end at every end of the agent's turn, even on work with a pull request
 and nothing handed back; with no person in the session, it SHALL end
 when the agent's run ends. A

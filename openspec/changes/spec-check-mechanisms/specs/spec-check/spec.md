@@ -69,19 +69,17 @@ no finding.
 - **THEN** sign signs nothing, exits 1, names the report and that line,
   quotes it, says to write each part as `<Label>: <text>`, and shows the
   layout
-- **AND** a form problem in the same report, such as a missing part,
-  which *sign checks the form of each mechanism finding* refuses, comes
-  after the layout lines under its own heading, for the agent running
-  `sign` to give to the subagent that did the read, since fixing it
-  changes what the report says
 
 ### Requirement: A mechanism finding stays open until its structure changes or a person keeps the mechanism
 
-`sign` SHALL count each mechanism finding in a report as open, added to
-`--open` and shown as in `3 amended, 3 open (2 mechanisms)`. Amending its
-findings SHALL NOT close it. Only a later read that no longer reports it
-closes it: after the structure changes, or after a person keeps the
-mechanism and its Constraint entry (below) makes later reads skip it.
+`sign` SHALL count each mechanism finding in a report as open, adding
+them to the author's `--open`, the open questions in design.md, since
+both still wait on a decision: `--open 1` with two
+mechanism findings ends `3 open (2 mechanisms)`. Fixing its findings
+SHALL NOT close a mechanism finding. Only a later read that no longer
+reports it closes it: after the author restructures its requirements, or
+after a person keeps it and a Constraint entry with evidence (below)
+makes later reads skip it.
 
 #### Scenario: Amending a mechanism's findings leaves it open
 
@@ -125,11 +123,11 @@ visible until a read no longer reports it.
 
 ### Requirement: A kept mechanism is recorded in its capabilities' decision records
 
-When a person keeps a mechanism and evidence supports the reason (see below),
-the agent SHALL
-add a Constraint entry, in SKILL.md's record form, to the decision record
-of each capability whose spec, or whose delta spec in the change, holds
-one of the mechanism's requirements.
+When a person keeps a mechanism and evidence supports the reason (see
+below), the agent SHALL add a Constraint entry, a record entry for a rule
+no test checks, in spec-check's SKILL.md form, to the decision record
+of each capability whose spec or delta spec holds one of the mechanism's
+requirements.
 Its title SHALL name the mechanism, its requirements and the kinds of
 finding it draws; its *Because* SHALL say why it stays; its *Holds
 while* SHALL be `no read finds a new kind of finding in it`.
