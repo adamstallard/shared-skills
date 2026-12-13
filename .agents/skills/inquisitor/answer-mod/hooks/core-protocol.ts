@@ -1,10 +1,9 @@
 /**
  * The JSON commands between the answer mod and the answer service's Python
- * core, mirroring scripts/service/protocol.py field for field. For each
- * command, one Request and its Response, the mod runs
- * `python3 -I <skill>/scripts/inquisitor.py service` once, writes the
- * Request to its standard input and reads the Response from its standard
- * output. scripts/fixtures/service/ holds an example of each Request and
+ * core, mirroring scripts/service/protocol.py field for field. The mod
+ * runs `python3 -I <skill>/scripts/inquisitor.py service` once per command:
+ * it writes the command's Request to that process's standard input and
+ * reads its Response from the process's standard output. scripts/fixtures/service/ holds an example of each Request and
  * Response type, which both sides' tests read. Change this file,
  * protocol.py and those fixtures together.
  *
@@ -64,7 +63,7 @@ export type Revision = { text: string; summary: string; options?: Option[] }
 export type QuestionView = {
   id: string
   surface: Surface
-  asker: 'person' | 'agent' | 'questions-branch'
+  asker: 'person' | 'agent' | 'item' | 'questions-branch'
   asked_by: string
   asked_at: string
   url: string
@@ -280,6 +279,7 @@ export type PreviewResponse = Ok & {
   post: string | null
   record: PreviewRecord
   warnings: string[]
+  reaches_run?: string
   reword?: string
 }
 export type PostResponse = Ok & {

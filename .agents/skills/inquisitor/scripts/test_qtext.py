@@ -1138,6 +1138,22 @@ class Regions(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertIn("Why?", strays(body))
 
+    def test_an_igor_s_handback_lists_its_question_and_labels_a_quote(self) -> None:
+        # No spec scenario is about the handback of an Igor (an agent that igor runs) in
+        # particular: it is a bot account's post, read like any other. The test checks
+        # that read_regions finds in it only its one listed question, with that item's
+        # Concerns and tag lines, and no stray question: not the `<!-- igor:handback -->`
+        # marker line, nor the quoted log line holding a `?` that the
+        # `(not a question)` line labels.
+        body = ("<!-- igor:handback -->\nThe worker stopped on one question.\n\n"
+                "> retry: should I back off? (y/n)\n\n(not a question)\n\n"
+                "Open questions:\n\n1. Should retries back off?\n   Concerns: o/api\n   @alice\n")
+        regions = read_regions(body)
+        self.assertEqual(regions.strays, ())
+        self.assertEqual([(q.item, question_text(q.question)) for q in regions.items],
+                         [(1, "Should retries back off?")])
+        self.assertEqual(regions.items[0].lines, ("   Concerns: o/api", "   @alice"))
+
     def test_items_read_as_find_questions_reads_them(self) -> None:
         # @scenario inquisitor: A question's text posted as a listed item is found with that text
         # @scenario inquisitor: Signing after vetting keeps the post vetted

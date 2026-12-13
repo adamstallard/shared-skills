@@ -5,17 +5,19 @@ The mod (TypeScript) runs the UI, the timers and its tools, checks the
 answer marker (`INQUISITOR_ANSWER`, which the `answer` launcher sets), and
 strips other plugins' tools from the session. The core polls the
 surfaces, keeps the state, and writes and pushes the records, reusing the
-hash and file-format code of scripts/inquisitor.py. For each command, one
-Request and its Response, the mod runs
-`python3 -I <skill>/scripts/inquisitor.py service` once, writes the Request
-to its standard input and reads the Response from its standard output. The
+hash and file-format code of scripts/inquisitor.py. The mod runs
+`python3 -I <skill>/scripts/inquisitor.py service` once per command: it
+writes the command's Request to that process's standard input and reads its
+Response from the process's standard output. The
 core keeps no process between commands: everything it keeps is in the state
 folder, which state.py describes.
 
 answer-mod/hooks/core-protocol.ts mirrors these types; fixtures/service/
 holds one example of each request and response, which both sides' tests
-read. Change all three together.
+read. Change this file, core-protocol.ts and those fixtures together.
 
+An Igor is an agent that igor, separate software, runs; an Igor's run is
+its work on one issue or pull request.
 Terms such as filter, miss, category, place, relay and the inquisitor's
 first and second calls are defined in the inquisitor and answer-service
 specs, under openspec/specs/.
@@ -111,13 +113,16 @@ class KeptView(TypedDict):
 class QuestionView(TypedDict):
     """A question as the mod shows it. id is the core's own key for it,
     stable across polls. asker: "person" (also when a bot relayed
-    the person's question), "agent" or "questions-branch". text is null only for a question with a category
+    the person's question), "agent", "item" (a question an
+    Igor's handback lists) or
+    "questions-branch". text is null only for a question with a category
     (has_category: a secret, personal or vulnerability question), whose
     text the core keeps only as a hash and so cannot show.
     item: its number in its message's open-questions section.
     concerns: the repository or organization it concerns. related: an
     earlier decision it names. recorded: an earlier answer found by
-    filter 1, which searches for one. replies: its thread's messages after it.
+    filter 1, which searches for one. replies: its thread's messages
+    after the question's message.
     new: found by the poll that returned it. state: absent or "open" for
     an open question; "set-aside": the person set it aside for later, and
     the mod lists it after the open ones. "pending": the person confirmed
@@ -127,16 +132,16 @@ class QuestionView(TypedDict):
     question's surface, such as `answers[bot]`; absent for a
     questions-branch question, since nothing is posted for one. revision:
     the rephrasing carried by the answer the person confirmed for this
-    question, whether posted or kept pending. place_fixed: true when the
-    person cannot change where the answer is recorded: only for a question
-    a questions-branch file holds, and for a review request or an
-    assignment shown as a question. kept: the person's kept answer, and why it is not posted;
+    question, whether posted or kept pending. place_fixed: the
+    person cannot change where the answer is recorded. It is true for a
+    question a questions-branch file holds and for a review request or an
+    assignment shown as a question, and false for every other. kept: the person's kept answer, and why it is not posted;
     present for every pending question, and for one back in the queue with
     its kept answer."""
 
     id: str
     surface: Surface
-    asker: Literal["person", "agent", "questions-branch"]
+    asker: Literal["person", "agent", "item", "questions-branch"]
     asked_by: str
     asked_at: str
     url: str
@@ -548,7 +553,9 @@ class ContextResponse(TypedDict):
 
 class PreviewResponse(TypedDict):
     """post is the exact text, or null when nothing is posted (a decline,
-    when the question has no thread or has a category). reword: why the text
+    when the question has no thread or has a category). reaches_run:
+    the line saying the answer also reaches an Igor's run on an item more
+    visible than the place the answer is recorded. reword: why the text
     must be reworded (an answer whose last line starts `Re: `)."""
 
     version: int
@@ -557,6 +564,7 @@ class PreviewResponse(TypedDict):
     post: str | None
     record: PreviewRecord
     warnings: list[str]
+    reaches_run: NotRequired[str]
     reword: NotRequired[str]
 
 

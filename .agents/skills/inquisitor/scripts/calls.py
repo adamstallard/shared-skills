@@ -27,7 +27,7 @@ from typing import Any, Literal, TypedDict, cast
 import config
 import github
 import search
-from common import VERSION, Refused, print_json, state_home, verdicts_dir
+from common import VERSION, Refused, igor_run, print_json, state_home, verdicts_dir
 from contracts import (AnsweredField, AskField, Category, Concerns, PickerAskField, QuestionIn,
                        SearchResult, SecondCallLine, VerdictName, VerdictRecord, WhereField)
 from credentials import matches_credentials
@@ -353,6 +353,9 @@ def _first_call(questions: list[QuestionIn], found: list[FoundQuestion],
     out = [FILTERS, ""]
     if strays:
         out += [*_stray_lines(strays), ""]
+    if igor_run():
+        out.append(f"Running as in an Igor's run, because IGOR_RUN is {igor_run()}.")
+        out.append("")
     for n, q in enumerate(questions, 1):
         concerns = q["concerns"]
         if "asked_from" not in concerns and here and ("repository" in concerns or "lore" in concerns):

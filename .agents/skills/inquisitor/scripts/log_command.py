@@ -1,7 +1,9 @@
-"""`log`, which writes and pushes every log and miss file, and `misses`,
-which lists a repository's miss files, each recording a question that a
-filter should have stopped (inquisitor spec: *A log file and a miss file
-have one format* and the `log` command's requirements).
+"""Two commands. `log` writes one log or miss file per call, and is the script's only
+command that writes them. It pushes the file, except during an Igor's run,
+when it prints the file's text and pushes nothing. `misses` lists a
+repository's miss files, each recording a question that a filter should
+have stopped (inquisitor spec: *A log file and a miss file have one
+format* and the `log` command's requirements).
 
 Standard library only.
 """
@@ -19,7 +21,7 @@ from typing import Any, Callable, Literal, cast
 import branches
 import config
 import github
-from common import Refused, VERSION, print_json
+from common import NotBuilt, Refused, VERSION, igor_run, print_json
 from contracts import LogResult, MissesResult, MissOut
 from credentials import matches_credentials
 from formats import (Answer, HandledFile, HashOnlyMiss, LogFile, MissFile, QuestionsBranchFile,
@@ -273,6 +275,58 @@ def _drop_re_line(text: str) -> str:
     if lines and _RE_LINE.fullmatch(lines[-1].strip()):
         lines.pop()
     return "\n".join(lines)
+
+
+def run_file(data: dict[str, Any]) -> tuple[str, LogFile]:
+    """The path and file `log` reports during an Igor's run (inquisitor
+    spec: *The log command in Igor-worker mode writes no answer*). The file
+    is built from the input alone, so the command makes no GitHub call. It
+    holds none of the keys an Igor refuses in its run's files: no
+    asked_from, no asked_in, no answer section and no `answers` key. The
+    Igor adds the ones it needs before pushing the file.
+
+    A miss raises NotBuilt. A miss file copies `asked` and `repository`
+    from its question's log file. A worker cannot read that file, and the
+    branch-search results its Igor passes it hold neither value. So a miss
+    built from the input would get today's date and a guessed
+    repository."""
+    kind = data.get("kind")
+    if kind == "miss":
+        raise NotBuilt("a miss in an Igor's run, whose file needs its question's asked and "
+                       "repository, which no branch-search hit gives a worker")
+    if kind not in ("question", "answer"):
+        raise Refused(f"kind {kind!r} is neither question nor answer, the kinds an Igor's run "
+                      "logs")
+    branch = opt_obj(data, "branch", "the input") or {}
+    repo, lore = opt_str(branch, "repository", "branch"), opt_str(branch, "lore", "branch")
+    if (repo is None) == (lore is None):
+        raise Refused("branch names neither or both of repository and lore")
+    check_repository(repo or lore or "", "branch's repository")
+    question = _check_question(req_str(data, "question", "the input"))
+    asked = _date(opt_str(data, "asked", "the input") or today(), "asked")
+    repository = opt_str(data, "repository", "the input")
+    if repository is not None:
+        check_repository(repository, "repository")
+    if repo is not None:
+        if repository is not None and repository != repo:
+            raise Refused(f"a question about {repository} goes to its own questions branch, "
+                          f"not {repo}'s")
+        repository = repo
+    answer_in, miss_in = opt_obj(data, "answer", "the input"), opt_obj(data, "miss", "the input")
+    if kind == "question" and answer_in is not None or miss_in is not None:
+        raise Refused(f"a {kind} input holds another kind's answer or miss")
+    link = None
+    if kind == "answer":
+        if answer_in is None:
+            raise Refused("an answer input has no answer")
+        link = opt_str(answer_in, "answer_link", "answer")
+        if link is None or not is_answer_link(link) or _surface(link) != "github":
+            raise Refused("during an Igor's run an answer is logged only as the answer_link of "
+                          "the GitHub comment holding it; the Igor writes the answer")
+    name = log_name(today(), slug(question_text(Question(kind="post", question=question))),
+                    random_hex())
+    return f"questions/{name}", LogFile(name=name, asked=asked, question=question,
+                                        repository=repository, answer_link=link)
 
 
 @dataclass
@@ -640,7 +694,7 @@ class _Log:
         return plan
 
 
-def _result(status: Literal["pushed", "pending", "taken", "failed"], path: str | None,
+def _result(status: Literal["pushed", "pending", "taken", "failed", "reported"], path: str | None,
             why: str | None = None) -> LogResult:
     result: LogResult = {"version": VERSION, "status": status, "path": path}
     if why is not None:
@@ -662,9 +716,9 @@ def field_text(file: object) -> str:
     return ""
 
 
-def push(repository: str, path: str, file: QuestionsBranchFile,
-         as_inquisitor: bool, service: bool) -> LogResult:
-    """Push one file, printing nothing, and give its LogResult."""
+def checked_render(path: str, file: QuestionsBranchFile) -> str:
+    """The file's content, refusing one that UTF-8 cannot encode or that
+    holds a string matching the credential patterns."""
     try:
         content = render(file)
     except ValueError as e:
@@ -672,6 +726,13 @@ def push(repository: str, path: str, file: QuestionsBranchFile,
     if matches_credentials(field_text(file)) or matches_credentials(content):
         raise Refused(f"{path} would hold a string matching the credential patterns, so it is "
                       "not written")
+    return content
+
+
+def push(repository: str, path: str, file: QuestionsBranchFile,
+         as_inquisitor: bool, service: bool) -> LogResult:
+    """Push one file, printing nothing, and give its LogResult."""
+    content = checked_render(path, file)
     pushed = push_to_branch(repository, path, content, as_inquisitor, service)
     if pushed.pushed:
         return _result("pushed", path)
@@ -683,9 +744,18 @@ def push(repository: str, path: str, file: QuestionsBranchFile,
 
 
 def run(args: LogArgs) -> int:
-    """Plan one file and push it, printing a contracts.LogResult. A miss
-    file whose name is taken prints "taken" and pushes nothing."""
-    log = _Log(args, load_json(args.input))
+    """Plan one file and push it, then print a contracts.LogResult. When a
+    miss file's name is already on the branch, it pushes nothing and prints
+    status "taken". During an Igor's run it pushes nothing and prints status
+    "reported", with run_file's file as its content."""
+    data = load_json(args.input)
+    if igor_run() is not None:
+        path, file = run_file(data)
+        result = _result("reported", path)
+        result["content"] = checked_render(path, file)
+        print_json(result)
+        return 0
+    log = _Log(args, data)
     plan = log.plan()
     assert plan.file is not None
     if plan.taken:

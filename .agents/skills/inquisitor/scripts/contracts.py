@@ -2,12 +2,14 @@
 
 fixtures/json/, beside this file, holds examples of these shapes. Change a shape and its
 examples together: test_contracts.py fails on an example that does not fit
-its shape, and test_branch_search.py compares what branch-search and
-miss-check print with the examples of their output, field for field.
+its shape. igor reads what branch-search, miss-check and file-answer print,
+and test_branch_search.py compares that output with its examples, field for
+field.
 
-Terms such as filter, miss, category, place, relay, and the inquisitor's
-first and second calls, are defined in the inquisitor and answer-service specs, under
-openspec/specs/.
+An Igor is an agent that igor, separate software, runs; an Igor's run is
+its work on one issue or pull request. Terms such as filter, miss,
+category, place, relay, and the inquisitor's first and second calls, are
+defined in the inquisitor and answer-service specs, under openspec/specs/.
 
 Standard library only: the skill installs no packages.
 """
@@ -195,7 +197,13 @@ class MissCheckResult(TypedDict):
     backed: bool
 
 
-HitSource = Literal["decision-document", "issue", "questions-branch", "lore-entry"]
+class FileAnswerResult(TypedDict):
+    version: int
+    answer: str | None
+
+
+HitSource = Literal["decision-document", "issue", "questions-branch", "lore-entry",
+                    "decision-record", "igor-lore-search"]
 
 
 class SearchHit(TypedDict):
@@ -322,14 +330,23 @@ class LogInput(TypedDict):
 
 
 class LogResult(TypedDict):
-    """What `log` prints. status "pushed", "pending" (kept, never with
-    --service), "taken" (a miss file's name was on the branch) or "failed"
-    (only with --service, which keeps nothing pending; `why` says why)."""
+    """What `log` prints. Its status is one of:
+    - "pushed": the file is on the branch.
+    - "pending": the push failed, and the file is kept to push with the
+      next one. Never with --service.
+    - "taken": a file of that name is already on the branch, so nothing
+      was pushed.
+    - "failed": the push failed. Only with --service, which keeps nothing
+      to push later.
+    - "reported": only during an Igor's run. `log` then pushes nothing,
+      and `content` holds the file's text for the run's report.
+    On "pending" and "failed", `why` says why the push did not land."""
 
     version: int
-    status: Literal["pushed", "pending", "taken", "failed"]
+    status: Literal["pushed", "pending", "taken", "failed", "reported"]
     path: str | None
     why: NotRequired[str]
+    content: NotRequired[str]
 
 
 class MissOut(TypedDict):
@@ -364,10 +381,11 @@ class MissesResult(TypedDict):
 
 
 class CiteResult(TypedDict):
-    """What `cite` prints: a LogResult's fields."""
+    """What `cite` prints: a LogResult's fields. During an Igor's run,
+    which common.igor_run() detects, `cite` pushes nothing and reports status "skipped"."""
 
     version: int
-    status: Literal["pushed", "pending", "taken", "failed"]
+    status: Literal["pushed", "pending", "taken", "failed", "skipped"]
     path: str | None
     why: NotRequired[str]
 
