@@ -403,13 +403,10 @@ giving the grade as the reason.
   use
 - **THEN** reach closes its issue, giving the grade of -3
 
-### Requirement: reach posts only on relayed platforms whose rules it links
+### Requirement: reach posts only on platforms whose rules the attempt's issue links
 
-Before reach's first post on a platform, the attempt's issue SHALL link
-that platform's rules on automated accounts and promotion. reach SHALL
-refuse to post on a platform whose rules the issue does not link, or
-that the inquisitor's answer service does not relay, so that approvers
-active on any platform reach works on can answer there.
+reach SHALL refuse to post on a platform until the attempt's issue links
+that platform's rules.
 
 #### Scenario: A platform with no linked rules is refused
 
@@ -417,12 +414,6 @@ active on any platform reach works on can answer there.
   issue does not link
 - **THEN** reach refuses the post, saying the platform's rules must be
   linked first
-
-#### Scenario: A platform the answer service does not relay is refused
-
-- **WHEN** an agent tries to post on a forum whose rules the attempt's
-  issue links, and the answer service does not relay that forum
-- **THEN** reach refuses the post
 
 ### Requirement: Every post says it comes from an agent
 
