@@ -1393,9 +1393,9 @@ run the two calls on it again.
 
 ### Requirement: A question round ends at a hand-back or at the end of the agent's turn
 
-A **question round** SHALL end at a hand-back to a person: a call listed in spec-check's
-requirement *A hand-back is a call that puts a pull request before a
-reviewer*, or the agent telling a person the work is ready.
+A **question round** SHALL end at each event that ends a review round in
+spec-check's *The consistency read runs once per review round*: a
+call of a hand-back's form, whether or not gh-shell finds it, or the agent telling a person the work is ready.
 With a person in the session, it SHALL also end at every end of the
 agent's turn; with no person in the
 session, it SHALL end when the agent's run ends. A subagent's turn or

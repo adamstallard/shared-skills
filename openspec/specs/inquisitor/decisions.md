@@ -8,12 +8,6 @@
   Holds while: an agent in the person's session runs with the person's push access.
   Paths: .agents/skills/inquisitor/scripts/inquisitor.py
 
-- **Constraint: The mechanism that recognises a hand-back by a list of command forms stays. spec-check's requirements *A hand-back is a call that puts a pull request before a reviewer*, *The shared reader tells how a hand-back names its pull request* and *spec-check's workflow takes back a hand-back with an unread change* hold the list, and the inquisitor's *A question round ends at a hand-back or at the end of the agent's turn* cites it. Its cost is the consistency read's findings of these kinds: a command form or exception with no scenario (such as `gh pr new`, `--dry-run`, `--undo`, `--add-reviewer` and the MCP calls); how a hand-back names its pull request; which workflow events make the workflow undo a hand-back; and a rule that cites the list but restates it, dropping one of its exceptions.**
-  Because: only a call recognised by its form can be blocked before it runs, and a check that reads a hand-back's effect from GitHub after the call comes after the reviewer has been notified.
-  Evidence: GitHub notifies a person or team when a review is requested from them, https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/requesting-a-pull-request-review; marking a draft pull request ready for review requests reviews from any code owners, https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/about-pull-requests
-  Holds while: no read finds a new kind of finding in it.
-  Paths: openspec/specs/spec-check/spec.md, openspec/specs/inquisitor/spec.md
-
 ## Rationale
 
 - **Rationale: The inquisitor's configuration is found under the XDG config home.**
@@ -28,7 +22,7 @@
 
 - **Rationale: A questions-branch decision counts only unchanged and by write access.**
   Write access is the authority to decide for a repository, and that authority covers the file as it was pushed, not a later edit: an edit can change the answer while `answered_by` still names the person who gave the first one. Requiring a signed commit would not show who answered either: git signs with the configured key whatever the commit holds, so a signed file says only whose key signed it.
-  Evidence: `git commit -S` signs the commit with the committer's key, whatever its content, https://git-scm.com/docs/git-commit#Documentation/git-commit.txt--Sltkey-idgt
+  Evidence: `git commit -S` signs the commit with the committer's key, whatever its content, https://git-scm.com/docs/git-commit#Documentation/git-commit.txt--Skey-id
 
 - **Rationale: A work-branch decision answers only its own work.**
   This entry explains one of the requirement's conditions: the branch must be in the repository itself, not a fork. Pushing a branch to the repository itself needs write access, and a fork's branch does not, so without that condition an outside contributor could commit a decision that stops the agent's questions.
@@ -94,7 +88,8 @@
 
 - **Rationale: An Inquisitor reply is acted on only with its miss file.**
   The reply itself counts for nothing, because anyone can comment on a public repository, so without the file anyone could post a fake automatic reply such as `Inquisitor: filter 4` and have an agent decide for itself a question a maintainer should decide; only a writer, an account with write access, can push to a questions branch. A miss file backs a reply only when a person stands behind it: its `said_by` names the person who judged the question, or it is hash-only. Only the `log` command's service option writes a hash-only file, whose one intended caller is the answer service the person runs; an agent that passes that option anyway already holds the person's push access, as the Constraint on the `log` command says.
-  Evidence: GitHub's repository roles give the push permission only from the Write role up, while the Read role can comment on issues and pull requests, https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/repository-roles-for-an-organization
+  Evidence: GitHub's repository roles give the push permission only from the Write role up, https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/repository-roles-for-an-organization
+  Evidence: on a public repository, any account can comment, even one under 24 hours old, unless a maintainer turns on an interaction limit for a while, https://docs.github.com/en/communities/moderating-comments-and-conversations/limiting-interactions-in-your-repository
 
 - **Rationale: A hook blocks a picker question that was not vetted.**
   The hook can hold the picker to vetted questions only because Claude Code runs it before the picker opens, an exit 2 stops the call with the hook's message reaching the model, and the call's input holds each question's text, to match against the verdict a second call recorded for it.
