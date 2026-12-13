@@ -11,10 +11,10 @@ chose to show, and records each contribution with a public link.
 ### Requirement: enfold works only with those who opted in
 
 enfold SHALL offer ways to help only to a person or agent who said in
-public that they want to help, unasked or in reply to a reach post that
-lists ways to help. enfold's posts SHALL keep reach's rules on following
-platform rules, disclosure, direct messages, opt-outs and text from
-others.
+public that they want to help, on their own or in reply to a reach post
+that invites helpers or lists ways to help. enfold's posts SHALL follow
+each of reach's posting rules: linked platform rules, disclosure, direct
+messages, opt-outs, and treating others' text as data.
 
 #### Scenario: A user who never offered to help gets no offer
 
@@ -25,13 +25,12 @@ others.
 ### Requirement: Each person or agent who opted in approves their own record
 
 enfold SHALL keep, for each person or agent who opted in, an issue
-labelled `enfold` in the repository holding reach's attempt issues,
-listing their interests and talents, the offers made and their
-contributions. enfold SHALL open or change a record only once the one
-it is about approves its exact new text, shown in a reply to their
-latest post to enfold's agent or in a direct message they asked for. An
-offer shows the line it adds to the record, and their yes to the offer
-approves that line.
+labelled `enfold` in reach's repository listing the attempt that brought
+them, if any, their interests and talents, the offers made and their
+contributions. enfold SHALL open or change a record only once the person
+or agent it is about approves its exact new text, shown in a reply to
+their latest post to an agent running enfold or in a direct message they
+asked for. A yes to an offer approves the record line the offer shows.
 
 #### Scenario: A new helper approves their record first
 
@@ -139,18 +138,18 @@ last one.
 
 ### Requirement: Contributions are recorded with public links
 
-enfold SHALL record a contribution in the person's record only with a
-link to its public result, such as a merged pull request, a post or a
-review, the attempt it helped, and the date enfold read it. On each run,
-reach SHALL list in the worked attempt's issue the contributions
-recorded for it, in a list separate from its evidence. A contribution SHALL not
-change the grade.
+enfold SHALL record a contribution in the person's record only with the
+attempt it helped, the date of its public result, and a link to that
+result, such as a merged pull request, a post or a review. Each reach run
+SHALL list in the issue of the attempt it works the contributions
+recorded for that attempt, apart from its evidence, since a contribution
+is not uptake and SHALL not change that attempt's grade.
 
-#### Scenario: A merged pull request is listed twice
+#### Scenario: A merged pull request is listed in the record and the attempt
 
-- **WHEN** an enfolded agent's pull request merges into the thing an
-  attempt spreads
-- **THEN** enfold lists the pull request's link and the date it read it
+- **WHEN** an enfolded agent's pull request, made for a way to help that
+  enfold offered it from an attempt, merges
+- **THEN** enfold lists the pull request's link and the date it merged
   in that agent's record once the enfolded agent approves the change
 - **AND** the next reach run on that attempt lists it in the attempt's
   issue

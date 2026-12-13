@@ -1,7 +1,8 @@
 ## Purpose
 
 reach runs experiments that bring a valuable thing, such as a tool, a
-project or an idea, to the people and agents it can help. Each
+project, an idea, or an invitation to help spread these as a helper, to
+the people and agents the thing can help. Each
 experiment is an attempt: one approach to bringing one thing to people,
 tracked in a GitHub issue and graded by its evidence of uptake and harm.
 A run is one use of reach by an agent, working one attempt. The agent's
@@ -230,6 +231,22 @@ as stars, are shown in the issue but SHALL not change the grade.
 - **WHEN** 5 people reply to the attempt's posts that they used the
   thing, its downloads show no lift, and the attempt drew 2 blocks
 - **THEN** the grade is 3
+
+### Requirement: An attempt to recruit helpers counts those active 30 days after joining
+
+An attempt that invites people to join as helpers SHALL count each
+helper it brought who is still active 30 days after joining as one
+person reached, in place of statements of use and downloads. Such a
+helper's enfold record names the attempt as the one that brought them,
+and lists a contribution, to any attempt, dated at least 30 days after
+the record opened.
+
+#### Scenario: A helper counts once still active after 30 days
+
+- **WHEN** an attempt inviting people to join as helpers brought in 3
+  helpers, one of whom made a contribution 40 days after their record
+  opened, and the attempt drew no harm
+- **THEN** the grade is 1
 
 ### Requirement: A download lift counts one person per 100 downloads
 
