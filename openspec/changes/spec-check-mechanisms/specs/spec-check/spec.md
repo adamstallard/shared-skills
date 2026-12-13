@@ -47,11 +47,9 @@ report does not hold, and SHALL NOT judge the grouping.
 
 `sign` SHALL count each mechanism finding in a report as open, added to
 `--open` and shown as in `3 amended, 3 open (2 mechanisms)`. Amending its
-findings SHALL NOT close it. It closes when a later read no longer
-reports it, as after the structure changes, or when the author passes
-`--kept-mechanism <change>:<number>=<link>`, with the mechanism finding's
-own number, only in the round in which a person chose to keep the
-mechanism.
+findings SHALL NOT close it. Only a later read that no longer reports it
+closes it: after the structure changes, or after a person keeps the
+mechanism and its Constraint entry (below) makes later reads skip it.
 
 #### Scenario: Amending a mechanism's findings leaves it open
 
@@ -59,53 +57,51 @@ mechanism.
   explains, leaves the mechanism in place, and signs with `--amended 3
   --open 0`
 - **THEN** the value ends `3 amended, 1 open (1 mechanism)`
+- **AND** when a later read reports nothing open, the value of that
+  read's commit ends `0 open`
 
-#### Scenario: A mechanism a person kept is not counted open
+### Requirement: A value with no read of its own carries the last reads' open counts
 
-- **WHEN** a person, asked through the inquisitor, chose to keep the
-  mechanism of the first mechanism finding in the report for `cache`, and
-  sign runs with `--read subagent --report cache=r.md --kept-mechanism
-  cache:1=<link to the answer> --open 0`
-- **THEN** the value ends `0 open, 1 mechanism kept`
+A value with no read of its own, `read deferred to the round's end` or
+`no read due`, SHALL carry the open count, mechanisms included, of the
+last read of each change the branch touches, added together; a change
+with no last read adds nothing. So an open mechanism stays visible until
+a read no longer reports it.
 
-### Requirement: sign keeps a mechanism only with a link to its recorded answer
+#### Scenario: A later commit still shows the open mechanism
 
-`sign` SHALL refuse, exiting 1 and naming the mechanism finding, a
-`--kept-mechanism` with no `<link>`, or whose link names no answer file
-on the repository's `questions` branch, where the inquisitor records
-answers. It SHALL also refuse when GitHub's API cannot say whether the
-file exists.
-
-#### Scenario: A keep without a recorded answer is refused
-
-- **WHEN** sign runs with `--kept-mechanism cache:1`, or with a link to an
-  answer file that does not exist
-- **THEN** sign signs nothing, names mechanism finding 1 of `cache`, and
-  exits 1
+- **WHEN** the round's read of `cache` signed `3 amended, 1 open (1
+  mechanism)`, and the next round's first commit edits `cache`, signed
+  with `sign --read deferred`
+- **THEN** that commit's value ends `read deferred to the round's end; 1
+  open (1 mechanism)`
 
 ### Requirement: A kept mechanism is recorded in its capabilities' decision records
 
-When a person keeps a mechanism, the author SHALL add, in that round's
-commit, a Rejected entry for the simpler structure to the decision record
-of each capability holding one of its requirements. The entry SHALL name
-the mechanism, its requirements and the kinds of finding it draws, give
-a reason a later reader can check for keeping it, and link the
-inquisitor's records of the question, which states the mechanism
-finding, and of its answer.
+When a person keeps a mechanism, the agent SHALL add a Constraint entry,
+in the record form of spec-check's SKILL.md, to the decision record of
+each capability holding one of its requirements. The entry's title SHALL
+name the mechanism, its requirements and the kinds of finding it draws,
+and say it stays anyway; *Because*, why; *Holds while*, `no read finds a
+new kind of finding in it`; *Evidence*, a link to the person's recorded
+answer, whose question states the mechanism finding.
 
 #### Scenario: A kept mechanism is recorded
 
-- **WHEN** a person, asked through the inquisitor, chose to keep the
-  mechanism of the first mechanism finding in the report for `cache`
-- **THEN** the round's commit adds a Rejected entry for its simpler
-  structure to the record of each capability holding one of its
-  requirements, linking the recorded question and answer
+- **WHEN** a person, asked through the inquisitor (the skill that asks a
+  person and records the answer), keeps the retry policy
+  mechanism of the change `cache`
+- **THEN** the agent adds a Constraint entry naming the retry policy and
+  its requirements to the record of each capability holding one of them,
+  linking the recorded answer
 
 ### Requirement: A kept mechanism is reported again only for a new kind of finding
 
-A read SHALL report a mechanism that a decision record's entry says a
-person kept only when, of its 3 or more findings, at least one is of a
-kind the entry does not name, as the consistency reader judges, and that mechanism finding SHALL say what is new.
+A read SHALL NOT report a mechanism that a decision record's Constraint
+entry says a person kept, unless at least one of its 3 or more findings
+is of a kind the entry does not name, as the consistency reader judges
+by what the findings are about. Then it SHALL report it, saying what is
+new.
 
 #### Scenario: A kept mechanism is reported again only for what is new
 
@@ -120,11 +116,11 @@ kind the entry does not name, as the consistency reader judges, and that mechani
 
 A review round SHALL be the agent's work between two hand-backs to a
 person: a call listed below, or telling a person the work is ready. A
-push SHALL NOT end one. The agent SHALL sign each commit inside a round with `sign
---read deferred`, and the round's last commit, the one it hands back,
-with `sign --read subagent`, or `--read self` when the agent's host
-cannot start a subagent. That `sign` names each due change, even when the
-commit changes none of them.
+push SHALL NOT end one. The agent SHALL sign with `sign --read deferred`
+each commit of a round but the last that stages files under `openspec/`,
+and the last, the one it hands back, with `sign --read subagent` (or
+`--read self` when its host cannot start a subagent), which names each
+due change even when the commit changes none of them.
 
 #### Scenario: A pushed commit inside a round needs no read
 
@@ -207,9 +203,9 @@ and the shared commit script,
 `.agents/lib/commit-trailer/commit-with-trailers.sh`, SHALL commit the
 value on an empty commit with `--allow-empty`. With nothing due, `sign`,
 whatever its `--read`, SHALL sign only a commit staging files under
-`openspec/`, ending `no read due`; for a commit staging nothing there, it
-SHALL sign nothing, print `nothing waits for its consistency read` on
-stderr and exit 1.
+`openspec/`, with `no read due`. For a commit staging nothing under
+`openspec/`, which needs no `Spec-check:` value, it SHALL sign nothing,
+say so on stderr and exit 1.
 
 #### Scenario: A read that amends nothing is still recorded
 
@@ -226,7 +222,8 @@ stderr and exit 1.
 
 ### Requirement: A hand-back is a call that puts a pull request before a reviewer
 
-spec-check's hook and workflow SHALL treat these as hand-backs: `gh pr create` or
+spec-check's session hook, which sees the agent's tool calls, SHALL treat
+these calls as hand-backs: `gh pr create` or
 `gh pr new`, unless `--dry-run` or a draft with no `--reviewer`; `gh pr
 ready`, unless `--undo`; `gh pr edit --add-reviewer`; the GitHub MCP
 server's `create_pull_request`, unless a draft with no reviewers; and its
@@ -290,11 +287,11 @@ begins a word or follows `=` or `:` and is not followed by `/`.
 
 ### Requirement: Only listed commands may stand beside the hand-back
 
-Every other command beside the gh call SHALL start with `git`, `cd`,
+The hook SHALL judge a command only when every other command beside the gh call starts with `git`, `cd`,
 `echo`, `printf`, `true` or `sleep`. Beside a hand-back that names no
 pull request by number or URL, such as `gh pr create`, only `git push`,
 `git add` and `git commit` with no option that prints a diff or runs a
-command, `cd`, `true` and `sleep` SHALL stand, because a pull request
+command, `cd`, `true` and `sleep` may stand, because a pull request
 another command printed would be taken for the hand-back's.
 
 #### Scenario: A hand-back that names nothing gets the narrower list
@@ -302,6 +299,17 @@ another command printed would be taken for the hand-back's.
 - **WHEN** an agent runs `git log && gh pr create --fill`
 - **THEN** the hook takes nothing back, and its note names the narrower
   list
+
+### Requirement: The hook sees through github-app's script
+
+The hook SHALL read a command run through github-app's script, which
+runs a command as a GitHub App, as the command it wraps.
+
+#### Scenario: A hand-back run as a GitHub App is judged
+
+- **WHEN** an agent runs `python3 github_app.py gh pr ready 7` while a
+  change is due at pull request 7's head
+- **THEN** the hook makes pull request 7 a draft again
 
 ### Requirement: The hook takes back only the pull request the hand-back printed
 
