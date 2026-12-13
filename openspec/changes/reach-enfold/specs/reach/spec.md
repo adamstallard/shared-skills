@@ -139,11 +139,12 @@ attempt.
 
 ### Requirement: reach has the inquisitor tag every approver
 
-On each question reach asks the approvers, reach SHALL pass every
-approver to the inquisitor as a person to tag, since any approver's yes
-counts, by the inquisitor requirement *A skill that requires a question
-may name whom it tags*, which pull request adamstallard/shared-skills#135
-adds.
+Each question reach asks the approvers SHALL be one that reach requires
+a person to decide, by the inquisitor's *A question another skill
+requires skips filters 2 and 4*, so its `ask` verdict names reach as the
+skill requiring it. By the inquisitor's *A skill that requires a
+question may name whom it tags*, reach SHALL pass every approver to the
+inquisitor as a person to tag, since any approver's yes counts.
 
 #### Scenario: A question tags every approver
 
@@ -179,10 +180,11 @@ naming each place it could not post in.
 
 A run that sees an approver's yes in a place their list entry names, and
 finds it not yet quoted, SHALL quote it, with a link to the post that
-holds it, in a comment on the issue that holds the question, since other
-agents' bots may not be allowed to read that place. Every later run SHALL
-count that comment as the approver's yes, whether or not it can read that
-place.
+holds it, in a comment on the question's issue, since other agents' bots
+may not be allowed to read that place. Every later run SHALL count that
+comment as the approver's yes exactly when an approver, or an agent
+account listed by *Agent accounts are listed as approvers are*, posted
+it, so that only accounts an approver vouched for can quote a yes.
 
 #### Scenario: A yes on Discord counts for runs that cannot read it
 
@@ -192,6 +194,29 @@ place.
 - **THEN** the first run quotes the yes, with a link to the relay's post,
   in a comment on the kind's issue, where reach asked, and the later run
   counts that comment as the approver's yes
+- **AND** a comment quoting a yes, posted by an account that is neither
+  an approver nor a listed agent account, is not counted as the
+  approver's yes
+
+### Requirement: Agent accounts are listed as approvers are
+
+The `reach-approvers` list MAY also hold entries for reach agents' bot
+accounts, each marked as an agent account and beside a link to a
+counting yes from an approver to adding that account. reach SHALL
+append and check these entries by the rules of *Approvers are the admins
+and the people on a list*. A yes an agent account gives in its own name
+SHALL approve nothing. A run whose bot account is not listed SHALL ask
+the approvers, in the oldest open `reach-approvers` issue, to add it.
+
+#### Scenario: A listed agent account's quote counts, its own yes does not
+
+- **WHEN** an approver says yes to adding a run's bot account, and reach
+  lists it as an agent account beside that yes
+- **THEN** a quote of an approver's yes that the account posts counts as
+  that approver's yes, and a yes the account posts as its own approves
+  nothing
+- **AND** a quote the account posted before it was listed counts once it
+  is listed
 
 ### Requirement: One open attempt per thing, kind and community
 
