@@ -3,22 +3,29 @@
 - [ ] 1.1 consistency-read.md: a last step, in a change's read, that
       groups the checklist findings by mechanism, as the reader judges,
       and reports a mechanism finding for each mechanism behind 3 or more
-      findings, in a fixed form that `sign` can read (spec-check spec:
-      *The consistency read of a change ends with mechanism findings*)
+      findings, with the parts that requirement lists, in a form `sign`
+      can parse; a mechanism a decision record's entry says was kept gets
+      a mechanism finding only for a kind of finding that entry does not
+      name (spec-check spec: *The
+      consistency read of a change ends with mechanism findings*; *A kept
+      mechanism is reported again only for a new kind of finding*)
 
 ## 2. The skill
 
 - [ ] 2.1 SKILL.md: save each read's report and pass it to `sign` with
       `--report <change>=<file>`; a mechanism finding stays open while its
       findings are amended; ask whether to keep a mechanism through the
-      inquisitor, as a question spec-check requires a person to decide,
-      and pass `--kept-mechanism` for one a person kept; the skill's final
-      report to its caller names each mechanism finding. Two passages run
-      `sign --read subagent` with no `--report`: one to see what is due,
-      one before a hand-back in conversation. Both read exit 3 as a read
-      due (spec-check spec: *A
-      mechanism finding stays open until its structure changes or a
-      person keeps the mechanism*)
+      inquisitor, naming spec-check in the question's `requires` field;
+      for one a person kept, add the Rejected entry to the record of each
+      capability holding one of its requirements, and pass
+      `--kept-mechanism` in that round; the skill's final report to its
+      caller names each mechanism finding. Two passages run `sign --read
+      subagent` with no `--report`: one to see what is due, one before a
+      hand-back in conversation. Both treat exit 3 as meaning a read is
+      due, not as an error (spec-check spec: *sign checks the form of each
+      mechanism finding*; *A mechanism finding stays open until its
+      structure changes or a person keeps the mechanism*; *A kept
+      mechanism is recorded in its capabilities' decision records*)
 
 ## 3. sign
 
