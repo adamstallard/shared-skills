@@ -6221,7 +6221,6 @@ class HandbackAfterTests(HandbackBase):
                                              "FAKE_PR_LOG": str(self.log)}):
             self.assertEqual(handback.hook(json.dumps(payload), "claude"), (0, "", ""))
 
-    # @scenario spec-check: A draft is a hand-back only when it requests a review
     # @scenario gh-shell: A draft is a hand-back only when it requests a review
     def test_a_draft_is_a_hand_back_only_when_it_requests_a_review(self):
         self.deferred()
@@ -6324,7 +6323,6 @@ class HandbackAfterTests(HandbackBase):
 
 
 class SharedReaderTests(unittest.TestCase):
-    # @scenario spec-check: Both skills read a hand-back alike
     # @scenario gh-shell: Both skills read a hand-back alike
     def test_both_skills_read_a_hand_back_alike(self):
         sys.path.insert(0, str(SKILLS / "prose" / "scripts"))
@@ -6351,7 +6349,6 @@ class HandbackAppTests(HandbackBase):
             with self.subTest(command=command):
                 self.blocked(self.hook(command, pr=pr), "github_app.py gh pr ready", pr["url"])
 
-    # @scenario spec-check: A hand-back run as a GitHub App is judged
     # @scenario gh-shell: A hand-back run as a GitHub App is judged
     def test_a_hand_back_through_the_script_is_taken_back_as_gh_s(self):
         app = "/s/github-app/scripts/github_app.py"
@@ -6806,10 +6803,6 @@ class FoundByBugHunterHandbackRun4Tests(HandbackAfterTests):
                 self.allowed(self.hook(edit + hidden, output=self.READY_8, extra_env=env))
         self.assertEqual(self.calls(), [])
 
-    # The hook takes nothing back. The first tag below names the scenario's
-    # old title; delete that tag when the change gh-shell-handbacks is
-    # archived.
-    # @scenario spec-check: Another pull request printed beside a named one is not judged
     # @scenario spec-check: Another pull request printed beside a named one is not taken back
     def test_a_printed_pull_request_other_than_the_one_named_is_not_judged(self):
         self.deferred()
@@ -6818,7 +6811,6 @@ class FoundByBugHunterHandbackRun4Tests(HandbackAfterTests):
                                extra_env=self.prs(seven, eight)))
         self.assertEqual(self.calls(), [])
 
-    # @scenario spec-check: A hand-back with a body file under the home folder is made a draft
     # @scenario gh-shell: A body file under the home folder leaves a command judged
     def test_a_hand_back_with_a_body_file_under_the_home_folder_is_made_a_draft(self):
         self.deferred()
@@ -7188,7 +7180,6 @@ class FoundByBugHunterHandbackRun6Tests(HandbackBase):
         self.assertEqual(self.undos(), [])
         self.assertNotEqual(r.returncode, 2, r.stderr)
 
-    # @scenario spec-check: An echo printing a pull request URL stops the take-back
     # @scenario gh-shell: An echo printing a pull request URL leaves the command unjudged
     def test_an_echo_printing_a_pull_request_url_stops_the_take_back(self):
         self.deferred()
@@ -7318,7 +7309,6 @@ class HandbackUnnamedTests(FoundByBugHunterHandbackRun6Tests):
                 self.taken_back(self.hook(command, output=seven["url"] + "\n",
                                           extra_env=self.env(seven)), "good")
 
-    # @scenario spec-check: A hand-back that names nothing gets the narrower list
     # @scenario gh-shell: A hand-back with no pull request number allows only the short list beside it
     def test_an_unnamed_hand_back_beside_anything_else_gets_the_narrow_note(self):
         self.deferred()
