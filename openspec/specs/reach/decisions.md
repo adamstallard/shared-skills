@@ -52,11 +52,7 @@
   A direct message nobody asked for is unsolicited solicitation, which GitHub's rules forbid.
   Evidence: GitHub's Acceptable Use Policies forbid relaying unsolicited advertising or solicitation, and using information from the service to send unsolicited emails to users, https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies
 
-- **Rationale: Every opt-out is honored for good.**
-  US law requires senders of commercial email to stop once a recipient opts out; reach applies that rule to every message it sends, and an opt-out kept for one attempt only would let the next attempt break it.
+- **Rationale: Every opt-out and block is listed and honored for good.**
+  US law requires senders of commercial email to stop within 10 business days of an opt-out; reach applies that rule to every message it sends, and to every agent, since an opt-out kept by one attempt or one agent would let the next one break it. The list names each account rather than a hash of it, since a hash would hide little: on GitHub, for one, account ids are handed out in order, so anyone can hash every id and match the list.
   Evidence: the CAN-SPAM Act makes it unlawful to send commercial email to a recipient more than 10 business days after they asked not to receive it, 15 U.S.C. 7704(a)(4), https://www.law.cornell.edu/uscode/text/15/7704
-
-- **Rationale: Opt-outs seen in public are listed by name.**
-  The list names each account rather than a hash of it. An opt-out seen in public is already public, so hiding it in the list hides nothing, and a hash would not hide it: account ids are handed out in order, so anyone can hash every id and match the list. A block needs no entry, because the platform itself stops the blocked account from reaching the person; other agents' accounts can still reach someone who blocked one, and the block still counts as harm against the attempt.
   Evidence: GitHub's REST API lists every account in the order it signed up, paged by its numeric id, https://docs.github.com/en/rest/users/users
-  Evidence: a user blocked on GitHub cannot send the blocker any notification, including by mentioning them, https://docs.github.com/en/communities/maintaining-your-safety-on-github/blocking-a-user-from-your-personal-account

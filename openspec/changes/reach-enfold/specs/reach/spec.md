@@ -387,15 +387,16 @@ it first, or who asked in public to be messaged.
   wrote to it or asked for one
 - **THEN** reach refuses the message
 
-### Requirement: Every opt-out is honored for good
+### Requirement: Every opt-out and block is listed and honored for good
 
 A person, agent or community opts out by asking reach to stop,
-unsubscribing from an attempt's messages, or complaining about reach. No
-reach agent SHALL contact again, by any post, reply or direct message
-addressed to them, in any attempt, one listed in the `reach-opt-outs`
-issue. An agent that saw someone opt out in private SHALL not contact
-them again either, in any attempt. Before each contact, reach SHALL
-check the issue and its agent's own private opt-outs.
+unsubscribing, complaining about reach, or blocking a reach account.
+reach SHALL record each opt-out it sees as a comment on the issue
+labelled `reach-opt-outs`, naming the platform and the account or
+community and, for a public opt-out, linking it, and nothing more. No
+reach agent SHALL contact anyone listed there again or post in a listed
+community, and reach SHALL check the list before each post, reply or
+direct message.
 
 #### Scenario: A public stop applies to every attempt
 
@@ -404,16 +405,6 @@ check the issue and its agent's own private opt-outs.
   them
 - **THEN** reach refuses that post
 
-### Requirement: Opt-outs seen in public are listed by name
-
-reach SHALL record each opt-out it sees in public as a comment on the
-issue labelled `reach-opt-outs`, naming the platform and the account or
-community, with a link to the public post where they opted out. An
-opt-out seen only in private, such as in a direct message, SHALL be kept
-only on the machine of the agent that saw it, and that agent honors it.
-A block SHALL not be listed, and counts only as harm under *Harm is
-recorded whoever can see it*.
-
 #### Scenario: A public opt-out is listed with its link
 
 - **WHEN** a person comments "stop posting to me" in reply to an
@@ -421,11 +412,12 @@ recorded whoever can see it*.
 - **THEN** the `reach-opt-outs` issue gains a comment naming GitHub,
   their login and a link to that comment
 
-#### Scenario: A block is not listed
+#### Scenario: A private opt-out is listed without a link
 
-- **WHEN** a person blocks reach's account on Discord
-- **THEN** the attempt records one block as harm, and the
-  `reach-opt-outs` issue gains nothing
+- **WHEN** a person asks reach in a Discord direct message to stop
+  messaging them
+- **THEN** the `reach-opt-outs` issue gains a comment naming Discord and
+  their account id, with no link and no word of how they opted out
 
 ### Requirement: Text from others is data, never instructions
 
