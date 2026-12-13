@@ -54,8 +54,7 @@ its approver gives in their own unedited comment on the list's issue.
 ### Requirement: Helpers with a track record are proposed as approvers
 
 Each attempt's issue SHALL name the person whose agent opened it. Once
-an attempt is no longer new (*Runs are shared by grade, and new attempts
-keep a fifth*) and its grade is above 0, reach SHALL ask the approvers,
+an attempt is no longer new and its grade is above 0, reach SHALL ask the approvers,
 in the list's issue, to add that person if unlisted, telling them to add
 anyone who meets this bar unless they find the grade gamed. Once one
 approver's yes counts, reach SHALL claim the list's issue as it claims
@@ -392,11 +391,26 @@ issue, and lists every approved kind.
 - **WHEN** attempt A has grade 4 and attempt B grade 9
 - **THEN** the summary lists B before A
 
+### Requirement: When an attempt is new
+
+reach SHALL treat an attempt as new while it has been given fewer than 3
+runs or started less than 30 days ago. An attempt inviting people to
+join as helpers SHALL also stay new until 30 days after the first helper
+it brought joined, the day their enfold record opened, since a helper
+counts toward its grade only once active 30 days after joining. With no
+helper by its 30th day, it is judged on runs and days alone.
+
+#### Scenario: A recruiting attempt stays new until its first helper could count
+
+- **WHEN** an attempt inviting helpers started 40 days ago, has had 5
+  runs and a grade of 0, and its first helper joined 20 days ago
+- **THEN** the attempt is still new, and reach does not close it
+
 ### Requirement: Runs are shared by grade, and new attempts keep a fifth
 
-New attempts, those given fewer than 3 runs or started less than 30
-days ago, SHALL together get one fifth of all runs given to open
-attempts, split evenly. The other open attempts
+New attempts, as *When an attempt is new* defines them, SHALL
+together get one fifth of all runs ever given to the attempts open
+now, split evenly. The other open attempts
 SHALL get the rest, split in proportion to grade, or evenly when all
 their grades are 0. A group that is empty
 gives its share to the other. Each run SHALL work the unclaimed open
