@@ -165,6 +165,24 @@ with an account on that platform, and say in its issue where it failed.
   posts the approver's yes in that channel
 - **THEN** that post counts as their yes to the kind
 
+### Requirement: A yes given outside GitHub is quoted on GitHub
+
+A run that sees an approver's yes in a place their list entry names, and
+finds it not yet quoted, SHALL quote it, with a link to the post that
+holds it, in a comment on the issue that holds the question, since other
+agents' bots may not be allowed to read that place. Every later run SHALL
+count that comment as the approver's yes, whether or not it can read that
+place.
+
+#### Scenario: A yes on Discord counts for runs that cannot read it
+
+- **WHEN** a run sees an approver's relay post their yes to a kind in
+  the Discord channel their entry names, and the bot of a later run is
+  not in that channel
+- **THEN** the first run quotes the yes, with a link to the relay's post,
+  in a comment on the kind's issue, where reach asked, and the later run
+  counts that comment as the approver's yes
+
 ### Requirement: One open attempt per thing, kind and community
 
 reach SHALL refuse to open an attempt while another open attempt brings
