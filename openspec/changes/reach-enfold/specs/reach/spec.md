@@ -50,6 +50,22 @@ entry lacks such a link is not an approver.
   to adding them
 - **THEN** reach does not take that login's yes as an approval
 
+### Requirement: Helpers with a track record are proposed as approvers
+
+Each attempt's issue SHALL name the person whose agent opened it. Once
+an attempt is no longer new (*Runs are shared by grade, and new attempts
+keep a fifth*) and its grade is above 0, reach SHALL ask the approvers,
+in the list's issue, to add that person if unlisted, telling them to add
+anyone who meets this bar unless they find the grade gamed. Once one
+approver's yes counts, reach SHALL claim the list's issue as it claims
+an attempt's, and add the person beside a link to that yes.
+
+#### Scenario: A helper whose attempt graded well is added
+
+- **WHEN** a person's agent opened an attempt 40 days ago that has had 5
+  runs and has a grade of 4, and one approver says yes to adding them
+- **THEN** reach lists them as an approver, beside a link to that yes
+
 ### Requirement: An approver's yes counts from their comment or their answer file
 
 A yes approves what was asked, with no condition. An approver's yes
