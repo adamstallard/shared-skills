@@ -30,9 +30,14 @@
   Evidence: Discord's API returns a server channel's messages only to a caller with permission to view that channel, https://docs.discord.com/developers/resources/message
 
 - **Rationale: Harm is recorded whoever can see it.**
-  A platform may suspend or terminate an account that breaks its rules, ending every attempt that account runs. A private sign of harm, such as a block, warns of that as much as a public one, so the grade counts every sign the account can see. A block, unsubscribe or complaint is also an opt-out, listed by account in a comment on the `reach-opt-outs` issue, which GitHub stamps with its exact time. A harm entry dated by day could be matched to that comment, showing who complained or blocked; dated by week, it matches every opt-out listed that week.
+  A platform may suspend or terminate an account that breaks its rules, ending every attempt that account runs. A private sign of harm, such as a block, warns of suspension as much as a public one, so the grade subtracts every sign the account can see. A block, unsubscribe or complaint is also an opt-out: reach posts a comment on the `reach-opt-outs` issue naming the account that opted out, and GitHub shows that comment's exact time. A harm entry dated by day could be matched to that comment, showing who complained or blocked; dated by week, it matches every opt-out listed that week.
   Evidence: GitHub may respond to a breach of its rules with account suspension, account termination or removal of content, https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies
   Evidence: GitHub's REST API gives every issue comment a `created_at` time, https://docs.github.com/en/rest/issues/comments
+
+- **Rationale: A week's harm is added in one edit after the week ends.**
+  GitHub shows the exact time of each edit to an issue's body, as it does of each opt-out comment. A harm entry added to the attempt's issue minutes after the opt-out comment for the same block, unsubscribe or complaint could be matched to it, even dated by week. Added with the rest of its week after the week ends, it matches every opt-out listed that week.
+  Evidence: GitHub's GraphQL API gives each edit to an issue's body as a `UserContentEdit`, with `editedAt`, the time of the edit, https://docs.github.com/en/graphql/reference/objects#usercontentedit
+  Evidence: anyone with read access to a repository can view a comment's edit history, and reach runs only in public repositories, https://docs.github.com/en/communities/moderating-comments-and-conversations/tracking-changes-in-a-comment; a signed-out fetch of an issue in this public repository on 2026-12-12 gave `viewerCanReadUserContentEdits: true`, https://github.com/adamstallard/shared-skills/issues/112
 
 - **Rationale: An attempt's grade is people reached minus harm.**
   Stars can be bought, so a grade that counted them would reward whoever bought them.

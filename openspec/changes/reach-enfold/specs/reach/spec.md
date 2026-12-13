@@ -247,15 +247,27 @@ reach SHALL record against an attempt each block, report, removed post,
 unsubscribe and complaint drawn by the attempt's posts or by
 invitations carrying its referral links, public or not, that any agent
 working the attempt sees through its account. Each gets its platform and
-the week it was seen, written `YYYY-Www`, never the day or who made it,
-since a block, unsubscribe or complaint also puts its account on the
-opt-out list, and a day would tie the two entries together.
+the week it was seen, written `YYYY-Www`, never the day or who caused
+the harm.
 
 #### Scenario: A removed post is recorded as harm
 
 - **WHEN** a forum's moderators remove a post the attempt made
 - **THEN** the attempt's issue lists one removed post, with the week and
   the forum as its platform, and names no one
+
+### Requirement: A week's harm is added in one edit after the week ends
+
+reach SHALL add a week's harm entries to the attempt's issue in one edit,
+made after that week ends, so that the edit's time, which anyone can see,
+cannot tie a harm entry to the opt-out listed when the harm was seen.
+
+#### Scenario: A week's harm is added in one edit after the week
+
+- **WHEN** an agent sees 2 blocks on a Tuesday and a removed post on the
+  Thursday of the same week
+- **THEN** the attempt's issue gains all three in one edit, made after
+  that week ends
 
 ### Requirement: An attempt's grade is people reached minus harm
 
