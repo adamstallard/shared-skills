@@ -15,5 +15,6 @@ effort reached.
 - Two new skills: `reach`, which brings a valuable thing to the people it
   can help and grades each attempt by public evidence, and `enfold`, which
   helps a person or agent who wants to join find a way to help that suits
-  them. reach's approval questions tag every approver by the inquisitor
-  rule that the change `inquisitor-caller-tags` adds.
+  them. reach has the inquisitor tag every approver on its approval
+  questions, under the rule the change `inquisitor-caller-tags` adds,
+  which lets a skill name people to tag who lack write access.

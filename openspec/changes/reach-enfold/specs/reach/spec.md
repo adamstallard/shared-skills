@@ -135,21 +135,30 @@ attempt.
   run
 - **THEN** reach asks no one to approve those posts
 
-### Requirement: Approvers are also asked where their list entries say
+### Requirement: reach has the inquisitor tag every approver
 
-Each question reach asks the approvers SHALL tag every approver, by the
-inquisitor's *A skill that requires a question may name whom it tags*
-(adamstallard/shared-skills#135). An approver's `reach-approvers` entry
-MAY name a place they read, such as a Discord channel, on any platform
-their answer service relays, and their account on that platform. reach
-SHALL then post the question in each place named, tagging the approvers
-with an account on that platform, and say in its issue where it failed.
+On each question reach asks the approvers, reach SHALL pass every
+approver to the inquisitor as a person to tag, by the inquisitor's *A
+skill that requires a question may name whom it tags*
+(adamstallard/shared-skills#135). The inquisitor does not tag a login
+the question is posted as; a yes from any other approver is still
+enough.
 
 #### Scenario: A question tags every approver
 
-- **WHEN** reach asks approvers to approve a new kind, and the approvers
-  are 2 admins and 3 other people on the list
+- **WHEN** reach asks approvers to approve a new kind, the approvers
+  are 2 admins of the repository and 3 people on the list, and the post
+  goes out as a GitHub App, whose login is no approver's
 - **THEN** the question tags all 5 of them
+
+### Requirement: Approvers are also asked where their list entries say
+
+An approver's `reach-approvers` entry MAY name a place they read, such
+as a Discord channel, and their account on that place's platform, when
+their answer service relays that platform. reach SHALL then post the
+question in each place named, tagging each approver whose entry names
+an account on that platform, and comment on the question's issue
+naming each place it could not post in.
 
 #### Scenario: A failed post is reported in the issue
 
