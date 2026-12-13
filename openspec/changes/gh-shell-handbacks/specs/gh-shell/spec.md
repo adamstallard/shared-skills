@@ -24,9 +24,10 @@ spec-check's and prose's hooks SHALL find hand-backs through gh-shell's
 gh-shell SHALL count only these calls as a **hand-back**: `gh pr create`
 or `gh pr new`, unless it has `--dry-run`, or has `--draft` (`-d`) and no
 `--reviewer` (`-r`); `gh pr ready`, unless it has `--undo`; `gh pr edit`
-with `--add-reviewer`; a GitHub MCP tool's `create_pull_request`, unless
-its `draft` is true and it lists no `reviewers`; and its
-`update_pull_request` with `draft: false` or with `reviewers`. A switch
+with a non-empty `--add-reviewer`; a GitHub MCP server's
+`create_pull_request` tool, unless its `draft` is true and it lists no
+`reviewers`; and that server's `update_pull_request` tool with `draft:
+false` or a non-empty `reviewers`. A switch
 given `=false`, `=0` or `=f` is off.
 
 #### Scenario: A draft is a hand-back only when it requests a review
@@ -72,11 +73,11 @@ server's name holds `github`, ignoring case.
 
 gh-shell SHALL find a hand-back in a shell command only when its shell
 reader splits the whole command (gh-post's *The reader splits a command
-line into simple commands*), and the hand-back is one of its simple
-commands, with gh as the command and no word that expands, as *No word of
-a judged command expands* defines one. gh may follow variable assignments and
-the keywords `if`, `then`, `elif`, `else`, `do`, `while`, `until`, `!`,
-`{` and `time`, or be run through github-app's script.
+line into simple commands*), and one simple command in it is a hand-back
+whose program is gh or github-app's script, found as *gh-shell passes
+over leading assignments and keywords to find gh* says, and that simple
+command holds no word that expands (*No word of a judged command
+expands*). Words of the other simple commands don't stop it being found.
 
 #### Scenario: A gh call another program runs is not found
 
@@ -92,9 +93,27 @@ the keywords `if`, `then`, `elif`, `else`, `do`, `while`, `until`, `!`,
 #### Scenario: A gh call with a word that expands holds no hand-back
 
 - **WHEN** a hook reads `gh pr edit 7 -R o/r --add-reviewer "$WHO"`
-- **THEN** gh-shell finds no hand-back in it, and gives no reason: read
-  with `"$WHO"` as empty text, the call requests no reviewer, so it is no
+- **THEN** gh-shell finds no hand-back in it, and gives no reason
+  (*gh-shell gives the reason it does not judge a hand-back*): read with
+  `"$WHO"` as empty text, `--add-reviewer` is empty, so the call is no
   hand-back
+
+### Requirement: gh-shell passes over leading assignments and keywords to find gh
+
+To find a simple command's program, gh-shell SHALL pass over its leading
+assignments and the keywords `if`, `then`, `elif`, `else`, `do`,
+`while`, `until`, `!`, `{` and `time`, checking none of the keywords
+against *No word of a judged command expands*. A closing `}` is not on
+the list, so it is checked, and expands. This is gh-shell's own list:
+gh-post's reader takes `time` as a program, so it reads `time gh pr
+comment …` as a post another program sends.
+
+#### Scenario: gh after a keyword is found
+
+- **WHEN** a hook reads `time gh pr ready 7` and `{ gh pr ready 7 -R
+  o/r; }`
+- **THEN** gh-shell finds a hand-back in each, and judges the first but
+  not the second, whose closing `}` expands
 
 ### Requirement: gh-shell reads a gh call run through github-app's script as that gh call
 
@@ -192,7 +211,8 @@ assignment naming github-app's script counts as no assignment.
 #### Scenario: Only GH_REPO may be set, and only before gh
 
 - **WHEN** a hook reads `FOO=1 gh pr ready 7`, `GH_REPO=o/r cd x && gh pr
-  ready 7` and `GH_REPO=o/r gh pr ready 7`
+  ready 7`, `X=1; gh pr ready 7`, `printf -v x y && gh pr ready 7` and
+  `GH_REPO=o/r gh pr ready 7`
 - **THEN** gh-shell judges only the last
 
 ### Requirement: Beside a hand-back named by number stand only git, cd, echo, printf, true and sleep
@@ -271,7 +291,7 @@ the first judging condition the command breaks, and whether that was the
 list beside a hand-back that names none. It SHALL also give one for a
 hand-back it does not find: inside another program's words, including a
 shell's `-c` word, or a `-c` word nested inside that one; in a gh call with a word that expands,
-read with the expansion left out; or in a command its reader cannot
+read with each expansion as empty text; or in a command its reader cannot
 split. Otherwise it SHALL give none.
 
 #### Scenario: A gh call another program runs gets a reason
@@ -282,5 +302,14 @@ split. Otherwise it SHALL give none.
 
 #### Scenario: A gh call inside a shell's -c word gets a reason
 
-- **WHEN** a hook reads `bash -c 'gh pr ready 7'`
-- **THEN** gh-shell finds no hand-back, and gives a reason
+- **WHEN** a hook reads `bash -c 'gh pr ready 7'` and `bash -c "sh -c 'gh
+  pr ready 7'"`
+- **THEN** gh-shell finds no hand-back in either, and gives a reason for
+  each
+
+#### Scenario: A gh call with a word that expands gets a reason
+
+- **WHEN** a hook reads `gh pr ready 7 -R "$REPO"`
+- **THEN** gh-shell finds no hand-back, and its reason names `"$REPO"`,
+  since read with `"$REPO"` as empty text the call is still a `gh pr
+  ready` hand-back

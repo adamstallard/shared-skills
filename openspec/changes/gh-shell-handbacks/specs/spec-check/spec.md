@@ -64,28 +64,6 @@ When the command printed no pull request, it SHALL take nothing back.
 - **THEN** the hook makes it a draft, removes the reviewers the call
   requested, and tells the agent to read, sign, push and hand back again
 
-### Requirement: The hook takes back only the pull request the hand-back printed
-
-The hook SHALL read as a pull request only a line that is a URL alone,
-gh's `Pull request owner/repo#N is` line, or an MCP result's `html_url`.
-It SHALL take back a pull request only when that pull request is the
-only one the command printed and, for a hand-back that names its pull
-request by number (gh-shell's *A hand-back names its pull request by
-number or names none*), the one named, and never the pull request gh
-names as already existing.
-
-#### Scenario: An existing pull request is not taken back
-
-- **WHEN** `gh pr create` fails, printing that a pull request already
-  exists for the branch, with its URL
-- **THEN** the hook takes nothing back
-
-#### Scenario: Another pull request printed beside a named one is not judged
-
-- **WHEN** `gh pr ready 12` prints the URL of pull request 13
-- **THEN** gh-shell judges the command, but the hook does not take pull
-  request 13 for the hand-back's, and takes nothing back
-
 ### Requirement: A hand-back outside a judged command gets a note, never a take-back
 
 When gh-shell gives a reason it does not judge a command's hand-back
@@ -105,6 +83,30 @@ reason, the hook SHALL add no note.
 
 - **WHEN** an agent runs `timeout 60 gh pr view 12`
 - **THEN** the hook adds nothing
+
+## ADDED Requirements
+
+### Requirement: The hook takes back only the one pull request the hand-back printed
+
+The hook SHALL read as a pull request only a line that is a pull
+request's URL alone,
+gh's `Pull request owner/repo#N is` line, or an MCP result's `html_url`.
+It SHALL take back a pull request only when all three hold: it is the
+only distinct pull request the command printed; it is the one named, when
+the hand-back names its pull request by number (gh-shell's *A hand-back
+names its pull request by number or names none*); and gh did not name it
+as already existing.
+
+#### Scenario: An existing pull request is not taken back
+
+- **WHEN** `gh pr create` fails, printing that a pull request already
+  exists for the branch, with its URL
+- **THEN** the hook takes nothing back
+
+#### Scenario: Another pull request printed beside a named one is not taken back
+
+- **WHEN** `git log -1 && gh pr ready 12` prints the URL of pull request 13
+- **THEN** the hook takes nothing back
 
 ## REMOVED Requirements
 
@@ -136,3 +138,16 @@ judged command holds one gh call, which is a hand-back*.
 through github-app's script as that gh call*.
 
 **Migration**: Cite gh-shell's requirement.
+
+### Requirement: The hook takes back only the pull request the hand-back printed
+
+**Reason**: Its scenario *Another pull request printed beside a named one
+is not judged* said "judged" of a pull request, while judging is
+gh-shell's term for a command. A MODIFIED requirement cannot rename a
+scenario, and spec-check refuses a change that removes a requirement and
+adds one under the same title. So the requirement is restated, with that
+scenario renamed to *…is not taken back*, under the title *The hook takes
+back only the one pull request the hand-back printed*, which adds "the
+one".
+
+**Migration**: Cite the new title.

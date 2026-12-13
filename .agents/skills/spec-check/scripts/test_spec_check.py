@@ -6806,7 +6806,11 @@ class FoundByBugHunterHandbackRun4Tests(HandbackAfterTests):
                 self.allowed(self.hook(edit + hidden, output=self.READY_8, extra_env=env))
         self.assertEqual(self.calls(), [])
 
+    # The hook takes nothing back. The first tag below names the scenario's
+    # old title; delete that tag when the change gh-shell-handbacks is
+    # archived.
     # @scenario spec-check: Another pull request printed beside a named one is not judged
+    # @scenario spec-check: Another pull request printed beside a named one is not taken back
     def test_a_printed_pull_request_other_than_the_one_named_is_not_judged(self):
         self.deferred()
         seven, eight = self.pr(7), self.pr(8)
