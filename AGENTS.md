@@ -42,3 +42,13 @@
   the file. Nobody adds new entries to a `DECISIONS.md`.
 - **Tests tag the OpenSpec scenario they check** with
   `@scenario <capability>: <Scenario name>`; see the spec-trace skill.
+- **New Python passes `pyright --strict`; older Python gets there a
+  little at a time.** Most skills' scripts don't pass yet, and no
+  scheduled job fixes them, so each change does. When you change Python,
+  run strict pyright on each file you edit or add, fix what it reports,
+  and add each file that then passes to `include` in
+  `.agents/pyrightconfig.json`. That commit's message says what improved,
+  on a line starting `Pyright:`, so `git log --grep '^Pyright:'` shows
+  when conformance last improved. Nothing blocks a change that skips
+  this, but a reviewer may tell its author how long it has been since
+  the last `Pyright:` commit.
