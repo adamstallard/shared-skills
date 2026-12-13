@@ -5252,6 +5252,7 @@ class MechanismTests(unittest.TestCase):
         line = self.value(self.sign("subagent"))
         self.assertTrue(line.endswith("; no read due; 1 open (1 mechanism)"), line)
 
+    # @scenario spec-check: A read naming two changes adds its open count once
     def test_a_read_naming_two_changes_is_counted_once(self):
         self.repo.change("other", delta=GOOD_DELTA.replace("Records expire", "Records are counted")
                          .replace("delete a record ninety", "count a record each"))
@@ -5267,6 +5268,7 @@ class MechanismTests(unittest.TestCase):
         self.assertTrue(line.endswith("; read deferred to the round's end; 1 open (1 mechanism)"),
                         line)
 
+    # @scenario spec-check: A last read with nothing open adds no count
     def test_a_deferred_value_with_nothing_open_adds_nothing(self):
         line = self.value(self.sign("subagent", "--report", self.repo.report("cache", report(0))))
         self.repo.git("commit", "-q", "-m", "Read", "--trailer", line)
@@ -6022,6 +6024,7 @@ class HandbackAfterTests(HandbackBase):
         self.allowed(self.hook("gh pr create --title x", pr=pr, output=pr["url"]))
         self.assertEqual(self.undos(), [])
 
+    # @scenario spec-check: A hand-back whose command fails is still made a draft
     def test_a_hand_back_in_a_command_that_fails_is_still_taken_back(self):
         self.deferred()
         pr = self.pr()
@@ -6218,6 +6221,9 @@ class CiTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.calls(), [])
 
+    # The first run writes the event file; the second has gh refuse the undo, as a fork's
+    # read-only token makes it do.
+    # @scenario spec-check: A fork's pull request only fails the check
     def test_a_failed_undo_still_fails_the_check(self):
         self.deferred()
         event = self.tmp / "event.json"

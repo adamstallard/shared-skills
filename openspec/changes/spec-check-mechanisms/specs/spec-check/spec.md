@@ -77,6 +77,20 @@ read that names several of them once; a change with no last read, or a
 total of 0, SHALL add nothing to the value. So an open mechanism stays
 visible until a read no longer reports it.
 
+#### Scenario: A read naming two changes adds its open count once
+
+- **WHEN** the branch edits `cache` and `other`, one read of both was
+  signed `cache, other; 0 amended, 1 open (1 mechanism)`, and the next
+  commit edits `cache`, signed with `sign --read deferred`
+- **THEN** that commit's value ends `read deferred to the round's end; 1
+  open (1 mechanism)`
+
+#### Scenario: A last read with nothing open adds no count
+
+- **WHEN** the last read of `cache` signed `0 amended, 0 open`, and the
+  next commit edits `cache`, signed with `sign --read deferred`
+- **THEN** that commit's value ends `read deferred to the round's end`
+
 #### Scenario: A later commit still shows the open mechanism
 
 - **WHEN** the round's read of `cache` signed `3 amended, 1 open (1
@@ -87,10 +101,11 @@ visible until a read no longer reports it.
 
 ### Requirement: A kept mechanism is recorded in its capabilities' decision records
 
-When a person keeps a mechanism, leaving it in place rather than
-simplifying it, and evidence supports that (see below), the agent SHALL
+When a person keeps a mechanism and evidence supports the reason (see below),
+the agent SHALL
 add a Constraint entry, in SKILL.md's record form, to the decision record
-of each capability whose spec holds one of the mechanism's requirements.
+of each capability whose spec, or whose delta spec in the change, holds
+one of the mechanism's requirements.
 Its title SHALL name the mechanism, its requirements and the kinds of
 finding it draws; its *Because* SHALL say why it stays; its *Holds
 while* SHALL be `no read finds a new kind of finding in it`.
@@ -121,8 +136,9 @@ entry SHALL be written.
 
 ### Requirement: A kept mechanism is reported again only for a new kind of finding
 
-A read SHALL NOT report a mechanism that a decision record's Constraint
-entry says a person kept, unless at least one of its 3 or more findings
+A read SHALL NOT report a mechanism kept by a decision record's
+Constraint entry (an entry whose *Holds while* is `no read finds a new
+kind of finding in it`), unless at least one of its 3 or more findings
 is of a kind the entry does not name, as the consistency reader judges
 by what the findings are about. Then it SHALL report it, saying what is
 new.
@@ -268,6 +284,13 @@ the pull request a draft and remove the review request. On `synchronize`
 it SHALL only fail the check. On a fork's pull request, whose token is
 read-only, it SHALL only fail the check.
 
+#### Scenario: A fork's pull request only fails the check
+
+- **WHEN** a fork's pull request is marked ready while `cache` is due at
+  its head, and the workflow's token cannot change it
+- **THEN** the check fails, with a warning that the hand-back could not be
+  taken back
+
 #### Scenario: A ready pull request with an unread change becomes a draft
 
 - **WHEN** a pull request is marked ready while `cache` is due at its head
@@ -282,7 +305,7 @@ read-only, it SHALL only fail the check.
 ### Requirement: The session hook blocks a hand-back that names a pull request with an unread change
 
 Before the call, the hook SHALL block a hand-back that names its pull
-request (by URL, by `-R` or `GH_REPO` with a number or branch, or by the
+request with its repository (by URL, by `-R` or `GH_REPO` with a number or branch, or by the
 MCP's owner, repository and number) while a change is due at that pull
 request's head on GitHub, whatever is checked out locally.
 
@@ -301,6 +324,12 @@ GitHub MCP call, or for a shell command holding exactly one gh call, a
 hand-back, with no variable assigned but `GH_REPO` and no word holding
 `$`, a backtick, a glob (`*`, `?` or `[`), a brace, or a `~` that
 begins a word or follows `=` or `:` and is not followed by `/`.
+
+#### Scenario: A hand-back whose command fails is still made a draft
+
+- **WHEN** `git push && gh pr create` exits non-zero after printing the
+  new pull request's URL, while `cache` is due at its head
+- **THEN** the hook makes it a draft again
 
 #### Scenario: A created pull request with an unread change is taken back
 
@@ -362,12 +391,14 @@ existing.
   ready 12`
 - **THEN** the hook takes nothing back
 
-### Requirement: A hand-back off the allowlist gets a note, never a block
+### Requirement: A hand-back off the allowlist gets a note, never a take-back
 
 For a command that holds a hand-back but is off the allowlist, the hook
-SHALL block nothing and undo nothing, and SHALL tell the agent why it did
-not judge it (the program off the list, the word that expands, the
-variable assigned, or the second gh call) and how to run it plainly. A
+SHALL take nothing back after the call, and SHALL tell the agent why it
+did not judge it (a program off the list or the narrower list, a word
+that expands, a variable assigned, a second gh call, `printf -v`, or an
+`echo` or `printf` that prints a pull request) and to run the gh call
+alone. A
 command holding no hand-back SHALL get no note.
 
 #### Scenario: A wrapped hand-back gets a note

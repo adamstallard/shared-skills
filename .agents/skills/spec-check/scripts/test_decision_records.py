@@ -447,8 +447,9 @@ class KeptMechanismTests(unittest.TestCase):
 
     # @scenario spec-check: A kept mechanism is reported again only for what is new
     def test_a_kept_mechanism_is_reported_again_only_for_what_is_new(self):
-        for words in ("A mechanism that a Constraint entry in one of the listed records says a "
-                      "person kept gets no mechanism finding, unless at least one of its 3 or "
+        for words in ("A mechanism kept by a Constraint entry in one of the listed records (an "
+                      "entry whose *Holds while* is `no read finds a new kind of finding in it`) "
+                      "gets no mechanism finding, unless at least one of its 3 or "
                       "more findings is of a kind the entry does not name",
                       "New: <the kind of finding the entry does not name>"):
             self.assertIn(words, self.brief)

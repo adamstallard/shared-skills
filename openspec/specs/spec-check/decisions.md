@@ -61,7 +61,7 @@
   Evidence: igor pull request #228: a root-cause review on 2026-12-13 (UTC) of rounds 33 to 38 traced about 16 of 29 findings to one cause, that each row kind needed its own counting rule, and one sentence drew findings in three rounds running, https://github.com/adamstallard/igor/pull/228
 
 - **Rationale: A mechanism finding stays open until its structure changes or a person keeps the mechanism.**
-  A mechanism whose findings are each amended stays in the change, and the next read can find new findings in it. So amending the findings does not close the mechanism finding: it counts as open until a later read no longer reports it, because the structure changed or because a Constraint entry records a person's keep with its evidence.
+  A mechanism whose findings are each amended stays in the change, and the next read can find new findings in it. So amending the findings does not close the mechanism finding: it counts as open until a later read no longer reports it, because the structure changed or because a Constraint entry, with its evidence, keeps the mechanism.
   Evidence: in igor pull request #150, rounds 35 and 37 each amended their read's findings on the drafts probe's cooldown rules, [c0ffbef8](https://github.com/adamstallard/igor/commit/c0ffbef80e00c54b68c4e410be7e2f4d83356839), [6cb009fd](https://github.com/adamstallard/igor/commit/6cb009fd49c6417ef235cc8e4ea3883ff8ec89d8), and the probe drew findings until a later commit removed it, [48752c2d](https://github.com/adamstallard/igor/commit/48752c2dd36db2b4b6ba3617bdf12db5749eb6dc)
 
 - **Rationale: The consistency read runs once per review round.**

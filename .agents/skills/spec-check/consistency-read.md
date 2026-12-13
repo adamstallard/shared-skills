@@ -258,8 +258,9 @@ label not written as shown, and a mechanism finding that lacks a part,
 names fewer than 3 findings, or names a finding your report does not
 hold.
 
-A mechanism that a Constraint entry in one of the listed records says a
-person kept gets no mechanism finding, unless at least one of its 3 or
+A mechanism kept by a Constraint entry in one of the listed records (an
+entry whose *Holds while* is `no read finds a new kind of finding in it`)
+gets no mechanism finding, unless at least one of its 3 or
 more findings is of a kind the entry does not name, judged by what the
 findings are about, not by their checklist items. Then report it, adding
 after its parts a line for what is new:
