@@ -139,7 +139,6 @@ class Order:
     revised: set[str]
     pairs: set[Pair]
     shared_names: dict[Pair, list[str]]
-    places: dict[int, int]
     cycles: list[tuple[list[int], str, str | None, str | None]]   # members in order, kind, since, chosen link
     edges: list[Edge]
     listings: list[Listing]
@@ -476,7 +475,7 @@ def compute(inp: Inputs) -> Order:
     shared = _shared_names(pairs, by_id)
     reviews = _next_reviews(inp, pulls, writer, nodes, graph, position)
     return Order(lines, not_counted, statements, reviews, upd.record, upd.revised, pairs, shared,
-                 places, cycles, graph, listings, inp.changes, issues_items)
+                 cycles, graph, listings, inp.changes, issues_items)
 
 
 def _uniq(xs: list[str]) -> list[str]:
