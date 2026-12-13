@@ -30,12 +30,15 @@
   change holds no decision record of its own. Where new reasoning replaces older
   reasoning in a record, rewrite the older reasoning rather than
   appending.
-- **Every skill uses OpenSpec, even one with no spec yet.** So new work
-  on a skill starts as an OpenSpec change, spec first. That change also
-  handles each entry of `.agents/skills/<skill>/DECISIONS.md` about what
-  it changes (issue #57): it moves the entry into the skill's specs and
-  decision records, as the bullet above says, creating them if needed,
-  or drops the entry if it has no evidence. The change deletes
-  `DECISIONS.md` once it is empty. Nothing new goes in one.
+- **A change to what a skill does starts as an OpenSpec change, spec
+  first, even for a skill with no spec yet.** A wording change to its
+  docs or `SKILL.md` that leaves what it does alone needs no spec. A
+  skill's older `.agents/skills/<skill>/DECISIONS.md` moves into OpenSpec
+  a piece at a time, as issue #57 tracks. Each OpenSpec change takes the
+  entries about the behaviour it alters, makes each one a requirement or
+  a `decisions.md` entry by the bullet above, creating the spec if
+  needed, and removes it from `DECISIONS.md`. An entry with no evidence
+  is only removed. The change that removes a file's last entry deletes
+  the file. Nobody adds new entries to a `DECISIONS.md`.
 - **Tests tag the OpenSpec scenario they check** with
   `@scenario <capability>: <Scenario name>`; see the spec-trace skill.
