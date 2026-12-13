@@ -37,9 +37,12 @@ correction when you hand back your work.
 
 ## 3. sign
 
-- [x] 3.1 spec_check.py `sign --report <change>=<file>`: exit 3 when a due
-      change has no report, and check each mechanism finding's form
-      (spec-check spec: *sign checks the form of each mechanism finding*)
+- [x] 3.1 spec_check.py `sign --report <change>=<file>`: exit 3 when a change
+      due a read has no report, check each mechanism finding's form, and
+      refuse a report line outside consistency-read.md's layout
+      (spec-check spec: *sign checks the form of each mechanism
+      finding*; *sign refuses a report line outside the layout and says
+      how to fix it*)
 - [x] 3.2 Count mechanism findings as open in the value, and carry the
       last reads' open counts onto a value with no read of its own
       (spec-check spec: *A mechanism finding stays open until its

@@ -51,6 +51,30 @@ grouping.
   `openspec/specs/cache/decisions.md` is due
 - **THEN** it signs, naming that record
 
+### Requirement: sign refuses a report line outside the layout and says how to fix it
+
+`sign` SHALL sign nothing and exit 1 when a report strays from the
+layout in consistency-read.md, the reader's brief: a line outside every
+finding, mechanism finding and nothing-found line, a mechanism finding's
+heading or labelled part in another form, or its Findings part holding
+more than finding numbers. For each such line it SHALL name the
+report's file and line number, quote the line and give its fix, and
+show the whole layout, for the agent running `sign` to fix, changing
+no finding.
+
+#### Scenario: A report line outside the layout is refused with its fix
+
+- **WHEN** a report's mechanism finding writes a part as `**Cause:** each
+  kind of record has its own retry rule`
+- **THEN** sign signs nothing, exits 1, names the report and that line,
+  quotes it, says to write each part as `<Label>: <text>`, and shows the
+  layout
+- **AND** a form problem in the same report, such as a missing part,
+  which *sign checks the form of each mechanism finding* refuses, comes
+  after the layout lines under its own heading, for the agent running
+  `sign` to give to the subagent that did the read, since fixing it
+  changes what the report says
+
 ### Requirement: A mechanism finding stays open until its structure changes or a person keeps the mechanism
 
 `sign` SHALL count each mechanism finding in a report as open, added to
