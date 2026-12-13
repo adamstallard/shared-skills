@@ -1,3 +1,12 @@
+In this change's `specs/spec-check/spec.md`, the requirements from
+*The consistency read runs once per review round* to the end of the file
+describe behavior the code already has. They moved into this change from
+spec-check's DECISIONS.md (issue #57). Don't reimplement them: no task
+below builds them.
+Where a test of one fails, whether new or existing, the spec is more
+likely wrong than the code: correct the requirement, and list the
+correction when you hand back your work.
+
 ## 1. The consistency read
 
 - [ ] 1.1 consistency-read.md: a last step, in a change's read, that
