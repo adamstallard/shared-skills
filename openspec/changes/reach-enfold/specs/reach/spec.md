@@ -138,17 +138,16 @@ attempt.
 ### Requirement: reach has the inquisitor tag every approver
 
 On each question reach asks the approvers, reach SHALL pass every
-approver to the inquisitor as a person to tag, by the inquisitor's *A
-skill that requires a question may name whom it tags*
-(adamstallard/shared-skills#135). The inquisitor does not tag a login
-the question is posted as; a yes from any other approver is still
-enough.
+approver to the inquisitor as a person to tag, since any approver's yes
+counts, by the inquisitor requirement *A skill that requires a question
+may name whom it tags*, which pull request adamstallard/shared-skills#135
+adds.
 
 #### Scenario: A question tags every approver
 
 - **WHEN** reach asks approvers to approve a new kind, the approvers
-  are 2 admins of the repository and 3 people on the list, and the post
-  goes out as a GitHub App, whose login is no approver's
+  are 2 admins of the repository and 3 other people on the
+  `reach-approvers` list
 - **THEN** the question tags all 5 of them
 
 ### Requirement: Approvers are also asked where their list entries say
