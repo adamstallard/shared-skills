@@ -4,19 +4,14 @@
     spec_check.py check [<target>...] [--repo DIR] [--ref REF] [--base REF]
                         [--no-validate] [--json]
     spec_check.py sign --read subagent|self|deferred [--amended N] [--open N]
-                       [--base REF] [--no-validate]
-    spec_check.py verify-staged "Spec-check: <value>"   (ignores the commit message that .agents/lib/commit-trailer pipes to its stdin)
+                       [--report <change>=<file>]... [--base REF] [--no-validate]
+    spec_check.py verify-staged "Spec-check: <value>"   (ignores its stdin, where .agents/lib/commit-trailer pipes the commit message; the value binds to the staged tree, not the message)
     spec_check.py verify-commit <sha> <value>
     spec_check.py ci [--event FILE] [--repo DIR]
     spec_check.py setup-ci [--repo DIR] [--sha SHA] [--force]
     spec_check.py records <change> [--repo DIR] [--ref REF] [--base REF]
-
-A committed `.spec-check-kept` file, in a change's folder or beside a
-decision record, clears the `evolution` errors (lines that record history,
-not what holds now) a person chose to keep in that change's files or that
-record, for check and sign alike: one entry per line,
-`<file>: «<line text>» kept (asked): <reason>`, with `kept (asked):` written
-as shown (SKILL.md, "Keeping a line the evolution check flags").
+    spec_check.py evidence [--repo DIR] [--ref REF] [--capability NAME]
+                           [--entry TITLE] [--publish]
 
 A target is a change name, a change directory (openspec/changes/<name>), or
 `specs` for every spec under openspec/specs. With no target, every open change
@@ -32,15 +27,16 @@ OpenSpec 1.16.1 or later must be on PATH. It is an error, never skipped,
 when a dependency cannot be read, cannot be found to be merged or open,
 or cannot be archived.
 
-With the OpenSpec CLI on PATH, every checked change is also archived into
-a scratch copy of the specs by `openspec archive`: alone, or for a stacked
-change, on top of its dependencies. Each refusal is an error.
+When OpenSpec 1.16.1 or later is on PATH, every checked change is also
+archived by `openspec archive`: into a scratch copy of the specs made for
+it alone, or, for a change with `Builds on:` lines, into the copy above,
+on top of its dependencies. Each refusal is an error.
 
 Specs and deltas are read only through the OpenSpec CLI, 1.16.1 or later:
 `openspec show --json` for their requirements, `openspec validate --strict
 --json` for what a delta drops, `openspec archive --json` for whether a
 change applies. Without it, every check that needs a requirement is
-reported as not run, and a stacked change gets an error.
+reported as not run, and a change with `Builds on:` lines gets an error.
 
 check exits 0 with no errors, 1 with errors, 2 when it cannot run. Each
 finding has a level, `error` or `check`. A `check`-level finding is a
@@ -54,27 +50,51 @@ each change against every other spec, change and open pull request: the
 consistency read. It happens outside this script; sign records it.
 
 sign runs check on the staged tree and, when no error remains, prints the
-`Spec-check:` trailer value bound to that tree. `--read` says what the value
-records of the consistency read: `subagent` or `self` for a read done this
-round, `deferred` for a commit before the round's end. sign searches the
-branch's git history for each change's last read to name the changes that
-are due, and ends the value with `no read due` when none is. `--amended N`
-records how many amendments the read led to, and `--open N` how many open
-questions are left in design.md.
+`Spec-check:` trailer value bound to that tree. `--read` says what the
+value records of the consistency read: `subagent` or `self` for a read
+done this round, `deferred` for a commit made during the round, before the
+round's read. sign searches the branch's git history for the last read
+of each change the branch adds or edits, to name the changes that are due (changed since that read), and
+ends the value with `no read due` (and any open counts it carries, below)
+when none is. `--amended N` records how
+many amendments the read led to, and `--open N` how many open questions
+are left in design.md.
 
-ci is the GitHub workflow's check of a pull request event ($GITHUB_EVENT_PATH):
-it fails when a change has changed since its last consistency read, as
-the `Spec-check:` trailers up to the pull request's head record it, and, when the
-event is a hand-back, makes it a draft again and withdraws the review
-request. setup-ci writes that workflow into a repository, from the
-workflow template (ci/spec-check.yml) as it stands at the commit it pins,
-so the workflow's steps match the spec_check.py each run downloads. The
-pin comes from two commits on shared-skills' main: the newest that changed
-this file, and the newest that changed the template. When one of them is
-an ancestor of the other, the pin is the later one. When they came from
-branches merged separately, neither is, and the pin is the first commit on
-main's first-parent line whose history holds both. setup-ci reads the pin and the template from GitHub,
-so gh must be installed and signed in.
+A read of a change ends with its mechanism findings: each names a set of
+requirements behind 3 or more of the read's findings. With `--read
+subagent` or `self`, sign takes each due change's report as `--report
+<change>=<file>` (a record read on its own needs none). It exits 3,
+naming each change, when one has no report, and refuses (exit 1) a report
+line that strays from consistency-read.md's layout, such as one that is
+not part of a finding, a mechanism finding or a nothing-found line, or a
+mechanism finding that lacks a part, names fewer than 3 findings, or names a
+finding the report does not hold. A read's value counts the mechanism
+findings in its reports as open, as in `3 amended, 1 open (1
+mechanism)`. A value with no read of its own, `read deferred to the
+round's end` or `no read due`, carries the open counts of the last read
+of each change the branch adds or edits, as in `no read due; 1 open (1
+mechanism)`; a read that named several changes adds its counts once, and
+nothing is added when they come to 0.
+
+ci is the GitHub workflow's check of a pull request event
+($GITHUB_EVENT_PATH). It fails when a change is unread: no `Spec-check:`
+trailer among the commits up to the pull request's head records a
+consistency read of it, or the change has changed since the newest that
+does. When it fails on an event that hands the pull request to a reviewer,
+it makes the pull request a draft, and on review_requested it also
+withdraws that request. The header comment of the workflow template,
+ci/spec-check.yml, lists each event.
+
+setup-ci writes that workflow into a repository. It pins a commit of
+shared-skills' main: the workflow it writes is the template at that
+commit, and each run of the workflow downloads spec_check.py at that same
+commit, so the workflow's steps match the script. setup-ci takes the newest
+commit that changed this file and the newest that changed the template. When
+one is in the other's history, the pin is the later of the two.
+Otherwise, as when they came from branches merged separately, the pin is
+the first commit on main's first-parent line whose history holds both.
+setup-ci reads the pin and the template from GitHub, so gh must be
+installed and signed in.
 
 verify-staged and verify-commit check a `Spec-check:` value against the
 staged tree or a commit. The shared commit library
@@ -83,22 +103,76 @@ passing the whole trailer line; the commit hook calls verify-commit after,
 passing the value alone.
 
 Each capability's decision record (its constraints, rejected alternatives
-and rationale) is at the path openspec/spec-check.yaml gives as
-`decision-records: <path with <capability>>`, by default
-openspec/specs/<capability>/decisions.md. A pull request edits that main
-record directly; a decisions.md inside a change is refused. A record holds Rationale, Constraint and Rejected
-entries, in the form SKILL.md's "Decision records" gives. The check
-command gives each record format checks, reports a Rationale entry whose
-title names no requirement in force or in an open change, and runs the
-`evolution` check on the lines a branch changes in a record. It gives each
-requirement of a change a `rationale` finding when its text holds more
-than its SHALL statement and one *because* sentence: reasoning with
-evidence belongs in a Rationale entry of the decision record, and the
-author cuts the rest. The records command prints the records a change's
-consistency read is given: the main record of each capability the change
-touches, and each main record with a Constraint or Rejected entry whose
-Paths line, the files that entry governs, names a file the branch
-changes.
+and rationale) is at the path that the `decision-records` key of
+openspec/spec-check.yaml gives, a pattern holding `<capability>`, by
+default openspec/specs/<capability>/decisions.md. A pull request edits
+that record directly; check refuses a decisions.md inside a change. A
+record holds Rationale, Constraint and Rejected entries, in the form
+SKILL.md's "Decision records" gives. The check command gives each record
+format checks, and reports a Rationale entry whose title names no
+requirement in force or in an open change. It reports a `rationale` check on a
+requirement of a change when its text holds more than its SHALL
+statement and one *because* sentence: reasoning with evidence belongs in a
+Rationale entry of the decision record, and the author cuts any other
+added text.
+
+The `evolution` check flags a line that records history instead of what
+holds now, in a change's files and among the lines a branch changes in a
+record. A person keeps such a line by listing it in a committed
+`.spec-check-kept` file, in the change's folder or beside the record
+holding the line; check and sign both stop reporting what it lists. The
+file holds one entry per kept line, `<file>: «<line text>» kept (asked):
+<reason>`, with `kept (asked):` written as shown, recording that a person
+was asked and chose to keep the line (SKILL.md, "Keeping a line the
+evolution check flags").
+
+A store is another OpenSpec root, usually another repository, that
+openspec/config.yaml lists under `references:`. A person registers where
+their copy of each store is with `openspec store register`, and
+spec-check reads the store there, at the root `openspec doctor --json`
+reports. It lists a store's records for the consistency read, but never
+checks their form or evidence.
+
+The records command prints the files a change's consistency read is
+given:
+- the record of each capability the change touches;
+- each record with a Constraint or Rejected entry whose Paths line
+  (the files that entry governs) names a file the branch changes;
+- every spec, and every record at the default path, of each referenced
+  store.
+
+The evidence command checks each piece of evidence in the decision
+records, as the record format separates them: each Evidence line of a
+Rationale entry, each semicolon-separated part of a Constraint's Evidence
+line, and each Lost because line. It reads two link forms, bare http(s)
+URLs and Markdown links [text](target), and follows each: a URL fails when
+it answers 404 or 410 or has no hostname, a file link when the tree lacks
+its file. Code cited at a commit, by a GitHub URL holding a commit hash or
+by a file link right after `at <commit>`, needs a read by a person or a
+consistency read when the cited file differs from the file as it is now:
+in the checked tree for a file of this repository, or on the other
+repository's default branch for its file. Code cited by a GitHub URL
+also needs a read when its file is gone today.
+
+Each piece goes in the first group that fits: failed, needs a read, not
+checked, holding. A piece is not checked when its links fail in any other
+way; when it holds a link in another form; when it links to the
+repository's root, to a submodule, or to a file whose name holds a quote,
+a backslash or a control character or ends in a space; or when it has no
+link. The report lists the failed, needs-a-read and not-checked pieces
+one by one, and gives only a count of the holding pieces. It also lists each piece that contains a date, for someone to
+recheck by hand, since the command reruns nothing. It exits 0 once it has
+checked, whatever it found, and 2 when it cannot start: a `--ref` that
+does not resolve, an unknown capability or entry, or `--publish` with
+`--capability` or `--entry`.
+
+`--publish` writes the report to the evidence issue: the oldest open issue
+in the checked repository opened by the account gh runs as, whose body
+starts with `<!-- spec-check:evidence -->`. (GitHub's GraphQL API gives a
+bot's login as `name` and its REST API as `name[bot]`, so both count as
+one account.) When there is none, it creates the issue. When one exists,
+it replaces the issue's body with the new report and comments there on
+pieces newly failed or newly needing a read. It exits 1 when it cannot write the issue.
 
 Standard library only.
 """
@@ -107,7 +181,9 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import datetime
 import difflib
+import http.client
 import io
 import json
 import os
@@ -118,7 +194,10 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import urllib.error
 import urllib.parse
+import urllib.request
+from typing import Any, cast
 
 KEY = "Spec-check"
 
@@ -2367,6 +2446,144 @@ def records_checked_with(change, corpus, changed):
         {rel for rel in corpus.records if rel in edited or record_kept(rel) in edited}
 
 
+# -- referenced stores -------------------------------------------------------------
+
+# A store is a standalone OpenSpec root, usually another repository, that
+# openspec/config.yaml lists under `references:`. OpenSpec keeps each
+# machine's store roots in a registry and fetches none, so spec-check reads
+# a store's files where `openspec doctor --json` says its root is, as they
+# stand. It checks no store record: only a change in the store can fix one.
+REFERENCES = re.compile(r"^references[ \t]*:", re.M)
+STORE_SKIPS = ("so `spec_check.py records` and the check of deltas for a store's capability "
+               "skipped it")
+DELTA_SECTIONS = ("added requirements", "modified requirements", "renamed requirements",
+                  "removed requirements")
+
+
+def read_stores(root: str) -> tuple[list[tuple[str, str]], list[Finding]]:
+    """Two lists: the (store id, absolute root) of each referenced store
+    spec-check can read, and a `store` check for each store it cannot read,
+    or a single one when doctor lists no references at all.
+
+    Both are empty when config.yaml lists no references, or when the
+    OpenSpec CLI is missing or too old, which every check that needs the
+    CLI already reports."""
+    config = os.path.join(root, "openspec", "config.yaml")
+    try:
+        with open(config, encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+    except OSError:
+        return [], []
+    if not REFERENCES.search(text) or openspec_missing():
+        return [], []
+    code, doctor, tail = cast(tuple[int | None, dict[str, object] | None, str],
+                              openspec_json(root, "doctor", "--json"))
+    rel = "openspec/config.yaml"
+    refs = doctor.get("references") if doctor else None
+    # A failed doctor still prints an empty `references` list.
+    if not isinstance(refs, list) or (not refs and code != 0):
+        return [], [Finding(rel, 0, "check", "store",
+                            "`openspec doctor --json` gave no references, so "
+                            "`spec_check.py records` and the check of deltas for a store's "
+                            f"capability skipped every store: {cli_said(doctor, tail)}")]
+    stores: list[tuple[str, str]] = []
+    findings: list[Finding] = []
+    for item in cast(list[object], refs):
+        if not isinstance(item, dict):
+            continue
+        ref = cast(dict[str, object], item)
+        sid, where = ref.get("store_id"), ref.get("root")
+        if not isinstance(sid, str):
+            continue
+        if isinstance(where, str) and os.path.isdir(where):
+            stores.append((sid, where))
+            continue
+        # OpenSpec's own words say why, such as "not registered on this
+        # machine" or "registered but not usable", and what to run.
+        status = ref.get("status")
+        said = [f"{d.get('message')} {d.get('fix') or ''}".strip()
+                for d in (cast(dict[str, object], x)
+                          for x in (cast(list[object], status) if isinstance(status, list) else [])
+                          if isinstance(x, dict))
+                if d.get("message")]
+        findings.append(Finding(rel, 0, "check", "store",
+                                f"the referenced store {sid} cannot be read, {STORE_SKIPS}: "
+                                + ("; ".join(said) or "`openspec doctor` gave no root for it")))
+    return stores, findings
+
+
+def store_files(where: str) -> list[str]:
+    """The absolute path of each spec in a store, and of each decision record
+    at spec-check's default path, openspec/specs/<capability>/decisions.md,
+    whatever the store's own openspec/spec-check.yaml says."""
+    specs = os.path.join(where, "openspec", "specs")
+    found: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(specs):
+        dirnames.sort()
+        if dirpath == specs:
+            continue
+        found += [os.path.join(dirpath, f) for f in sorted(filenames)
+                  if f in ("spec.md", CHANGE_RECORD) and os.path.isfile(os.path.join(dirpath, f))]
+    return found
+
+
+def check_store_deltas(change: str, corpus: Corpus, stores: list[tuple[str, str]],
+                       held: set[str], out: list[Finding]) -> None:
+    """`store` findings for change's delta for a capability not in held
+    but in a referenced store: for each requirement, one per store holding
+    the capability. Each sits at the requirement's line, or a rename's FROM
+    line, which is where `openspec archive` puts any refusal of that
+    requirement, so run_checks can drop the refusal. held is the
+    capabilities of the specs the change is checked against: main's, plus
+    what its dependencies add. The finding is an error for a MODIFIED,
+    RENAMED or REMOVED requirement, which never reaches the store's spec,
+    and a check for an ADDED one, which creates this repository's own spec of
+    that name and may be meant."""
+    deltas = cast(dict[str, str], change_deltas(corpus, change))
+    for cap, rel in deltas.items():
+        if cap in held:
+            continue
+        holders = [sid for sid, where in stores
+                   if os.path.isfile(os.path.join(where, "openspec", "specs", cap, "spec.md"))]
+        if not holders:
+            continue
+        text = cast(str, corpus.texts[rel])
+        lines = normalize_line_endings(text.removeprefix("\ufeff")).split("\n")
+        mask = cast(list[bool], openspec_fence_mask(lines))
+        section = None
+        for n, (raw, fenced) in enumerate(zip(lines, mask), 1):
+            if fenced:
+                continue
+            m = H2.match(raw)
+            if m:
+                # OpenSpec drops a closing run of `#` from a section title.
+                section = CLOSING_HASHES.sub("", m.group(1)).strip(JS_SPACE).lower()
+                continue
+            if section not in DELTA_SECTIONS:
+                continue
+            kind = section.split()[0].upper()
+            title = (DELTA_FROM.match(raw) if kind == "RENAMED" else
+                     DELTA_TITLE.match(raw) or (REMOVED_BULLET.match(raw) if kind == "REMOVED"
+                                                else None))
+            if title is None:
+                continue
+            for sid in holders:
+                command = f"`openspec new change <name> --store {sid}`"
+                if kind == "ADDED":
+                    out.append(Finding(rel, n, "check", "store",
+                                       f"{cap} has no spec in this repository, but the referenced "
+                                       f"store {sid} has one: this ADDED delta creates this "
+                                       f"repository's own {cap} spec, apart from {sid}'s; to "
+                                       f"change {sid}'s spec, make the change in the store with "
+                                       f"{command}"))
+                else:
+                    out.append(Finding(rel, n, "error", "store",
+                                       f"{cap} has no spec in this repository, but the referenced "
+                                       f"store {sid} has one: a {kind} delta here never changes "
+                                       f"{sid}'s spec; make the change in the store with "
+                                       f"{command}"))
+
+
 # -- stacked changes -------------------------------------------------------------
 
 # A change that applies on top of another open change says so in its
@@ -3841,7 +4058,8 @@ def run_checks(root, repo, base_ref, targets, validate, base_required=False, cha
     # to each change's name. With "specs" a target, every record is checked,
     # so no list is needed.
     changed = changed_files(repo, base_ref, change) if not specs else None
-    findings, statuses, archives = list(corpus.config_findings), [], []
+    stores, store_findings = read_stores(root)
+    findings, statuses, archives = list(corpus.config_findings) + store_findings, [], []
     stacks, declared, kept = [], {}, []
     main_names = {(spec_cap(p), r.name) for p, rs in corpus.specs.items() for r in rs}
     for change in changes:
@@ -3885,10 +4103,20 @@ def run_checks(root, repo, base_ref, targets, validate, base_required=False, cha
         else:
             known = None
         check_records_of_change(change, corpus, findings)
+        # A capability a dependency creates is this repository's own. When
+        # a change has dependencies and its stack failed to build, what they
+        # create is unknown, so it gets no store check, as it gets no
+        # duplicate check.
+        if stack is None or complete:
+            held = set(stack.caps) if stack else {spec_cap(p) for p in corpus.specs}
+            check_store_deltas(change, corpus, stores, held, findings)
+        # A store finding says more than a refusal `openspec archive` gives
+        # at the same line, so it replaces that refusal.
+        store_at = {(f.path, f.line) for f in findings if f.kind == "store" and f.line}
         if stack is None:
             check_duplicates(reqs, corpus, findings)
             refusals, archived = archive_alone(change, corpus)
-            findings += refusals
+            findings += [f for f in refusals if (f.path, f.line) not in store_at]
         elif not complete:
             archived = f"not run: {corpus.missing}" if corpus.missing else "not run: see the stack error"
         else:
@@ -3903,7 +4131,8 @@ def run_checks(root, repo, base_ref, targets, validate, base_required=False, cha
             # requirement, so nothing check_drift says covers it.
             said = {(f.path, f.line) for f in findings
                     if f.severity == "error" and f.kind == "drift"}
-            findings += [f for f in stack.refusals if not f.line or (f.path, f.line) not in said]
+            findings += [f for f in stack.refusals
+                         if not f.line or (f.path, f.line) not in said | store_at]
             archived = "refused" if any(f.kind == "archive" for f in stack.refusals) else "passed"
         archives.append((change, archived))
         check_citations(corpus.files_of(change), corpus, base, findings)
@@ -4073,9 +4302,11 @@ def read_record(repo, sha, tree, value):
 
 
 def last_reads(repo, head, names):
-    """{change: (commit, tree)}: for each change in names, the newest commit
-    in head's history, within READ_HISTORY commits, whose Spec-check:
-    trailer records a read of it. A change with no such commit is left out."""
+    """{name: (commit, tree, value)}: for each read unit in names (a change,
+    or a record read on its own), the newest
+    commit in head's history, within READ_HISTORY commits, whose Spec-check:
+    trailer records a read of it, with that trailer's value. A change with no
+    such commit is left out."""
     want, found = set(names), {}
     if not want:
         return found
@@ -4092,7 +4323,7 @@ def last_reads(repo, head, names):
         for value in values.split("\x1f"):
             covered = read_record(repo, sha, tree, value) if value.strip() else None
             for c in sorted((covered or set()) & want - set(found)):
-                found[c] = (sha, tree)
+                found[c] = (sha, tree, value)
         if len(found) == len(want):
             break
     return found
@@ -4187,22 +4418,331 @@ def due_reads(repo, head, base_ref, units, files_now):
     judged."""
     reads = last_reads(repo, head, units)
     start = None if base_ref == "HEAD" else merge_base_tree(repo, head, base_ref)
-
-    def ids(treeish, paths):
-        out = {}
-        for p in paths:
-            out.update(files_now(p) if treeish is None else blob_ids(repo, treeish, p))
-        return out
-
     due = []
-    for c in sorted(units):
-        now = ids(None, units[c])
-        if start is not None and ids(start, units[c]) == now:
-            continue
+    for c in branch_units(repo, start, units, files_now):
         since = reads.get(c)
-        if since is None or ids(since[1], units[c]) != now:
+        if since is None or unit_ids(repo, since[1], units[c], files_now) != \
+                unit_ids(repo, None, units[c], files_now):
             due.append((c, since))
     return due
+
+
+def unit_ids(repo, treeish, paths, files_now):
+    """{path: blob id} of a read unit's files (a unit is a change, or a
+    record read on its own: see read_units): in a git tree, or with treeish
+    None, in the state files_now gives."""
+    out = {}
+    for p in paths:
+        out.update(files_now(p) if treeish is None else blob_ids(repo, treeish, p))
+    return out
+
+
+def branch_units(repo, start, units, files_now):
+    """The read units (read_units), sorted, that the branch adds or edits:
+    those that differ from start, the merge base's tree. With no start, every
+    unit counts as the branch's."""
+    return [c for c in sorted(units) if start is None or unit_ids(repo, start, units[c], files_now)
+            != unit_ids(repo, None, units[c], files_now)]
+
+
+# A read's counts at the end of a value: `3 amended, 1 open`, or with
+# mechanism findings among the open, `3 amended, 2 open (1 mechanism)`.
+OPEN_FIELD = re.compile(r"; \d+ amended, (\d+) open(?: \((\d+) mechanisms?\))?$")
+
+
+def open_count(total, mechanisms):
+    """`2 open`, or `2 open (1 mechanism)` when mechanism findings are among them."""
+    if not mechanisms:
+        return f"{total} open"
+    return f"{total} open ({mechanisms} mechanism{'' if mechanisms == 1 else 's'})"
+
+
+def carried_open(repo, head, start, units, files_now):
+    """(open, mechanisms) that a value with no read of its own carries: the
+    counts of the last read of each unit the branch adds or edits, added
+    together. A read that names several units is counted once."""
+    if head is None:
+        return 0, 0
+    reads = {(sha, value) for sha, _, value in
+             last_reads(repo, head, branch_units(repo, start, units, files_now)).values()}
+    total = mechanisms = 0
+    for _, value in reads:
+        m = OPEN_FIELD.search(value.strip())
+        if m:
+            total += int(m.group(1))
+            mechanisms += int(m.group(2) or 0)
+    return total, mechanisms
+
+
+# -- the read's report: mechanism findings ---------------------------------
+#
+# consistency-read.md has the reader end a change's read with a mechanism
+# finding for each set of requirements, serving one purpose, behind 3 or
+# more of its findings. sign reads the report that the author's agent
+# saved, checks the form of each mechanism finding, and counts each as open
+# in the trailer. It never judges
+# the grouping, which only a reader can.
+#
+# sign reads one layout, the one consistency-read.md gives (MECHANISM_LAYOUT),
+# and refuses any line about a mechanism finding that strays from it, such
+# as a bold label, a markdown heading or a range of finding numbers, rather
+# than guess what it means: a guess that drops a mechanism finding would
+# leave it out of the trailer's open count. Each refusal names the line,
+# says how to fix it and shows the layout, so the author's agent can fix the
+# report without changing what any finding says.
+MECHANISM_PARTS = ("Requirements", "Findings", "Cause", "Simpler structure", "Gives up")
+# The part a read adds when it reports again a mechanism that a Constraint
+# entry keeps, naming the kind of finding the entry does not name.
+MECHANISM_EXTRA = "New"
+MECHANISM_MIN = 3
+MECHANISM_LAYOUT = """\
+Mechanism <n>: <the mechanism's name>
+  Requirements: <the title of each of its requirements>
+  Findings: <the numbers of the findings it explains, e.g. 2, 5, 9>
+  Cause: <what those findings share>
+  Simpler structure: <a structure without that cause>
+  Gives up: <what that structure gives up>"""
+# Every pattern below is matched against a line with its indent stripped.
+REPORT_FINDING = re.compile(r"Finding (\d+) \[(?:\d+|evidence)\]")
+REPORT_MECHANISM = re.compile(r"Mechanism (\d+): \S")
+REPORT_PART = re.compile(rf"({'|'.join(MECHANISM_PARTS + (MECHANISM_EXTRA,))}):(?: (.*))?")
+REPORT_NOTHING_FOUND = re.compile(r"\[[^\]]+\] nothing found")
+# Tried after the layout's own patterns, NEAR_HEADING and NEAR_PART match a
+# line meant as a heading or a part but not in the layout: one that starts,
+# after any markup or punctuation, with the word
+# `mechanism` and a number, such as `**Mechanism 1: retries**` or `mechanism
+# #1`, or with a part's label and a colon, such as `- **Cause:**`.
+# NEAR_MECHANISM also matches a line that starts with `mechanism` and holds
+# a number later, such as `Mechanism findings: 1`: no heading, and a line
+# the report should not hold.
+NEAR_HEADING = re.compile(r"[\W_]*mechanism\s*(?:finding\s*)?#?\s*(\d+)", re.I)
+NEAR_MECHANISM = re.compile(r"[\W_]*mechanism\b.*\d", re.I)
+NEAR_PART = re.compile(rf"[\W_]*({'|'.join(MECHANISM_PARTS + (MECHANISM_EXTRA,))})[\W_]*:",
+                       re.I)
+# Inside a finding's or a mechanism finding's text, a line that is a
+# heading: one in the layout, or a near one that starts with a capital
+# `Mechanism` after any markdown markup and has a colon after its number.
+# Prose that wraps onto a line starting
+# `mechanism 2's`, or a quote starting `«Mechanism 1:`, is not matched;
+# read_report also calls heading_with_parts, which catches such a line
+# when the line under it starts like a part.
+NESTED_HEADING = re.compile(r"[-#*_> ]*Mechanism\s*(?:finding\s*)?#?\s*(\d+)[*_]*:")
+FINDINGS_LIST = re.compile(r"\d+(?:, \d+)*")
+
+
+def part_label(line):
+    """The label, spelled as in MECHANISM_PARTS or MECHANISM_EXTRA, that a
+    line starting like a part (NEAR_PART) gives, whatever its case or
+    markup; None for any other line."""
+    m = NEAR_PART.match(line)
+    return next(x for x in MECHANISM_PARTS + (MECHANISM_EXTRA,)
+                if x.lower() == m.group(1).lower()) if m else None
+
+
+def indent_of(line):
+    return len(line) - len(line.lstrip())
+
+
+def heading_with_parts(lines: list[str], i: int, indent: int) -> re.Match[str] | None:
+    """NEAR_HEADING's match of line i (counted from 1) when the next line is
+    indented at least as deep as line i (indent) and starts like a part: a mechanism finding's heading in
+    any form, which inside another finding's text would otherwise be read as
+    that text. None for any other line."""
+    m = NEAR_HEADING.match(lines[i - 1].strip())
+    below = lines[i] if i < len(lines) else ""
+    return m if m and below.strip() and indent_of(below) >= indent \
+        and NEAR_PART.match(below.strip()) else None
+
+
+def read_report(text):
+    """(findings, mechanisms, problems) of a consistency read's report:
+    - findings: the set of finding numbers;
+    - mechanisms: one (number, parts, where, deep) per mechanism finding
+      under a heading in the layout, where parts maps each label to its
+      text, where maps it to its line number, and deep maps a label to the
+      (line number, line) of the first line that starts like that part
+      but is indented deeper than the first part;
+    - problems: (line number, line, problem) for each line that strays
+      from the layout.
+
+    A finding starts at a line `Finding <n> [<item>]`, where the item is a
+    checklist number or `evidence`, and a mechanism finding at a
+    line `Mechanism <n>: <name>`. Each holds the lines indented deeper than
+    its first line, up to a blank line or a line no deeper. In a mechanism
+    finding, each part's line, `<Label>: <text>`, sits at the indent of its
+    first part, and the lines indented further continue the part above
+    them, unless they start like a part. Any line outside these that is
+    not a `[<n>] nothing found` line is a problem."""
+    findings, mechanisms, problems = set(), [], []
+    block, parts, where, deep, last, head, part_indent, number = \
+        None, {}, {}, {}, None, 0, None, 0
+    after_mechanism = False
+    lines = text.splitlines()
+    for i, line in enumerate(lines, 1):
+        stripped = line.strip()
+        if not stripped:
+            block, after_mechanism = None, False
+            continue
+        indent = indent_of(line)
+        nested = NESTED_HEADING.match(stripped) or heading_with_parts(lines, i, indent) \
+            if block and indent > head else None
+        if nested:
+            problems.append((i, stripped, f"a mechanism heading inside "
+                             f"{'' if block == 'finding' else 'mechanism '}finding {number}'s "
+                             "text; start it no deeper than the other headings, after a blank "
+                             "line"))
+            # The lines under it are read as its parts, so none of them is
+            # reported as a part under no heading. It is neither counted nor
+            # checked for its form.
+            number, parts, where, deep = int(nested.group(1)), {}, {}, {}
+            block, head, part_indent, last, after_mechanism = \
+                "mechanism", indent, None, None, True
+            continue
+        if block == "finding" and indent > head:
+            continue
+        if block == "mechanism" and indent > head:
+            if part_indent is None:
+                if not (REPORT_PART.fullmatch(stripped) or NEAR_PART.match(stripped)):
+                    problems.append((i, stripped, f"mechanism finding {number}'s heading wraps "
+                                     "onto this line; write the heading on one line"))
+                    continue
+                part_indent = indent
+            if indent > part_indent:
+                label = part_label(stripped)
+                if label:
+                    # Not folded into the part above: a part of its own.
+                    deep.setdefault(label, (i, stripped))
+                    last = None
+                elif last is not None:
+                    parts[last] = f"{parts[last]} {stripped}".strip()
+                continue
+            last = None
+            m = REPORT_PART.fullmatch(stripped)
+            if indent < part_indent or not m:
+                problems.append((i, stripped, f"not a part of mechanism finding {number}: write "
+                                 "each part as `<Label>: <text>`, with a label as the layout "
+                                 "shows it and nothing before it, at the indent of the first "
+                                 "part"))
+            elif m.group(1) in parts:
+                problems.append((i, stripped, f"mechanism finding {number} gives {m.group(1)} "
+                                 "twice"))
+            else:
+                last = m.group(1)
+                parts[last], where[last] = (m.group(2) or "").strip(), i
+            continue
+        wrapped = after_mechanism and not (
+            REPORT_MECHANISM.match(stripped) or REPORT_FINDING.match(stripped)
+            or REPORT_NOTHING_FOUND.fullmatch(stripped) or NEAR_MECHANISM.match(stripped)
+            or NEAR_PART.match(stripped))
+        if wrapped:
+            problems.append((i, stripped, f"a line after mechanism finding {number} that is "
+                             "not indented under its heading: wrap a part onto lines indented "
+                             "further than its label, and put a blank line before other text"))
+        block, after_mechanism, last = None, False, None
+        m = REPORT_FINDING.match(stripped)
+        if m:
+            number = int(m.group(1))
+            findings.add(number)
+            block, head = "finding", indent
+            continue
+        m = REPORT_MECHANISM.match(stripped)
+        if m:
+            number, parts, where, deep = int(m.group(1)), {}, {}, {}
+            mechanisms.append((number, parts, where, deep))
+            block, head, part_indent, after_mechanism = "mechanism", indent, None, True
+            continue
+        m = NEAR_HEADING.match(stripped)
+        if m:
+            problems.append((i, stripped, "a heading not in the form `Mechanism <n>: <name>`, "
+                             "with nothing before `Mechanism`"))
+            # The lines under it are read as its parts, so none of them is
+            # reported as a part under no heading. It is neither counted nor
+            # checked for its form.
+            number, parts, where, deep = int(m.group(1)), {}, {}, {}
+            block, head, part_indent, after_mechanism = "mechanism", indent, None, True
+        elif NEAR_MECHANISM.match(stripped):
+            problems.append((i, stripped, "a line outside any finding that starts with "
+                             "`Mechanism`: if it is a mechanism finding's heading, write it as "
+                             "`Mechanism <n>: <name>`; otherwise delete it, since the report "
+                             "holds no other line"))
+        elif NEAR_PART.match(stripped):
+            problems.append((i, stripped, "a mechanism finding's part under no `Mechanism <n>:` "
+                             "heading: indent each part under its heading, with no blank line "
+                             "between them; if it belongs to no mechanism finding, delete it, "
+                             "since the report holds no other line"))
+        elif not (wrapped or REPORT_NOTHING_FOUND.fullmatch(stripped)):
+            # A mechanism finding in a form sign cannot read, such as a
+            # table, would otherwise go uncounted.
+            problems.append((i, stripped, "a line outside any finding that is no finding, "
+                             "mechanism finding or `[<n>] nothing found` line: if it gives a "
+                             "mechanism finding, write it in the layout below; otherwise delete "
+                             "it, since the report holds no other line"))
+    return findings, mechanisms, problems
+
+
+def report_problems(name, path, text):
+    """([(kind, problem)], number of mechanism findings) of one read's report.
+    A problem of kind "layout" is a line that strays from MECHANISM_LAYOUT,
+    which the author's agent, running sign, fixes as the problem says: a line
+    read_report refuses, or a Findings part that lists anything but finding
+    numbers. One of kind "form" is a mechanism finding that lacks a part,
+    names fewer than MECHANISM_MIN findings, or names a finding the report
+    does not hold, which only the subagent that did the read can fix."""
+    if not text.strip():
+        # A read always writes a line, at least `[<n>] nothing found`, so an
+        # empty file is a reply that was never saved.
+        return [("file", f"{name}: the report {path} is empty; save the reader's whole "
+                 "report to it")], 0
+    findings, mechanisms, found = read_report(text)
+    problems = [("layout", f"{name} ({path}) line {i}: «{line}»: {what}")
+                for i, line, what in found]
+    for n, parts, where, deep in mechanisms:
+        about = f"{name} ({path}): mechanism finding {n}"
+        missing = [label for label in MECHANISM_PARTS if not parts.get(label)]
+        # A part line indented too deep is refused (the first per label),
+        # even when the mechanism finding also gives that part at the right
+        # indent: a second Findings list there would otherwise go unchecked.
+        for label, (i, line) in deep.items():
+            problems.append(("layout", f"{name} ({path}) line {i}: «{line}»: a part indented "
+                             f"deeper than mechanism finding {n}'s first part; write each part "
+                             "once, as `<Label>: <text>` at the first part's indent"))
+            if label in missing:
+                missing.remove(label)
+        if missing:
+            problems.append(("form", f"{about} has no {', no '.join(missing)}"))
+        if not parts.get("Findings"):
+            continue
+        if not FINDINGS_LIST.fullmatch(parts["Findings"]):
+            problems.append(("layout", f"{name} ({path}) line {where['Findings']}: mechanism "
+                             f"finding {n} lists more than finding numbers in Findings: "
+                             f"«{parts['Findings']}»; list only the numbers, each after a "
+                             "comma and a space, as in `Findings: 2, 5, 9`"))
+            continue
+        named = sorted({int(x) for x in parts["Findings"].split(", ")})
+        if len(named) < MECHANISM_MIN:
+            problems.append(("form", f"{about} names {len(named)} finding"
+                             f"{'' if len(named) == 1 else 's'}; a mechanism finding names "
+                             f"{MECHANISM_MIN} or more"))
+        absent = [x for x in named if x not in findings]
+        if absent:
+            problems.append(("form", f"{about} names finding{'' if len(absent) == 1 else 's'} "
+                             f"{', '.join(map(str, absent))}, which the report does not hold "
+                             "(a finding counts only on a line starting `Finding <n> [<checklist number>]`)"))
+    return problems, len(mechanisms)
+
+
+def parse_reports(values):
+    """{name: file} from --report <change>=<file> values; raises Fatal on a
+    value without both parts or a name given twice."""
+    reports = {}
+    for v in values or []:
+        name, eq, path = v.partition("=")
+        if not eq or not name or not path:
+            raise Fatal(f"--report takes <change>=<file>, got {v!r}")
+        if name in reports:
+            raise Fatal(f"--report names {name} twice")
+        reports[name] = path
+    return reports
 
 
 def open_changes(repo, treeish):
@@ -4253,10 +4793,11 @@ def on_base_branch(repo, base_ref):
 
 def cmd_sign(args):
     repo = repo_root(args.repo)
-    if args.read == "deferred" and (args.amended or args.open):
-        print("spec-check sign: --amended and --open count what a read led to; a deferred read "
-              "has none", file=sys.stderr)
+    if args.read == "deferred" and (args.amended or args.open or args.report):
+        print("spec-check sign: --amended, --open and --report give what a read led to; a "
+              "deferred read has none", file=sys.stderr)
         return 1
+    reports = parse_reports(args.report)
     paths, changes, specs = staged_targets(repo)
     tree = git(repo, "write-tree").stdout.strip()
     refuse_links(openspec_links(repo, tree))
@@ -4276,6 +4817,60 @@ def cmd_sign(args):
         print("spec-check sign: nothing staged under openspec/, and nothing waits for its "
               "consistency read, so this commit needs no Spec-check trailer", file=sys.stderr)
         return 1
+    mechanisms = 0
+    if reading and due:
+        due_names = [c for c, _ in due]
+        # A record read on its own, named by its path, ends with no mechanism
+        # findings, so it needs no report.
+        unreported = [c for c in due_names if "/" not in c and c not in reports]
+        if unreported:
+            others = [c for c in due_names if c not in unreported]
+            print("spec-check sign: not signed. No --report gives the consistency read of:\n"
+                  + "".join(f"  {c}\n" for c in unreported)
+                  + ("Also due, needing no report:\n" + "".join(f"  {c}\n" for c in others)
+                     if others else "")
+                  + "Do each read (spec-check's SKILL.md, section 2), save its report outside "
+                  "the repository, and pass it with --report <change>=<file>.", file=sys.stderr)
+            return 3
+        problems = []
+        for name in sorted(reports):
+            if name not in due_names:
+                print(f"spec-check sign: --report {name}: {name} is not due a read; its report "
+                      "is not read", file=sys.stderr)
+                continue
+            try:
+                with open(reports[name], encoding="utf-8", errors="replace") as fh:
+                    text = fh.read()
+            except OSError as e:
+                problems.append(("file", f"{name}: cannot read the report {reports[name]}: "
+                                 f"{e.strerror}"))
+                continue
+            found, count = report_problems(name, reports[name], text)
+            problems += found
+            mechanisms += count
+        if problems:
+            layout = [p for kind, p in problems if kind == "layout"]
+            other = [p for kind, p in problems if kind != "layout"]
+            print("spec-check sign: not signed.", file=sys.stderr)
+            if layout:
+                print("These report lines stray from the layout consistency-read.md gives. "
+                      "Correct each line in the report as its message says, without changing "
+                      "what any finding or mechanism finding says, and sign again:\n" + "".join(f"  {line}\n" for line in layout)
+                      + "The layout, each part indented under its heading, with no blank line "
+                      "inside a mechanism finding, and a wrapped line indented further than "
+                      "its label:\n" + "".join(f"  {line}\n" for line in
+                                               MECHANISM_LAYOUT.splitlines()),
+                      end="", file=sys.stderr)
+            if other:
+                print(("Once the layout is right, sign again before acting on these, since a "
+                       "line out of the layout can make a part look missing. "
+                       if layout else "")
+                      + "Give these lines to the subagent that did the read, to correct its "
+                      "report:\n" + "".join(f"  {line}\n" for line in other),
+                      end="", file=sys.stderr)
+            return 1
+    elif reports:
+        print("spec-check sign: no read is due, so no --report is read", file=sys.stderr)
     with tempfile.TemporaryDirectory(prefix="spec-check-") as tmp:
         materialize(repo, tree, tmp, allow_empty=True)
         staged = Corpus(tmp)
@@ -4338,14 +4933,15 @@ def cmd_sign(args):
         validate = f"show, validate and archive not run ({NEEDS_OPENSPEC})"
     else:
         validate = f"validate {validate}"
-    if not due:
-        read = NO_READ_DUE
-    elif args.read == "deferred":
-        read = DEFERRED
+    if not due or args.read == "deferred":
+        read = NO_READ_DUE if not due else DEFERRED
+        carried = carried_open(repo, head, start, units, lambda prefix: blob_ids(repo, tree, prefix))
+        if carried[0]:
+            read += f"; {open_count(*carried)}"
     else:
         reader = "a fresh subagent" if args.read == "subagent" else "its author, no subagent"
         read = (f"read by {reader}: {', '.join(c for c, _ in due)}; "
-                f"{args.amended} amended, {args.open} open")
+                f"{args.amended} amended, {open_count(args.open + mechanisms, mechanisms)}")
     kept = res[7]
     counts = f"0 errors, {len(res[2])} checks" + (f", {len(kept)} evolution kept" if kept else "")
     print(f"\n{KEY}: \u2713 {tree[:12]} {counts}; {validate}; {read}")
@@ -4619,7 +5215,8 @@ def cmd_ci(args):
             return 0
         print(f"::error::spec-check: {', '.join(unread)} changed after its last consistency read "
               f"(head {head[:12]}). Do the read (spec-check's SKILL.md, section 2), commit with "
-              "`spec_check.py sign --read subagent`, push, and hand back again.")
+              "`spec_check.py sign --read subagent --report <change>=<file>`, push, and hand "
+              "back again.")
     if action in CI_HANDBACKS:
         undo = []
         if not draft:
@@ -4863,6 +5460,10 @@ def cmd_records(args):
         found = records_for(change, corpus, changed, merge_head(repo, args.ref) is None)
         for rel, why in found:
             print(f"{rel}  ({why})")
+        for sid, where in read_stores(root)[0]:
+            for path in store_files(where):
+                print(f"{path}  (in the referenced store {sid}: read it whole)")
+                found.append((path, sid))
         if not found:
             print("none")
         if changed is None:
@@ -4875,6 +5476,516 @@ def cmd_records(args):
             materialize(repo, args.ref, tmp)
             return run(tmp)
     return run(repo)
+
+
+# -- evidence: whether decision records' evidence still holds -----------------------
+
+# The evidence command checks each piece of evidence in the decision
+# records, as record_pieces separates them. It follows the links in a
+# piece and runs nothing a record or a fetched page names; only a consistency read judges whether a source still
+# says what its entry claims.
+EVIDENCE_TIMEOUT = 30
+EVIDENCE_MAX_BYTES = 5_000_000
+EVIDENCE_MARKER = "<!-- spec-check:evidence -->"
+EVIDENCE_TITLE = "spec-check: the evidence behind the decision records"
+ISSUES_PAGE = 100
+ISSUE_BODY_MAX = 65536
+FAILED, NEEDS_READ, UNCHECKED, HOLDING = "Failed", "Needs a read", "Not checked", "Holding"
+RECHECK = "Due a recheck"
+# `--publish` posts an issue comment naming each piece newly listed under one of these.
+ANNOUNCED = (FAILED, NEEDS_READ)
+CODE_SPAN = re.compile(r"(`+)(.+?)(?<!`)\1(?!`)")
+QUOTED = re.compile(r"\"[^\"]*\"|“[^”]*”")
+DATED = re.compile(r"(?<![0-9])([0-9]{4}-[0-9]{2}-[0-9]{2})(?![0-9])")
+GITHUB_BLOB = re.compile(r"https?://(?:www\.)?github\.com/([\w.-]+)/([\w.-]+)/blob/([0-9a-f]{7,40})/([^#?]+)")
+MD_OPEN = re.compile(r"(?<!\\)\[[^\]\n]*\]\(")
+MD_LINK = re.compile(r"\[[^\]\n]*\]\(([^()\s<>]+)\)")
+MD_ODD = re.compile(r"\[[^\]\n]*\]\(\S*")
+BARE_URL = re.compile(r"https?://\S+")
+URL_TRAILER = ".,;:!?'\"*_`>]"
+
+
+def real_day(text: str) -> bool:
+    try:
+        datetime.date.fromisoformat(text)
+    except ValueError:
+        return False
+    return True
+
+
+class Piece:
+    """One piece of evidence, where it sits, and what checking it found."""
+
+    def __init__(self, record: str, entry: str, text: str) -> None:
+        self.record = record    # the record's path
+        self.entry = entry      # the entry's bold title, such as "Rationale: X."
+        self.text = text
+        self.group = HOLDING
+        self.why: list[str] = []
+        dates = [d for d in DATED.findall(text) if real_day(d)]
+        self.date: str | None = min(dates) if dates else None
+
+    def line(self) -> str:
+        """The piece's bullet in a report. `--publish` compares bullets across
+        runs to find newly listed pieces, so a change to this format
+        announces every piece again."""
+        return f"- `{self.record}` · **{self.entry}** · {self.text}"
+
+
+def code_spans(text: str) -> list[tuple[int, int]]:
+    return [m.span() for m in CODE_SPAN.finditer(text)]
+
+
+def in_spans(at: int, spans: list[tuple[int, int]]) -> bool:
+    return any(start <= at < end for start, end in spans)
+
+
+def split_pieces(value: str) -> list[str]:
+    """The pieces of a Constraint's Evidence value: its parts between
+    semicolons outside code spans and double-quoted text, without the
+    empty ones."""
+    spans = code_spans(value) + [m.span() for m in QUOTED.finditer(value)]
+    out: list[str] = []
+    start = 0
+    for i, ch in enumerate(value):
+        if ch == ";" and not in_spans(i, spans):
+            out.append(value[start:i])
+            start = i + 1
+    out.append(value[start:])
+    return [p.strip() for p in out if p.strip()]
+
+
+def record_pieces(rel: str, text: str) -> list[Piece]:
+    pieces: list[Piece] = []
+    rec: Any = parse_record(text)
+    for e in rec.entries:
+        parts: dict[str, list[Any]] = e.parts
+        evidence: list[list[Any]] = e.evidence
+        entry = f"{e.kind}: {e.title}"
+        # The record format separates pieces in one place only: a
+        # Constraint's single Evidence line, at semicolons. parse_record
+        # puts each Evidence line of a Rationale in e.evidence, one piece
+        # each, and a Constraint's Evidence or a Rejected entry's Lost
+        # because in e.parts; a Lost because line is one piece too.
+        values = [str(v).strip() for _, v in evidence]
+        if "Evidence" in parts:
+            values += split_pieces(str(parts["Evidence"][1]))
+        if "Lost because" in parts:
+            values.append(str(parts["Lost because"][1]).strip())
+        pieces += [Piece(rel, entry, v) for v in values if v]
+    return pieces
+
+
+def trim_url(url: str) -> str:
+    """A bare URL without the punctuation that ends the sentence around it."""
+    while url:
+        if url[-1] in URL_TRAILER:
+            url = url[:-1]
+        elif url[-1] == ")" and url.count(")") > url.count("("):
+            url = url[:-1]
+        else:
+            break
+    return url
+
+
+def piece_links(text: str) -> list[tuple[str, str]]:
+    """(kind, value) for each link in a piece, outside code spans. The
+    command reads two forms only: a Markdown link `[text](target)`, whose
+    target holds no space, parenthesis or angle bracket, and a bare http(s)
+    URL. kind is `url`; `file` for a target with no scheme, which names a
+    repository file; or `other` for a link it does not read: a Markdown
+    link in another form, another scheme, or a URL holding a character
+    outside ASCII. Nothing else in a piece, such as #211 or a commit hash,
+    is a link."""
+    spans = code_spans(text)
+    out: list[tuple[str, str]] = []
+    taken: list[tuple[int, int]] = []
+    for m in MD_OPEN.finditer(text):
+        if in_spans(m.start(), spans):
+            continue
+        link = MD_LINK.match(text, m.start())
+        if link is None:
+            # Where a link in another form ends is unclear, so the rest of
+            # the word is taken: a URL inside it is not read either.
+            odd = MD_ODD.match(text, m.start())
+            assert odd is not None  # MD_ODD matches wherever MD_OPEN does
+            taken.append(odd.span())
+            out.append(("other", odd[0]))
+            continue
+        taken.append(link.span())
+        target = link[1]
+        if re.match(r"https?://", target):
+            out.append(("url", target))
+        elif re.match(r"[a-z][a-z0-9+.-]*:", target, re.I):
+            out.append(("other", link[0]))
+        else:
+            out.append(("file", target))
+    for m in BARE_URL.finditer(text):
+        if in_spans(m.start(), spans) or in_spans(m.start(), taken):
+            continue
+        out.append(("url", trim_url(m.group(0))))
+    return [("other", v) if k == "url" and not v.isascii() else (k, v) for k, v in out]
+
+
+def http_get(url: str) -> tuple[int | None, bytes | None, str]:
+    """(status, body, why it failed) for a GET of url, following redirects.
+    The status is None when no answer came."""
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "spec-check"})
+        with urllib.request.urlopen(req, timeout=EVIDENCE_TIMEOUT) as r:
+            return int(r.status), bytes(r.read(EVIDENCE_MAX_BYTES)), ""
+    except urllib.error.HTTPError as e:
+        return int(e.code), None, f"answers {e.code}"
+    except urllib.error.URLError as e:
+        return None, None, f"no answer ({e.reason})"
+    except (OSError, ValueError, http.client.HTTPException) as e:
+        return None, None, f"no answer ({e})"
+
+
+class EvidenceChecker:
+    """Checks pieces against one tree: the working tree, or a ref's."""
+
+    def __init__(self, repo: str, ref: str | None) -> None:
+        self.repo, self.ref = repo, ref
+        self.fetched: dict[str, tuple[int | None, bytes | None, str]] = {}
+        origin = git(repo, "remote", "get-url", "origin", check=False)
+        self.slug = remote_slug(origin.stdout) if origin.returncode == 0 else ""
+
+    def get(self, url: str) -> tuple[int | None, bytes | None, str]:
+        if url not in self.fetched:
+            self.fetched[url] = http_get(url)
+        return self.fetched[url]
+
+    def exists(self, path: str) -> bool:
+        """Whether a path, relative to the root, is in the checked tree."""
+        if path in ("", ".", "..") or path.startswith("../") or path.startswith("/"):
+            return False
+        if self.ref is None:
+            # Each name exactly as written: a file system that ignores case
+            # would open F.MD for f.md, but GitHub would not resolve that link.
+            folder = self.repo
+            for name in path.split("/"):
+                try:
+                    if name not in os.listdir(folder):
+                        return False
+                except OSError:
+                    return False
+                folder = os.path.join(folder, name)
+            return True
+        return git(self.repo, "cat-file", "-e", f"{self.ref}:{path}", check=False).returncode == 0
+
+    def unread(self, path: str) -> str | None:
+        """Why a repository path is not checked, or None if it is."""
+        if path == ".":
+            return "a link to the repository's root is not checked"
+        if any(c in '"\\' or ord(c) < 32 or ord(c) == 127 for c in path) or path.endswith(" "):
+            return f"{path!r} has a name git quotes, which this command does not check"
+        # The path itself, or a folder above it, may be a submodule.
+        parts = path.split("/")
+        for i in range(1, len(parts) + 1):
+            prefix = "/".join(parts[:i])
+            # The index lists the working tree's submodules; a ref's tree lists its own.
+            listing = ["ls-files", "--stage"] if self.ref is None else ["ls-tree", self.ref]
+            out = git(self.repo, *listing, "-z", "--", f":(literal){prefix}", check=False).stdout
+            # Each entry is "<mode> <hash> ...\t<path>". Listing a folder also
+            # lists what it holds, so only an entry for the prefix itself counts.
+            if any(e.startswith("160000 ") and e.split("\t", 1)[-1] == prefix
+                   for e in out.split("\0")):
+                return f"{prefix} is a submodule, which this command does not check"
+        return None
+
+    def url(self, url: str) -> tuple[str, str]:
+        try:
+            host = urllib.parse.urlsplit(url).hostname
+        except ValueError:  # such as a placeholder in brackets: https://[host]/
+            host = None
+        if not host:
+            return FAILED, f"{url} has no host"
+        status, _, why = self.get(url)
+        if status in (404, 410):
+            return FAILED, f"{url} answers {status}"
+        if status is not None and status < 400:
+            return HOLDING, ""
+        return UNCHECKED, f"{url}: {why}"
+
+    def blob(self, url: str, m: re.Match[str]) -> tuple[str, str]:
+        """Code cited at a commit by a GitHub URL, compared with the file now:
+        in the checked tree for this repository, else on the other
+        repository's default branch."""
+        owner, name, sha, path = m.groups()
+        if f"{owner}/{name}".lower() == self.slug:
+            # The path as GitHub resolves it, without `..`, `.` or extra slashes.
+            local = posixpath.normpath(urllib.parse.unquote(path))
+            return self.local_code(sha, local, by_url=True)
+        status, old, why = self.get(f"https://raw.githubusercontent.com/{owner}/{name}/{sha}/{path}")
+        if status in (404, 410):
+            return FAILED, f"{url} answers {status}"
+        if old is None:
+            return UNCHECKED, f"cannot read {path} at {sha[:12]}: {why}"
+        status, now, why = self.get(f"https://raw.githubusercontent.com/{owner}/{name}/HEAD/{path}")
+        if status in (404, 410):
+            return NEEDS_READ, f"{path} is gone from {owner}/{name}'s default branch since {sha[:12]}"
+        if now is None:
+            return UNCHECKED, f"cannot read {path} on {owner}/{name}'s default branch: {why}"
+        if now != old:
+            return NEEDS_READ, f"{path} has changed on {owner}/{name}'s default branch since {sha[:12]}"
+        return HOLDING, ""
+
+    def local_code(self, sha: str, path: str, by_url: bool = False) -> tuple[str, str]:
+        """A repository file cited at a commit, compared with the checked
+        tree's. When the file is gone from the tree but the cited commit holds
+        it, a GitHub URL still shows that version, so only a file link fails."""
+        here = self.exists(path)
+        if not here and not by_url:
+            return FAILED, f"{path} is missing from the checked tree"
+        if git(self.repo, "cat-file", "-e", f"{sha}:{path}", check=False).returncode != 0:
+            # A URL to a path its commit lacks answers 404 on GitHub; a file
+            # link's file is in the tree, so it is just not checked. ls-tree
+            # distinguishes a path the commit lacks from one whose objects
+            # this clone lacks, as in a partial clone.
+            listed = git(self.repo, "ls-tree", "-z", "--name-only", sha, "--",
+                         f":(literal){path}", check=False)
+            if by_url and listed.returncode == 0 and not listed.stdout:
+                return FAILED, f"{path} is not in {sha}, so its URL answers 404"
+            return UNCHECKED, f"cannot read {path} at {sha}"
+        if not here:
+            return NEEDS_READ, f"{path} is gone from the checked tree since {sha}"
+        # git diff, not a byte comparison, so that a folder, and a file under
+        # a filter such as eol=crlf, compare as git stores them.
+        diff = git(self.repo, "diff", "--quiet", sha, *([self.ref] if self.ref else []),
+                   "--", f":(literal){path}", check=False)
+        if diff.returncode == 1:
+            return NEEDS_READ, f"{path} has changed since {sha}"
+        if diff.returncode != 0:
+            return UNCHECKED, f"cannot compare {path} with {sha}: {diff.stderr.strip()}"
+        return HOLDING, ""
+
+    def judge(self, piece: Piece) -> None:
+        found: list[tuple[str, str]] = []
+        for kind, value in piece_links(piece.text):
+            if kind == "other":
+                found.append((UNCHECKED, f"{value} is a link in a form this command does not read"))
+            elif kind == "url":
+                m = GITHUB_BLOB.match(value)
+                found.append(self.blob(value, m) if m else self.url(value))
+            else:
+                target = urllib.parse.unquote(value.split("#")[0].split("?")[0])
+                # A target starting with `/` is read from the repository's root.
+                path = posixpath.normpath(target.lstrip("/") if target.startswith("/") else
+                                          posixpath.join(posixpath.dirname(piece.record), target))
+                # `at <commit>`, with an optional comma, right before the link
+                # cites the file at that commit.
+                at = re.search(rf"\bat\s+([0-9a-f]{{7,40}})\s*,?\s*\[[^\]\n]*\]\({re.escape(value)}\)",
+                               piece.text)
+                why = self.unread(path)
+                found.append((UNCHECKED, why) if why
+                             else self.local_code(at[1], path) if at
+                             else (HOLDING, "") if self.exists(path)
+                             else (FAILED, f"{path} is missing from the checked tree"))
+        if not found:
+            piece.group, piece.why = UNCHECKED, ["it holds no link to check"]
+            return
+        for group in (FAILED, NEEDS_READ, UNCHECKED):
+            whys = [why for g, why in found if g == group]
+            if whys:
+                piece.group, piece.why = group, whys
+                return
+        piece.group = HOLDING
+
+
+def evidence_report(pieces: list[Piece], records: int, where: str) -> str:
+    """The report: each piece in its group, the holding ones counted, and
+    the dated ones listed for a recheck, oldest first."""
+    out = [f"Checked {len(pieces)} pieces of evidence in {records} decision records, {where}."]
+    for group in (FAILED, NEEDS_READ, UNCHECKED):
+        listed = [p for p in pieces if p.group == group]
+        out += ["", f"## {group} ({len(listed)})"]
+        if listed:
+            out.append("")
+        for p in listed:
+            out.append(p.line())
+            out += [f"  - {why}" for why in p.why]
+    holding = sum(1 for p in pieces if p.group == HOLDING)
+    out += ["", f"## {HOLDING} ({holding})", "",
+            f"{holding} pieces whose links hold. Their claims were not read: only a consistency "
+            "read checks whether a source still says what its entry claims."]
+    dated = sorted((p for p in pieces if p.date), key=lambda p: str(p.date))
+    out += ["", f"## {RECHECK} ({len(dated)})", "",
+            "Pieces holding a date, such as when a measurement ran, oldest first. This command "
+            "reruns none of them."]
+    if dated:
+        out.append("")
+    out += [f"- {p.date} · {p.line()[2:]}" for p in dated]
+    return "\n".join(out) + "\n"
+
+
+def listed_lines(report: str) -> set[tuple[str, str]]:
+    """(group, bullet) for each piece a report lists under a group in
+    ANNOUNCED."""
+    out: set[tuple[str, str]] = set()
+    group = None
+    for line in report.splitlines():
+        if line.startswith("## "):
+            group = line[3:].rsplit(" (", 1)[0]
+        elif line.startswith("- ") and group in ANNOUNCED:
+            out.add((group, line))
+    return out
+
+
+def evidence_issue_api(repo: str, method: str, path: str,
+                       payload: dict[str, str] | None = None) -> Any:
+    """GitHub's answer to one REST call on this repository's issues, through
+    gh, which fills {owner} and {repo} from the repository."""
+    args = ["api", path, "-X", method]
+    if payload is None:
+        return json.loads(gh(repo, *args))
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as fh:
+        json.dump(payload, fh)
+    try:
+        return json.loads(gh(repo, *args, "--input", fh.name))
+    finally:
+        os.unlink(fh.name)
+
+
+# An issue number or an @mention standing alone, which GitHub would link
+# or notify, with its `owner/repo` if it has one. It may not follow a word
+# character or `-` (inside a word), `/` or `#` (a URL's path or fragment, or
+# a reference joined to another), `?`, `=`, `&` or `~` (a URL's query), `.`
+# or `@` (an email address), or `\` (an escape).
+GITHUB_REFERENCE = re.compile(
+    r"(?<![\w/#&.@=?~\\-])(?:(?:[\w.-]+/[\w.-]+)?#\d+|@[A-Za-z0-9][\w-]*)\b")
+
+
+def issue_safe(report: str) -> str:
+    """The report with each `#N` and `@name` outside code spans written as
+    inline code, so that GitHub neither links nor notifies."""
+    out: list[str] = []
+    for line in report.split("\n"):
+        spans = code_spans(line)
+        out.append(GITHUB_REFERENCE.sub(
+            lambda m: m.group(0) if in_spans(m.start(), spans) else f"`{m.group(0)}`", line))
+    return "\n".join(out)
+
+
+def same_account(a: str, b: str) -> bool:
+    """Whether two logins name one account. GitHub's GraphQL API reports a
+    GitHub App bot's login as `name`, and its REST API as `name[bot]`, so
+    the two forms are one account here. publish_evidence passes the GraphQL
+    viewer's login, and find_evidence_issue the REST opener's. A person
+    `foo` and an App's bot `foo[bot]` would match too, which needs an App
+    named after the person who runs the check."""
+    return a.removesuffix("[bot]") == b.removesuffix("[bot]")
+
+
+def find_evidence_issue(repo: str, login: str) -> dict[str, Any] | None:
+    """The oldest open issue, not a pull request, that the account `login`
+    opened and whose body starts with the marker."""
+    page = 1
+    while True:
+        issues = evidence_issue_api(
+            repo, "GET", "repos/{owner}/{repo}/issues?state=open&sort=created&direction=asc"
+            f"&per_page={ISSUES_PAGE}&page={page}")
+        for issue in issues:
+            if "pull_request" not in issue and same_account(issue["user"]["login"], login) \
+                    and str(issue.get("body") or "").startswith(EVIDENCE_MARKER):
+                return issue
+        if len(issues) < ISSUES_PAGE:
+            return None
+        page += 1
+
+
+def publish_evidence(repo: str, report: str, today: str) -> None:
+    """Writes the report to the evidence issue, and comments there on each
+    piece under an announced group that the old body did not list under
+    that group. Raises StackError, ValueError,
+    KeyError or TypeError when it cannot."""
+    # The account the token acts as, which must be the account that opened
+    # the issue (by same_account), or each run opens a new one. Actions'
+    # GITHUB_TOKEN is an installation token. GitHub's docs run this query
+    # with one, but do not say what it returns, so same_account accepts
+    # both forms of a bot's login:
+    # https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-as-a-github-app-installation
+    viewer = json.loads(gh(repo, "api", "graphql", "-f", "query={viewer{login}}"))
+    login = viewer["data"]["viewer"]["login"]
+    report = issue_safe(report)
+    body = f"{EVIDENCE_MARKER}\n{today}\n\n{report}"
+    # Checked before any write. Otherwise the comment would post, GitHub
+    # would refuse the body, and every later run would post it again.
+    if len(body) > ISSUE_BODY_MAX:
+        raise StackError(f"the report is {len(body)} characters, over GitHub's {ISSUE_BODY_MAX}-"
+                         "character limit for an issue body")
+    issue = find_evidence_issue(repo, login)
+    if issue is None:
+        evidence_issue_api(repo, "POST", "repos/{owner}/{repo}/issues",
+                           {"title": EVIDENCE_TITLE, "body": body})
+        return
+    number = issue["number"]
+    # Bullets compare without backticks, so how issue_safe quoted the old
+    # body, or whether it did, never makes a bullet look new.
+    old = {(g, line.replace("`", "")) for g, line in
+           listed_lines(str(issue.get("body") or ""))}
+    new = sorted((gl for gl in listed_lines(report) if (gl[0], gl[1].replace("`", "")) not in old),
+                 key=lambda gl: (ANNOUNCED.index(gl[0]), gl[1]))
+    # The comment goes first: if it fails, the old body stays, and the
+    # next run announces the same pieces again rather than none.
+    if new:
+        lines = [f"Newly listed in the evidence report of {today}:"]
+        for group in ANNOUNCED:
+            bullets = [line for g, line in new if g == group]
+            if bullets:
+                lines += ["", f"## {group}", "", *bullets]
+        evidence_issue_api(repo, "POST", f"repos/{{owner}}/{{repo}}/issues/{number}/comments",
+                           {"body": "\n".join(lines) + "\n"})
+    evidence_issue_api(repo, "PATCH", f"repos/{{owner}}/{{repo}}/issues/{number}", {"body": body})
+
+
+def cmd_evidence(args: argparse.Namespace) -> int:
+    if args.publish and (args.capability or args.entry):
+        print("spec-check evidence: --publish covers every record, so it takes no --capability "
+              "or --entry; nothing was written", file=sys.stderr)
+        return 2
+    repo = repo_root(args.repo)
+
+    def read(root: str) -> tuple[dict[str, str], str]:
+        corpus: Any = Corpus(root, requirements=False)
+        return {str(k): str(v) for k, v in corpus.records.items()}, str(corpus.template)
+
+    if args.ref:
+        if git(repo, "rev-parse", "-q", "--verify", f"{args.ref}^{{commit}}",
+               check=False).returncode != 0:
+            raise Fatal(f"no commit {args.ref}")
+        with tempfile.TemporaryDirectory(prefix="spec-check-") as tmp:
+            materialize(repo, args.ref, tmp)
+            records, template = read(tmp)
+    else:
+        records, template = read(repo)
+    if args.capability:
+        rel = record_path(template, args.capability)
+        if rel not in records:
+            raise Fatal(f"no decision record for {args.capability} (looked for {rel})")
+        records = {rel: records[rel]}
+    pieces = [p for rel in sorted(records) for p in record_pieces(rel, records[rel])]
+    if args.entry:
+        title = args.entry.strip().strip("*").strip()
+        pieces = [p for p in pieces if p.entry == title]
+        if not pieces:
+            raise Fatal(f"no entry titled {title!r} holds evidence")
+    checker = EvidenceChecker(repo, args.ref)
+    for p in pieces:
+        checker.judge(p)
+    where = f"at {args.ref}" if args.ref else "in the working tree"
+    report = evidence_report(pieces, len({p.record for p in pieces}) if args.entry
+                             else len(records), where)
+    print(report, end="")
+    if args.publish:
+        today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+        try:
+            publish_evidence(repo, report, today)
+        except (StackError, ValueError, KeyError, TypeError) as e:
+            print(f"spec-check evidence: could not write the evidence issue: {e}",
+                  file=sys.stderr)
+            return 1
+    return 0
 
 
 def main(argv=None):
@@ -4902,6 +6013,8 @@ def main(argv=None):
                    help="who did the round's consistency read, or deferred inside a round")
     g.add_argument("--amended", type=int, default=0, help="amendments the read led to")
     g.add_argument("--open", type=int, default=0, help="open questions left in design.md")
+    g.add_argument("--report", action="append", metavar="CHANGE=FILE",
+                   help="the consistency read's report of a due change (repeat for each)")
     g.add_argument("--repo")
     g.add_argument("--base")
     g.add_argument("--no-validate", action="store_true")
@@ -4944,6 +6057,17 @@ def main(argv=None):
     r.add_argument("--ref", help="read openspec/ from this git ref, not the working tree")
     r.add_argument("--base", help="the branch the change targets (default: origin/HEAD, origin/main, main)")
     r.set_defaults(fn=cmd_records)
+
+    ev = sub.add_parser("evidence", help="check that the evidence in decision records still holds")
+    ev.add_argument("--repo")
+    ev.add_argument("--ref", help="read the records and files from this git ref, not the working "
+                                  "tree")
+    ev.add_argument("--capability", help="check only this capability's record")
+    ev.add_argument("--entry", help="check only the entry with this bold title, such as "
+                                    "\"Rationale: X.\"")
+    ev.add_argument("--publish", action="store_true",
+                    help="write the report to the evidence issue (every record only)")
+    ev.set_defaults(fn=cmd_evidence)
 
     args = p.parse_args(sys.argv[1:] if argv is None else argv)
     try:

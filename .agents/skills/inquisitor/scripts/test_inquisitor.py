@@ -61,6 +61,8 @@ class Dispatch(unittest.TestCase):
         a = self.called(tagging, "run", ["tag", "--hash", "abc", "--identity", "bot"])
         self.assertEqual(a, tagging.TagArgs(hash="abc", identity="bot"))
         self.assertIsNone(self.called(tagging, "run", ["tag", "--hash", "abc"]).identity)
+        a = self.called(tagging, "run", ["tag", "--hash", "abc", "--person", "alice", "--person", "zed"])
+        self.assertEqual(a.persons, ("alice", "zed"))
 
     # No scenario: as above.
     def test_log_and_misses(self) -> None:

@@ -93,7 +93,8 @@ EXISTING_PR = re.compile(r"already exists:?\s*\n\s*\S+/pull/\d+/?[ \t\r]*$", re.
 # The colour codes gh puts around its symbols when made to colour its output.
 COLOUR = re.compile(r"\x1b\[[0-9;]*m")
 SKILL_STEPS = ("Do the consistency read (spec-check's SKILL.md, section 2), commit with "
-               "`spec_check.py sign --read subagent`, push, and hand back again. "
+               "`spec_check.py sign --read subagent --report <change>=<file>`, push, and hand back "
+               "again. "
                "A draft pull request is not a hand-back.")
 
 

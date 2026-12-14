@@ -47,6 +47,8 @@ def parser() -> argparse.ArgumentParser:
     t.add_argument("--hash", required=True, help="the vetted question's hash")
     t.add_argument("--identity", metavar="NAME",
                    help="the github-app identity the post goes through, for an App's post")
+    t.add_argument("--person", dest="persons", action="append", default=[], metavar="LOGIN",
+                   help="a login the question's requiring skill names; repeat for each, in order")
 
     lg = sub.add_parser("log", help="write and push one log or miss file")
     lg.add_argument("--input", required=True, metavar="FILE", help="a private LogInput file")
@@ -96,7 +98,8 @@ def dispatch(a: argparse.Namespace) -> int:
                                        repository=a.repository, lore=a.lore,
                                        pass_token=a.pass_token, verdicts=a.verdicts))
     if command == "tag":
-        return tagging.run(tagging.TagArgs(hash=a.hash, identity=a.identity))
+        return tagging.run(tagging.TagArgs(hash=a.hash, identity=a.identity,
+                                               persons=tuple(a.persons)))
     if command == "log":
         return log_command.run(log_command.LogArgs(
             input=a.input, service=a.service, asked_from=a.asked_from,

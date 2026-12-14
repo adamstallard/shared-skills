@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 import unittest
 from unittest import mock
@@ -115,6 +116,10 @@ class Repo:
     def __init__(self, test):
         self.path = pathlib.Path(tempfile.mkdtemp(prefix="spec-check-test-")).resolve()
         test.addCleanup(shutil.rmtree, self.path, ignore_errors=True)
+        # Reports of consistency reads, outside the repository as SKILL.md
+        # has the agent keep them.
+        self.reports = pathlib.Path(tempfile.mkdtemp(prefix="spec-check-reports-")).resolve()
+        test.addCleanup(shutil.rmtree, self.reports, ignore_errors=True)
         self.git("init", "-q", "-b", "main")
         self.git("config", "commit.gpgsign", "false")
         self.write("openspec/config.yaml", "schema: spec-driven\n")
@@ -139,8 +144,28 @@ class Repo:
         self.write(f"openspec/changes/{name}/specs/{cap}/spec.md", delta)
         self.write(f"openspec/changes/{name}/tasks.md", TASKS)
 
-    def run(self, *args, cwd=None, stdin=None, env=None):
-        return self.run_script(SCRIPT, *args, cwd=cwd, stdin=stdin, env=env)
+    def run(self, *args, cwd=None, stdin=None, env=None, reports=True):
+        """Runs spec_check.py. A sign that refuses for want of a read's
+        report (exit 3) runs again with a report holding no finding,
+        for each change it names, unless reports is False: most tests are
+        about something other than the report."""
+        r = self.run_script(SCRIPT, *args, cwd=cwd, stdin=stdin, env=env)
+        if not (reports and args[:1] == ("sign",) and r.returncode == 3):
+            return r
+        names = unreported(r.stderr)
+        extra = []
+        for name in names:
+            path = self.reports / f"{name}.md"
+            path.write_text("[1] nothing found\n")
+            extra += ["--report", f"{name}={path}"]
+        return self.run_script(SCRIPT, *args, *extra, cwd=cwd, stdin=stdin, env=env)
+
+    def report(self, name, text):
+        """Writes a read's report outside the repository; returns its
+        --report argument."""
+        path = self.reports / f"{name}-{len(list(self.reports.iterdir()))}.md"
+        path.write_text(text)
+        return f"{name}={path}"
 
     def run_script(self, script, *args, cwd=None, stdin=None, env=None):
         return subprocess.run([sys.executable, str(script), *args], cwd=cwd or self.path,
@@ -148,6 +173,13 @@ class Repo:
 
     def check(self, *args, env=None):
         return self.run("check", "--base", "main", "--no-validate", *args, env=env)
+
+
+def unreported(stderr):
+    """The changes a sign that exited 3 names as having no report."""
+    lines = stderr.split("No --report gives the consistency read of:\n", 1)[1].splitlines()
+    return [l.strip() for l in lines[:next((i for i, l in enumerate(lines)
+                                            if not l.startswith("  ")), len(lines))]]
 
 
 def kinds(result):
@@ -2326,6 +2358,8 @@ class TrailerTests(unittest.TestCase):
                               "later); read by", line)
                 self.assertNotIn("; validate not run;", line)
 
+    # @scenario spec-check: A read that amends nothing is still recorded
+    # @scenario spec-check: Nothing to sign is a refusal
     def test_a_read_that_amends_nothing_lands_on_an_empty_commit(self):
         """With every edit committed, the read is recorded on an empty commit,
         its trailer still bound to the tree."""
@@ -2333,7 +2367,9 @@ class TrailerTests(unittest.TestCase):
         self.repo.git("checkout", "-q", "-b", "spec")
         self.stage_change()
         signed_commit(self, self.repo, read="deferred")
-        r = self.repo.run("sign", "--read", "subagent", "--base", "main", "--no-validate")
+        r = self.repo.run("sign", "--read", "subagent", "--base", "main", "--no-validate",
+                          "--report", self.repo.report("good", "[1] nothing found\n"),
+                          reports=False)
         self.assertEqual(r.returncode, 0, r.stderr)
         value = r.stdout.strip().splitlines()[-1][len("Spec-check: "):]
         self.assertIn("read by a fresh subagent: good;", value)
@@ -2347,9 +2383,9 @@ class TrailerTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.repo.git("rev-parse", "HEAD^{tree}"), before)
         self.assertEqual(self.hook().returncode, 0)
-        self.assertIn("nothing waits for its consistency read",
-                      self.repo.run("sign", "--read", "subagent", "--base", "main",
-                                    "--no-validate").stderr)
+        r = self.repo.run("sign", "--read", "subagent", "--base", "main", "--no-validate")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("nothing waits for its consistency read", r.stderr)
 
     def test_bug_hunter_prose_and_spec_check_land_on_one_commit(self):
         """bug-hunter's commit script carries the other two as families."""
@@ -4921,16 +4957,20 @@ class RoundTests(unittest.TestCase):
         line = self.value(self.sign("subagent"))
         self.assertTrue(line.endswith("; no read due"), line)
 
+    # @scenario spec-check: An edit after the read makes the change due
     def test_a_change_edited_after_its_read_is_due_again(self):
         self.repo.change("good")
         self.repo.git("add", "-A")
         signed_commit(self, self.repo)
+        self.assertEqual(spec_check.unread_at(str(self.repo.path), "HEAD", "main"), [])
         self.repo.write("openspec/changes/good/design.md", "## Context\n\nMore.\n")
         self.repo.git("add", "-A")
         line = self.value(self.sign("subagent"))
         self.assertIn("read by a fresh subagent: good;", line)
 
-    def test_a_deferred_commit_does_not_count_as_a_read(self):
+    # A deferred commit records no read, so the code-only commit after it carries the read.
+    # @scenario spec-check: The read lands on a code-only commit
+    def test_a_deferred_commit_is_no_read_so_a_code_commit_carries_the_read(self):
         self.repo.change("good")
         self.repo.git("add", "-A")
         signed_commit(self, self.repo, read="deferred")
@@ -4938,8 +4978,9 @@ class RoundTests(unittest.TestCase):
         self.repo.git("add", "-A")
         # Nothing under openspec/ is staged, but the change still waits for
         # its read, so a code commit can carry it.
-        line = self.value(self.sign("subagent"))
-        self.assertIn("read by a fresh subagent: good;", line)
+        line = self.value(self.sign("subagent", "--report", self.repo.report("good", "[1] nothing found\n"),
+                                    "--amended", "2", "--open", "0"))
+        self.assertTrue(line.endswith("; read by a fresh subagent: good; 2 amended, 0 open"), line)
 
     def test_a_code_commit_needs_no_trailer_when_no_read_waits(self):
         self.repo.change("good")
@@ -4951,6 +4992,7 @@ class RoundTests(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("nothing waits for its consistency read", r.stderr)
 
+    # @scenario spec-check: An older value counts for the changes its commit touched
     def test_a_value_from_before_rounds_read_the_changes_its_commit_touched(self):
         self.repo.change("good")
         self.repo.git("add", "-A")
@@ -4962,6 +5004,7 @@ class RoundTests(unittest.TestCase):
         self.repo.git("add", "-A")
         self.assertTrue(self.value(self.sign("subagent")).endswith("; no read due"))
 
+    # @scenario spec-check: A copied value records no read
     def test_a_read_whose_tree_is_not_its_commits_records_nothing(self):
         self.repo.change("good")
         self.repo.git("add", "-A")
@@ -4971,6 +5014,527 @@ class RoundTests(unittest.TestCase):
         self.repo.write("openspec/specs/cap/spec.md", MAIN_SPEC + "\n")
         self.repo.git("add", "-A")
         self.assertIn("read by a fresh subagent: good;", self.value(self.sign("subagent")))
+
+def report(findings, *mechanisms):
+    """A consistency read's report holding findings numbered 1 to the given
+    count, then each
+    mechanism finding, given as a dict of its parts."""
+    text = "".join(f"Finding {n} [1] openspec/changes/cache/specs/cap/spec.md:5\n"
+                   f"  Change: «Records expire»\n  Conflicts with: none\n"
+                   f"  Why: it says too little.\n  Who decides: author\n\n"
+                   for n in range(1, findings + 1))
+    for i, parts in enumerate(mechanisms, 1):
+        text += f"Mechanism {i}: the retry policy\n" + "".join(
+            f"  {label}: {value}\n" for label, value in parts.items()) + "\n"
+    return text + "[2] nothing found\n"
+
+
+def mechanism(findings="1, 2, 3", **drop):
+    """A mechanism finding's parts, naming findings; a part passed as a
+    keyword (Cause=None) is left out."""
+    parts = {"Requirements": "«Records expire», «Records are counted»", "Findings": findings,
+             "Cause": "each kind of record has its own retry rule",
+             "Simpler structure": "one retry rule for every record",
+             "Gives up": "a longer limit for audit records"}
+    for label in drop:
+        parts.pop(label.replace("_", " "))
+    return parts
+
+
+class MechanismBriefTests(unittest.TestCase):
+    """consistency-read.md ends a change's read with mechanism findings, in
+    the form sign reads."""
+
+    def setUp(self):
+        self.text = (HERE.parent / "consistency-read.md").read_text()
+
+    # @scenario spec-check: Three findings on one mechanism get a mechanism finding
+    def test_three_findings_on_one_mechanism_get_a_mechanism_finding(self):
+        flat = " ".join(self.text.split())
+        for words in ("group your checklist findings by mechanism: a set of requirements, under any titles, "
+                      "that serve one purpose", "You judge the grouping",
+                      "For each mechanism behind 3 or more of your findings, write a mechanism "
+                      "finding"):
+            self.assertIn(words, flat)
+        # A report filled in from the brief's form gives sign no problem.
+        form = self.text.split("  Mechanism <n>:", 1)[1].split("\n\n", 1)[0]
+        labels = [line.split(":", 1)[0].strip() for line in form.splitlines()[1:]]
+        self.assertEqual(tuple(labels), spec_check.MECHANISM_PARTS)
+        filled = "Finding 1 [1] a\nFinding 2 [3] b\nFinding 3 [5] c\n\n  Mechanism 1: retries\n" + \
+            "".join(f"    {label}: 1, 2, 3\n" for label in labels)
+        self.assertEqual(spec_check.report_problems("cache", "r.md", filled), ([], 1))
+        self.assertNotIn("Mechanism", self.text.split("## A record read on its own", 1)[1]
+                         .replace("the mechanism findings above", ""))
+
+
+class MechanismTests(unittest.TestCase):
+    """The read's report and its mechanism findings, as sign takes them."""
+
+    def setUp(self):
+        self.repo = Repo(self)
+        self.repo.git("checkout", "-q", "-b", "spec")
+        self.repo.change("cache")
+        self.repo.git("add", "-A")
+
+    def sign(self, read, *extra):
+        return self.repo.run("sign", "--read", read, "--base", "main", "--no-validate", *extra,
+                             reports=False)
+
+    def value(self, r):
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        line = r.stdout.strip().splitlines()[-1]
+        self.assertTrue(line.startswith("Spec-check: "), line)
+        return line
+
+    def refused(self, r, *words):
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertNotIn("Spec-check:", r.stdout)
+        for w in words:
+            self.assertIn(w, r.stderr)
+
+    # @scenario spec-check: A mechanism finding that breaks the form is refused
+    def test_a_mechanism_finding_that_breaks_the_form_is_refused(self):
+        r = self.sign("subagent", "--report",
+                      self.repo.report("cache", report(8, mechanism("2, 5, 9"))))
+        self.refused(r, "mechanism finding 1 names finding 9, which the report does not hold")
+        r = self.sign("subagent", "--report",
+                      self.repo.report("cache", report(8, mechanism("2, 5, 7", Cause=None))))
+        self.refused(r, "mechanism finding 1 has no Cause")
+        r = self.sign("subagent", "--report",
+                      self.repo.report("cache", report(8, mechanism("2, 5"))))
+        self.refused(r, "mechanism finding 1 names 2 findings; a mechanism finding names 3 or more")
+
+    def test_every_part_is_required(self):
+        for label in ("Requirements", "Findings", "Cause", "Simpler_structure", "Gives_up"):
+            with self.subTest(label=label):
+                r = self.sign("subagent", "--report", self.repo.report(
+                    "cache", report(3, mechanism(**{label: None}))))
+                self.refused(r, f"has no {label.replace('_', ' ')}")
+
+    def test_a_part_may_wrap_onto_indented_lines(self):
+        text = report(3, mechanism()).replace("  Cause: each kind",
+                                              "  Cause:\n    each kind")
+        r = self.sign("subagent", "--report", self.repo.report("cache", text))
+        self.assertTrue(self.value(r).endswith("; 0 amended, 1 open (1 mechanism)"))
+
+    def test_parts_written_as_bold_bullets_are_refused(self):
+        text = report(3) + "**Mechanism 1: retries**\n" + "".join(
+            f"- **{label}:** {value}\n" for label, value in mechanism().items())
+        r = self.sign("subagent", "--report", self.repo.report("cache", text))
+        self.refused(r, "line 20: «**Mechanism 1: retries**»: a heading not in the form",
+                     "line 22: «- **Findings:** 1, 2, 3»: a mechanism finding's part under no")
+
+    def test_a_wrapped_line_starting_with_a_finding_continues_the_part(self):
+        text = report(3, mechanism()).replace(
+            "  Cause: each kind of record has its own retry rule\n",
+            "  Cause: each kind of record has its own retry rule;\n    Finding 2 shows it best\n")
+        r = self.sign("subagent", "--report", self.repo.report("cache", text))
+        self.assertTrue(self.value(r).endswith("; 0 amended, 1 open (1 mechanism)"), r.stderr)
+
+    def test_a_mechanism_heading_in_other_words_is_refused(self):
+        for heading in ("Mechanism finding 1: the retry policy", "### mechanism #1 - retries"):
+            with self.subTest(heading=heading):
+                text = report(3, mechanism()).replace("Mechanism 1: the retry policy", heading)
+                self.refused(self.sign("subagent", "--report", self.repo.report("cache", text)),
+                             "a heading not in the form `Mechanism <n>: <name>`")
+
+    def test_a_part_under_no_mechanism_heading_is_refused(self):
+        text = report(3, mechanism()).replace("Mechanism 1: the retry policy", "Retry policy")
+        r = self.sign("subagent", "--report", self.repo.report("cache", text))
+        self.refused(r, "a mechanism finding's part under no `Mechanism <n>:` heading")
+
+    def test_a_range_of_findings_is_refused(self):
+        for findings in ("1 to 3", "1-3", "1, 2 and 3", "1,2,3", "1, 2, 3."):
+            with self.subTest(findings=findings):
+                r = self.sign("subagent", "--report",
+                              self.repo.report("cache", report(3, mechanism(findings))))
+                self.refused(r, f"line 21: mechanism finding 1 lists more than finding numbers "
+                             f"in Findings: «{findings}»", "as in `Findings: 2, 5, 9`")
+
+    def test_an_unindented_line_ends_a_part(self):
+        text = report(3, mechanism()).replace(
+            "  Cause: each kind of record has its own retry rule\n", "  Cause:\nNot a wrap\n")
+        self.refused(self.sign("subagent", "--report", self.repo.report("cache", text)),
+                     "mechanism finding 1 has no Cause")
+
+    def test_a_blank_line_ends_a_part(self):
+        text = report(3, mechanism()).replace(
+            "  Cause: each kind of record has its own retry rule\n", "  Cause:\n\n    more\n")
+        self.refused(self.sign("subagent", "--report", self.repo.report("cache", text)),
+                     "mechanism finding 1 has no Cause")
+
+    def test_a_finding_after_a_mechanism_finding_ends_it(self):
+        text = report(3, mechanism(Cause=None)) + \
+            "Finding 4 [2] a.md:1\n  Cause: a word a finding may use\n"
+        self.refused(self.sign("subagent", "--report", self.repo.report("cache", text)),
+                     "mechanism finding 1 has no Cause")
+
+    def test_a_report_argument_without_a_name_or_a_file_cannot_run(self):
+        for value in ("cache=", "=file.md", "cache"):
+            with self.subTest(value=value):
+                r = self.sign("subagent", "--report", value)
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn("--report takes <change>=<file>", r.stderr)
+
+    def test_a_closing_summary_cannot_replace_a_part(self):
+        text = report(3, mechanism("1, 2")).replace("\n[2] nothing found",
+                                                    "Findings: 1, 2, 3\n[2] nothing found")
+        self.refused(self.sign("subagent", "--report", self.repo.report("cache", text)),
+                     "«Findings: 1, 2, 3»: a mechanism finding's part under no",
+                     "mechanism finding 1 names 2 findings")
+
+    def test_a_wrapped_line_inside_a_finding_opens_nothing(self):
+        text = report(3, mechanism()).replace(
+            "  Why: it says too little.\n",
+            "  Why: it says too little, and the retry\n    mechanism 2 also covers it;\n"
+            "    Finding 9 of the last round said so.\n", 1)
+        r = self.sign("subagent", "--report", self.repo.report("cache", text))
+        self.assertTrue(self.value(r).endswith("; 0 amended, 1 open (1 mechanism)"), r.stderr)
+        text = report(3, mechanism("1, 2, 9")).replace(
+            "  Why: it says too little.\n", "  Why: it says too little.\n    Finding 9 of the\n", 1)
+        self.refused(self.sign("subagent", "--report", self.repo.report("cache", text)),
+                     "names finding 9, which the report does not hold")
+
+    # @scenario spec-check: sign refuses a bolded part label and says how to write the part
+    def test_sign_refuses_a_bolded_part_label_and_says_how_to_write_the_part(self):
+        text = report(3, mechanism()).replace("  Cause: each", "  **Cause:** each")
+        r = self.sign("subagent", "--report", self.repo.report("cache", text))
+        self.refused(r, "Correct each line in the report as its message says, without "
+                     "changing what any finding or mechanism finding says, and sign again:\n"
+                     "  cache (", "line 22: «**Cause:** each kind of record has its own "
+                     "retry rule»: not a part of mechanism finding 1: write each part as "
+                     "`<Label>: <text>`")
+        layout = r.stderr.split("its label:\n", 1)[1].split("Once", 1)[0]
+        self.assertEqual(layout, "".join(f"  {line}\n"
+                                         for line in spec_check.MECHANISM_LAYOUT.splitlines()))
+        self.assertIn("Once the layout is right, sign again before acting on these", r.stderr)
+
+    def test_a_form_refusal_goes_to_the_reader_without_the_layout(self):
+        r = self.sign("subagent", "--report", self.repo.report("cache", report(3, mechanism("1, 2"))))
+        self.refused(r, "Give these lines to the subagent that did the read, to correct its "
+                     "report:\n  cache (")
+        self.assertNotIn("layout", r.stderr)
+
+    def test_the_layout_is_the_one_the_brief_gives(self):
+        brief = (HERE.parent / "consistency-read.md").read_text()
+        form = brief.split("\n\n  Mechanism <n>:", 1)[1].split("\n\n", 1)[0]
+        self.assertEqual(textwrap.dedent("  Mechanism <n>:" + form),
+                         spec_check.MECHANISM_LAYOUT)
+
+    def test_the_brief_puts_no_blank_line_inside_a_finding(self):
+        brief = " ".join((HERE.parent / "consistency-read.md").read_text().split())
+        self.assertIn("Write each finding as follows, with no blank line inside it:", brief)
+
+    def test_a_kept_mechanism_reported_again_adds_what_is_new(self):
+        text = report(3, mechanism()).replace("  Gives up: a longer limit for audit records\n",
+                                              "  Gives up: a longer limit for audit records\n"
+                                              "  New: how retries back off\n")
+        r = self.sign("subagent", "--report", self.repo.report("cache", text))
+        self.assertTrue(self.value(r).endswith("; 0 amended, 1 open (1 mechanism)"), r.stderr)
+
+    def test_a_heading_and_parts_indented_as_in_the_brief_are_read(self):
+        text = "".join(f"  Finding {n} [1] a.md:1\n    Change: «x»\n" for n in (1, 2, 3)) + \
+            "\n  Mechanism 1: retries\n" + "".join(
+                f"    {label}: {value}\n" for label, value in mechanism().items()) + \
+            "      wrapped onto a deeper line\n\n  [2] nothing found\n"
+        r = self.sign("subagent", "--report", self.repo.report("cache", text))
+        self.assertTrue(self.value(r).endswith("; 0 amended, 1 open (1 mechanism)"), r.stderr)
+
+    def test_an_unindented_wrap_is_refused(self):
+        text = report(3, mechanism()).replace("  Cause: each kind of record has its own retry rule\n",
+                                              "  Cause: each kind of record\nhas its own retry rule\n")
+        self.refused(self.sign("subagent", "--report", self.repo.report("cache", text)),
+                     "line 23: «has its own retry rule»: a line after mechanism finding 1 that is "
+                     "not indented under its heading")
+
+    def test_a_blank_line_inside_a_mechanism_finding_is_refused(self):
+        text = report(3, mechanism()).replace("  Cause:", "\n  Cause:")
+        self.refused(self.sign("subagent", "--report", self.repo.report("cache", text)),
+                     "line 23: «Cause: each kind of record has its own retry rule»: a mechanism "
+                     "finding's part under no `Mechanism <n>:` heading")
+
+    def test_a_part_not_indented_under_its_heading_is_refused(self):
+        text = report(3, mechanism()).replace("  Cause:", "Cause:")
+        self.refused(self.sign("subagent", "--report", self.repo.report("cache", text)),
+                     "line 22: «Cause: each kind of record has its own retry rule»: a mechanism "
+                     "finding's part under no `Mechanism <n>:` heading")
+        text = report(3, mechanism()).replace("  Cause:", " Cause:").replace(
+            "  Requirements:", "   Requirements:")
+        self.refused(self.sign("subagent", "--report", self.repo.report("cache", text)),
+                     "line 22: «Cause: each kind of record has its own retry rule»: not a part "
+                     "of mechanism finding 1")
+
+    def test_a_mechanism_heading_inside_a_finding_is_refused(self):
+        text = report(2) + "Finding 3 [1] a.md:1\n  Change: «x»\n  Mechanism 1: retries\n"
+        self.refused(self.sign("subagent", "--report", self.repo.report("cache", text)),
+                     "line 16: «Mechanism 1: retries»: a mechanism heading inside finding 3's "
+                     "text")
+
+    def test_a_part_indented_deeper_than_the_first_is_a_layout_problem(self):
+        text = report(3, mechanism()).replace("  Findings:", "    Findings:").replace(
+            "  Cause:", "    Cause:")
+        r = self.sign("subagent", "--report", self.repo.report("cache", text))
+        self.refused(r, "line 21: «Findings: 1, 2, 3»: a part indented deeper than mechanism "
+                     "finding 1's first part", "line 22: «Cause: each kind")
+        self.assertNotIn("Give these lines to the subagent", r.stderr)
+
+    def test_a_wrapped_heading_is_blamed_on_its_wrap_not_on_the_parts(self):
+        text = report(3, mechanism()).replace("Mechanism 1: the retry policy\n",
+                                              "Mechanism 1: the retry\n      policy\n")
+        r = self.sign("subagent", "--report", self.repo.report("cache", text))
+        self.refused(r, "line 20: «policy»: mechanism finding 1's heading wraps onto this "
+                     "line; write the heading on one line")
+        self.assertNotIn("line 21", r.stderr)
+        self.assertNotIn("Give these lines to the subagent", r.stderr)
+
+    def test_a_line_outside_any_mechanism_finding_says_to_delete_it(self):
+        for line in ("Findings:", "Mechanism findings: 1"):
+            with self.subTest(line=line):
+                r = self.sign("subagent", "--report",
+                              self.repo.report("cache", f"{line}\n" + report(3, mechanism())))
+                self.refused(r, f"line 1: «{line}»:",
+                             "delete it, since the report holds no other line")
+
+    def test_parts_under_a_malformed_heading_are_not_blamed(self):
+        for heading in ("**Mechanism 1: the retry policy**", "Mechanism 1:"):
+            with self.subTest(heading=heading):
+                text = report(3, mechanism()).replace("Mechanism 1: the retry policy", heading)
+                r = self.sign("subagent", "--report", self.repo.report("cache", text))
+                self.refused(r, f"line 19: «{heading}»: a heading not in the form")
+                for n in range(20, 25):
+                    self.assertNotIn(f"line {n}:", r.stderr)
+
+    def test_a_marked_up_part_deeper_than_the_first_is_a_layout_problem(self):
+        text = report(3, mechanism()).replace("  Gives up:", "    - Gives up:")
+        r = self.sign("subagent", "--report", self.repo.report("cache", text))
+        self.refused(r, "line 24: «- Gives up: a longer limit for audit records»: a part "
+                     "indented deeper than mechanism finding 1's first part")
+        self.assertNotIn("Give these lines to the subagent", r.stderr)
+
+    def test_a_mechanism_heading_inside_a_mechanism_finding_is_refused(self):
+        text = report(3, mechanism()).replace(
+            "  Gives up: a longer limit for audit records\n",
+            "  Gives up: a longer limit for audit records\n    Mechanism 2: other\n"
+            "      Findings: 1\n")
+        self.refused(self.sign("subagent", "--report", self.repo.report("cache", text)),
+                     "line 25: «Mechanism 2: other»: a mechanism heading inside mechanism "
+                     "finding 1's text")
+
+    def test_a_malformed_heading_inside_a_finding_is_refused(self):
+        text = report(2) + "Finding 3 [1] a.md:1\n  Change: «x»\n  **Mechanism 1: retries**\n" \
+            "    Requirements: a\n    Findings: 1\n    Gives up: g\n"
+        self.refused(self.sign("subagent", "--report", self.repo.report("cache", text)),
+                     "line 16: «**Mechanism 1: retries**»: a mechanism heading inside finding 3's "
+                     "text")
+
+    def test_a_heading_between_a_heading_and_its_parts_blames_only_itself(self):
+        second = "".join(f"    {label}: {value}\n" for label, value in mechanism().items())
+        text = report(3) + "Mechanism 1: retries\n" + second + "  Mechanism 2: caching\n" + second
+        r = self.sign("subagent", "--report", self.repo.report("cache", text))
+        self.refused(r, "line 26: «Mechanism 2: caching»: a mechanism heading inside mechanism "
+                     "finding 1's text")
+        self.assertNotIn("twice", r.stderr)
+        self.assertNotIn("not a part", r.stderr)
+
+    def test_findings_listing_more_than_numbers_is_refused(self):
+        r = self.sign("subagent", "--report",
+                      self.repo.report("cache", report(4, mechanism("1 and 2 (both [4])"))))
+        self.refused(r, "lists more than finding numbers in Findings")
+
+    def test_a_malformed_heading_with_parts_inside_a_finding_is_refused(self):
+        findings = "".join(f"Finding {n} [1] a.md:1\n  Change: «x»\n" for n in (1, 2, 3))
+        for heading, indent in (("Mechanism 1 — the retry policy", "    "),
+                                ("mechanism 1: the retry policy", "    "),
+                                ("Mechanism 1 (the retry policy):", "    "),
+                                ("Mechanism 1. The retry policy", "    "),
+                                ("Mechanism 1 — the retry policy", "  ")):
+            with self.subTest(heading=heading, indent=indent):
+                parts = "".join(f"{indent}{label}: {value}\n"
+                                for label, value in mechanism().items())
+                text = findings + f"  {heading}\n" + parts + "\n[2] nothing found\n"
+                problems, _ = spec_check.report_problems("cache", "r.md", text)
+                self.assertTrue(problems, "a mechanism finding went uncounted and unrefused")
+
+    def test_a_malformed_heading_with_parts_inside_a_mechanism_finding_is_refused(self):
+        deeper = "".join(f"      {label}: {value}\n" for label, value in mechanism().items())
+        text = report(3, mechanism()).replace(
+            "  Gives up: a longer limit for audit records\n",
+            "  Gives up: a longer limit for audit records\n    Mechanism 2 — caching\n" + deeper)
+        problems, count = spec_check.report_problems("cache", "r.md", text)
+        self.assertTrue(problems, f"mechanism finding 2 went unrefused, count {count}")
+
+    def test_a_line_the_layout_does_not_hold_is_refused(self):
+        for lines in ("| Mechanism | Requirements | Findings | Cause | Simpler structure | Gives up |\n"
+                      "|---|---|---|---|---|---|\n"
+                      "| 1: retry policy | «Records expire» | 1, 2, 3 | c | s | g |\n",
+                      "Mechanisms\n- Retry policy (findings 1, 2, 3): each kind has its own rule\n",
+                      "Retry policy mechanism (findings 1, 2, 3)\n  one rule would do\n"):
+            with self.subTest(lines=lines):
+                text = report(3).replace("[2] nothing found", lines + "\n[2] nothing found")
+                problems, _ = spec_check.report_problems("cache", "r.md", text)
+                self.assertTrue(problems, "a mechanism finding went uncounted and unrefused")
+
+    def test_a_report_with_no_blank_line_anywhere_is_read(self):
+        text = "".join(f"Finding {n} [1] a.md:1\n  Change: «x»\n  Who decides: author\n"
+                       for n in (1, 2, 3))
+        for n in (1, 2):
+            text += f"Mechanism {n}: retries\n" + "".join(
+                f"  {label}: {value}\n" for label, value in mechanism().items())
+        text += "[2] nothing found\n[3] nothing found\n"
+        self.assertEqual(spec_check.report_problems("cache", "r.md", text), ([], 2))
+
+    def test_a_part_given_twice_is_refused(self):
+        for twice in ("  Cause: each kind of record has its own retry rule\n",
+                      "  Findings: 1, 2, 3\n"):
+            with self.subTest(twice=twice):
+                text = report(3, mechanism("1, 2, 9")).replace("  Gives up:", twice + "  Gives up:")
+                if "Findings" not in twice:
+                    text = text.replace("1, 2, 9", "1, 2, 3")
+                problems, _ = spec_check.report_problems("cache", "r.md", text)
+                self.assertIn("gives " + twice.split(":")[0].strip() + " twice",
+                              " ".join(p for _, p in problems))
+
+    def test_a_mechanism_finding_numbered_as_a_finding_is_refused(self):
+        parts = "".join(f"  {label}: {value}\n" for label, value in mechanism().items())
+        for heading in ("Finding 4 [mechanism] Retry policy", "Finding 4 [M] Mechanism 1: retries"):
+            with self.subTest(heading=heading):
+                text = report(3).replace("[2] nothing found",
+                                         f"{heading}\n{parts}\n[2] nothing found")
+                problems, _ = spec_check.report_problems("cache", "r.md", text)
+                self.assertTrue(problems, "a mechanism finding went uncounted and unrefused")
+
+    def test_a_deeper_line_giving_a_part_again_is_refused(self):
+        text = report(3, mechanism()).replace("  Simpler structure:",
+                                              "    Findings: 7, 8\n  Simpler structure:")
+        problems, _ = spec_check.report_problems("cache", "r.md", text)
+        self.assertTrue(problems, "a second Findings list was signed")
+
+    def test_an_empty_report_is_refused(self):
+        for text in ("", "\n\n"):
+            with self.subTest(text=text):
+                problems, _ = spec_check.report_problems("cache", "r.md", text)
+                self.assertTrue(problems, "an empty report was signed")
+
+    def test_a_wrap_after_a_deeper_part_joins_no_part(self):
+        text = report(3, mechanism("1, 2,")).replace(
+            "  Cause:", "    Cause: x\n    3\n  Cause:")
+        problems, _ = spec_check.report_problems("cache", "r.md", text)
+        self.assertTrue(problems, "a Findings part that lists «1, 2,» was signed")
+
+    def test_parts_after_a_line_that_ends_a_mechanism_finding_are_refused(self):
+        text = report(3, mechanism()).replace("  Cause:", "[2] nothing found\n  Cause:")
+        problems, _ = spec_check.report_problems("cache", "r.md", text)
+        self.assertIn("has no Cause", " ".join(p for _, p in problems))
+
+    # @scenario spec-check: A read signed without its report is refused
+    def test_a_read_signed_without_its_report_is_refused(self):
+        for read in ("subagent", "self"):
+            with self.subTest(read=read):
+                r = self.sign(read)
+                self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+                self.assertNotIn("Spec-check:", r.stdout)
+                self.assertIn("No --report gives the consistency read of:\n  cache\n", r.stderr)
+
+    def test_a_deferred_read_takes_no_report(self):
+        r = self.sign("deferred", "--report", self.repo.report("cache", report(0)))
+        self.refused(r, "a deferred read has none")
+
+    def test_an_unreadable_report_is_refused(self):
+        r = self.sign("subagent", "--report", f"cache={self.repo.reports / 'missing.md'}")
+        self.refused(r, "cannot read the report")
+
+    # @scenario spec-check: Amending a mechanism's findings leaves it open
+    def test_amending_a_mechanisms_findings_leaves_it_open(self):
+        r = self.sign("subagent", "--amended", "3", "--open", "0", "--report",
+                      self.repo.report("cache", report(3, mechanism())))
+        line = self.value(r)
+        self.assertTrue(line.endswith("; read by a fresh subagent: cache; 3 amended, 1 open "
+                                      "(1 mechanism)"), line)
+        self.repo.git("commit", "-q", "-m", "Read", "--trailer", line)
+        self.repo.write("openspec/changes/cache/tasks.md", TASKS + "- [ ] 1.2 Retry\n")
+        self.repo.git("add", "-A")
+        r = self.sign("subagent", "--report", self.repo.report("cache", report(0)))
+        self.assertTrue(self.value(r).endswith("; 0 amended, 0 open"), r.stdout)
+
+    def test_two_mechanisms_and_open_questions_add_up(self):
+        r = self.sign("subagent", "--amended", "3", "--open", "1", "--report",
+                      self.repo.report("cache", report(6, mechanism(), mechanism("4, 5, 6"))))
+        self.assertTrue(self.value(r).endswith("; 3 amended, 3 open (2 mechanisms)"), r.stdout)
+
+    # @scenario spec-check: A later commit still shows the open mechanism
+    def test_a_later_commit_still_shows_the_open_mechanism(self):
+        line = self.value(self.sign("subagent", "--amended", "3", "--report",
+                                    self.repo.report("cache", report(3, mechanism()))))
+        self.repo.git("commit", "-q", "-m", "Read", "--trailer", line)
+        self.repo.write("openspec/changes/cache/tasks.md", TASKS + "- [ ] 1.2 Retry\n")
+        self.repo.git("add", "-A")
+        line = self.value(self.sign("deferred"))
+        self.assertTrue(line.endswith("; read deferred to the round's end; 1 open (1 mechanism)"),
+                        line)
+        self.repo.git("checkout", "-q", "HEAD", "--", "openspec/changes/cache/tasks.md")
+        self.repo.write("openspec/specs/cap/spec.md", MAIN_SPEC + "\n")
+        self.repo.git("add", "-A")
+        line = self.value(self.sign("subagent"))
+        self.assertTrue(line.endswith("; no read due; 1 open (1 mechanism)"), line)
+
+    # @scenario spec-check: A read naming two changes adds its open count once
+    def test_a_read_naming_two_changes_is_counted_once(self):
+        self.repo.change("other", delta=GOOD_DELTA.replace("Records expire", "Records are counted")
+                         .replace("delete a record ninety", "count a record each"))
+        self.repo.git("add", "-A")
+        line = self.value(self.sign("subagent", "--report",
+                                    self.repo.report("cache", report(3, mechanism())),
+                                    "--report", self.repo.report("other", report(0))))
+        self.assertTrue(line.endswith(": cache, other; 0 amended, 1 open (1 mechanism)"), line)
+        self.repo.git("commit", "-q", "-m", "Read", "--trailer", line)
+        self.repo.write("openspec/changes/cache/tasks.md", TASKS + "- [ ] 1.2 Retry\n")
+        self.repo.git("add", "-A")
+        line = self.value(self.sign("deferred"))
+        self.assertTrue(line.endswith("; read deferred to the round's end; 1 open (1 mechanism)"),
+                        line)
+
+    # @scenario spec-check: A last read with nothing open adds no count
+    def test_a_deferred_value_with_nothing_open_adds_nothing(self):
+        line = self.value(self.sign("subagent", "--report", self.repo.report("cache", report(0))))
+        self.repo.git("commit", "-q", "-m", "Read", "--trailer", line)
+        self.repo.write("openspec/changes/cache/tasks.md", TASKS + "- [ ] 1.2 Retry\n")
+        self.repo.git("add", "-A")
+        line = self.value(self.sign("deferred"))
+        self.assertTrue(line.endswith("; read deferred to the round's end"), line)
+
+    def test_a_report_for_a_change_not_due_is_not_read(self):
+        line = self.value(self.sign("subagent", "--report", self.repo.report("cache", report(0))))
+        self.repo.git("commit", "-q", "-m", "Read", "--trailer", line)
+        self.repo.write("openspec/specs/cap/spec.md", MAIN_SPEC + "\n")
+        self.repo.git("add", "-A")
+        r = self.sign("subagent", "--report", self.repo.report("cache", report(3, mechanism("9"))))
+        self.assertTrue(self.value(r).endswith("; no read due"), r.stdout)
+        self.assertIn("no read is due, so no --report is read", r.stderr)
+
+
+class RoundPushTests(unittest.TestCase):
+    """A push inside a round."""
+
+    # @scenario spec-check: A pushed commit inside a round needs no read
+    def test_a_pushed_commit_inside_a_round_needs_no_read(self):
+        repo = Repo(self)
+        up = pathlib.Path(tempfile.mkdtemp(prefix="spec-check-up-")).resolve()
+        self.addCleanup(shutil.rmtree, up, ignore_errors=True)
+        subprocess.run(["git", "init", "-q", "--bare", str(up)], check=True, env=ENV)
+        repo.git("remote", "add", "origin", str(up))
+        repo.git("push", "-q", "origin", "main")
+        repo.git("checkout", "-q", "-b", "spec")
+        repo.change("cache")
+        repo.git("add", "-A")
+        value = signed_commit(self, repo, read="deferred")
+        self.assertTrue(value.endswith("; read deferred to the round's end"), value)
+        repo.git("push", "-q", "-u", "origin", "spec")
+        repo.write("openspec/changes/cache/tasks.md", TASKS + "- [ ] 1.2 More\n")
+        repo.git("add", "-A")
+        r = repo.run("sign", "--read", "deferred", "--base", "origin/main", "--no-validate")
+        self.assertEqual((r.returncode, r.stderr), (0, ""), r.stdout)
+        self.assertTrue(r.stdout.strip().endswith("; read deferred to the round's end"), r.stdout)
+
 
 class KeptInRoundsTests(unittest.TestCase):
     """Kept lines inside a review round: evolution errors fail every commit,
@@ -5055,6 +5619,7 @@ class RoundStartTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return r.stdout.strip().splitlines()[-1]
 
+    # @scenario spec-check: A change the branch does not touch is not due
     def test_a_change_on_the_base_that_the_branch_leaves_alone_is_not_due(self):
         self.repo.change("onmain")
         self.repo.git("add", "-A")
@@ -5530,6 +6095,13 @@ class HandbackBeforeTests(HandbackBase):
         r = self.hook("gh pr ready 7 -R o/r --undo", pr=pr, host="cursor")
         self.assertEqual(json.loads(r.stdout), {"permission": "allow"})
 
+    # @scenario spec-check: A named hand-back is judged on GitHub
+    def test_a_named_hand_back_is_judged_on_github(self):
+        self.deferred()
+        pr = self.pr()
+        self.read()  # read locally, not pushed
+        self.blocked(self.hook(f"cd {self.tmp} && gh pr ready 7 -R o/r", pr=pr), "good")
+
     def test_the_fetched_pull_requests_are_kept_in_one_cache_per_repository(self):
         self.deferred()
         pr = self.pr()
@@ -5649,12 +6221,35 @@ class HandbackAfterTests(HandbackBase):
                                              "FAKE_PR_LOG": str(self.log)}):
             self.assertEqual(handback.hook(json.dumps(payload), "claude"), (0, "", ""))
 
+    # @scenario gh-shell: A draft is a hand-back only when it requests a review
+    def test_a_draft_is_a_hand_back_only_when_it_requests_a_review(self):
+        self.deferred()
+        pr = self.pr(draft=True)
+        self.allowed(self.hook("gh pr create --draft", pr=pr, output=pr["url"]))
+        self.assertEqual(self.undos(), [])
+        r = self.hook("gh pr create --draft --reviewer octocat", pr=pr, output=pr["url"])
+        self.taken_back(r, pr["url"], "good")
+        self.assertEqual(self.undos(), [["pr", "edit", pr["url"], "--remove-reviewer", "octocat"]])
+
+    # @scenario spec-check: A created pull request with an unread change is taken back
+    def test_a_created_pull_request_with_an_unread_change_is_taken_back(self):
+        self.deferred()
+        pr = self.pr()
+        r = self.hook("git push && gh pr create --fill --reviewer adam", pr=pr,
+                      output=pr["url"] + "\n")
+        self.taken_back(r, pr["url"], "good", "it is a draft again",
+                        "`spec_check.py sign --read subagent --report <change>=<file>`, push, "
+                        "and hand back again")
+        self.assertEqual(self.undos(), [["pr", "ready", pr["url"], "--undo"],
+                                        ["pr", "edit", pr["url"], "--remove-reviewer", "adam"]])
+
     def test_a_draft_made_with_nobody_requested_is_left_alone(self):
         self.deferred()
         pr = self.pr(draft=True)
         self.allowed(self.hook("gh pr create --title x", pr=pr, output=pr["url"]))
         self.assertEqual(self.undos(), [])
 
+    # @scenario spec-check: A hand-back whose command fails is still made a draft
     def test_a_hand_back_in_a_command_that_fails_is_still_taken_back(self):
         self.deferred()
         pr = self.pr()
@@ -5663,6 +6258,7 @@ class HandbackAfterTests(HandbackBase):
                    "error": f"{pr['url']}\nExit code 1"}
         self.taken_back(self.run_hook(payload, pr=pr), "good")
 
+    # @scenario spec-check: An existing pull request is not taken back
     def test_a_create_that_fails_because_the_pull_request_exists_takes_nothing_back(self):
         self.deferred()
         pr = self.pr()
@@ -5726,6 +6322,19 @@ class HandbackAfterTests(HandbackBase):
         self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
 
 
+class SharedReaderTests(unittest.TestCase):
+    # @scenario gh-shell: Both skills read a hand-back alike
+    def test_both_skills_read_a_hand_back_alike(self):
+        sys.path.insert(0, str(SKILLS / "prose" / "scripts"))
+        import handback
+        import prose
+        payload = {"tool_name": "Bash", "tool_input": {"command": "gh pr ready 12 -R o/r"}}
+        ours = handback.handbacks_in(handback.load_reader(), payload, "claude")[0]
+        for found in (ours, prose.handbacks_of(payload, "claude")):
+            self.assertEqual([(h.kind, h.selector, h.repo) for h in found], [("ready", "12", "o/r")])
+        self.assertIs(handback.handbacks_in, prose.handbacks.handbacks_in)
+
+
 class HandbackAppTests(HandbackBase):
     """The hook blocks a hand-back through github-app's script before the
     call, and takes it back after the call, as it does the gh call the
@@ -5740,6 +6349,7 @@ class HandbackAppTests(HandbackBase):
             with self.subTest(command=command):
                 self.blocked(self.hook(command, pr=pr), "github_app.py gh pr ready", pr["url"])
 
+    # @scenario gh-shell: A hand-back run as a GitHub App is judged
     def test_a_hand_back_through_the_script_is_taken_back_as_gh_s(self):
         app = "/s/github-app/scripts/github_app.py"
         self.deferred()
@@ -5797,6 +6407,7 @@ class CiTests(unittest.TestCase):
         return [json.loads(l) for l in self.log.read_text().splitlines()] \
             if self.log.exists() else []
 
+    # @scenario spec-check: A ready pull request with an unread change becomes a draft
     def test_a_hand_back_with_an_unread_change_fails_and_is_made_a_draft(self):
         self.deferred()
         for action in ("opened", "ready_for_review"):
@@ -5817,6 +6428,7 @@ class CiTests(unittest.TestCase):
             ["pr", "ready", "https://github.com/o/r/pull/7", "--undo"],
             ["pr", "edit", "https://github.com/o/r/pull/7", "--remove-reviewer", "o/core"]])
 
+    # @scenario spec-check: A push with an unread change only fails the check
     def test_a_push_only_fails_the_check(self):
         self.deferred()
         r = self.ci("synchronize")
@@ -5834,6 +6446,9 @@ class CiTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.calls(), [])
 
+    # The first run writes the event file; the second has gh refuse the undo, as a fork's
+    # read-only token makes it do.
+    # @scenario spec-check: A fork's pull request only fails the check
     def test_a_failed_undo_still_fails_the_check(self):
         self.deferred()
         event = self.tmp / "event.json"
@@ -6188,6 +6803,7 @@ class FoundByBugHunterHandbackRun4Tests(HandbackAfterTests):
                 self.allowed(self.hook(edit + hidden, output=self.READY_8, extra_env=env))
         self.assertEqual(self.calls(), [])
 
+    # @scenario spec-check: Another pull request printed beside a named one is not taken back
     def test_a_printed_pull_request_other_than_the_one_named_is_not_judged(self):
         self.deferred()
         seven, eight = self.pr(7), self.pr(8)
@@ -6195,11 +6811,17 @@ class FoundByBugHunterHandbackRun4Tests(HandbackAfterTests):
                                extra_env=self.prs(seven, eight)))
         self.assertEqual(self.calls(), [])
 
-    def test_a_hand_back_with_words_only_the_shell_reads_is_judged(self):
+    # @scenario gh-shell: A body file under the home folder leaves a command judged
+    def test_a_hand_back_with_a_body_file_under_the_home_folder_is_made_a_draft(self):
         self.deferred()
         pr = self.pr()
-        for command in ("gh pr create --title x --body-file ~/pr.md",
-                        'gh pr create --title x --body "line one\\nline two"',
+        self.taken_back(self.hook("gh pr create --title x --body-file ~/pr.md", pr=pr,
+                                  output=pr["url"]), "good")
+
+    def test_an_escape_or_a_letter_outside_ascii_leaves_the_command_judged(self):
+        self.deferred()
+        pr = self.pr()
+        for command in ('gh pr create --title x --body "line one\\nline two"',
                         "gh pr create --title café"):
             with self.subTest(command=command):
                 self.taken_back(self.hook(command, pr=pr, output=pr["url"]), "good")
@@ -6430,6 +7052,8 @@ class HandbackAllowlistTests(HandbackBase):
             with self.subTest(command=command):
                 self.taken_back(self.hook(command, pr=pr, output=pr["url"]), "good")
 
+    # The first command is the scenario's; the rest are other programs off the list.
+    # @scenario spec-check: A wrapped hand-back gets a note
     def test_a_program_not_listed_is_named_in_the_note(self):
         self.deferred()
         pr = self.pr()
@@ -6491,6 +7115,7 @@ class HandbackAllowlistTests(HandbackBase):
         out = self.noted(self.run_hook(payload, pr=pr), "`timeout`")
         self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "PostToolUseFailure")
 
+    # @scenario spec-check: An ordinary command gets no note
     def test_no_note_without_a_hand_back(self):
         self.deferred()
         pr = self.pr()
@@ -6554,6 +7179,17 @@ class FoundByBugHunterHandbackRun6Tests(HandbackBase):
         r = self.run_hook(payload, extra_env=self.env(seven, other))
         self.assertEqual(self.undos(), [])
         self.assertNotEqual(r.returncode, 2, r.stderr)
+
+    # @scenario gh-shell: An echo printing a pull request URL leaves the command unjudged
+    def test_an_echo_printing_a_pull_request_url_stops_the_take_back(self):
+        self.deferred()
+        seven = self.pr(7)
+        other = self.other(seven)
+        r = self.hook(f"echo {other['url']} && gh pr ready 7",
+                      output=other["url"] + "\n" + self.READY.format(n=7),
+                      extra_env=self.env(seven, other))
+        self.assertEqual(self.undos(), [])
+        self.noted(r, "`echo` prints a pull request's URL or state")
 
     def test_an_indented_url_or_state_line_is_not_gh_s(self):
         self.deferred()
@@ -6673,6 +7309,7 @@ class HandbackUnnamedTests(FoundByBugHunterHandbackRun6Tests):
                 self.taken_back(self.hook(command, output=seven["url"] + "\n",
                                           extra_env=self.env(seven)), "good")
 
+    # @scenario gh-shell: A hand-back with no pull request number allows only the short list beside it
     def test_an_unnamed_hand_back_beside_anything_else_gets_the_narrow_note(self):
         self.deferred()
         seven = self.pr(7)
@@ -7105,6 +7742,36 @@ class PassDueTests(unittest.TestCase):
         self.assertIn("::notice::current-state pass due for: each doc the pull request "
                       "changes, and its title.", r.stdout)
         self.assertNotIn("current-state pass due for:", ci("synchronize").stdout)
+
+
+class TlcSnippetTests(unittest.TestCase):
+    """These tests fail when SKILL.md's TLA+ CI snippet (*When to write a
+    TLA+ model*) stops downloading TLC's v1.7.4 jar or stops checking its
+    sha256, such as by moving to the v1.8.0 prerelease, whose jar is
+    rebuilt. download_step expects exactly two snippet lines that name
+    tla2tools.jar without java: the download and the hash check."""
+
+    def download_step(self):
+        text = (HERE.parent / "SKILL.md").read_text()
+        section = text.split("## When to write a TLA+ model", 1)[1].split("\n## ", 1)[0]
+        block = section.split("```yaml\n", 1)[1].split("```", 1)[0]
+        return [line.strip() for line in block.splitlines()
+                if "tla2tools.jar" in line and "java" not in line]
+
+    def test_the_snippet_pins_v1_7_4_and_checks_its_hash(self):
+        download, check = self.download_step()
+        self.assertEqual(download, "curl -fsSLO https://github.com/tlaplus/tlaplus/releases/"
+                                   "download/v1.7.4/tla2tools.jar")
+        self.assertEqual(check, 'echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e'
+                                '050e88  tla2tools.jar" | sha256sum -c -')
+
+    @unittest.skipIf(shutil.which("sha256sum") is None, "needs sha256sum")
+    def test_a_jar_with_another_hash_fails_the_step(self):
+        check = self.download_step()[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            pathlib.Path(tmp, "tla2tools.jar").write_bytes(b"a rebuilt jar\n")
+            r = subprocess.run(["sh", "-c", check], cwd=tmp, capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
 if __name__ == "__main__":

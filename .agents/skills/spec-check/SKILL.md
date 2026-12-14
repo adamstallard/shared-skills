@@ -129,6 +129,7 @@ the `renamed-block` scan still run.
 | `rationale` | check | A requirement in a change holds more than its SHALL statement and one *because* sentence. Move reasoning with evidence to a Rationale entry in the capability's decision record, and cut the rest (see [Decision records](#decision-records)) |
 | `record` | error, or check | Error: a decision record departs from its form, such as a Rationale entry with no *Evidence*, or one whose title names no requirement in force or in an open change, or names one an open change removes or renames away (reported at the record and at the change's delta line); or a change holds its own `decisions.md`. A *Paths* entry the tree lacks is an error, or a check while an open change touches the capability, since its implementation may add it. Check: *Because* or *Lost because* runs past one sentence, or *Evidence* or *Lost because* links nothing |
 | `config` | error | `openspec/spec-check.yaml`, which sets where decision records live, holds a line that is not `key: value`, a key other than `decision-records`, a second `decision-records` line (the first stays in force), or a record path that breaks the rules in *Decision records*. The rest of the file is still read; with no usable `decision-records` line, records are at the default `openspec/specs/<capability>/decisions.md` |
+| `store` | error, or check | Error: a MODIFIED, RENAMED or REMOVED delta for a capability that has no spec here but has one in a referenced store. Check: an ADDED delta for such a capability, or a referenced store spec-check cannot read, such as one not registered on this machine. A delta finding suggests `openspec new change <name> --store <store>`; an unreadable store's check quotes the fix OpenSpec suggests. See [Referenced stores](#referenced-stores) |
 
 A **check** is a heuristic: judge it, and fix it or leave it. An `openspec
 archive` or `openspec validate` result of "not run" never means it passed;
@@ -157,6 +158,38 @@ its first refusal, so fix it and run `check` again to see the next.
 Without OpenSpec 1.16.1 or later, an unstacked change gets the line
 `openspec archive (<change>): not run`, saying why; a stacked one, a `stack`
 error.
+
+### Referenced stores
+
+A store is a standalone OpenSpec root, usually another repository, that
+`openspec/config.yaml` lists under `references:`. spec-check asks
+`openspec doctor --json` where each store's root is on this machine, then
+reads the files there as they stand. It fetches nothing.
+
+- `records <change>` lists, by absolute path, every spec in each store and
+  each record at the store's `openspec/specs/<capability>/decisions.md`,
+  for the consistency read. Records a store keeps elsewhere, through its
+  own `spec-check.yaml`, are left out, so the consistency read does not see
+  them.
+- spec-check never checks a store's records: neither their form (the
+  entry format in [Decision records](#decision-records)) nor their
+  evidence. The consistency read still judges a change against them. Only
+  an edit in the store's repository can fix a store's record, and
+  spec-check run there checks it.
+- Each requirement in a delta for a capability that has no spec here but
+  has one in a store gets a `store` finding, at the requirement's line, or
+  a rename's FROM line. An `archive` refusal at that line is dropped, since
+  the `store` finding says more. The finding is an error for a MODIFIED,
+  RENAMED or REMOVED requirement, which never reaches the store's spec. It
+  is a check for an ADDED one, which creates this repository's own spec of
+  that name, which may be what you meant. To change
+  the store's spec, make the change in the store with `openspec new change
+  <name> --store <store>`.
+- A store spec-check cannot read, such as one not registered on this
+  machine, gets a `store` check. It quotes OpenSpec's reason and the
+  command OpenSpec suggests, such as `openspec store register`, and the
+  run still passes. A CI machine usually registers no store, so a CI run
+  of `check` gets this check for each store.
 
 ## Stacked changes
 
@@ -225,7 +258,10 @@ already sits is not reported again.
   whose result your tree lacks.
 
 After any `stack` error, the duplicate and drift checks skip the change,
-and the error says so; the other checks still run.
+and the error says so. The store-delta check (see
+[Referenced stores](#referenced-stores)) skips it too, since what the
+dependencies create is unknown. The other checks
+still run.
 
 **`stack` checks:**
 - a dependency whose result your tree already holds: remove its line;
@@ -259,10 +295,12 @@ read**: the newest commit in the branch's history whose `Spec-check:`
 trailer records a read that names it (see [Commit](#commit)). A decision
 record the branch edits, for a capability no open change touches, is due on
 its own the same way, named by its path. To see what is due, run `sign
---read subagent` on the staged tree and throw the value away: it names
-them, or says `no read due`. `--amended` and `--open` default to 0, so this
-value says `0 amended, 0 open`. After the read, run it again with the counts (see
-[Commit](#commit)) to sign the commit.
+--read subagent` on the staged tree with no `--report`, and throw away any
+value it prints, since no read has run yet. Exit 3 is no error: it lists each change due, and any
+record due on its own. Since a due change with no report stops it at exit
+3, a value it prints names only records due on their own, or says `no
+read due`. After the read, sign again with the reports and counts
+(see [Commit](#commit)).
 
 For each due change, start a general-purpose subagent (not Explore) that
 did not write the change. Don't read [consistency-read.md](consistency-read.md)
@@ -279,9 +317,10 @@ and give the values of its five placeholders:
   openspec/changes/<change>`);
 - the decision records it must agree with, as `python3 "$SC/spec_check.py"
   records <change>` prints them (add `--ref <ref>` for a branch): each
-  touched capability's main record, and each record whose *Paths* match a
-  file the branch changes; a record the branch edits is read with its diff
-  against the merge base.
+  touched capability's main record, each record whose *Paths* match a
+  file the branch changes, and each referenced store's specs and records
+  (see [Referenced stores](#referenced-stores)); a record the branch edits
+  is read with its diff against the merge base.
 
 For a record due on its own, name the brief's *A record read on its own*
 section and give that section's three values instead: the record's path,
@@ -301,6 +340,12 @@ If no subagent can be started in this environment, do the read yourself from
 the same brief, and say in your report and in the trailer (`--read self`)
 that the author did it.
 
+Save each change's report, as its reader wrote it, to a file outside the
+repository, such as `$TMPDIR/read-<change>.txt`: a report may quote a
+private store's text, so it must never be committed. `sign` reads it (see
+[Commit](#commit)). A record read on its own needs none, since its read has
+no mechanism findings.
+
 ## 3. Fixing
 
 - **Amend the spec itself.** Never answer a finding in a pull request comment:
@@ -311,6 +356,15 @@ that the author did it.
   checklist) when its finding's *Who decides* line names the author.
 - **A question only a person can decide** goes into design.md's *Open
   Questions*.
+- **A mechanism finding** names requirements, under any titles, that
+  serve one purpose, and the findings those requirements cause. Amending those
+  findings leaves it open: `sign` counts it as open until a later read
+  no longer reports it. Close it by building the finding's simpler
+  structure, or ask a person whether to keep the mechanism, through the
+  inquisitor skill, naming spec-check in the question's `requires` field,
+  which tells the inquisitor that only a person may decide it.
+  When the person keeps it, see
+  [Keeping a mechanism](#keeping-a-mechanism).
 - **A conflict with another change or pull request** is reported, not edited:
   name it, quote both sides, and leave the other change alone.
 - **A fact about the platform nobody has measured** is measured while you
@@ -335,6 +389,28 @@ that the author did it.
   outcome:** a spec describes the software as built.
 
 Run the mechanical checks again after amending.
+
+### Keeping a mechanism
+
+A person may keep a mechanism, leaving it in place rather than
+simplifying it. When evidence supports their reason (a failure, a
+measurement or an outside fact, as in [Decision records](#decision-records)),
+add a Constraint entry to the record of each capability whose spec, or
+whose delta spec in the change, holds one of the mechanism's requirements:
+
+- the title names the mechanism, its requirements, and the kinds of
+  finding it draws, by what the findings are about;
+- *Because* says why it stays;
+- *Evidence* holds that evidence, never the person's answer: an entry
+  records no one's decision (item 17 of consistency-read.md's checklist), so link no
+  recorded answer;
+- *Holds while* is `no read finds a new kind of finding in it`;
+- *Paths* names each such capability's `openspec/specs/<capability>/spec.md`.
+
+Later reads skip the mechanism unless it draws a kind of finding the
+entry does not name. With nothing but the answer behind the reason, add
+no entry and tell the person why: the next read reports the mechanism
+again.
 
 ## Decision records
 
@@ -363,8 +439,9 @@ one-line reason for the deletion.
 
 Each entry is stated as it stands now, with no history:
 
-- **Constraint:** a rule the code must keep that no test can check, such as
-  a cost policy or a choice of tool. Its *Because* line, required, gives the
+- **Constraint:** a rule the code or the specs must keep that no test can
+  check, such as a cost policy, a choice of tool or keeping a mechanism
+  unsimplified. Its *Because* line, required, gives the
   reason in one sentence. Its *Holds while* line names the condition that
   keeps it in force, so a later reader can tell when it no longer holds.
 - **Rationale:** a reason for a requirement, in the record of that
@@ -400,7 +477,9 @@ make it a proper entry; item 17 of the checklist flags noise in the round
 it appears, while that person can still be asked.
 
 A pull request that finds that a piece of an entry's evidence has failed
-(its link no longer resolves, or it is disproved) removes that piece, and
+(its link names something gone, which [Checking the
+evidence](#checking-the-evidence) finds, or a consistency read finds that
+its source no longer says what the entry claims) removes that piece, and
 gives the reason for each removal in the commit message. Delete an entry when no sound evidence is left, as after
 removing a *Lost because* line's last link, or when the entry no longer
 holds: its *Holds while* condition has ended, its *Lost because* no longer
@@ -476,6 +555,13 @@ wrap onto indented lines, with no blank line before a continuation.
   each capability it concerns, never linked, because a later change reads
   only the records of the capabilities it touches.
 
+- **A store's record.** When a Rejected or Constraint entry in a
+  referenced store's record stands against your change, narrow the entry
+  in a pull request on the store, so that your change falls outside it,
+  or delete it there if it no longer holds. Wait for that pull request to
+  merge. If you can do neither, change the approach. A pull request here
+  cannot edit the store's files.
+
 - **Edit it in the pull request.** A pull request that adds or changes
   decision records (for capabilities it concerns) makes each open change
   with a delta spec for those capabilities due for a consistency read before
@@ -485,6 +571,69 @@ wrap onto indented lines, with no blank line before a continuation.
   `check` refuses a `decisions.md` inside a change, so don't put it there.
   When you write an entry for a capability with no record, create one at
   the path in *Where*.
+
+### Checking the evidence
+
+```sh
+python3 "$SC/spec_check.py" evidence                                # every record, working tree
+python3 "$SC/spec_check.py" evidence --capability <capability>      # one record
+python3 "$SC/spec_check.py" evidence --entry "Rationale: <title>."  # one entry, by its bold title
+python3 "$SC/spec_check.py" evidence --ref origin/<branch>          # a branch, no checkout
+```
+
+It checks each piece of evidence, as the record format separates them:
+each *Evidence* line of a Rationale entry, each part of a Constraint's
+*Evidence* line between semicolons, and each *Lost because* line. It reads two kinds of link, bare
+`http(s)` URLs and Markdown links `[text](target)`, outside code spans. It
+follows them and runs nothing a record or a page names. The report puts
+each piece in the first group that fits:
+
+- **Failed:** a link names something gone. A URL answers `404` or `410`,
+  or has no hostname (such as `https:///x`), or a file link's file is
+  missing from the tree checked.
+- **Needs a read:** the piece cites code at a commit, by a GitHub URL
+  holding a commit hash, full or short, or by a file link written right after the
+  text `at <commit>`, with only a comma and spaces between them. The file
+  differs today, or, cited by a GitHub URL, is gone today. A file of this
+  repository (a file link, or a GitHub URL naming the `origin` remote's
+  repository) is compared with the tree checked, and a file in another
+  repository with that repository's default branch.
+- **Not checked,** with why: a link failed in another way, such as `403`
+  from a page that refuses automated clients; the piece holds a link in
+  another form, such as a Markdown target with spaces or a URL with a
+  non-ASCII character; it links to the repository's root, a submodule, or
+  a file whose name holds a quote, backslash, tab or newline or ends in a
+  space; or it holds no link at all. `#211` and a bare
+  commit hash are not links.
+- **Holding:** counted, not listed. Their links hold, but nobody read
+  whether their sources still say what the entries claim; only a
+  consistency read does that (section 2).
+
+Besides its group, each piece that contains a date written `YYYY-MM-DD`,
+such as when a measurement ran or a page was read, also goes on the
+**recheck list**, oldest first: the command reruns nothing, so what the
+piece measured or read may no longer hold. The [consistency
+read](#2-the-consistency-read-by-a-fresh-subagent) reports the piece as
+worth rechecking when its reader can see that the piece's cited page or
+code, or a tool its measurement ran, has changed since that date.
+It exits 0 once it has checked, whatever it found, and 2 when it cannot
+check: a `--ref` that does not resolve, or an unknown capability or
+entry.
+
+`--publish` writes the report to the **evidence issue**: the oldest open
+issue in this repository opened by the account gh is signed in as, whose
+body starts with `<!-- spec-check:evidence -->`, created if there is none.
+(GitHub's GraphQL API gives a bot's login as `name` and its REST API as
+`name[bot]`, so both count as one account.) The body becomes that marker
+line, the run's date and the report, with each `#N` and `@name` from a
+piece written as inline code, so GitHub neither links it nor notifies
+anyone. On an issue that already existed, it also comments, naming each
+piece newly failed or newly needing a read, compared with the issue's
+previous body; the recheck list is never announced. It exits 1 when it
+cannot write the issue, and refuses `--capability` and `--entry` (exit 2),
+since the issue covers every record. The workflow that `setup-ci` writes
+runs it once a week (see *Setting up a repository*, under
+[Commit](#commit)).
 
 ## Decisions and open questions
 
@@ -537,10 +686,18 @@ one. This skill does not write models for you.
 - **Mapping:** each invariant's comment names the requirement it proves,
   by its exact `### Requirement:` title. A requirement the model cannot
   express says so in the spec.
-- **CI:** run TLC on every model in the repository's CI:
+- **CI:** run TLC on every model in the repository's CI. The snippet
+  downloads the jar from the tlaplus tools release v1.7.4, which holds
+  TLC 2.19. The step fails unless the jar's sha256 matches the one in the
+  snippet, computed from that release's jar. Don't move it to v1.8.0: it
+  is a prerelease whose jar is replaced with new builds of TLC's main
+  branch, so no fixed hash would keep matching. To change the version,
+  download the new release's jar and put its sha256 in the snippet.
 
   ```yaml
-  - run: curl -sLO https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+  - run: |
+      curl -fsSLO https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+      echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  tla2tools.jar" | sha256sum -c -
   - run: |
       for cfg in openspec/specs/*/model/*.cfg; do
         java -cp tla2tools.jar tlc2.TLC -workers auto -config "$cfg" "${cfg%.cfg}.tla" || exit 1
@@ -552,8 +709,10 @@ one. This skill does not write models for you.
 After the last fix and the final `git add`:
 
 ```sh
-python3 "$SC/spec_check.py" sign --read deferred                            # inside a round
-python3 "$SC/spec_check.py" sign --read subagent --amended <n> --open <n>   # the round's last commit
+python3 "$SC/spec_check.py" sign --read deferred         # inside a round
+python3 "$SC/spec_check.py" sign --read subagent --report <change>=<file> \
+    --amended <n> --open <n>                                 # the round's last commit
+# one --report for each due change; none for a record due on its own
 ```
 
 It runs the mechanical checks on the staged tree and refuses when any error
@@ -562,14 +721,32 @@ staged tree, ending with what it records of the consistency read:
 
 - `read deferred to the round's end`, from `--read deferred`, on a commit
   inside a round;
-- `read by a fresh subagent: <change>, <change>; 3 amended, 1 open`, from
-  `--read subagent`, on the commit that ends the round. It names every due
-  change and the path of every record due on its own, and records that the
-  read covered each at this tree. `--amended` counts the read's amendments;
-  `--open`, the open questions the due changes' design.md files now list,
-  added together. `--read self` writes `read by its author, no subagent:
-  ...`;
+- `read by a fresh subagent: <change>, <change>; 3 amended, 2 open (1
+  mechanism)`, from `--read subagent`, on the commit that ends the round.
+  It names every due change and the path of every record due on its own,
+  and records that the read covered each at this tree. `--amended` gives
+  the number of amendments the read led to; `--open`, the open questions the due changes'
+  design.md files now list, added together. To `--open`, `sign` adds each
+  mechanism finding in the reports that `--report <change>=<file>` gives,
+  one report for each due change. Without a due change's report it signs
+  nothing and exits 3, naming the change. It refuses (exit 1) a report
+  line that strays from the layout consistency-read.md gives, including
+  any line that is not part of a finding, a mechanism finding or a
+  nothing-found line: rewrite each such line in the layout, or delete it,
+  as sign's message says, without changing what any finding says, and
+  sign again. It also refuses (exit 1) a mechanism
+  finding that lacks a part, names fewer than 3 findings
+  or names a finding the report does not hold: give that message to the
+  subagent that wrote the report, to correct it, or do the read again
+  when it cannot be resumed or you did the read yourself. `--read self`, which takes
+  the same reports, writes `read by its author, no subagent: ...`;
 - `no read due`, whichever `--read` is given, when no change is due.
+
+A value with no read of its own, deferred or `no read due`, ends with the
+open counts of the last read of each change the branch adds or edits,
+added together, a read that named several changes counted once: as in
+`read deferred to the round's end; 1 open (1 mechanism)`, or with nothing
+when they come to 0.
 
 An older value, `read by a fresh subagent; ...` with no names, counts as a
 last read of every change its commit touched, when deciding which are due.
@@ -591,15 +768,25 @@ it on an empty commit, signed with nothing staged, as below.
 it requests a review), `gh pr ready`, `gh pr edit --add-reviewer`, or the
 GitHub MCP's equivalents. Each is judged at the pull request's head on
 GitHub, so push the read before you hand back:
-- A hook blocks one that names its pull request (`gh pr ready 7 -R o/r`,
-  or its URL) while a change there was edited after its last read.
-- After the call, the hook judges a command that holds just that one gh
-  call and no `$`, backtick, glob, brace or leading `~` in any word, with
-  no variable assigned but `GH_REPO`. Beside a hand-back that names its pull
-  request by number or URL (`gh pr ready 12`), only `git`, `cd`, `echo`,
-  `printf`, `true` or `sleep` may stand. Beside one that names none
-  (`gh pr create`, or `gh pr ready` by branch), only `git push`, `git add`
-  and `git commit` with plain options, `cd`, `true` or `sleep`. If a change
+- Before the call, the hook blocks a hand-back that names its pull
+  request with its repository (its URL, or `gh pr ready 7 -R o/r`) while
+  a change in that pull request, at its head on GitHub, was edited after
+  its last consistency read.
+- After the call, the hook judges only a command holding exactly one gh
+  call, the hand-back. No word may hold a `$` or backtick outside single
+  quotes, or a brace, `*`, `?` or `[` outside any quotes, and the command
+  may set no variable (`NAME=value`) except `GH_REPO`, as in `GH_REPO=o/r
+  gh pr ready 7`. A `~` at a word's start, or after `=` or `:`, must have
+  a `/` right after it, as in `--body-file ~/pr.md`: `~/` only names a
+  path under your home folder, never a pull request, repository or
+  reviewer. Beside a hand-back
+  that names its pull request by number (`gh pr ready 12`, or its URL),
+  only `git`, `cd`, `echo`, `printf`, `true` or `sleep` may stand. Beside
+  one that names none by number (`gh pr create`, or `gh pr ready` by
+  branch), gh may print no pull request, and another command's could be
+  taken for it, so only `git push`, `git add` and `git commit` with no
+  option that prints a diff or runs a command, `cd`, `true` or `sleep`
+  may stand. If a change
   is unread, the hook makes the pull request a draft again, withdraws the
   review requests the call made, and tells you. Any other form gets a
   note saying why it was not checked, without blocking; to have it checked, run `gh pr ...` alone or with only those programs beside it.
@@ -611,7 +798,8 @@ again. Neither sees a hand-back in conversation, so before telling a person the
 work is ready, run `sign --read subagent` with nothing staged. With nothing
 staged and no read due, there is nothing to sign, so it refuses: it exits 1
 saying `nothing waits for its consistency read` on stderr. That refusal is
-the result you want. If it signs instead, a read is due: do it first.
+the result you want. If it exits 3 or signs instead, a read is due: throw
+any value away and do the read first.
 
 **Setting up a repository.** When it has `.github/workflows/`, offer to add
 spec-check's workflow: `python3 $SC/spec_check.py setup-ci` writes
@@ -625,7 +813,10 @@ change, and the pin is the first commit on main's first-parent line whose
 history holds both, usually the second merge.
 setup-ci reads the pin and the template from GitHub, so gh must be
 installed and signed in. Commit it, and suggest making the `spec-check` check required
-in the base branch's protection rules.
+in the base branch's protection rules. The workflow also has a weekly job
+on the default branch that runs `evidence --publish` (see [Checking the
+evidence](#checking-the-evidence)), with the `issues: write` permission.
+It fails only when it cannot write the evidence issue, and calls no model.
 
 When the repository has `openspec/config.yaml` and its agents write changes
 through OpenSpec's workflow skills, offer to merge the `rules:` block of
@@ -776,4 +967,6 @@ Say, in this order: the mechanical result (errors fixed, checks judged, the
 `openspec archive` and `openspec validate` results), who did the consistency
 read and which changes it covered, or that it is deferred to the round's
 end, the findings and what each became (amended, open question, reported to
-another change), and anything not checked.
+another change), each mechanism finding and whether the change simplified
+the mechanism or a person kept it, and
+anything not checked.
