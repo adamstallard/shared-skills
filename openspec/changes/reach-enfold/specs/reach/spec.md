@@ -58,9 +58,7 @@ An approver SHALL be a person with admin access to the repository, which
 reach reads from GitHub each time it needs the approvers, or a person
 listed in the body of the oldest open issue labelled `reach-approvers`
 whose entry links a counting yes to adding them, given by an admin or by
-an approver listed above them. reach SHALL append each entry it adds,
-and add to an entry only the ids of the relay, account and place that
-its approver gives in their own unedited comment on the list's issue.
+an approver listed above them. reach SHALL append each entry it adds.
 
 #### Scenario: An entry without an approver's yes does not count
 
@@ -68,24 +66,27 @@ its approver gives in their own unedited comment on the list's issue.
   to adding them, or is a yes from someone listed below them
 - **THEN** reach does not take that login's yes as an approval
 
+### Requirement: An entry holds only ids its approver gave
+
+reach SHALL add to an approver's entry only ids they give in their own
+unedited comment on the `reach-approvers` issue: of their relay, the
+bot their answer service posts as; of a place they read; and of their
+account there.
+
 #### Scenario: An entry gains only the ids its approver gave
 
 - **WHEN** an approver's own unedited comment on the list's issue names
-  their Discord relay, and another person's comment names a second relay
-  for them
+  their relay, and another person's comment names a second relay for
+  them
 - **THEN** reach adds the first relay's id to the approver's entry, and
   not the second's
 
 ### Requirement: An approver approves each new approver
 
-When someone asks in the oldest open `reach-approvers` issue, which
-reach opens if there is none, to add a person as an
-approver, or a reach agent's bot account as an agent account, which may
-quote an approver's yes but approves nothing, reach SHALL ask the
-approvers in that issue, through the inquisitor skill, whether to add
-it. Once one
-approver's yes counts, reach SHALL append the new entry, marked as a
-person's or an agent account's, beside a link to that yes.
+When someone asks, in the oldest open `reach-approvers` issue, to add a
+person as an approver, reach SHALL ask the approvers there, through the
+inquisitor skill, whether to add them, and add them once one approver's
+yes counts.
 
 #### Scenario: A person is added once an approver says yes
 
@@ -94,23 +95,15 @@ person's or an agent account's, beside a link to that yes.
 - **THEN** reach lists the person as an approver at the end of the list,
   beside a link to that yes
 
-#### Scenario: An agent account is added marked as one
+### Requirement: An approver's yes counts only on GitHub
 
-- **WHEN** someone asks to add a reach agent's bot account, and one
-  approver's yes to adding it counts
-- **THEN** reach appends its entry marked as an agent account's, beside
-  a link to that yes
-
-### Requirement: An approver's yes counts from their comment, answer file or relay
-
-A yes SHALL approve exactly what was asked. An approver's yes SHALL count
-when they post it unedited where reach asked, or when their relay,
-named in their entry and not a listed agent account, whose posts are an
-agent's, posts it there
-unedited after `User says: `. It SHALL
-also count when an answer file on the repository's `questions` branch answers yes to
-the question reach asked, names them as `answered_by`, they have write
-access, and the file is unchanged since the commit that added it.
+A yes SHALL approve exactly what was asked, and SHALL count only when
+given on GitHub: as the approver's own unedited comment in the issue
+where reach asked; as an unedited comment there starting `User says: `
+by the relay named in their entry; or, when they have write access, as
+an answer file their answer service pushed to the repository that
+answers yes to the question reach asked, names them as `answered_by`,
+and is unchanged since the commit that added it.
 
 #### Scenario: A yes given in the answer service counts
 
@@ -131,6 +124,20 @@ access, and the file is unchanged since the commit that added it.
 - **WHEN** an approver's comment saying yes was edited after it was
   posted
 - **THEN** reach does not count it as a yes
+
+#### Scenario: A yes given only on Discord does not count
+
+- **WHEN** an approver says yes to a kind in the Discord channel their
+  entry names, and nothing in the issue where reach asked about the kind
+  says yes
+- **THEN** reach does not count it, and the kind stays unapproved
+
+#### Scenario: A quote of a yes given elsewhere does not count
+
+- **WHEN** a reach agent comments in a kind's issue quoting an
+  approver's yes from the Discord channel their entry names, with a link
+  to it
+- **THEN** reach does not count the comment as the approver's yes
 
 #### Scenario: A yes to one kind approves no other
 
@@ -178,14 +185,14 @@ inquisitor as a person to tag, since any approver's yes counts.
   `reach-approvers` list
 - **THEN** the question tags all 5 of them
 
-### Requirement: Approvers are also asked where their list entries say
+### Requirement: Approvers are also notified where their list entries say
 
 An approver's `reach-approvers` entry MAY name a place they read, such
-as a Discord channel, and their account on that place's platform, when
-their answer service relays that platform. reach SHALL then post the
-question in each place named, tagging each approver whose entry names
-an account on that platform, and comment on the question's issue
-naming each place it could not post in.
+as a Discord channel, and their account on that place's platform. For
+each question, reach SHALL post a notice in each place named. The notice
+tags each approver whose entry names that place, links the question's
+issue, and says a yes counts only on GitHub. reach SHALL comment on the
+question's issue naming each place it could not post in.
 
 #### Scenario: A failed post is reported in the issue
 
@@ -194,40 +201,12 @@ naming each place it could not post in.
 - **THEN** reach comments on the issue that holds the question, saying it
   could not post in that channel
 
-#### Scenario: A yes from Discord approves a kind
+#### Scenario: A notice on Discord links the question's issue
 
-- **WHEN** an approver's entry names a Discord channel, their Discord
-  account and their Discord relay, reach asks there, and that relay
-  posts the approver's yes in that channel
-- **THEN** that post counts as their yes to the kind
-
-### Requirement: A yes given outside GitHub is quoted on GitHub
-
-A run that sees an approver's yes in a place their entry names, not yet
-quoted, SHALL quote it, with a link to its post, in a comment on the
-question's issue, since other runs' bots may not read that place. Later
-runs SHALL count that comment as the approver's yes only when it was
-posted by any approver, or by a bot account listed as an agent account
-whose entry links a counting yes to adding it. A yes an agent
-account gives in its own name SHALL approve nothing.
-
-#### Scenario: A yes on Discord counts for runs that cannot read it
-
-- **WHEN** a run sees an approver's relay post their yes to a kind in
-  the Discord channel their entry names, and the bot of a later run is
-  not in that channel
-- **THEN** the first run quotes the yes, with a link to the relay's post,
-  in a comment on the kind's issue, where reach asked, and the later run
-  counts that comment as the approver's yes
-- **AND** a comment quoting a yes, posted by an account that is neither
-  an approver nor a listed agent account, is not counted as the
-  approver's yes
-
-#### Scenario: A listed agent account's own yes approves nothing
-
-- **WHEN** a bot account listed as an agent account posts a yes to a
-  kind in its own name
-- **THEN** reach does not count it as an approval
+- **WHEN** an approver's entry names a Discord channel and their Discord
+  account, and reach asks the approvers about a new kind
+- **THEN** reach posts in that channel a notice tagging that account,
+  linking the kind's issue and saying a yes counts only on GitHub
 
 ### Requirement: One open attempt per thing, kind and community
 
