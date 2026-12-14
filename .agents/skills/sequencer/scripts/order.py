@@ -366,10 +366,10 @@ def compute(inp: Inputs) -> Order:
             preds[comp_of[e.after]].add(comp_of[e.before])
     placed: list[int] = []
     done: set[int] = set()
-    key = {i: min(opened(items[n]) for n in c) for i, c in enumerate(comps)}
+    earliest = {i: min(opened(items[n]) for n in c) for i, c in enumerate(comps)}
     while len(placed) < len(comps):
         ready = [i for i in range(len(comps)) if i not in done and preds[i] <= done]
-        nxt = min(ready, key=lambda i: key[i])
+        nxt = min(ready, key=lambda i: earliest[i])
         placed.append(nxt)
         done.add(nxt)
 
