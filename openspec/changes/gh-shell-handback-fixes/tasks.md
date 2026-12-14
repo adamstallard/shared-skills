@@ -1,0 +1,48 @@
+## 1. gh-shell
+
+- [ ] 1.1 In `.agents/lib/gh-shell/handbacks.py`, find hand-backs with one
+      finder over every gh call, in the reader's split or the plain split,
+      and in a shell's `-c` word up to two deep. Read a word that is not
+      literal as unknown. `handback_anywhere`,
+      `loose_words` and `plain_words` are folded into that finder or
+      deleted.
+- [ ] 1.2 Judge with `post_reader.literal` for every word, and with one
+      list beside a hand-back: drop `ALONGSIDE`, `NAMES_PR`, the
+      `printf -v` check and the `narrow` flag `handbacks_in_command`
+      returns with its reason. Drop
+      `expands` where nothing else uses it.
+- [ ] 1.3 Count a closing `fi`, `done` or `}` alone as no command, and give
+      a reason for every hand-back found and not judged.
+- [ ] 1.4 Read `#` and digits as a number in `names_its_pr` and
+      `number_of`.
+
+## 2. Hooks and docs
+
+- [ ] 2.1 Update spec-check's `handback.py`: its docstring and `note_for`,
+      which name the programs allowed beside a hand-back.
+- [ ] 2.2 Check that prose's hooks (`prose.py`, through `handbacks_in` and
+      `gh_alone`) still behave as its tests expect now that more
+      hand-backs are found.
+- [ ] 2.3 Rewrite the hand-back checks in spec-check's `SKILL.md` to match,
+      dropping `echo`, `printf`, the second list and the rule that let a word
+      starting `~/` stay judged.
+
+## 3. Tests
+
+- [ ] 3.1 Replace the tests tagged with scenarios this change removes:
+      *A gh call another program runs is not found*, *A command the reader
+      cannot split holds no hand-back*, *A gh call with a word that
+      expands holds no hand-back*, *A body file under the home folder
+      leaves a command judged*, *An escaped dollar and a ~user path
+      expand, an escaped glob does not*, *An echo printing a pull request
+      URL leaves the command unjudged*, *A printf that builds a URL from
+      its arguments is judged* and *A hand-back with no pull request
+      number allows only the short list beside it*, and retag spec-check's
+      *A named hand-back is judged on GitHub* as *A named hand-back is
+      checked on GitHub*.
+- [ ] 3.2 Update the tests of each scenario this change rewrites, and tag
+      a test for every scenario of the change, until spec-trace's
+      `report --include-changes` shows none untagged.
+- [ ] 3.3 Run strict pyright on each Python file edited, as `AGENTS.md`
+      says.
+- [ ] 3.4 Archive the change, and run spec-trace's `check`.
