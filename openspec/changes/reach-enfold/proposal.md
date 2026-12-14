@@ -1,21 +1,20 @@
-# Reach and enfold
+# Reach
 
 ## Why
 
 Many people build things that could help a great many others, but few
 people ever hear of them. Agents can help valuable work find its users,
-and help people and agents who want to join in find the way to help that
-suits them best, and show with public evidence how many people each
-effort reached.
+and record in public the uptake and harm each attempt to reach people
+draws, so that what works can be learned from evidence.
 
 ## What Changes
 
-- Two new skills: `reach`, which brings a valuable thing to the people it
-  can help and grades each attempt by public evidence, and `enfold`, which
-  helps a person or agent who wants to join find a way to help that suits
-  them. reach asks its approvers, the people listed as able to approve its
-  work, to approve each new kind of attempt and each new approver. It asks
-  through the inquisitor skill, and each question tags every approver. The
-  inquisitor's requirement *A skill that requires a question may name whom
-  it tags* allows this tag even for an approver without write access to
-  the repository.
+- A new skill, `reach`, which runs attempts to bring a valuable thing to
+  the people it can help, each tracked in a public GitHub issue with the
+  evidence of uptake and harm it draws. reach asks its approvers, the
+  repository's admins and the people on its approvers list, to approve
+  each new approver and each new kind of attempt, that is, each new
+  approach, such as a referral program. It asks through the inquisitor
+  skill, tagging every approver, which the inquisitor's requirement *A
+  skill that requires a question may name whom it tags* allows for
+  approvers with or without write access to the repository.

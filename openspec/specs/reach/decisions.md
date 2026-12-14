@@ -11,45 +11,16 @@
   Two agents running the same experiment on the same community at once would look like a coordinated campaign; GitHub's rules, for one, forbid coordinated inauthentic activity.
   Evidence: GitHub's Acceptable Use Policies forbid automated excessive bulk activity and coordinated inauthentic activity, https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies
 
-- **Rationale: An agent claims an attempt before working it.**
-  Agents run by different people share each attempt's issue, so without one writer at a time two runs could post to the same people at once and overwrite each other's edits to the body. A claim made by comment needs no store beyond the issue, and GitHub gives every agent the same order of comments, so all agree which claim came first.
-  Evidence: GitHub's REST API lists an issue's comments ordered by ascending ID, https://docs.github.com/en/rest/issues/comments
-
-- **Rationale: No write starts in a claim's last hour.**
-  A post or edit checked just before the claim lapses can land after the lapse, when another agent may already hold the next claim. Each is abandoned unless sent within an hour of its check, so asking for more than an hour left keeps every one inside the claim.
-  Evidence: TLC 2.19, from TLC's release v1.7.4, run 2026-12-12 on the claims model with the check asking only that the claim be live (`Margin = 0`, any time left at all), found two agents with writes in flight at once. Asking for more than an hour left (`Margin = 1`, as in the model's own configuration), it found no state with two writers (`OneWriter`) or a writer without the claim (`WriterHoldsClaim`) among 1,027,232 states, within the model's bounds of 2 agents, 9 hours and 4 comments; counting in half hours (Lease 12, Margin 2, MaxLatency 2, MaxTime 16, MaxComments 4), it found none among 17,955,651 states, [Claims.tla](model/Claims.tla)
-
-- **Rationale: Attempts that spread through users start first.**
-  Messaging strangers in bulk is what platforms ban: GitHub forbids spamming, bulk promotion and unsolicited solicitation, and may suspend or terminate an account that breaks its rules. Spreading through people who already use the thing sends nothing unasked. Rewards in money or prizes are not among the favored ways, because an expected outside reward can weaken people's own interest in an activity, the overjustification effect.
-  Evidence: GitHub's Acceptable Use Policies forbid spamming, bulk distribution of promotions and relaying unsolicited advertising or solicitation, and list account suspension, account termination and removal of content as its responses, https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies
-  Evidence: the overjustification effect, in which an expected external incentive such as money or prizes lowers a person's motivation for an activity they already find rewarding, https://en.wikipedia.org/wiki/Overjustification_effect
-
 - **Rationale: Evidence of uptake is public and dated.**
-  A grade must be one anyone can recheck. GitHub's repository traffic counts, the obvious source of uptake numbers that is not public, can be read only by people with write access, and only for the last 14 days, so no outsider can recheck them and they vanish within weeks. Discord messages can be read only by an account the server lets into the channel, which the server grants as it chooses, so not everyone can recheck them.
+  Evidence must be something anyone can recheck. GitHub's repository traffic counts, the obvious non-public source of uptake numbers, can be read only by people with write access, and only for the last 14 days, so no outsider can recheck them and they vanish within weeks. Discord messages can be read only by an account the server lets into the channel, which the server grants as it chooses, so not everyone can recheck them.
   Evidence: GitHub's traffic endpoints return clones and views for the last 14 days, for repositories the caller has write access to, https://docs.github.com/en/rest/metrics/traffic
   Evidence: Discord's API returns a server channel's messages only to a caller with permission to view that channel, https://docs.discord.com/developers/resources/message
 
 - **Rationale: Harm is recorded whoever can see it.**
-  A platform may suspend or terminate an account that breaks its rules, ending every attempt that account runs. A private sign of harm, such as a block, warns of suspension as much as a public one, so the grade subtracts every sign the account can see. A block, unsubscribe or complaint is also an opt-out: reach posts a comment on the `reach-opt-outs` issue naming the account that opted out, and GitHub shows that comment's exact time. A harm entry dated by day could be matched to that comment, showing who complained or blocked; dated by week, it matches every opt-out listed that week.
+  A platform may suspend or terminate an account that breaks its rules, ending every attempt that account runs. A private sign of harm, such as a block, warns of suspension as much as a public one, so reach records every sign the account can see. A harm entry names no one, because a block, unsubscribe or complaint is also an opt-out, and the opt-out's comment on the `reach-opt-outs` issue names the account. GitHub shows the exact time of that comment and of the edit that adds the harm entry to the attempt's issue, so a reader can still match the two and learn how that account opted out.
   Evidence: GitHub may respond to a breach of its rules with account suspension, account termination or removal of content, https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies
   Evidence: GitHub's REST API gives every issue comment a `created_at` time, https://docs.github.com/en/rest/issues/comments
-
-- **Rationale: A week's harm is added in one edit after the week ends.**
-  GitHub shows the exact time of each edit to an issue's body, as it does of each opt-out comment. A harm entry added to the attempt's issue minutes after the opt-out comment for the same block, unsubscribe or complaint could be matched to it, even dated by week. Added with the rest of its week after the week ends, it matches every opt-out listed that week.
   Evidence: GitHub's GraphQL API gives each edit to an issue's body as a `UserContentEdit`, with `editedAt`, the time of the edit, https://docs.github.com/en/graphql/reference/users
-  Evidence: anyone with read access to a repository can view a comment's edit history, and reach runs only in public repositories, https://docs.github.com/en/communities/moderating-comments-and-conversations/tracking-changes-in-a-comment; a signed-out fetch of an issue in this public repository on 2026-12-12 gave `viewerCanReadUserContentEdits: true`, https://github.com/adamstallard/shared-skills/issues/112
-
-- **Rationale: An attempt's grade is people reached minus harm.**
-  Stars can be bought, so a grade that counted them would reward whoever bought them.
-  Evidence: a study found millions of suspected fake GitHub stars, rising sharply in 2024, https://arxiv.org/abs/2412.13459
-
-- **Rationale: A download lift counts one person per 100 downloads.**
-  Downloads include build servers, mirrors and robots, and a thing's usual downloads continue whatever an attempt does. So the grade counts only how far downloads since the attempt started exceed those over as many days before it. It converts that to people at the requirement's 100 downloads each, and splits it evenly between the thing's attempts open on the day reach reads the counts, since any of them may have caused it.
-  Evidence: npm download counts include build servers, mirrors and robots, and are not the number of users, https://blog.npmjs.org/post/92574016600/numeric-precision-matters-how-npm-download-counts-work
-
-- **Rationale: Runs are shared by grade, and new attempts keep a fifth.**
-  Giving every run to the best attempt so far never learns whether an untried attempt would do better, the exploration–exploitation tradeoff of the multi-armed bandit problem. The epsilon-greedy strategy answers it by keeping a fixed share of trials for exploring; reach keeps its fixed share for new attempts, the ones it knows least about.
-  Evidence: the epsilon-greedy strategy picks the best option for a proportion 1−ε of trials and a random one for the rest, https://en.wikipedia.org/wiki/Multi-armed_bandit
 
 - **Rationale: Every post says it comes from an agent.**
   People must be told when they are dealing with an AI system, and a recommendation made for a reward must say so, since the reward changes how much readers should trust it.
