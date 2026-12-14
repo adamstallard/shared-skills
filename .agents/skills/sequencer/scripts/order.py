@@ -616,11 +616,11 @@ def unchecked_lines(rec: Record, pairs: set[Pair], by_id: dict[ChangeId, Change]
     pair counts as checked, else one line per row of `unchecked:`."""
     if not pairs:
         return []
-    key_pairs = record.real_unchecked(rec, pairs)
+    unchecked_pairs = record.real_unchecked(rec, pairs)
     all_keys = {frozenset(k for k in (rec.key_for(c) for c in p) if k is not None) for p in pairs}
-    if key_pairs >= all_keys:
+    if unchecked_pairs >= all_keys:
         return ["Build dependencies between changes' code were not checked."]
-    if not key_pairs:
+    if not unchecked_pairs:
         return []
     out = ["Build dependencies between these changes' code were not checked:"]
     per_pr = Counter(by_id[cid].pr for cid, _ in rec.legend.values())
@@ -632,7 +632,7 @@ def unchecked_lines(rec: Record, pairs: set[Pair], by_id: dict[ChangeId, Change]
         d = by_id[rec.legend[k][0]]
         return f"#{d.pr} {inline_code(d.name)}" if per_pr[d.pr] > 1 else f"#{d.pr}"
     for row in rec.rows:
-        if not (row.covers(sorted(rec.legend)) & key_pairs):
+        if not (row.covers(sorted(rec.legend)) & unchecked_pairs):
             continue
         c = by_id[rec.legend[row.key][0]]
         prs = _uniq([name_of(k) for k in row.others if k in rec.legend])
