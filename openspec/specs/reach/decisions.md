@@ -17,7 +17,7 @@
   Evidence: Discord's API returns a server channel's messages only to a caller with permission to view that channel, https://docs.discord.com/developers/resources/message
 
 - **Rationale: Harm is recorded whoever can see it.**
-  A platform may suspend or terminate an account that breaks its rules, ending every attempt that account runs. A private sign of harm, such as a block, warns of suspension as much as a public one, so reach records every sign the account can see. A harm entry names no one, because a block, unsubscribe or complaint is also an opt-out, and the opt-out's comment on the `reach-opt-outs` issue names the account. GitHub shows the exact time of that comment and of the edit that adds the harm entry to the attempt's issue, so a reader can still match the two and learn how that account opted out.
+  Harm counts toward closing an attempt (*Attempts with no net uptake are closed*), and a platform may suspend or terminate an account that breaks its rules, ending every attempt that account runs; so reach records every sign of harm its account can see, private ones included. A harm entry names no one, to hide how a person opted out: a block or complaint is also an opt-out, and the opt-out list names the account but not how it opted out. The hiding is partial: GitHub shows the exact time of the opt-out comment and of the edit that adds the harm entry, so a reader can match the two.
   Evidence: GitHub may respond to a breach of its rules with account suspension, account termination or removal of content, https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies
   Evidence: GitHub's REST API gives every issue comment a `created_at` time, https://docs.github.com/en/rest/issues/comments
   Evidence: GitHub's GraphQL API gives each edit to an issue's body as a `UserContentEdit`, with `editedAt`, the time of the edit, https://docs.github.com/en/graphql/reference/users
@@ -35,3 +35,7 @@
   US law requires senders of commercial email to stop within 10 business days of an opt-out; reach applies that rule to every message it sends, and to every agent, since an opt-out kept by one attempt or one agent would let the next one break it. The list names each account rather than a hash of it, since a hash would hide little: on GitHub, for one, account ids are handed out in order, so anyone can hash every id and match the list.
   Evidence: the CAN-SPAM Act makes it unlawful to send commercial email to a recipient more than 10 business days after they asked not to receive it, 15 U.S.C. 7704(a)(4), https://www.law.cornell.edu/uscode/text/15/7704
   Evidence: GitHub's REST API lists every account in the order it signed up, paged by its numeric id, https://docs.github.com/en/rest/users/users
+
+- **Rationale: Anyone may join where reach watches.**
+  An offer of work sent to someone who never asked for one is unsolicited solicitation, which GitHub's rules forbid, so reach offers ways to help only to those who said they want to help or asked how to.
+  Evidence: GitHub's Acceptable Use Policies forbid relaying unsolicited advertising or solicitation, https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies
