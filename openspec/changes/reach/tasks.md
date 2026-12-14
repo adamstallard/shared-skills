@@ -1,9 +1,9 @@
 ## 1. reach
 
 - [ ] 1.1 `.agents/skills/reach/`: SKILL.md and a script that opens and
-      updates attempt issues, asks approvers to approve new kinds and new
-      approvers, checks which yes counts, adds entries to the approvers
-      list, checks and records evidence and harm, closes attempts with
+      updates attempt issues, opens question issues for approval and
+      checks who added their `reach-approved` label, checks and records
+      evidence and harm, closes attempts with
       no net benefit, and handles joining: answering newcomers in
       the places reach watches, opening `reach-proposed` issues and
       crediting contributions (reach spec)
