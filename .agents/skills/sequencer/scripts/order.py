@@ -471,7 +471,7 @@ def compute(inp: Inputs) -> Order:
 
     statements = _statements(inp, unlisted, upd.record, pairs, by_id, writer)
     shared = _shared_names(pairs, by_id)
-    reviews = _next_reviews(inp, pulls, writer, nodes, graph, position)
+    reviews = _next_reviews(inp, pulls, nodes, graph, position)
     return Order(lines, not_counted, statements, reviews, upd.record, upd.revised, pairs, shared,
                  cycles, graph, listings, inp.changes)
 
@@ -703,9 +703,8 @@ def awaited(inp: Inputs, p: PullRequest, writers: Writers) -> list[str]:
     return out
 
 
-def _next_reviews(inp: Inputs, pulls: dict[int, PullRequest], writer: dict[int, bool], nodes: list[int],
+def _next_reviews(inp: Inputs, pulls: dict[int, PullRequest], nodes: list[int],
                   graph: list[Edge], position: dict[int, tuple[int, int]]) -> list[tuple[str, int]]:
-    del writer
     afters: dict[int, set[int]] = {n: set() for n in nodes}
     for e in graph:
         afters[e.before].add(e.after)
