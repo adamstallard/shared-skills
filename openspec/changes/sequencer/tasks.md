@@ -141,8 +141,7 @@ it.
 
 - [x] 5.1 `.agents/skills/sequencer/ci/sequencer.yml`: every trigger
       *The workflow recomputes the order on GitHub events and once a day*
-      names, one concurrency group, `pull_request_target` reading pull
-      requests as data, the sequencer script fetched from the shared-skills commit `setup-ci`
+      names but those task 9.1 changes, one concurrency group, pull requests read as data, the sequencer script fetched from the shared-skills commit `setup-ci`
       writes into the template, and OpenSpec's CLI installed with
       `npm ci` from a lockfile the skill holds beside the script, which
       pins a CLI version of 1.16.1 or later. The workflow also takes a
@@ -203,3 +202,33 @@ it.
       the order of the code's reads and writes: a commit that changes
       one of those requirements, or the order of those reads and writes,
       changes the model too
+
+## 9. Triggering on pull_request
+
+- [ ] 9.1 `.agents/skills/sequencer/ci/sequencer.yml`: trigger on
+      `pull_request` with the activity types the template's
+      `pull_request_target` trigger lists,
+      keep `pull_request_review`, and skip the job when the event's pull
+      request comes from a fork, as *A fork's pull request starts no job*
+      says; reword the comment at the top of `sequencer.yml` to match
+- [ ] 9.2 `test_setup_ci.py`: in `test_triggers`, assert the new triggers
+      and move its `@scenario` tag from *Pull request events trigger
+      through pull_request_target* to *Pull request events other than
+      reviews trigger through pull_request*; tag a test for *A fork's pull request starts no
+      job*
+- [ ] 9.3 SKILL.md's *When to run it* and
+      `.agents/skills/sequencer/README.md`: the workflow runs on
+      issue events and on pull requests from the repository's own
+      branches, and a fork's pull request waits for the next run
+- [ ] 9.4 The model's README: the three invariants that hold once the
+      runs settle (`UncheckedNeverPresentedAsChecked`,
+      `LabelExactlyWhileUnchecked`, `BlockAgreesWithOrder`) hold for
+      changes in pull requests from the repository's own branches, since
+      each of their events starts a run, and not for a fork's pull
+      request, whose events skip their job
+- [ ] 9.5 Once 9.1 is on main, run `setup-ci --force` from a checkout of
+      main, so that the template it writes matches the commit it pins, and
+      with the owner's gh login, since `setup-ci` runs only as a writer, so
+      that `.github/workflows/sequencer.yml` pins in
+      `SEQUENCER_SKILLS_COMMIT` a commit holding the new template, and
+      land that file in a pull request of its own

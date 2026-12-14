@@ -1704,8 +1704,7 @@ update, and SHALL say that the order's issue could not be edited.
 
 #### Scenario: A read-only token publishes nothing
 
-- **WHEN** a `pull_request_review` run for a fork's pull request gets a
-  token that cannot edit the order's issue
+- **WHEN** a run's token cannot edit the order's issue
 - **THEN** the run edits no body, and says the order's issue could not be
   edited
 
@@ -1945,20 +1944,28 @@ it with the newer template when given `--force`.
 
 ### Requirement: The workflow recomputes the order on GitHub events and once a day
 
-The workflow SHALL run the script when an issue is opened, edited, labelled,
-closed, reopened or commented on, a comment on a pull request included; when a
-pull request is opened, edited, marked
-ready for review, converted to draft, reviewed, given or relieved of a
-review request, reopened, closed without merging, or merged; when a push reaches the default branch or an open
-pull request's branch; when a Sequencer Igor or a session's `publish`
-dispatches it; and once a day.
+The workflow SHALL run the script once a day and on each of these: an
+issue opened, edited, labelled, closed, reopened or commented on, a
+comment on any pull request included; a pull request from one of the
+repository's own branches opened, edited, readied, made a draft,
+reviewed, given or relieved of a review request, reopened, closed,
+merged or pushed to; a push to the default branch; a dispatch. Any
+other event of a fork's pull request SHALL start a run whose job is
+skipped.
 
-#### Scenario: Pull request events trigger through pull_request_target
+#### Scenario: Pull request events other than reviews trigger through pull_request
 
 - **WHEN** `setup-ci` writes the workflow
 - **THEN** its pull request events other than reviews trigger through
-  `pull_request_target`, reviews through `pull_request_review`, and none
-  through `pull_request`
+  `pull_request`, reviews through `pull_request_review`, and none through
+  `pull_request_target`
+
+#### Scenario: A fork's pull request starts no job
+
+- **WHEN** `zed` opens #121 from a fork, and later someone reviews it
+- **THEN** each run those events start skips its job, so it neither fails
+  nor edits a body, and #121 enters the order at the next run whose job
+  runs, such as one that a comment on #121 or the daily schedule starts
 
 #### Scenario: A commit to the default branch starts a run
 
@@ -2226,15 +2233,15 @@ run that the previous dispatch started has finished.
   sends each after the run that the previous dispatch started has
   finished
 
-### Requirement: The workflow runs no code from a pull request
+### Requirement: The workflow runs no code from a fork's pull request
 
-The workflow SHALL run no program from a pull request, nor check out a
-pull request's head in a run that holds a write token or a secret. It
-SHALL read pull requests' files, as data fetched without a checkout,
-only through two programs: the script, from the shared-skills commit
-that `setup-ci` writes into the workflow file, and the OpenSpec CLI. It
-SHALL hand event fields and dispatch inputs to the script only through
-environment variables or files, never inside a command line.
+The workflow SHALL run no program from a fork's pull request, nor check
+out its head in a run holding a write token or a secret. A pull request
+from the repository's own branches runs the workflow file it holds,
+since only a writer can push there. It SHALL read pull requests' files
+only as data, with no checkout, through the script at the shared-skills
+commit `setup-ci` pins and the OpenSpec CLI, and pass event fields and
+dispatch inputs to the script only as environment variables or files.
 
 #### Scenario: A fork's pull request cannot run code with the token
 
