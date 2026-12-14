@@ -209,34 +209,25 @@ it.
       `pull_request_target` and `pull_request_review` triggers, add no
       other pull request event, and reword the comment at the top of
       `sequencer.yml` to match
-- [ ] 9.2 Tests: in `test_setup_ci.py`, make `test_triggers` assert that no
-      `pull_request` event of any kind triggers the workflow, and move its
-      `@scenario` tag from *Pull request events trigger through
-      pull_request_target* to *No pull request event triggers the
-      workflow*; move the tag of `test_review_request` from *A review request
-      starts a run* to *A comment on a pull
-      request starts a run*, and make it post a comment on #97 after the
-      review request; move the tag *A fork's pull request cannot
-      run code with the token* to *A pull request cannot run code with
-      the workflow's write token*; in `test_model_api.py`, move the tag *A comment's run
-      checks the pair a cancelled push run left* to *A comment's run
-      checks the pair a push revised*; adjust each retagged test to its scenario;
-      and write or tag a test for *A pair revised after the last run
-      shows as it was*
+- [ ] 9.2 Tests: in `test_setup_ci.py`, make `test_triggers` assert the
+      workflow's exact triggers, and move its `@scenario` tag from *Pull
+      request events trigger through pull_request_target* to *The workflow
+      declares no pull_request trigger*; in `test_setup_ci.py`, remove the
+      `@scenario` tags, keeping the tests, of the four scenarios no
+      longer in the spec (*A commit to the default branch starts a run*, *A
+      review request starts a run*, *An issue event starts a run*, *A day
+      without events still gets a run*); move the tag *A fork's pull
+      request cannot run code with the token* to *A pull request cannot
+      run code with the workflow's write token*; in `test_model_api.py`,
+      move the tag *A comment's run checks the pair a cancelled push run
+      left* to *A comment's run checks the pair a push revised*; adjust
+      each retagged test to its scenario
 - [ ] 9.3 SKILL.md's *When to run it* and
       `.agents/skills/sequencer/README.md`: the workflow runs on issue
       events, comments, pushes to the default branch, dispatches and once
-      a day; a change to a pull request reaches the order at the next run
-- [ ] 9.4 The model: in `openspec/specs/sequencer/model/Sequencer.tla`,
-      a push that revises a pull request's change, and a pull request that
-      adds a new change, start no run. Three invariants
-      (`UncheckedNeverPresentedAsChecked`, `LabelExactlyWhileUnchecked`,
-      `BlockAgreesWithOrder`) hold today once no run is in progress or
-      waiting, because every event starts a run; restate them to compare
-      the order's issue with what the last run read, which is all the
-      amended rule promises. Record both changes in the model's README,
-      and rerun TLC on every config
-- [ ] 9.5 Once 9.1 is on main, run `setup-ci --force` from a checkout of
+      a day; a push or other update to a pull request reaches the order at the next
+      run
+- [ ] 9.4 Once 9.1 is on main, run `setup-ci --force` from a checkout of
       main, so that the template it writes matches the commit it pins, and
       with the owner's gh login, since `setup-ci` runs only as a writer, so
       that `.github/workflows/sequencer.yml` pins in

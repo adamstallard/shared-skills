@@ -3,7 +3,9 @@
 (* The order's issue as state that several writers share.                  *)
 (*                                                                         *)
 (* Where the repository has the workflow, only its runs write. They share  *)
-(* one concurrency group: at most one runs and one waits. A newer event    *)
+(* one concurrency group: at most one runs and one waits. An issue event,  *)
+(* a comment, a push to the default branch, a dispatch or a new date      *)
+(* starts a run; no pull request event does. A newer run                   *)
 (* cancels the waiting run; when that run is a dispatch, its edges file is *)
 (* lost. A session's publish dispatches the workflow, carrying the edges   *)
 (* file of its own model step when it ran one. A Sequencer Igor writes     *)
@@ -83,10 +85,12 @@ VARIABLES
                 \* the hashes, cycle and fullness; edges, the dispatch the
                 \* workflow's run took, or the edges file a session's
                 \* dispatch carries; and new, the record it computed
-    sessLeft, igorLeft
+    sessLeft, igorLeft,
+    stale       \* history: the repository changed without starting a run
+                \* after the last event that started one
 
 vars == <<ver, present, cyc, full, now, envLeft, body, label, block, pending,
-          results, failures, retried, pc, loc, sessLeft, igorLeft>>
+          results, failures, retried, pc, loc, sessLeft, igorLeft, stale>>
 
 Pair(leg) == <<leg["c1"], leg["c2"]>>
 PairIn(b) == \A c \in C : b.leg[c] > 0
@@ -97,10 +101,11 @@ PlainRun == [k |-> "run", e |-> <<0, 0>>]
 Dispatch(p) == p.k = "edges"
 Derived(b) == [has |-> TRUE, edge |-> b.edge, cyc |-> b.cyc]
 
-\* A repository event queues a workflow run, cancelling a waiting one; a
-\* waiting dispatch's edges file is lost with it. Without the workflow,
-\* nothing runs.
-Trigger == pending' = IF Workflow THEN PlainRun ELSE NoRun
+\* An event that starts a run queues a workflow run, cancelling a waiting
+\* one; a waiting dispatch's edges file is lost with it. Without the
+\* workflow, nothing runs.
+Trigger == /\ pending' = IF Workflow THEN PlainRun ELSE NoRun
+           /\ stale' = FALSE
 
 -----------------------------------------------------------------------------
 (* What a run computes from the issue it read (r) and the repository it    *)
@@ -150,6 +155,7 @@ Init ==
                                  new |-> EmptyBody]]
     /\ sessLeft = [s \in Sessions |-> MaxSessionRuns]
     /\ igorLeft = MaxIgorChecks
+    /\ stale = FALSE
 
 \* A run starts and reads the order's issue. The workflow's run takes the
 \* waiting run's place, with its edges file if it is a dispatch.
@@ -166,7 +172,7 @@ Start(w) ==
             /\ UNCHANGED pending
     /\ pc' = [pc EXCEPT ![w] = "repo"]
     /\ UNCHANGED <<ver, present, cyc, full, now, envLeft, body, label, block,
-                   results, failures, retried, igorLeft>>
+                   results, failures, retried, igorLeft, stale>>
 
 \* The run reads the repository: hashes, the cycle, whether the issue is full.
 ReadRepo(w) ==
@@ -174,7 +180,7 @@ ReadRepo(w) ==
     /\ loc' = [loc EXCEPT ![w].rv = CurLeg, ![w].rc = cyc, ![w].rfull = full]
     /\ pc' = [pc EXCEPT ![w] = "model"]
     /\ UNCHANGED <<ver, present, cyc, full, now, envLeft, body, label, block,
-                   pending, results, failures, retried, sessLeft, igorLeft>>
+                   pending, results, failures, retried, sessLeft, igorLeft, stale>>
 
 \* The run computes its record. With an API key, the workflow's run calls
 \* the model over a pair still unchecked, unless a call failed today. A
@@ -209,7 +215,7 @@ Model(w) ==
     /\ pc' = [pc EXCEPT ![w] = IF w \in Sessions /\ Workflow THEN "dispatch"
                                 ELSE "write"]
     /\ UNCHANGED <<ver, present, cyc, full, now, envLeft, body, label, block,
-                   pending, sessLeft, igorLeft>>
+                   pending, sessLeft, igorLeft, stale>>
 
 \* Where the repository has the workflow, a session's publish writes
 \* nothing: it dispatches the workflow, with its edges file when it ran a
@@ -217,6 +223,7 @@ Model(w) ==
 SessionDispatch(w) ==
     /\ pc[w] = "dispatch"
     /\ pending' = IF Dispatch(loc[w].edges) THEN loc[w].edges ELSE PlainRun
+    /\ stale' = FALSE
     /\ pc' = [pc EXCEPT ![w] = "idle"]
     /\ UNCHANGED <<ver, present, cyc, full, now, envLeft, body, label, block,
                    results, failures, retried, loc, sessLeft, igorLeft>>
@@ -238,7 +245,7 @@ WriteBody(w) ==
     /\ pc' = [pc EXCEPT ![w] = "label"]
     /\ UNCHANGED <<ver, present, cyc, full, now, envLeft, label, block,
                    pending, results, failures, retried, loc, sessLeft,
-                   igorLeft>>
+                   igorLeft, stale>>
 
 \* The workflow, where the repository chose an Igor, adds or removes the
 \* label.
@@ -250,7 +257,7 @@ WriteLabel(w) ==
     /\ pc' = [pc EXCEPT ![w] = "item"]
     /\ UNCHANGED <<ver, present, cyc, full, now, envLeft, body, block,
                    pending, results, failures, retried, loc, sessLeft,
-                   igorLeft>>
+                   igorLeft, stale>>
 
 \* The run rereads the item's body and writes the item's block, unless the
 \* order's issue was full when the run read it.
@@ -262,7 +269,7 @@ WriteItem(w) ==
             /\ UNCHANGED pending
     /\ pc' = [pc EXCEPT ![w] = "idle"]
     /\ UNCHANGED <<ver, present, cyc, full, now, envLeft, body, label,
-                   results, failures, retried, loc, sessLeft, igorLeft>>
+                   results, failures, retried, loc, sessLeft, igorLeft, stale>>
 
 \* The Igor, seeing the label, while both changes are open and no dispatch
 \* waits, checks the pair at the changes' current hashes and dispatches the
@@ -273,30 +280,46 @@ IgorCheck ==
     /\ \A c \in C : present[c]
     /\ results' = results \cup {Pair(CurLeg)}
     /\ pending' = [k |-> "edges", e |-> Pair(CurLeg)]
+    /\ stale' = FALSE
     /\ igorLeft' = igorLeft - 1
     /\ UNCHANGED <<ver, present, cyc, full, now, envLeft, body, label, block,
                    failures, retried, pc, loc, sessLeft>>
 
-\* The repository changes between any two steps; each change starts a run.
+\* The repository changes between any two steps. An issue event, a comment
+\* or a merge's push to the default branch starts a run. A push to a pull
+\* request's branch, a new pull request and an edit to a pull request's
+\* body start none, so the order lags them until the next run. A cycle or
+\* the issue's fullness can change either way: through an issue, or
+\* through a pull request.
+Revise ==
+    \E c \in C : present[c] /\ ver[c] < MaxVer              \* a push revises
+                 /\ ver' = [ver EXCEPT ![c] = @ + 1]
+                 /\ UNCHANGED <<present, cyc, full>>
+Merge ==
+    /\ present["c2"]                                         \* c2's PR merges
+    /\ present' = [present EXCEPT !["c2"] = FALSE]
+    /\ UNCHANGED <<ver, cyc, full>>
+NewChange ==
+    /\ ~present["c2"] /\ ver["c2"] < MaxVer                  \* a new change
+    /\ present' = [present EXCEPT !["c2"] = TRUE]
+    /\ ver' = [ver EXCEPT !["c2"] = @ + 1]
+    /\ UNCHANGED <<cyc, full>>
+CycleChange ==
+    /\ cyc' \in Cyc \ {cyc}
+    /\ UNCHANGED <<ver, present, full>>
+FullChange ==
+    /\ full' = ~full
+    /\ UNCHANGED <<ver, present, cyc>>
+
 Env ==
     /\ envLeft > 0
     /\ envLeft' = envLeft - 1
-    /\ Trigger
-    /\ \/ \E c \in C : present[c] /\ ver[c] < MaxVer       \* a push revises
-                       /\ ver' = [ver EXCEPT ![c] = @ + 1]
-                       /\ UNCHANGED <<present, cyc, full>>
-       \/ /\ present["c2"]                                  \* c2's PR merges
-          /\ present' = [present EXCEPT !["c2"] = FALSE]
-          /\ UNCHANGED <<ver, cyc, full>>
-       \/ /\ ~present["c2"] /\ ver["c2"] < MaxVer           \* a new change
-          /\ present' = [present EXCEPT !["c2"] = TRUE]
-          /\ ver' = [ver EXCEPT !["c2"] = @ + 1]
-          /\ UNCHANGED <<cyc, full>>
-       \/ /\ cyc' \in Cyc \ {cyc}                           \* a cycle changes
-          /\ UNCHANGED <<ver, present, full>>
-       \/ /\ full' = ~full                                  \* items open/close
-          /\ UNCHANGED <<ver, present, cyc>>
-       \/ UNCHANGED <<ver, present, cyc, full>>             \* any comment
+    /\ \/ /\ \/ Merge \/ CycleChange \/ FullChange          \* starts a run
+             \/ UNCHANGED <<ver, present, cyc, full>>       \* any comment
+          /\ Trigger
+       \/ /\ Revise \/ NewChange \/ CycleChange \/ FullChange  \* starts none
+          /\ stale' = TRUE
+          /\ UNCHANGED pending
     /\ UNCHANGED <<now, body, label, block, results, failures, retried, pc,
                    loc, sessLeft, igorLeft>>
 
@@ -304,7 +327,7 @@ Env ==
 Tick ==
     /\ now < MaxTime
     /\ now' = now + 1
-    /\ IF Day(now + 1) # Day(now) THEN Trigger ELSE UNCHANGED pending
+    /\ IF Day(now + 1) # Day(now) THEN Trigger ELSE UNCHANGED <<pending, stale>>
     /\ UNCHANGED <<ver, present, cyc, full, envLeft, body, label, block,
                    results, failures, retried, pc, loc, sessLeft, igorLeft>>
 
@@ -321,6 +344,11 @@ Spec == Init /\ [][Next]_vars
 
 \* No writer is mid-run and no workflow run waits.
 Quiescent == (\A w \in Writers : pc[w] = "idle") /\ pending = NoRun
+
+\* The runs have settled since the last event that started one, and the
+\* repository has not changed since without starting a run: the last run
+\* read the repository as it is now.
+Settled == Quiescent /\ ~stale
 
 TypeOK ==
     /\ body.since \in {NONE} \cup (0..MaxTime)
@@ -343,29 +371,30 @@ CodeEdgeOnlyFromCheck ==
     /\ body.edge => Checked(body)
     /\ Checked(body) => (body.edge = EdgeOf(body.leg["c1"], body.leg["c2"]))
 
-\* *The order says plainly what it did not check*: once the runs settle, an
-\* order that is not a kept out-of-date order lists the changes' current
-\* hashes, and counts the pair as checked only where a model step checked
-\* those hashes. *A full order's issue keeps the last order, marked out of
+\* *The order says plainly what it did not check*: once the runs settle
+\* and the repository is as the last run read it, an order that is not a
+\* kept out-of-date order lists the changes' current hashes, and counts the
+\* pair as checked only where a model step checked those hashes. *A full order's issue keeps the last order, marked out of
 \* date*: an issue that is not full holds no out-of-date order.
 UncheckedNeverPresentedAsChecked ==
-    Quiescent /\ body.has =>
+    Settled /\ body.has =>
         /\ ~full => ~body.ood
         /\ ~body.ood => /\ body.leg = CurLeg
                         /\ Checked(body) => Pair(CurLeg) \in results
 
 \* *With an Igor, the workflow labels the order's issue for the model step*:
-\* once the runs settle, the label is present exactly while the order leaves
+\* once the runs settle and the repository is as the last run read it, the
+\* label is present exactly while the order leaves
 \* the pair unchecked, and absent on a full issue.
 LabelExactlyWhileUnchecked ==
-    MODE = "igor" /\ Quiescent =>
+    MODE = "igor" /\ Settled =>
         (label <=> (~full /\ body.has /\ PairIn(body) /\ body.unchk))
 
-\* *Each item's body carries a block giving its place*: once the runs settle,
-\* the item's block agrees with the order's issue, unless that order is a
+\* *Each item's body carries a block giving its place*: once the runs settle
+\* and the repository is as the last run read it, the item's block agrees with the order's issue, unless that order is a
 \* kept out-of-date one.
 BlockAgreesWithOrder ==
-    Quiescent /\ body.has /\ ~body.ood => block = Derived(body)
+    Settled /\ body.has /\ ~body.ood => block = Derived(body)
 
 \* *With an API key, a pair whose call failed waits for a revision or the
 \* next day*: a ` failed` mark sits only on an unchecked row, dated no later

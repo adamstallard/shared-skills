@@ -16,6 +16,13 @@ writes the issue, the label and one item's block, as separate steps. Pushes, mer
 filling up, the date changing and other writers can fall between any two
 steps.
 
+An issue event, a comment, a push to the default branch, a dispatch and
+a new date start a workflow run. No pull request event
+does, so a push to a pull request's branch and a new pull request's
+change start none. A cycle change or the issue filling up can come either
+way: through an issue, which starts a run, or through a pull request,
+which starts none.
+
 The model leaves out what does not interleave:
 
 - It has two changes, so one pair; a pair's state depends only on its two
@@ -33,20 +40,25 @@ The model leaves out what does not interleave:
 ## Invariants: the reviewer's checklist
 
 The record's legend gives each change's hash at the time the record was
-written. Three invariants hold only once the runs settle, meaning no run is
-in progress and none waits: `UncheckedNeverPresentedAsChecked`,
+written. Three invariants hold only once the runs settle and the
+repository is as the last run read it: no run is in progress or waits,
+and nothing has changed without starting a run since the last event that
+started one. They are `UncheckedNeverPresentedAsChecked`,
 `LabelExactlyWhileUnchecked` and `BlockAgreesWithOrder`. They hold where
-the workflow exists, because every event starts a workflow run and only
-those runs write, so the last write is a workflow run's, made from a
-fresh read.
+the workflow exists, because only its runs write, so the last write is a
+workflow run's, made from a read of the repository as it is. A
+repository change that starts no run leaves the order as the last run
+left it until the next run. TLC shows that
+`UncheckedNeverPresentedAsChecked`, checked whenever no run is in
+progress or waiting, fails after such a change.
 
 | Invariant | Requirement it proves | What it says |
 |---|---|---|
 | `NoFalseChecked` | *A checked pair is kept while both its changes are unchanged*; *The script rereads a body just before writing it* | Whichever writer wins, a pair counted as checked was checked by a model step at exactly the legend's two hashes. A lost update can only turn a checked pair back to unchecked, which costs a re-check. |
 | `CodeEdgeOnlyFromCheck` | *A checked pair is kept while both its changes are unchanged* | A code edge exists only for a checked pair, and is the edge the check at those hashes found. |
-| `UncheckedNeverPresentedAsChecked` | *The order says plainly what it did not check*; *A full order's issue keeps the last order, marked out of date* | Once the runs settle, an order lists the current hashes and counts the pair as checked only where those hashes were checked, unless it is a last order kept under the out-of-date line. An issue that is not full has no out-of-date line. |
-| `LabelExactlyWhileUnchecked` | *With an Igor, the workflow labels the order's issue for the model step* | Once the runs settle, the label is present exactly while the order leaves the pair unchecked, and never on a full issue. |
-| `BlockAgreesWithOrder` | *Each item's body carries a block giving its place* | Once the runs settle, the item's block agrees with the order's issue, unless the issue holds a last order kept under the out-of-date line. |
+| `UncheckedNeverPresentedAsChecked` | *The order says plainly what it did not check*; *A full order's issue keeps the last order, marked out of date* | Once the runs settle and the repository is as the last run read it, an order lists the current hashes and counts the pair as checked only where those hashes were checked, unless it is a last order kept under the out-of-date line. An issue that is not full has no out-of-date line. |
+| `LabelExactlyWhileUnchecked` | *With an Igor, the workflow labels the order's issue for the model step* | Once the runs settle and the repository is as the last run read it, the label is present exactly while the order leaves the pair unchecked, and never on a full issue. |
+| `BlockAgreesWithOrder` | *Each item's body carries a block giving its place* | Once the runs settle and the repository is as the last run read it, the item's block agrees with the order's issue, unless the issue holds a last order kept under the out-of-date line. |
 | `FailedMarkOnUncheckedRow` | *With an API key, a pair whose call failed waits for a revision or the next day* | A ` failed` mark sits only on an unchecked row, dated no later than today. |
 | `FailedCallRetriedOnceADay` | the same | A failed call is not repeated at the same hashes on the same day. |
 | `SinceNeverMovesForUnchangedCycle` (a property of each step, not of each state) | *A cycle's members are ordered by age*; *A cycle override is read from the order's issue*; *Where the workflow exists, a session's publish dispatches it* | A write that keeps a cycle's members keeps its `since` time. It holds only where sessions dispatch the workflow, since two sessions writing at once can each stamp their own time. |

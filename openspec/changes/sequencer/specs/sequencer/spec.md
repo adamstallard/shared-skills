@@ -1286,13 +1286,6 @@ an order counted it checked.
   ``- #104 `claim-import`: with every other change``, no line showing
   the ` failed` mark
 
-#### Scenario: A pair revised after the last run shows as it was
-
-- **WHEN** the order's issue shows the pair of #82's and #90's changes
-  as checked, and a push to #90's branch then revises its change
-- **THEN** the order's issue keeps showing the pair as checked until the
-  next run, which shows it as unchecked
-
 ### Requirement: The order names the changes whose code no model step checks
 
 The order's issue SHALL name each change whose pull request no writer
@@ -1950,49 +1943,19 @@ it with the newer template when given `--force`.
 
 ### Requirement: The workflow recomputes the order on GitHub events and once a day
 
-The workflow SHALL run the script once a day and on each of these: an
-issue opened, edited, labelled, closed, reopened or commented on, a
-comment on a pull request included; a push to the default branch; a
-dispatch. No `pull_request*` event SHALL trigger it, because GitHub's
-default policy can block `pull_request_target`, and the others run a
-workflow file the pull request controls.
+`setup-ci` SHALL write a workflow whose only triggers are `issues`
+(opened, edited, labeled, closed or reopened), `issue_comment`
+(created), a `push` to the default branch, a daily `schedule` and
+`workflow_dispatch`, so that no `pull_request*` event starts a run.
 
-#### Scenario: No pull request event triggers the workflow
+#### Scenario: The workflow declares no pull_request trigger
 
 - **WHEN** `setup-ci` writes the workflow
-- **THEN** the workflow it writes triggers on none of `pull_request`,
-  `pull_request_target`,
+- **THEN** the workflow's triggers are exactly `issues` (opened, edited,
+  labeled, closed, reopened), `issue_comment` (created), `push` to the
+  default branch, `schedule` and `workflow_dispatch`, and
+  none of them is `pull_request`, `pull_request_target`,
   `pull_request_review` or `pull_request_review_comment`
-
-#### Scenario: A commit to the default branch starts a run
-
-- **WHEN** a commit straight to the default branch adds `li` to the
-  `reviewers` list in `.github/sequencer.json`
-- **THEN** a run starts, and the order's issue names `li`'s next review
-
-#### Scenario: A comment on a pull request starts a run
-
-- **WHEN** `.github/sequencer.json` lists no reviewers, so GitHub's
-  requests decide them
-- **AND** `maya` requests `li`'s review on #97, which is not a draft, and
-  no other pull request awaits `li`'s review
-- **AND** someone then comments on #97, since the review request itself
-  starts no run
-- **THEN** the comment starts a run, and the order's issue names #97 as
-  `li`'s next review
-
-#### Scenario: An issue event starts a run
-
-- **WHEN** a writer opens issue #12 with the line `Depends on #9`
-- **THEN** a run starts, and the order holds #12 and #9
-- **AND** a run also starts when anyone edits, labels, closes, reopens or
-  comments on an issue
-
-#### Scenario: A day without events still gets a run
-
-- **WHEN** no event reaches the repository for a day
-- **THEN** the workflow's daily schedule starts a run, which recomputes
-  the order
 
 ### Requirement: The workflow's runs share one concurrency group
 
@@ -2091,7 +2054,8 @@ type and message of the API's error when the call itself failed.
 
 #### Scenario: No unchecked pair makes no call
 
-- **WHEN** a writer's push triggers a run, and every pair of changes is
+- **WHEN** a writer's push to the default branch triggers a run, and
+  every pair of changes is
   checked
 - **THEN** the script makes no API call
 
@@ -2234,17 +2198,18 @@ run that the previous dispatch started has finished.
 
 ### Requirement: The workflow runs no code from a pull request
 
-The workflow SHALL run no program from a pull request, nor check out a
-pull request's head. It SHALL read pull requests' files only as data,
-through two programs: the script, fetched at the shared-skills commit
-`setup-ci` pins, and the OpenSpec CLI, and pass event fields and
-dispatch inputs to the script only as environment variables or files.
+Whichever workflow file a run uses, a writer's dispatch against another
+branch included, the script SHALL read pull requests
+only as data, through GitHub's API and the OpenSpec CLI, and run no
+program a pull request holds. The workflow `setup-ci` writes SHALL check
+out no pull request's head, fetch the script at the shared-skills commit
+`setup-ci` pins, and pass event fields and dispatch inputs to the script
+only as environment variables or files.
 
 #### Scenario: A pull request cannot run code with the workflow's write token
 
 - **WHEN** a pull request changes `.github/workflows/` and adds a script
-- **THEN** no `pull_request*` event of the pull request starts a run, and
-  each run, one a comment on it starts included, reads the pull
+- **THEN** each run of the workflow that `setup-ci` wrote reads the pull
   request's OpenSpec change files as data and runs none of its code
 
 #### Scenario: The workflow runs the script from the commit setup-ci wrote
