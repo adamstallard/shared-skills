@@ -49,7 +49,7 @@ fresh read.
 | `BlockAgreesWithOrder` | *Each item's body carries a block giving its place* | Once the runs settle, the item's block agrees with the order's issue, unless the issue holds a last order kept under the out-of-date line. |
 | `FailedMarkOnUncheckedRow` | *With an API key, a pair whose call failed waits for a revision or the next day* | A ` failed` mark sits only on an unchecked row, dated no later than today. |
 | `FailedCallRetriedOnceADay` | the same | A failed call is not repeated at the same hashes on the same day. |
-| `SinceNeverMovesForUnchangedCycle` (property) | *A cycle's members are ordered by rule*; *A cycle override is read from the order's issue*; *Where the workflow exists, a session's publish dispatches it* | A write that keeps a cycle's members keeps its `since` time. |
+| `SinceNeverMovesForUnchangedCycle` (a property of each step, not of each state) | *A cycle's members are ordered by age*; *A cycle override is read from the order's issue*; *Where the workflow exists, a session's publish dispatches it* | A write that keeps a cycle's members keeps its `since` time. It holds only where sessions dispatch the workflow, since two sessions writing at once can each stamp their own time. |
 
 ## Configurations
 

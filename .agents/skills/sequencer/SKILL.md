@@ -108,8 +108,8 @@ request that finishes the issue.
 ## A person's choice in a cycle
 
 A cycle is a set of items that wait on each other in a loop. The order
-marks one `ordered by rule`. When a person picks which item
-goes first, record it as a comment on the order's issue starting
+ranks its members oldest opened first and marks each member's line
+`ordered by age`. When a person picks which item goes first, record it as a comment on the order's issue starting
 `#<n> first`, posted from the person's own account: run `gh issue comment`
 with their own `gh` login. In a project whose agents act as a GitHub App,
 ask the person to post it themselves: an override counts only from a

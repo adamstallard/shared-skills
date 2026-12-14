@@ -379,10 +379,12 @@ FailedMarkOnUncheckedRow ==
 \* write the issue, and only they make the API calls that write a mark.
 FailedCallRetriedOnceADay == ~retried
 
-\* *A cycle's members are ordered by rule*: the since time is when the cycle
+\* *A cycle's members are ordered by age*: the since time is when the cycle
 \* was first published, so a write that keeps the cycle's members keeps its
 \* since time. *A cycle override is read from the order's issue* counts a
-\* comment as an override only when posted after that time.
+\* comment as an override only when posted after that time. It holds by
+\* *Where the workflow exists, a session's publish dispatches it*: only the
+\* workflow's runs write, one at a time.
 SinceNeverMovesForUnchangedCycle ==
     [][(body.has /\ body'.has /\ body.cyc # 0 /\ body'.cyc = body.cyc)
         => body'.since = body.since]_vars

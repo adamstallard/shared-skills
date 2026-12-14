@@ -7,8 +7,9 @@ where they exist, its open OpenSpec changes. One rule, that a change whose
 code calls another change's code is built after it, needs a model, and
 runs only where one is available. The script publishes the order in one
 issue's body and a block in each ordered item's body, and names each
-reviewer's next review. It orders a cycle by a fixed rule, which a
-person who is a writer can override. It recommends and never merges.
+reviewer's next review. It orders a cycle by age, oldest opened first,
+which a person who is a writer can override. It recommends and never
+merges.
 
 These terms hold throughout this spec:
 
@@ -25,7 +26,7 @@ These terms hold throughout this spec:
 - **A time** in the order's text is a UTC minute, written as
   `2026-11-24 10:00 UTC`.
 - Two members of one cycle share a place; of them, **the later in the
-  order** is the later in the cycle's order, by rule or by override.
+  order** is the later in the cycle's order, by age or by override.
 - **The order's issue** is the one issue whose body holds the whole order:
   one line per item, giving what it waits on, edges and merge waits
   alike, with their reasons, and a list of
@@ -959,23 +960,24 @@ earliest-opened member was.
   three were opened in number order
 - **THEN** the cycle comes before #42, placed as if opened when #40 was
 
-### Requirement: A cycle's members are ordered by rule
+### Requirement: A cycle's members are ordered by age
 
 The order SHALL place a cycle's members together at one place, earliest
-opened first, marked `ordered by rule since <time>` with the time at which
-the cycle was first published, or just `ordered by rule` before any
-publish has listed it, and place each item that comes after any member
-after all of them. A cycle whose members change is a new cycle. A member
-placed before another member, though an edge puts it after that one,
-SHALL say so in its reason.
+opened first, and place each item that comes after any member after all
+of them. Each member's line SHALL be marked `ordered by age since <time>`,
+with the minute of the first publish that listed the cycle, or just
+`ordered by age` before any publish has listed it. A cycle whose members
+change is a new cycle. A member placed before another member, though an
+edge puts it after that one, SHALL say so in its reason.
 
 #### Scenario: Two changes that cite each other are ordered by when they were opened
 
 - **WHEN** #82's change cites a requirement #85's adds, and #85's cites one
-  #82's adds, #82 was opened earlier, and no writer has commented an override
+  #82's adds, #82 was opened earlier, no writer has commented an override,
+  and a publish runs
 - **THEN** the order places #82 then #85 at one place, marked
-  `ordered by rule since <time>`, and #82's reason says
-  `` before #85 by rule, though it cites #85's `<title>` ``
+  `ordered by age since <time>`, and #82's reason says
+  `` before #85 by age, though it cites #85's `<requirement>` ``
 - **AND** #91, which cites #85, comes after both
 
 #### Scenario: A cycle that gains a member gets a new time
@@ -984,13 +986,13 @@ SHALL say so in its reason.
   #82 and #85, and the publish at 10:00 UTC that day is the first to find
   #88 in it
 - **THEN** the 10:00 publish marks the cycle of #82, #85 and #88
-  `ordered by rule since 2026-11-24 10:00 UTC`
+  `ordered by age since 2026-11-24 10:00 UTC`
 
 #### Scenario: A cycle not yet published has no time
 
 - **WHEN** `order` runs before any publish has listed the cycle of #82 and
   #85
-- **THEN** it prints the cycle as `ordered by rule`, with no time
+- **THEN** it prints the cycle as `ordered by age`, with no time
 
 ### Requirement: A cycle override is read from the order's issue
 
@@ -1002,7 +1004,7 @@ member first and the rest earliest opened first, the member's reason SHALL
 end `chosen at <link to the comment>`, and the cycle's mark SHALL become
 `ordered by override since <time>`, with the same time as before.
 
-#### Scenario: A writer's comment overrides the rule
+#### Scenario: A writer's comment overrides the order by age
 
 - **WHEN** #82, #85 and #88, opened in that order, form a cycle, and a
   writer comments `#88 first` on the order's issue in a later minute than
@@ -1022,26 +1024,26 @@ end `chosen at <link to the comment>`, and the cycle's mark SHALL become
 
 - **WHEN** a person without write access comments `#85 first` after the
   cycle of #82 and #85 was listed
-- **THEN** the cycle stays ordered by rule
+- **THEN** the cycle stays ordered by age
 
 #### Scenario: A comment on an item's thread overrides nothing
 
 - **WHEN** a writer comments `#85 first` on #82's thread,
   not on the order's issue
-- **THEN** no run reads it, and the cycle stays ordered by rule
+- **THEN** no run fetches it, and the cycle stays ordered by age
 
 #### Scenario: A comment older than the cycle overrides nothing
 
 - **WHEN** a writer commented `#85 first` on the order's
   issue before the cycle of #85 and #90 was listed
-- **THEN** that comment leaves the cycle ordered by rule
+- **THEN** that comment leaves the cycle ordered by age
 
 #### Scenario: A comment an App posts overrides nothing
 
 - **WHEN** the workflow's `SEQUENCER_TRUSTED_APPS` setting lists `octo-agent`, and
   `octo-agent[bot]` posts `#85 first` on the order's issue
-- **THEN** the cycle stays ordered by rule, since an override counts only
-  from a writer's own account
+- **THEN** the cycle stays ordered by age, since an override counts only
+  from a writer's own account, never from an App's
 
 ### Requirement: The model step orders changes whose code calls each other's code
 

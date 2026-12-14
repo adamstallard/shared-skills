@@ -85,7 +85,7 @@ class Pinned(unittest.TestCase):
         # @scenario sequencer: A labelled issue another workflow opened is ignored
         # Any labelled issue but the one the workflow pins.
         r = with_workflow(make_repo(), 200)
-        r.add_issue(210, "<!-- sequencer:begin -->\n# Order\n- 1\\. #5 — in a cycle with #6, ordered by rule since "
+        r.add_issue(210, "<!-- sequencer:begin -->\n# Order\n- 1\\. #5 — in a cycle with #6, ordered by age since "
                     "2026-11-01 00:00 UTC\n<!-- sequencer:end -->", author=bot("github-actions"), labels=("sequencer",))
         r.add_pull(5)
         code, _, _ = publish(r, env={"SEQUENCER_WORKFLOW_RUN": "1"})

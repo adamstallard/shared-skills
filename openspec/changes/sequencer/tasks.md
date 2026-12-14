@@ -51,7 +51,7 @@ it.
       only where a writer opened the earlier one
 - [x] 2.4 The topological order: items no rule orders go earliest opened
       first; each cycle takes one place, its members ranked earliest
-      opened first and its line marked `ordered by rule`, unless a
+      opened first and each member's line marked `ordered by age`, unless a
       writer's `#<n> first` override counts, which puts the member it
       names first
 - [x] 2.5 The backticked names, such as `claim_item()`, that both

@@ -771,8 +771,8 @@ class Cycles(unittest.TestCase):
         o, _ = order_of(r, now="2026-11-24 10:00")
         self.assertEqual(line(o, 82).place, line(o, 85).place)
         self.assertLess(index(o, 82), index(o, 85))
-        self.assertIn("in a cycle with #85, ordered by rule since 2026-11-24 10:00 UTC", text_of(o, 82))
-        self.assertIn("before #85 by rule, though it cites #85's `Retries back off`", text_of(o, 82))
+        self.assertIn("in a cycle with #85, ordered by age since 2026-11-24 10:00 UTC", text_of(o, 82))
+        self.assertIn("before #85 by age, though it cites #85's `Retries back off`", text_of(o, 82))
         self.assertGreater(line(o, 91).place, line(o, 85).place)
 
     def cycle_repo(self, members: tuple[int, ...]) -> FakeRepo:
@@ -788,20 +788,20 @@ class Cycles(unittest.TestCase):
         others = " and ".join(f"#{m}" for m in members[1:])
         r.issues[40].body = (
             f"<!-- sequencer:begin -->\n# Order\n\n- 1\\. #{first} — in a cycle with {others}, "
-            f"ordered by rule since {since} UTC\n<!-- sequencer:end -->\n")
+            f"ordered by age since {since} UTC\n<!-- sequencer:end -->\n")
 
     def test_new_member_new_time(self) -> None:
         # @scenario sequencer: A cycle that gains a member gets a new time
         r = self.cycle_repo((82, 85, 88))
         self.listed(r, (82, 85), "2026-11-24 09:00")
         o, _ = order_of(r, now="2026-11-24 10:00")
-        self.assertIn("ordered by rule since 2026-11-24 10:00 UTC", text_of(o, 82))
+        self.assertIn("ordered by age since 2026-11-24 10:00 UTC", text_of(o, 82))
 
     def test_unpublished_cycle(self) -> None:
         # @scenario sequencer: A cycle not yet published has no time
         r = self.cycle_repo((82, 85))
         o, _ = order_of(r)
-        self.assertIn("in a cycle with #85, ordered by rule", text_of(o, 82))
+        self.assertIn("in a cycle with #85, ordered by age", text_of(o, 82))
         self.assertNotIn("since", text_of(o, 82))
 
     def comment(self, r: FakeRepo, n: int, body: str, minute: int, author: str = "maya", typename: str = "User",
@@ -813,7 +813,7 @@ class Cycles(unittest.TestCase):
     SINCE = "2026-11-01 01:00"   # at(60)
 
     def test_writer_override(self) -> None:
-        # @scenario sequencer: A writer's comment overrides the rule
+        # @scenario sequencer: A writer's comment overrides the order by age
         r = self.cycle_repo((82, 85, 88))
         self.listed(r, (82, 85, 88), self.SINCE)
         self.comment(r, 40, "#88 first, it unblocks the most", 61)
@@ -848,7 +848,7 @@ class Cycles(unittest.TestCase):
             self.comment(r, where, "#85 first", minute, author=who, typename=typename)
             o, _ = order_of(r)
             self.assertEqual([ln.number for ln in o.lines][:2], [82, 85], (where, who))
-            self.assertIn("ordered by rule", text_of(o, 82))
+            self.assertIn("ordered by age", text_of(o, 82))
             self.assertNotIn("comments 82", r.calls)
 
 

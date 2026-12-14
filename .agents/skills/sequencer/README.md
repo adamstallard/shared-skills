@@ -15,7 +15,8 @@ pull requests changing the same files. Only links set by writers, people
 with write access, count. One rule needs a model, which runs only where you
 give it one: a change whose code calls another change's code is built
 after it. Items that wait on each other in a loop form a cycle, which the
-sequencer orders by a fixed rule until a writer picks which goes first.
+sequencer orders by age, oldest opened first, until a writer picks which
+goes first.
 
 ## Setup
 

@@ -19,7 +19,7 @@ PERMISSIONS = "Permissions were not read: writers are counted by author associat
 RELATIONS = '"Blocked by" relations were not read.'
 
 _ITEM = re.compile(r"^- ([0-9]+)\\\. #([0-9]+)(?: — (.*))?$")
-_CYCLE = re.compile(r"in a cycle with ((?:#[0-9]+)(?:(?:, | and )#[0-9]+)*), ordered by (?:rule|override)"
+_CYCLE = re.compile(r"in a cycle with ((?:#[0-9]+)(?:(?:, | and )#[0-9]+)*), ordered by (?:age|override)"
                     r"(?: since ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}) UTC)?(?: · |$)")
 _REFUSED = re.compile(r"^- #([0-9]+): (the edit was refused|its body could not be read)$")
 

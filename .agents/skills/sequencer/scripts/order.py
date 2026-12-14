@@ -382,7 +382,7 @@ def compute(inp: Inputs) -> Order:
         members = sorted(comps[ci], key=lambda n: opened(items[n]))
         if len(members) > 1:
             since = inp.previous.cycles.get(frozenset(members)) or inp.now
-            kind, link = "rule", None
+            kind, link = "age", None
             if since and frozenset(members) in inp.previous.cycles:
                 pick = _override(inp, members, since)
                 if pick:
@@ -432,7 +432,7 @@ def compute(inp: Inputs) -> Order:
             if position[e.before] < position[n]:
                 groups.setdefault(e.before, []).append(edge_reason(e))
             else:
-                how = "override" if n in chosen else "rule"
+                how = "override" if n in chosen else "age"
                 early.setdefault(e.before, []).append(how + ", though " + phrase(e, f"#{e.before}", "it"))
         for b in sorted(early, key=lambda b: position[b]):
             reasons = early[b]
