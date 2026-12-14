@@ -156,8 +156,12 @@ def discover(repo: Repo, trees: Trees, default_sha: str, pulls: list[PullRequest
     owner: dict[str, PullRequest] = {}
     for name, cands in candidates.items():
         writers = [c for c in cands if is_writer(c)]
+        # The pool: open PRs whose diff adds or edits a file this change's directory
+        # still holds, keeping only writers' PRs unless writers opened none; oldest first.
         pool = sorted(writers or cands, key=opened_key)
+        # PRs in `free` don't build on any other PRs in the pool (directly or through a chain).
         free = [c for c in pool if not any(o.number in _reach(links, c.number) for o in pool if o is not c)]
+        # The "owner" of this change is the oldest free PR or the pool's oldest PR if none are free.
         owner[name] = (free or pool)[0]
     out: list[Change] = []
     builds: dict[int, list[Ref]] = {}
