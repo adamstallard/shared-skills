@@ -22,7 +22,7 @@
 
 - **Rationale: A questions-branch decision counts only unchanged and by write access.**
   Write access is the authority to decide for a repository, and that authority covers the file as it was pushed, not a later edit: an edit can change the answer while `answered_by` still names the person who gave the first one. Requiring a signed commit would not show who answered either: git signs with the configured key whatever the commit holds, so a signed file says only whose key signed it.
-  Evidence: `git commit -S` signs the commit with the committer's key, whatever its content, https://git-scm.com/docs/git-commit#Documentation/git-commit.txt--Sltkey-idgt
+  Evidence: `git commit -S` signs the commit with the committer's key, whatever its content, https://git-scm.com/docs/git-commit#Documentation/git-commit.txt--Skey-id
 
 - **Rationale: A work-branch decision answers only its own work.**
   This entry explains one of the requirement's conditions: the branch must be in the repository itself, not a fork. Pushing a branch to the repository itself needs write access, and a fork's branch does not, so without that condition an outside contributor could commit a decision that stops the agent's questions.
@@ -88,7 +88,8 @@
 
 - **Rationale: An Inquisitor reply is acted on only with its miss file.**
   The reply itself counts for nothing, because anyone can comment on a public repository, so without the file anyone could post a fake automatic reply such as `Inquisitor: filter 4` and have an agent decide for itself a question a maintainer should decide; only a writer, an account with write access, can push to a questions branch. A miss file backs a reply only when a person stands behind it: its `said_by` names the person who judged the question, or it is hash-only. Only the `log` command's service option writes a hash-only file, whose one intended caller is the answer service the person runs; an agent that passes that option anyway already holds the person's push access, as the Constraint on the `log` command says.
-  Evidence: GitHub's repository roles give the push permission only from the Write role up, while the Read role can comment on issues and pull requests, https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/repository-roles-for-an-organization
+  Evidence: GitHub's repository roles give the push permission only from the Write role up, https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/repository-roles-for-an-organization
+  Evidence: on a public repository, any account can comment, even one under 24 hours old, unless a maintainer turns on an interaction limit for a while, https://docs.github.com/en/communities/moderating-comments-and-conversations/limiting-interactions-in-your-repository
 
 - **Rationale: A hook blocks a picker question that was not vetted.**
   The hook can hold the picker to vetted questions only because Claude Code runs it before the picker opens, an exit 2 stops the call with the hook's message reaching the model, and the call's input holds each question's text, to match against the verdict a second call recorded for it.
