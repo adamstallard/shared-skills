@@ -4,7 +4,7 @@
       updates attempt issues, asks approvers to approve new kinds and new
       approvers, checks which yes counts, adds entries to the approvers
       list, checks and records evidence and harm, closes attempts with
-      no net uptake, and keeps up the join path: answering newcomers in
+      no net benefit, and handles joining: answering newcomers in
       the places reach watches, opening `reach-proposed` issues and
       crediting contributions (reach spec)
 - [ ] 1.2 The checks the 1.1 script runs before each post or direct
