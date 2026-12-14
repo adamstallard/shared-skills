@@ -1275,15 +1275,15 @@ the out-of-date line.
 
 #### Scenario: A partly checked order names the unchecked pairs
 
-- **WHEN** the record's `unchecked:` holds the rows `a5: a1 a2 a3`,
-  `a7 * -a0 -a1 failed 2026-11-29` and `a9 *`, keying #91's change
-  `claim-webhooks` as `a5`, #101's `claim-export` as `a7`, #104's
-  `claim-import` as `a9`, and #80's, #82's, #85's and #88's changes as
-  `a0`, `a1`, `a2` and `a3`
+- **WHEN** the record's `unchecked:` holds three rows: one pairing #91's
+  change `claim-webhooks` with every change but #80's and carrying a
+  ` failed` mark, `a5 * -a0 failed 2026-11-29`; one pairing #101's
+  `claim-export` with #85's and #88's changes, `a7: a2 a3`; and one
+  pairing #104's `claim-import` with every change, `a9 *`
 - **THEN** the order's issue says `Build dependencies between these
   changes' code were not checked:`, followed by the lines
-  ``- #91 `claim-webhooks`: with #82, #85 and #88``,
-  ``- #101 `claim-export`: with every other change but #80 and #82`` and
+  ``- #91 `claim-webhooks`: with every other change but #80``,
+  ``- #101 `claim-export`: with #85 and #88`` and
   ``- #104 `claim-import`: with every other change``, no line showing
   the ` failed` mark
 
@@ -1585,8 +1585,8 @@ the script's it then reads, states nothing.
 The script SHALL write each string taken from an issue, a pull request, a
 change's files, the OpenSpec CLI or the model step, and each reviewer's
 login, as inline code: delimited by a backtick run longer than any in it,
-padded with a space where it starts or ends with a backtick, and with its
-line breaks as spaces, so mentions, links and markers in it render inert.
+padded with a space at each end when it starts or ends with a backtick,
+and with its line breaks as spaces, so mentions, links and markers in it render inert.
 The exceptions are an outside item's plain `<owner>/<repo>#<number>`
 reference and the fenced record of checked pairs.
 
@@ -1599,9 +1599,11 @@ reference and the fenced record of checked pairs.
 
 #### Scenario: Backticks and line breaks stay inside the code
 
-- **WHEN** a reason is the letter x and a backtick, then a line break, then `@maya`
-- **THEN** the block shows it as one code span, delimited by two backticks
-  and holding the text x, a backtick, a space and @maya, and GitHub
+- **WHEN** a reason is the letter x and a backtick, then a line break,
+  then `@maya` and a backtick
+- **THEN** the block shows it as one code span, delimited by a run of two
+  backticks at each end and holding a space, the text x, a backtick, a
+  space for the line break, @maya, a backtick and a space, and GitHub
   notifies no one
 
 ### Requirement: Each item's body carries a block giving its place
@@ -1763,9 +1765,10 @@ order.
 
 #### Scenario: The pull request that unblocks most is reviewed first
 
-- **WHEN** a reviewer is asked to review #82, which four items come after,
-  and #88, which one item comes after
-- **THEN** the order's issue names #82 as that reviewer's next review
+- **WHEN** `ana` is asked to review #82, with four items directly after
+  it, and #88, with one item directly after it
+- **THEN** the order's issue names #82 as `ana`'s next review, in the
+  line ``- `ana`: #82``
 
 #### Scenario: A reviewer is never offered their own pull request
 
@@ -1839,10 +1842,10 @@ teams. A push that changes its head SHALL make it await them again.
 A non-draft pull request's reviewers SHALL be every login in the
 `reviewers` list of `.github/sequencer.json` on the default branch, other
 than its author's. With no such list, they SHALL be each reviewer
-requested on it, other than one whose latest request a person removed,
-which its timeline records as a `review_request_removed` event. It SHALL
-await each, as *A pull request awaits a reviewer until they review its
-current head* says. A team SHALL count as one reviewer.
+requested on it, other than one whose latest request was removed, not
+cleared by their review: a `review_request_removed` event in the
+timeline. It SHALL await each, as *A pull request awaits a reviewer until
+they review its current head* says. A team SHALL count as one reviewer.
 
 #### Scenario: A team is one reviewer
 

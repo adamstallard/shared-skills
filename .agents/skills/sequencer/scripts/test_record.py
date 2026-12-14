@@ -385,12 +385,12 @@ class PartlyChecked(unittest.TestCase):
                 "a5": (91, "claim-webhooks"), "a7": (101, "claim-export"), "a9": (104, "claim-import")}
         by_id = {cid(n): Change(APP, n, pr, "h") for pr, n in spec.values()}
         rec = Record({k: (cid(n), "h") for k, (_, n) in spec.items()}, {},
-                     [Row("a5", False, ("a1", "a2", "a3")), Row("a7", True, ("a0", "a1"), "2026-11-29"),
+                     [Row("a5", True, ("a0",), "2026-11-29"), Row("a7", False, ("a2", "a3")),
                       Row("a9", True, ())])
         lines = unchecked_lines(rec, pairs_of([n for _, n in spec.values()]), by_id)
         self.assertEqual(lines, ["Build dependencies between these changes' code were not checked:",
-                                 "- #91 `claim-webhooks`: with #82, #85 and #88",
-                                 "- #101 `claim-export`: with every other change but #80 and #82",
+                                 "- #91 `claim-webhooks`: with every other change but #80",
+                                 "- #101 `claim-export`: with #85 and #88",
                                  "- #104 `claim-import`: with every other change"])
 
 

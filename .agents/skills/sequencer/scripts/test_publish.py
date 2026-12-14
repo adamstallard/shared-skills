@@ -177,7 +177,7 @@ class Blocks(unittest.TestCase):
         from order import Edge, phrase
         e = Edge(90, 82, "code", "calls claim() @maya see https://example.com")
         self.assertEqual(phrase(e, None), "the model step found: `calls claim() @maya see https://example.com`")
-        self.assertEqual(phrase(Edge(90, 82, "code", "x`\n@maya"), None), "the model step found: ``x` @maya``")
+        self.assertEqual(phrase(Edge(90, 82, "code", "x`\n@maya`"), None), "the model step found: `` x` @maya` ``")
 
     def test_block_place_and_waits(self) -> None:
         # @scenario sequencer: A pull request's block names its place and waits
