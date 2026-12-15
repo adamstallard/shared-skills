@@ -368,9 +368,11 @@ no mechanism findings.
   [Keeping a mechanism](#keeping-a-mechanism)). Without such evidence,
   merge the pull request with the mechanism finding still open only once
   a person agrees. Ask through the inquisitor skill, not design.md,
-  naming spec-check in the question's `requires` field so the filters
-  cannot settle it: with no evidence, only a person may accept the
-  findings the mechanism keeps drawing.
+  naming spec-check in the question's `requires` field, so that the
+  inquisitor neither defers the question nor decides it as cheap to
+  reverse: with no evidence, only a person may accept the findings the
+  mechanism goes on drawing. A person's answer that the mechanism should
+  stay counts as agreeing to the merge, and adds no Constraint entry.
 - **A conflict with another change or pull request** is reported, not edited:
   name it, quote both sides, and leave the other change alone.
 - **A fact about the platform nobody has measured** is measured while you

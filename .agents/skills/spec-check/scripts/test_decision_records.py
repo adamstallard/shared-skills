@@ -445,8 +445,10 @@ class KeptMechanismTests(unittest.TestCase):
                       "question",
                       "Without such evidence, merge the pull request with the mechanism finding "
                       "still open only once a person agrees",
-                      "naming spec-check in the question's `requires` field so the filters "
-                      "cannot settle it"):
+                      "naming spec-check in the question's `requires` field, so that the "
+                      "inquisitor neither defers the question nor decides it as cheap to reverse",
+                      "A person's answer that the mechanism should stay counts as agreeing to the "
+                      "merge, and adds no Constraint entry"):
             self.assertIn(words, self.skill)
 
     # @scenario spec-check: A person's answer alone keeps no mechanism

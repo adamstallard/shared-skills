@@ -755,13 +755,13 @@ as already existing.
 
 ### Requirement: A finding for a person goes through the inquisitor's filters
 
-A consistency-read finding, other than a mechanism finding, whose *Who
-decides* is a person SHALL go to the inquisitor as a question, through
-all four of its filters. It SHALL name no skill in the question's
+A finding's *Who decides* line, in consistency-read.md's layout, names
+who settles it. Each finding whose line names a person, except a
+mechanism finding, SHALL go to the inquisitor as a question, through all
+four of its filters. It SHALL name no skill in the question's
 `requires` field, which would make the inquisitor skip its deferral and
 cheap-to-reverse filters. Only a question the filters leave open SHALL go into design.md's
-Open Questions and be asked of a person; one a filter stops SHALL be
-handled as that filter says.
+Open Questions and be asked of a person.
 
 #### Scenario: A recorded answer settles a finding for a person
 
@@ -778,12 +778,12 @@ handled as that filter says.
 
 ### Requirement: A mechanism stays open unless evidence keeps it
 
-Without a failure, a measurement or an outside fact supporting keeping
-it, a mechanism SHALL stay open, and a person's answer alone SHALL NOT
-keep it. The agent SHALL NOT merge the change's pull request with it
-open unless a person agrees, asked through the inquisitor with
-spec-check in the question's `requires` field so that its filters cannot
-settle it. Building the simpler structure a mechanism finding proposes
+A person's answer alone SHALL NOT keep a mechanism (add its Constraint
+entry). The agent SHALL NOT merge the pull request while a mechanism finding is open unless a person agrees to the merge,
+asked through the inquisitor with spec-check in `requires` so that it is
+neither deferred nor decided as cheap to reverse: only a person may
+accept the findings. An answer that the mechanism should stay counts as
+agreeing. Building the simpler structure a mechanism finding proposes
 SHALL need no question.
 
 #### Scenario: Merging with a mechanism open needs a person
