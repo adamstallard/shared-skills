@@ -21,7 +21,7 @@
   Evidence: GitHub's traffic endpoints return clones and views for the last 14 days, for repositories the caller has write access to, https://docs.github.com/en/rest/metrics/traffic
   Evidence: Discord's API returns a server channel's messages only to a caller with permission to view that channel, https://docs.discord.com/developers/resources/message
 
-- **Rationale: Harm is recorded whoever can see it.**
+- **Rationale: Harm is recorded, public or private.**
   Harm counts toward closing an attempt (*Attempts with no net benefit are closed*). A platform may also suspend or terminate an account that breaks its rules, ending every attempt that account runs, and private harm such as blocks and reports is a warning of that. So reach records every sign of harm that an agent working the attempt sees through its account, private ones included. A harm entry names no one, because a block or complaint is also an opt-out, and naming the person would show how they opted out, which a private opt-out's entry on the opt-out list does not show. The hiding is partial: GitHub shows the exact time of reach's comment listing the opt-out and of the edit that adds the harm entry, so a reader can match the two.
   Evidence: GitHub may respond to a breach of its rules with account suspension, account termination or removal of content, https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies
   Evidence: GitHub's REST API gives every issue comment a `created_at` time, https://docs.github.com/en/rest/issues/comments
@@ -32,14 +32,17 @@
   Evidence: the EU AI Act requires that people interacting with an AI system be told so, Article 50(1), https://artificialintelligenceact.eu/article/50/
   Evidence: the FTC's Endorsement Guides require a connection between endorser and seller that might affect the endorsement's credibility, including payment or free products, to be disclosed clearly and conspicuously, 16 CFR 255.5, https://www.law.cornell.edu/cfr/text/16/255.5
 
-- **Rationale: reach sends no unsolicited direct messages.**
-  A direct message nobody asked for is unsolicited solicitation, which GitHub's rules forbid.
-  Evidence: GitHub's Acceptable Use Policies forbid relaying unsolicited advertising or solicitation, and using information from the service to send unsolicited emails to users, https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies
+- **Rationale: reach posts only in GitHub issues and pull requests and Discord channels.**
+  discord-bot, the skill reach posts to Discord through, sends no direct messages, and GitHub has none, so reach sends none, even when asked. A reply in a GitHub Discussion needs a GraphQL call, which the post reader cannot read, so the inquisitor's post hook would block it or never vet it. A run may use a user token instead of a GitHub App. On a token whose account has write access, the inquisitor's first filter, which drops a question an earlier decision already answers, would count the text before the first heading of reach's issue bodies as a writer's decision, so each body reach writes opens with a heading.
+  Evidence: discord-bot's description says it is not for Discord direct messages, https://github.com/adamstallard/shared-skills/blob/main/.agents/skills/discord-bot/SKILL.md
+  Evidence: the gh-post spec has the post reader report a `gh api graphql` mutation as unreadable, and the inquisitor spec blocks a post whose body cannot be read, https://github.com/adamstallard/shared-skills/blob/main/openspec/specs/gh-post/spec.md and https://github.com/adamstallard/shared-skills/blob/main/openspec/specs/inquisitor/spec.md
+  Evidence: the inquisitor spec's *Only an answer with authority stops a question* counts the decision block of an issue whose author has write access, https://github.com/adamstallard/shared-skills/blob/main/openspec/specs/inquisitor/spec.md
 
 - **Rationale: Every opt-out and block is listed and honored for good.**
-  US law requires senders of commercial email to stop within 10 business days of an opt-out; reach applies that rule to every message it sends, and to every agent, since an opt-out kept by one attempt or one agent would let the next one break it. The list names each account rather than a hash of it, since a hash would hide little: on GitHub, for one, account ids are handed out in order, so anyone can hash every id and match the list.
+  US law requires senders of commercial email to stop within 10 business days of an opt-out; reach goes further, stopping at once and for good, for every message it sends and every agent, since an opt-out kept by one attempt or one agent would let the next one break it. reach finds the list by its `labeled` events, so that removing the label hides no opt-out. The list names each account rather than a hash of it, since a hash would hide little: on GitHub, for one, account ids are handed out in order, so anyone can hash every id and match the list.
   Evidence: the CAN-SPAM Act makes it unlawful to send commercial email to a recipient more than 10 business days after they asked not to receive it, 15 U.S.C. 7704(a)(4), https://www.law.cornell.edu/uscode/text/15/7704
   Evidence: GitHub's REST API lists every account in the order it signed up, paged by its numeric id, https://docs.github.com/en/rest/users/users
+  Evidence: a measurement on 2026-12-14: this repository's issue events, read through `GET /repos/{owner}/{repo}/issues/events`, listed each `labeled` event with its label's name, and the issue events of `octocat/Hello-World`, created in 2011, reached back to 2011-05-09, while the issues list filtered by label returns only issues that hold the label now, https://docs.github.com/en/rest/issues/events
 
 - **Rationale: Anyone may join where reach watches.**
   An offer of work sent to someone who never asked for one is unsolicited solicitation, which GitHub's rules forbid, so reach offers ways to help only to those who said they want to help or asked how to. The join issue is linked from the README rather than pinned, since a repository can pin only three issues, and other work may need those three.
