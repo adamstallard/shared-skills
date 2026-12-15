@@ -371,7 +371,7 @@ CodeEdgeOnlyFromCheck ==
     /\ body.edge => Checked(body)
     /\ Checked(body) => (body.edge = EdgeOf(body.leg["c1"], body.leg["c2"]))
 
-\* *The order says plainly what it did not check*: once the runs settle
+\* *A checked pair is kept while both its changes are unchanged*: once the runs settle
 \* and the repository is as the last run read it, an order that is not a
 \* kept out-of-date order lists the changes' current hashes, and counts the
 \* pair as checked only where a model step checked those hashes. *A full order's issue keeps the last order, marked out of

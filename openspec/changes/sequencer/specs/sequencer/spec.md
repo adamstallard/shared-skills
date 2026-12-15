@@ -1165,10 +1165,10 @@ spaces.
 
 ### Requirement: A checked pair is kept while both its changes are unchanged
 
-Each run SHALL give a new change a new key, give a revised change its
-new hash and drop its code edges, counting every pair of a new or revised
-change as unchecked, and remove a change that is in no pair any more,
-with its code edges. `publish` SHALL then take each pair of an edges file whose
+Each run SHALL give a new change a key in the record's legend, give a
+revised change its new hash, drop every code edge it is in and count its
+pairs as unchecked, and remove a change in no pair, as a merged one is,
+with its edges. `publish` SHALL then take each pair of an edges file whose
 two hashes match the legend, counting it as checked: its code edges
 SHALL become the file's, none if it gives none. `publish` then writes
 `unchecked:` from the pairs still unchecked.
@@ -1183,9 +1183,14 @@ SHALL become the file's, none if it gives none. `publish` then writes
 
 #### Scenario: A code edge goes when a change is revised
 
-- **WHEN** a push revises #90's `tasks.md`
-- **THEN** the next run drops the code edge between #82 and #90, and counts
-  that pair as unchecked
+- **WHEN** the repository holds only #82's and #90's changes, so theirs
+  is the only pair, a run counted it checked with a code edge, and a push
+  then revises #90's `tasks.md`, one of the files its hash covers
+- **AND** the next run, of any kind, makes no check of the pair, as when
+  its API call fails
+- **THEN** that run drops the code edge between #82 and #90, counts the
+  pair as unchecked, and its order says `Build dependencies between
+  changes' code were not checked.`
 
 #### Scenario: A pair checked with no edge stays checked
 
@@ -1268,9 +1273,8 @@ The order's issue SHALL say `Build dependencies between changes' code were
 not checked.` when some pair of changes exists and none counts as
 checked. When only some count as checked, it SHALL say `Build
 dependencies between these changes' code were not checked:`, then a
-line per `unchecked:` row in the record of checked pairs, as the first
-scenario shows. It SHALL leave a pair out of those lines only when the
-last run that published counted it checked at its changes' hashes.
+line per `unchecked:` row in the record of checked pairs, as the
+scenario *A partly checked order names the unchecked pairs* shows.
 
 #### Scenario: A partly checked order names the unchecked pairs
 
@@ -1285,16 +1289,6 @@ last run that published counted it checked at its changes' hashes.
   ``- #101 `claim-export`: with #85 and #88`` and
   ``- #104 `claim-import`: with every other change``, no line showing
   the ` failed` mark
-
-#### Scenario: A revised change's pair is unchecked at the next run
-
-- **WHEN** the repository chose the API key for its model step and holds
-  only #82's and #90's changes, a run counted their pair checked, and a
-  push to #90's branch then revises its change
-- **AND** the next run of any kind makes an API call that fails
-- **THEN** that run counts the pair unchecked, because a check holds only
-  for the hashes it read, and its order says `Build dependencies between
-  changes' code were not checked.`
 
 ### Requirement: The order names the changes whose code no model step checks
 

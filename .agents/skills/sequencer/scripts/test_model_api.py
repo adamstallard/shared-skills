@@ -111,18 +111,20 @@ class Call(unittest.TestCase):
         self.assertIn(f"- {REPO} a and {REPO} b", prompt)
         self.assertNotIn("were not checked", r.issues[40].body)
 
-    def test_revised_pair_unchecked_at_next_run(self) -> None:
-        # @scenario sequencer: A revised change's pair is unchecked at the next run
+    def test_revised_pair_unchecked_after_failed_call(self) -> None:
+        # @scenario sequencer: A code edge goes when a change is revised
         # api_publish runs the API-key model step; head90 is #90's branch,
         # holding its change b.
         r = two_changes()
-        api_publish(r, FakeApi((200, edges_reply(r, []))))
+        api_publish(r, FakeApi((200, edges_reply(r, [("b", "a", "calls claim_item()")]))))
         self.assertNotIn("were not checked", r.issues[40].body)
+        self.assertIn("model step found", r.issues[40].body)
         # A push to head90 revises change b.
         r.heads["head90"]["openspec/changes/b/tasks.md"] = "- [ ] revised\n"
         err = {"type": "error", "error": {"type": "api_error", "message": "Internal server error"}}
         api_publish(r, FakeApi((500, err)))
         self.assertIn("Build dependencies between changes' code were not checked.", r.issues[40].body)
+        self.assertNotIn("model step found", r.issues[40].body)
 
     def test_prose_reply_checks_nothing(self) -> None:
         # @scenario sequencer: A reply that does not parse checks nothing
