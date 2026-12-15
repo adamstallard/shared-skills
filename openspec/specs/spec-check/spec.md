@@ -456,22 +456,22 @@ The agent running `sign` fixes these lines itself, with no new read.
 
 ### Requirement: A mechanism finding stays open until a read no longer reports it
 
-`sign` SHALL count each mechanism finding in a report as open, adding them to the `--open` count of design.md's open questions, since
-both still wait on a decision: `--open 1` with two
-mechanism findings ends `3 open (2 mechanisms)`. Fixing its findings
-SHALL NOT close a mechanism finding. Only a later read that no longer
-reports it closes it: after the author restructures its requirements, or
-after a person keeps it and a Constraint entry with evidence (below)
-makes later reads skip it.
+`sign`, which prints a commit's `Spec-check:` value, SHALL count each
+mechanism finding in a report (one naming requirements whose shared
+cause draws several findings) as open. It adds them to the number of
+design.md's open questions it is given with `--open`. Fixing its
+findings SHALL NOT close a mechanism finding; only a later read that no
+longer reports it closes it, once its requirements are restructured or a
+Constraint entry with evidence keeps the mechanism.
 
 #### Scenario: Amending a mechanism's findings leaves it open
 
-- **WHEN** the author amends each finding a report's one mechanism finding
-  explains, leaves the mechanism in place, and signs with `--amended 3
-  --open 0`
+- **WHEN** the agent amends each of the three findings that the
+  report's one mechanism finding explains, leaves the mechanism in
+  place, and signs with `--amended 3 --open 0`
 - **THEN** the value ends `3 amended, 1 open (1 mechanism)`
-- **AND** when a later read reports nothing open, the value of that
-  read's commit ends `0 open`
+- **AND** when a later read reports nothing open, the `Spec-check:`
+  value of that read's commit ends `0 open`
 
 ### Requirement: A value with no read of its own carries the last reads' open counts
 
@@ -504,55 +504,23 @@ visible until a read no longer reports it.
 - **THEN** that commit's value ends `read deferred to the round's end; 1
   open (1 mechanism)`
 
-### Requirement: Only a person keeps a mechanism
-
-The agent running spec-check SHALL NOT decide on its own that a
-mechanism stays. It SHALL ask a person whether to keep it, through the
-inquisitor (the skill that asks a person and records the answer), naming
-spec-check in the question's `requires` field, which tells the inquisitor that only a person may answer it.
-
-#### Scenario: The agent asks a person before keeping a mechanism
-
-- **WHEN** a read reports the retry policy mechanism of the change
-  `cache`, and the agent would leave it in place
-- **THEN** the agent asks a person through the inquisitor, naming
-  spec-check in `requires`, and writes no Constraint entry unless the
-  person keeps it
-
 ### Requirement: A kept mechanism is recorded in its capabilities' decision records
 
-When a person keeps a mechanism and evidence supports the reason (see
-below), the agent SHALL add a Constraint entry, a record entry for a rule
-no test checks, in spec-check's SKILL.md form, to the decision record
-of each capability whose spec or delta spec holds one of the mechanism's
-requirements.
-Its title SHALL name the mechanism, its requirements and the kinds of
-finding it draws; its *Because* SHALL say why it stays; its *Holds
-while* SHALL be `no read finds a new kind of finding in it`.
+When the agent judges that a failure, a measurement or an outside fact
+supports keeping a mechanism, it SHALL keep it without asking, by adding
+a Constraint entry to the decision record of each capability holding
+one of the mechanism's requirements. The entry SHALL take the form in
+spec-check's SKILL.md: its title names the mechanism, those
+requirements and the kinds of finding they keep causing, and its *Holds
+while* is `no read finds a new kind of finding in it`.
 
 #### Scenario: A kept mechanism is recorded
 
-- **WHEN** a person, asked through the inquisitor (the skill that asks a
-  person and records the answer), keeps the retry policy mechanism of
-  the change `cache`, and a measurement supports the reason for keeping
-  it
-- **THEN** the agent adds a Constraint entry naming the retry policy and
-  its requirements to the record of each capability holding one of them,
-  linking the measurement
-
-### Requirement: A kept mechanism's entry needs evidence beyond the person's answer
-
-The entry's *Evidence* SHALL be a failure (a linked incident or bug), a
-measurement or an outside fact
-supporting *Because*, not the person's answer alone; without it, no
-entry SHALL be written.
-
-#### Scenario: A keep with only the person's answer is not recorded
-
-- **WHEN** a person keeps the retry policy mechanism, and nothing but
-  their answer supports the reason
-- **THEN** the agent adds no entry and tells the person why, and the next
-  read reports the retry policy again
+- **WHEN** a measurement supports keeping the retry policy mechanism of
+  the change `cache`
+- **THEN** the agent, asking no one, adds a Constraint entry naming the
+  retry policy and its requirements to the record of each capability
+  holding one of them, linking the measurement
 
 ### Requirement: A kept mechanism is reported again only for a new kind of finding
 
@@ -784,3 +752,55 @@ as already existing.
 
 - **WHEN** `git log -1 && gh pr ready 12` prints the URL of pull request 13
 - **THEN** the hook takes nothing back
+
+### Requirement: A finding for a person goes through the inquisitor's filters
+
+A consistency-read finding, other than a mechanism finding, whose *Who
+decides* is a person SHALL go to the inquisitor as a question, through
+all four of its filters. It SHALL name no skill in the question's
+`requires` field, which would make the inquisitor skip its deferral and
+cheap-to-reverse filters. Only a question the filters leave open SHALL go into design.md's
+Open Questions and be asked of a person; one a filter stops SHALL be
+handled as that filter says.
+
+#### Scenario: A recorded answer settles a finding for a person
+
+- **WHEN** a read's finding names a person to decide whether retries back
+  off, and a recorded answer says they back off exponentially
+- **THEN** the agent amends the spec to that answer, adds no Open
+  Question, and asks no one
+
+#### Scenario: A finding the filters leave open reaches a person
+
+- **WHEN** the filters give a finding for a person an `ask` verdict
+- **THEN** it goes into design.md's Open Questions and is asked through
+  the inquisitor, with no `requires` field
+
+### Requirement: A mechanism stays open unless evidence keeps it
+
+Without a failure, a measurement or an outside fact supporting keeping
+it, a mechanism SHALL stay open, and a person's answer alone SHALL NOT
+keep it. The agent SHALL NOT merge the change's pull request with it
+open unless a person agrees, asked through the inquisitor with
+spec-check in the question's `requires` field so that its filters cannot
+settle it. Building the simpler structure a mechanism finding proposes
+SHALL need no question.
+
+#### Scenario: Merging with a mechanism open needs a person
+
+- **WHEN** a read reports the retry policy mechanism of the change
+  `cache`, and nothing but the agent's reasoning supports keeping it
+- **THEN** the agent writes no Constraint entry, and merges with the
+  mechanism open only after asking a person through the inquisitor,
+  naming spec-check in `requires`
+- **AND** building the simpler structure that the mechanism finding
+  proposes needs no question
+
+#### Scenario: A person's answer alone keeps no mechanism
+
+- **WHEN** a person, asked whether to merge with the retry policy
+  mechanism open, answers that the mechanism should stay, and nothing
+  but their answer supports keeping it
+- **THEN** the agent adds no entry and tells the person why; the answer
+  counts as agreeing to merge with the mechanism open, and the next read
+  reports the retry policy again
