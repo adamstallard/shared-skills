@@ -1,13 +1,19 @@
 # The sequencer's workflow, written by `sequencer.py setup-ci`. It recomputes
 # the order of the repository's open work and publishes it in the order's
 # issue and in each ordered item's body. Rerun `setup-ci --force` to update
-# it; edit SEQUENCER_TRUSTED_APPS by hand to stop trusting an App.
+# it. A rerun keeps every App SEQUENCER_TRUSTED_APPS lists, so to stop
+# trusting an App, delete it from that list by hand.
+#
+# A comment on a pull request starts it, but no other pull request event
+# does. A merge reaches the order through its push to the default branch.
+# Any other change to a pull request reaches the order at the next run.
 #
 # It runs no code from a pull request: pull requests are read as data, by
 # the sequencer script fetched from the shared-skills commit that
-# SEQUENCER_SKILLS_COMMIT pins, and by
-# the OpenSpec CLI installed from that commit's lockfile. Event fields and
-# dispatch inputs reach the script only through environment variables.
+# SEQUENCER_SKILLS_COMMIT pins, and by the OpenSpec CLI installed from
+# that commit's lockfile. Event fields and dispatch inputs reach the
+# script only through environment variables, never written into a `run:`
+# script, where text such as a pull request's title would run as shell.
 name: sequencer
 run-name: sequencer ${{ inputs.request || github.event_name }}
 on:
@@ -15,11 +21,6 @@ on:
     types: [opened, edited, labeled, closed, reopened]
   issue_comment:
     types: [created]
-  pull_request_target:
-    types: [opened, edited, ready_for_review, converted_to_draft, review_requested,
-            review_request_removed, reopened, closed, synchronize]
-  pull_request_review:
-    types: [submitted]
   push:
     branches: [{{DEFAULT_BRANCH}}]
   schedule:
