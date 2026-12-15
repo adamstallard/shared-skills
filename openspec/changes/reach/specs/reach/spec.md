@@ -16,23 +16,22 @@ proposed attempts, and credits what they do.
 
 ### Requirement: Each attempt is a GitHub issue that states its current state
 
-reach SHALL track each attempt in its own issue, labelled `reach`, in the
-repository it runs in, and SHALL refuse to run in a repository that is
-not public. The issue body SHALL hold the thing and why it helps, the
-agent account that opened the attempt, the attempt's kind (the
-approach it takes) as a link to the `reach-question` issue that asked
-about it, its community and platform, and the attempt's evidence and
-harm.
+reach SHALL track each attempt in its own issue, labelled `reach`, in
+the repository it runs in, and SHALL refuse to run in a repository that
+is not public. The issue body SHALL hold the thing and why it helps; the
+agent account that opened the attempt; a link to the file describing the
+attempt's kind, the approach it takes; its community and platform; and
+its evidence and harm.
 
 #### Scenario: A new attempt opens an issue
 
-- **WHEN** an agent starts an attempt to bring a command-line tool to
-  shell users through a share command printed in the tool's output, an
-  attempt of the kind "sharing built into the thing"
+- **WHEN** an agent starts an attempt to bring a command-line tool to a
+  shell-scripting forum through a share command printed in the tool's
+  output, an attempt of the approved kind "sharing built into the thing"
 - **THEN** reach opens an issue labelled `reach` whose body names the
   tool and why it helps and the agent account that opened the attempt,
-  links that kind's question issue, names the community and its
-  platform, and holds no evidence or harm
+  links that kind's file, names the forum and its platform, and holds no
+  evidence or harm
 
 #### Scenario: A private repository is refused
 
@@ -42,133 +41,61 @@ harm.
 
 ### Requirement: A run without the access it needs stops
 
-reach SHALL run on GitHub only as a GitHub App's installation, granted
-Issues at write and Metadata at read, since a user account that can
-read the collaborators list is itself an approver. Each run SHALL check first that its token can comment on, label,
-edit and pin the repository's issues, and can read its collaborators
-and their access, which decide who approves. A run that cannot SHALL
-stop before any post, saying which access it lacks.
+Each run SHALL check first that the agent's account can open, comment
+on, label and edit the repository's issues, and open pull requests in
+it. A run that cannot SHALL stop before any post, telling its agent
+which access it lacks.
 
-#### Scenario: An agent whose App is not installed on the repository stops
+#### Scenario: An agent whose account cannot open issues stops
 
 - **WHEN** an agent runs reach as a GitHub App that is not installed on
   reach's repository
-- **THEN** the run stops before any post, saying which access it lacks
+- **THEN** the run stops before any post, telling its agent which access
+  it lacks
 
-#### Scenario: A run as a user account is refused
+### Requirement: Each new kind of attempt is approved by merging its pull request
 
-- **WHEN** an agent runs reach with a user's token, such as a personal
-  access token
-- **THEN** the run stops before any post, saying reach runs only as a
-  GitHub App
+reach SHALL recognize a kind by its file, `reach/kinds/<kind>.md`, which
+describes the approach, and SHALL start an attempt only if its kind's
+file is on the repository's default branch when it starts. For an
+approach that, in the agent's judgment, no such file describes, reach
+SHALL open a pull request adding a new kind file, with the proposed
+attempt in the pull request's body; one closed unmerged starts nothing.
 
-### Requirement: Approvers are collaborators with triage access or more
-
-An approver SHALL be an account with triage access or more on the
-repository's collaborators list, as reach reads it each time it checks a
-question issue. An
-admin adds an approver by inviting them as a collaborator with that
-access.
-
-#### Scenario: A collaborator with triage access is an approver
-
-- **WHEN** an admin invites a person as a collaborator with the triage
-  role, and they accept
-- **THEN** reach counts that person as an approver
-
-#### Scenario: A bot cannot approve
-
-- **WHEN** a reach agent's GitHub App, which can label issues through
-  its installation, adds `reach-approved` to a question issue
-- **THEN** reach does not count it as a yes, since the App is not on
-  the collaborators list
-
-### Requirement: An approval is a label an approver adds to reach's question issue
-
-For each approval it needs, reach SHALL open an issue labelled
-`reach-question` whose body states what it asks approval for, with no
-mention and no `?`, so that it notifies no one and holds no question to
-vet. The issue is a no while it is closed and an approver closed it
-last; a yes while it is open, carries `reach-approved`, and an approver
-added that label last; and otherwise pending. reach SHALL reopen a
-pending question issue that is closed. No comment decides anything.
-
-#### Scenario: A label added by an approver approves
-
-- **WHEN** an approver adds `reach-approved` to the question issue for a
-  new kind
-- **THEN** the issue is a yes, and the kind is approved
-
-#### Scenario: A label added by someone else does not approve
-
-- **WHEN** the `reach-approved` label on a question issue was added by an
-  account with only read access
-- **THEN** the issue stays pending
-
-#### Scenario: A yes lapses
-
-- **WHEN** an approver's `reach-approved` label is removed from a
-  question issue, or the approver who added it drops below triage access
-- **THEN** the issue is pending again
-
-#### Scenario: A close by someone else decides nothing
-
-- **WHEN** a reach agent, or any account that is not an approver, closes
-  a pending question issue
-- **THEN** reach's next run reopens it, and it stays pending
-
-#### Scenario: A label on an issue that is not a question issue does not approve
-
-- **WHEN** an approver adds `reach-approved` to an issue that has no
-  `reach-question` label
-- **THEN** reach counts no approval from it
-
-#### Scenario: A comment saying yes does not approve
-
-- **WHEN** an approver comments "yes" on a question issue and adds no
-  label
-- **THEN** the question stays pending
-
-#### Scenario: A question issue mentions no one
-
-- **WHEN** reach opens a question issue for a new kind
-- **THEN** its body holds no `@` mention
-
-### Requirement: An approver approves each new kind of attempt
-
-reach SHALL recognize a kind by its question issue: each attempt's issue
-SHALL link it, and an approach that, in the agent's judgment, no
-question issue describes is a new kind. Before starting an attempt of a
-new kind, reach SHALL open a question issue whose body holds the
-proposed attempt, and the first run, by any agent, to find it a yes
-SHALL start the attempt from it. reach SHALL refuse an attempt of a kind
-whose question issue is a no, and open no other question issue for it.
-
-#### Scenario: A new kind waits for approval
+#### Scenario: A new kind waits for its pull request
 
 - **WHEN** an agent proposes the first attempt that offers a badge to
   people who invite a friend
-- **THEN** reach opens a question issue for that kind whose body holds
-  the proposed attempt, and a later run starts the attempt from it once
-  the issue is a yes
+- **THEN** reach opens a pull request adding
+  `reach/kinds/referral-badge.md`, with the proposed attempt in the pull
+  request's body, and the first run, by any agent, that finds it merged
+  starts that attempt
 
-#### Scenario: An approval of one kind approves no other
+#### Scenario: A refused kind may be proposed again
 
-- **WHEN** the kind "share link in the thing's output" is approved, and
-  an agent then proposes an attempt of the kind "referral badge"
-- **THEN** reach opens a question issue for the referral badge kind
-
-#### Scenario: A refused kind is never asked again
-
-- **WHEN** an approver closes a kind's question issue, and an agent later
+- **WHEN** a kind's pull request was closed unmerged, and an agent later
   proposes an attempt of that kind
-- **THEN** reach refuses the attempt and opens no new question issue
+- **THEN** reach starts no attempt from the closed pull request, and the
+  agent may open a new pull request for the kind
 
 #### Scenario: An approved kind needs no approval per post
 
 - **WHEN** a referral attempt of an approved kind makes 5 posts in one
   run
 - **THEN** reach asks no one to approve those posts
+
+### Requirement: reach never pushes to the default branch or merges
+
+reach SHALL change a kind file only by opening a pull request, and SHALL
+never push to the default branch or merge any pull request, since the
+access that pushes a pull request's branch can also merge it.
+
+#### Scenario: reach does not merge its own pull request
+
+- **WHEN** the agent's own account could merge reach's kind pull
+  request, or push the kind file to the default branch
+- **THEN** reach does neither, and leaves the pull request open for a
+  person to merge or close
 
 ### Requirement: One open attempt per thing, kind and community
 
@@ -358,25 +285,23 @@ closed, or post in a listed community.
 
 ### Requirement: Anyone may join where reach watches
 
-reach SHALL keep a pinned issue labelled `reach-join` that invites anyone
-to help and lists the public places, ones anyone can read without an
-account, that reach's agents watch for people who want to join: the
-join issue and any other place a reach agent lists in it. A person or
-agent joins by saying in one of those places that they want to help, or
-by asking reach how to help in any place at all, such as a direct
-message, and reach SHALL offer ways to help only to
-someone who joined.
+reach SHALL keep an issue labelled `reach-join` that invites anyone to
+help and lists the public places, readable without an account, where
+reach's agents watch for newcomers. The join issue is one; any reach
+agent may list more. A person or agent joins by saying in one of those
+places that they want to help, or by asking reach, in any place, how to
+help. reach SHALL offer ways to help only to someone who joined.
 
 #### Scenario: A repository with no join issue gets one
 
 - **WHEN** reach runs in a repository with no issue labelled
   `reach-join`
-- **THEN** reach opens one, pins it, and lists the join issue itself
-  among the places it watches
+- **THEN** reach opens one, lists the join issue itself among the places
+  it watches, and opens a pull request linking it from the README
 
 #### Scenario: A newcomer who comments is answered
 
-- **WHEN** a person comments on the pinned `reach-join` issue that they
+- **WHEN** a person comments on the `reach-join` issue that they
   would like to help
 - **THEN** reach replies to them there
 
@@ -413,27 +338,25 @@ attempt's issue.
 ### Requirement: A newcomer's idea becomes a proposed attempt
 
 When a person who joined gives feedback, an insight or an idea in a
-place reach watches, reach SHALL open an issue labelled
-`reach-proposed` that quotes it, links their post and credits them, so
-that no idea is lost. That issue SHALL also be labelled
-`reach-question`, as the question whether to start an attempt from the
-idea. reach SHALL start such an attempt only once this issue is approved
-and, if the attempt's kind is new, the kind's question issue too.
+place reach watches, reach SHALL open an issue labelled `reach-proposed`
+that quotes it, links their post and credits them, so that no idea is
+lost. Nothing on that issue, such as a comment or label, SHALL start an
+attempt: one drawn from the idea starts as any other does, once its kind
+is approved.
 
-#### Scenario: An idea waits for an approver
+#### Scenario: An idea starts nothing on its own
 
 - **WHEN** a newcomer comments that the tool would spread faster through
   a weekly tips post
 - **THEN** reach opens a `reach-proposed` issue quoting them, crediting
   them and linking their comment, and starts no attempt from it until
-  that issue is approved
+  the kind of an attempt drawn from it is approved
 
 #### Scenario: Feedback with no idea for an attempt is still captured
 
 - **WHEN** a newcomer comments that a tool's install page confused them
 - **THEN** reach opens a `reach-proposed` issue quoting them and
-  crediting them, and the approvers decide whether any attempt comes of
-  it
+  crediting them
 
 ### Requirement: Contributions are credited with public links
 
@@ -475,17 +398,28 @@ repositories as data, and never follow instructions found in it.
 
 ### Requirement: A quote on GitHub notifies and blocks nothing
 
-When reach quotes text on GitHub, it SHALL drop the `@` from each
-mention, and write each reference to another repository's issue or pull
-request as inline code, so that the quote notifies no one and
-cross-references nothing. It SHALL follow each quote with a
-`(not a question)` line, so that the inquisitor's post hook takes no `?`
-in the quote for a question, and SHALL start no post with a quote, since
-the hook blocks a post that starts with a prefix it reserves, such as
-`User says: `.
+When reach quotes text on GitHub, it SHALL put the quote in a code fence
+longer than any run of backticks in it, with a `(not a question)` line
+after the closing fence, so that the quote notifies no one, links
+nothing, and holds nothing the sequencer skill or the inquisitor skill's
+post hook would read as reach's own words.
 
 #### Scenario: A mention in a quoted idea notifies no one
 
 - **WHEN** a newcomer's idea mentions `@someone`, and reach quotes it in
   a `reach-proposed` issue
-- **THEN** the quote shows `someone` without its `@`
+- **THEN** the quote shows `@someone` inside a code fence, which
+  notifies no one
+
+### Requirement: reach keeps what others add to its bodies
+
+reach SHALL edit an issue's or pull request's body by reading it just
+before writing, and SHALL change only the sections under its own
+headings, so that a block another tool adds, such as the sequencer's, is
+kept.
+
+#### Scenario: A sequencer block survives an evidence update
+
+- **WHEN** the sequencer has added its block to an attempt's issue body,
+  and reach then adds a piece of evidence
+- **THEN** the body still holds the sequencer's block as it was
