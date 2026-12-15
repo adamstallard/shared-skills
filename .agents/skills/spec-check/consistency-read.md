@@ -266,19 +266,14 @@ names a finding your report does not hold. Your report holds a finding
 only when a line starts `Finding <n> [<checklist number>]` or
 `Finding <n> [evidence]`.
 
-A mechanism gets no mechanism finding when it is kept by a Constraint
-entry in one of the listed records (an entry whose *Holds while* is `no
-read finds a new kind of finding in it`), or tracked by an open issue
-labelled `spec-mechanism` in this repository (`gh issue list --label
-spec-mechanism --state open --json number,title,body`). An issue tracks
-a mechanism when the issue names the same set of requirements; you judge
-the match. Report it
-anyway when at least one of its 3 or more findings is of a kind the
-entry or issue does not name, judged by what the findings are about, not
-by their checklist items. List all its findings as usual, and add a
-last part, indented like the others, for what is new:
+A mechanism kept by a Constraint entry in one of the listed records (an
+entry whose *Holds while* is `no read finds a new kind of finding in it`)
+gets no mechanism finding, unless at least one of the 3 or more
+findings you group under it is of a kind the entry does not name, judged by what the
+findings are about, not by their checklist items. Then report it, adding
+a last part, indented like the others, for what is new:
 
-    New: <the kind of finding the entry or issue does not name>
+    New: <the kind of finding the entry does not name>
 
 End with one line per checklist item you found nothing for, and, when
 this brief lists records, one for the evidence step when it gave no

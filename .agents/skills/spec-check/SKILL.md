@@ -419,7 +419,9 @@ reports the mechanism again.
 After an agent merges a pull request whose last consistency read left
 a mechanism finding open, it tracks the mechanism in a GitHub issue
 labelled `spec-mechanism` (creating the label if the repository lacks
-it). Its final report names the mechanism and the issue.
+it). The agent's final report names the mechanism and the issue. The
+issue is a note for people: filing it does not stop later reads from
+reporting the mechanism.
 
 1. Search once for each capability holding one of the mechanism's
    requirements: `gh issue list --label spec-mechanism --state all
@@ -430,16 +432,13 @@ it). Its final report names the mechanism and the issue.
    comment.
 3. No open match: file an issue titled `<capabilities>: <mechanism
    name>`. Its body names the requirements, the kinds of finding they
-   cause, and the pull request just merged. It quotes no text from a
-   referenced store (another repository's specs, which may be private),
-   since the issue may be public. Link a closed match from the new
+   cause, and the pull request just merged. It names no requirement
+   of a referenced store (another repository's specs, which may be
+   private), since the issue may be public. Link a closed match from the new
    issue: a closed one means the mechanism was fixed once.
 
 An agent writing a pull request that restructures a tracked mechanism
 puts a `Closes #<n>` line in its body, so the merge closes the issue.
-
-Later reads skip a mechanism an open issue tracks, unless it draws a
-kind of finding the issue does not name.
 
 ## Decision records
 

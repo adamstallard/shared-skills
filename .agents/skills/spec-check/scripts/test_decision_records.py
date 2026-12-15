@@ -447,12 +447,12 @@ class KeptMechanismTests(unittest.TestCase):
         for words in ("Anyone may merge the pull request with the finding still open; an agent that "
                       "does tracks the mechanism in an issue",
                       "it tracks the mechanism in a GitHub issue labelled `spec-mechanism`",
-                      "Its final report names the mechanism and the issue",
+                      "The agent's final report names the mechanism and the issue",
                       "gh issue list --label spec-mechanism --state all",
                       "An open match: reuse it. When the last read found a kind of finding the "
                       "issue does not name, add the kind to the issue's body, not in a comment",
                       "No open match: file an issue titled `<capabilities>: <mechanism name>`",
-                      "quotes no text from a referenced store",
+                      "It names no requirement of a referenced store",
                       "puts a `Closes #<n>` line in its body, so the merge closes the issue",
                       "Link a closed match from the new issue"):
             self.assertIn(words, self.skill)
@@ -478,13 +478,14 @@ class KeptMechanismTests(unittest.TestCase):
 
     # @scenario spec-check: A kept mechanism is reported again only for what is new
     def test_a_kept_mechanism_is_reported_again_only_for_what_is_new(self):
-        for words in ("A mechanism gets no mechanism finding when it is kept by a Constraint "
-                      "entry in one of the listed records",
-                      "or tracked by an open issue labelled `spec-mechanism` in this repository",
-                      "Report it anyway when at least one of its 3 or more findings is of a kind "
-                      "the entry or issue does not name",
-                      "New: <the kind of finding the entry or issue does not name>"):
+        for words in ("A mechanism kept by a Constraint entry in one of the listed records (an "
+                      "entry whose *Holds while* is `no read finds a new kind of finding in it`) "
+                      "gets no mechanism finding, unless at least one of the 3 or more "
+                      "findings you group under it is of a kind the entry does not name",
+                      "New: <the kind of finding the entry does not name>"):
             self.assertIn(words, self.brief)
+        self.assertNotIn("spec-mechanism", self.brief)
+        self.assertIn("filing it does not stop later reads from reporting the mechanism", self.skill)
 
 
 class OnTheBaseBranchTests(unittest.TestCase):

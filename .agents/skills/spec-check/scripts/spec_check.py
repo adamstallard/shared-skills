@@ -4492,8 +4492,7 @@ def carried_open(repo, head, start, units, files_now):
 # report without changing what any finding says.
 MECHANISM_PARTS = ("Requirements", "Findings", "Cause", "Simpler structure", "Gives up")
 # The part a read adds when it reports again a mechanism that a Constraint
-# entry keeps or an open issue tracks, naming the kind of finding the entry
-# or issue does not name.
+# entry keeps, naming the kind of finding the entry does not name.
 MECHANISM_EXTRA = "New"
 MECHANISM_MIN = 3
 MECHANISM_LAYOUT = """\

@@ -459,9 +459,9 @@ The agent running `sign` fixes these lines itself, with no new read.
 `sign` SHALL count each mechanism finding in a report as open, adding
 them to the number of design.md's open questions it is given with
 `--open`. Fixing its findings SHALL NOT end that count; a later read
-that no longer reports the mechanism ends it. That happens after its
+that no longer reports the mechanism ends the count, after its
 requirements are restructured or a Constraint entry with evidence keeps
-it, and, for an issue filed at a merge, at the next change's read.
+the mechanism.
 
 #### Scenario: Amending a mechanism's findings leaves it open
 
@@ -506,11 +506,11 @@ visible until a read no longer reports it.
 ### Requirement: A kept mechanism is recorded in its capabilities' decision records
 
 When the agent judges that a failure, a measurement or an outside fact
-supports keeping a mechanism, it SHALL keep it without asking, by adding
-a Constraint entry to the decision record of each capability holding
-one of the mechanism's requirements. The entry SHALL take the form in
-spec-check's SKILL.md: its title names the mechanism, those
-requirements and the kinds of finding they keep causing, and its *Holds
+supports keeping a mechanism, it SHALL keep it without asking, adding a
+Constraint entry to the record of each capability in this repository holding one of
+its requirements. The entry SHALL take spec-check's SKILL.md form: its
+title names the mechanism, those requirements and the kinds of finding
+they keep causing, its *Evidence* links that support, and its *Holds
 while* is `no read finds a new kind of finding in it`.
 
 #### Scenario: A kept mechanism is recorded
@@ -519,16 +519,17 @@ while* is `no read finds a new kind of finding in it`.
   the change `cache`
 - **THEN** the agent, asking no one, adds a Constraint entry naming the
   retry policy and its requirements to the record of each capability
-  holding one of them
+  holding one of them, linking the measurement
 
-### Requirement: A kept or tracked mechanism is reported again only for a new kind of finding
+### Requirement: A kept mechanism is reported again only for a new kind of finding
 
 A read SHALL NOT report a mechanism kept by a decision record's
 Constraint entry (an entry whose *Holds while* is `no read finds a new
-kind of finding in it`), or tracked by an open `spec-mechanism` issue
-naming its requirements, unless at least one of the 3 or more findings
-the read groups under it is of a kind the entry or issue does not name, as the consistency reader
-judges. Then it SHALL report it, saying what is new.
+kind of finding in it`), unless at least one of the 3 or more findings
+the read groups under it is of a kind the entry does not name, as the
+consistency reader judges. Then it SHALL report it, saying what is new.
+A `spec-mechanism` GitHub issue (see the merge requirement) SHALL NOT
+stop a read from reporting the mechanism it names.
 
 #### Scenario: A kept mechanism is reported again only for what is new
 
@@ -538,9 +539,9 @@ judges. Then it SHALL report it, saying what is new.
 - **AND** when a read finds two problems with the limits and one with how
   retries back off, it reports a mechanism finding naming the backoff as
   new
-- **AND** an open `spec-mechanism` issue that names the retry policy's
-  requirements, and its retry limits as a kind of finding, has the same
-  effect as that entry in both cases
+- **AND** when a read groups three findings under a retry policy with no
+  such entry, it reports the mechanism whether or not an open
+  `spec-mechanism` issue names it
 
 ### Requirement: The consistency read runs once per review round
 
@@ -780,13 +781,13 @@ SHALL go into design.md's Open Questions and be asked of a person.
 ### Requirement: An agent that merges past an open mechanism tracks it in an issue
 
 Anyone MAY merge a pull request while a mechanism finding is open. An
-agent that does SHALL say so in
-its final report and track the mechanism in an issue labelled
-`spec-mechanism`, titled with its capabilities, naming its requirements
-and the kinds of finding they cause. It SHALL reuse an open such issue,
-adding any new kind to its body, not a comment, or else file one that
-links any closed issue for the same requirements. A pull request
-restructuring the mechanism SHALL close its issue.
+agent that does SHALL say so in its final report and track the
+mechanism in a `spec-mechanism` issue, titled with its capabilities,
+naming its requirements and the kinds of finding they cause but no
+requirement of a referenced store. It SHALL reuse an open
+`spec-mechanism` issue for the same requirements, adding any new kind
+to its body, not a comment, or else file one that links any closed
+issue for them.
 
 #### Scenario: Merging past an open mechanism files an issue
 
