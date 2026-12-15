@@ -189,6 +189,7 @@ it.
       The expected gaps:
       - *A cancelled dispatch is sent again*
       - *A long edges file goes in several dispatches*
+      - *A Sequencer Igor's dispatch names the default branch*
 - [ ] 7.2 Once igor provides the Sequencer Igor, write a tagged test for
       each expected gap and remove it from task 7.1's list. Archiving
       this change waits for these tests, because it moves the scenarios
@@ -233,3 +234,6 @@ it.
       that `.github/workflows/sequencer.yml` pins in
       `SEQUENCER_SKILLS_COMMIT` a commit holding the new template, and
       land that file in a pull request of its own
+- [x] 9.5 A tagged test in `test_ghrepo.py` checks *A session's
+      dispatch names the default branch*; *A Sequencer Igor's dispatch
+      names the default branch* is an expected gap of task 7.1

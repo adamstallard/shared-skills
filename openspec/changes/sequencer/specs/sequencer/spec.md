@@ -1267,10 +1267,10 @@ SHALL call no model and remove the label `sequencer: check code`, and the script
 The order's issue SHALL say `Build dependencies between changes' code were
 not checked.` when some pair of changes exists and none counts as
 checked. When only some count as checked, it SHALL say `Build
-dependencies between these changes' code were not checked:`, then one
-line per row of the record's `unchecked:` list, written as this requirement's scenario shows. It
-SHALL present a pair as checked only when the last run that published
-an order counted it checked.
+dependencies between these changes' code were not checked:`, then a
+line per `unchecked:` row in the record of checked pairs, as the first
+scenario shows. It SHALL leave a pair out of those lines only when the
+last run that published counted it checked at its changes' hashes.
 
 #### Scenario: A partly checked order names the unchecked pairs
 
@@ -1285,6 +1285,16 @@ an order counted it checked.
   ``- #101 `claim-export`: with #85 and #88`` and
   ``- #104 `claim-import`: with every other change``, no line showing
   the ` failed` mark
+
+#### Scenario: A revised change's pair is unchecked at the next run
+
+- **WHEN** the repository chose the API key for its model step and holds
+  only #82's and #90's changes, a run counted their pair checked, and a
+  push to #90's branch then revises its change
+- **AND** the next run of any kind makes an API call that fails
+- **THEN** that run counts the pair unchecked, because a check holds only
+  for the hashes it read, and its order says `Build dependencies between
+  changes' code were not checked.`
 
 ### Requirement: The order names the changes whose code no model step checks
 
@@ -2173,6 +2183,12 @@ the one a writer merged.
 
 - **WHEN** a repository's default branch is `trunk`, and a session's
   `publish` dispatches the workflow
+- **THEN** the dispatch names `trunk` as its ref
+
+#### Scenario: A Sequencer Igor's dispatch names the default branch
+
+- **WHEN** a repository's default branch is `trunk`, and a Sequencer Igor,
+  which runs the model step outside this script, dispatches the workflow
 - **THEN** the dispatch names `trunk` as its ref
 
 ### Requirement: A Sequencer Igor dispatches again when GitHub cancels its run
