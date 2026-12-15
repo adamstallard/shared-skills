@@ -16,6 +16,10 @@
   Two agents running the same experiment on the same community at once would look like a coordinated campaign; GitHub's rules, for one, forbid coordinated inauthentic activity.
   Evidence: GitHub's Acceptable Use Policies forbid automated excessive bulk activity and coordinated inauthentic activity, https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies
 
+- **Rationale: Each attempt tests a stated expectation.**
+  An attempt's assumption, and the evidence expected for it, are written when its issue opens and never changed, because an assumption chosen after the evidence is read is fitted to that evidence and so tests nothing.
+  Evidence: the Center for Open Science, on preregistering research, says the same data cannot be used both to generate and to test a hypothesis, https://www.cos.io/initiatives/prereg
+
 - **Rationale: Evidence of benefit is public and dated.**
   Evidence must be something anyone can recheck, since attempts are judged and learned from in public. GitHub's repository traffic counts can be read only by people with write access, and only for the last 14 days, so no outsider can recheck them and they vanish within weeks. Discord messages can be read only by an account the server lets into the channel, as the server chooses, so not everyone can recheck them.
   Evidence: GitHub's traffic endpoints return clones and views for the last 14 days, for repositories the caller has write access to, https://docs.github.com/en/rest/metrics/traffic
