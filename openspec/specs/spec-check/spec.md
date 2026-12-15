@@ -456,22 +456,21 @@ The agent running `sign` fixes these lines itself, with no new read.
 
 ### Requirement: A mechanism finding stays open until a read no longer reports it
 
-`sign` SHALL count each mechanism finding in a report as open, adding them to the `--open` count of design.md's open questions, since
-both still wait on a decision: `--open 1` with two
-mechanism findings ends `3 open (2 mechanisms)`. Fixing its findings
-SHALL NOT close a mechanism finding. Only a later read that no longer
-reports it closes it: after the author restructures its requirements, or
-after a person keeps it and a Constraint entry with evidence (below)
-makes later reads skip it.
+`sign` SHALL count each mechanism finding in a report as open, adding
+them to the number of design.md's open questions it is given with
+`--open`. Fixing its findings SHALL NOT end that count; a later read
+that no longer reports the mechanism ends the count, after its
+requirements are restructured or a Constraint entry with evidence keeps
+the mechanism.
 
 #### Scenario: Amending a mechanism's findings leaves it open
 
-- **WHEN** the author amends each finding a report's one mechanism finding
-  explains, leaves the mechanism in place, and signs with `--amended 3
-  --open 0`
+- **WHEN** the agent amends each of the three findings that the
+  report's one mechanism finding explains, leaves the mechanism in
+  place, and signs with `--amended 3 --open 0`
 - **THEN** the value ends `3 amended, 1 open (1 mechanism)`
-- **AND** when a later read reports nothing open, the value of that
-  read's commit ends `0 open`
+- **AND** when a later read reports nothing open, the `Spec-check:`
+  value of that read's commit ends `0 open`
 
 ### Requirement: A value with no read of its own carries the last reads' open counts
 
@@ -504,64 +503,33 @@ visible until a read no longer reports it.
 - **THEN** that commit's value ends `read deferred to the round's end; 1
   open (1 mechanism)`
 
-### Requirement: Only a person keeps a mechanism
-
-The agent running spec-check SHALL NOT decide on its own that a
-mechanism stays. It SHALL ask a person whether to keep it, through the
-inquisitor (the skill that asks a person and records the answer), naming
-spec-check in the question's `requires` field, which tells the inquisitor that only a person may answer it.
-
-#### Scenario: The agent asks a person before keeping a mechanism
-
-- **WHEN** a read reports the retry policy mechanism of the change
-  `cache`, and the agent would leave it in place
-- **THEN** the agent asks a person through the inquisitor, naming
-  spec-check in `requires`, and writes no Constraint entry unless the
-  person keeps it
-
 ### Requirement: A kept mechanism is recorded in its capabilities' decision records
 
-When a person keeps a mechanism and evidence supports the reason (see
-below), the agent SHALL add a Constraint entry, a record entry for a rule
-no test checks, in spec-check's SKILL.md form, to the decision record
-of each capability whose spec or delta spec holds one of the mechanism's
-requirements.
-Its title SHALL name the mechanism, its requirements and the kinds of
-finding it draws; its *Because* SHALL say why it stays; its *Holds
-while* SHALL be `no read finds a new kind of finding in it`.
+When the agent judges that a failure, a measurement or an outside fact
+supports keeping a mechanism, it SHALL keep it without asking, adding a
+Constraint entry to the record of each capability in this repository holding one of
+its requirements. The entry SHALL take spec-check's SKILL.md form: its
+title names the mechanism, those requirements and the kinds of finding
+they keep causing, its *Evidence* links that support, and its *Holds
+while* is `no read finds a new kind of finding in it`.
 
 #### Scenario: A kept mechanism is recorded
 
-- **WHEN** a person, asked through the inquisitor (the skill that asks a
-  person and records the answer), keeps the retry policy mechanism of
-  the change `cache`, and a measurement supports the reason for keeping
-  it
-- **THEN** the agent adds a Constraint entry naming the retry policy and
-  its requirements to the record of each capability holding one of them,
-  linking the measurement
-
-### Requirement: A kept mechanism's entry needs evidence beyond the person's answer
-
-The entry's *Evidence* SHALL be a failure (a linked incident or bug), a
-measurement or an outside fact
-supporting *Because*, not the person's answer alone; without it, no
-entry SHALL be written.
-
-#### Scenario: A keep with only the person's answer is not recorded
-
-- **WHEN** a person keeps the retry policy mechanism, and nothing but
-  their answer supports the reason
-- **THEN** the agent adds no entry and tells the person why, and the next
-  read reports the retry policy again
+- **WHEN** a measurement supports keeping the retry policy mechanism of
+  the change `cache`
+- **THEN** the agent, asking no one, adds a Constraint entry naming the
+  retry policy and its requirements to the record of each capability
+  holding one of them, linking the measurement
 
 ### Requirement: A kept mechanism is reported again only for a new kind of finding
 
 A read SHALL NOT report a mechanism kept by a decision record's
 Constraint entry (an entry whose *Holds while* is `no read finds a new
-kind of finding in it`), unless at least one of its 3 or more findings
-is of a kind the entry does not name, as the consistency reader judges
-by what the findings are about. Then it SHALL report it, saying what is
-new.
+kind of finding in it`), unless at least one of the 3 or more findings
+the read groups under it is of a kind the entry does not name, as the
+consistency reader judges. Then it SHALL report it, saying what is new.
+A `spec-mechanism` GitHub issue (see the merge requirement) SHALL NOT
+stop a read from reporting the mechanism it names.
 
 #### Scenario: A kept mechanism is reported again only for what is new
 
@@ -571,6 +539,9 @@ new.
 - **AND** when a read finds two problems with the limits and one with how
   retries back off, it reports a mechanism finding naming the backoff as
   new
+- **AND** when a read groups three findings under a retry policy with no
+  such entry, it reports the mechanism whether or not an open
+  `spec-mechanism` issue names it
 
 ### Requirement: The consistency read runs once per review round
 
@@ -784,3 +755,54 @@ as already existing.
 
 - **WHEN** `git log -1 && gh pr ready 12` prints the URL of pull request 13
 - **THEN** the hook takes nothing back
+
+### Requirement: A finding for a person goes through the inquisitor's filters
+
+A finding's *Who decides* line, in consistency-read.md's layout, names
+who settles it. Each finding whose line names a person SHALL go to the
+inquisitor as a question, through all four of its filters. It SHALL
+name no skill in the question's `requires` field, since a named skill
+makes the inquisitor skip some filters. Only a question the filters leave open
+SHALL go into design.md's Open Questions and be asked of a person.
+
+#### Scenario: A recorded answer settles a finding for a person
+
+- **WHEN** a read's finding names a person to decide whether retries back
+  off, and a recorded answer says they back off exponentially
+- **THEN** the agent amends the spec to that answer, adds no Open
+  Question, and asks no one
+
+#### Scenario: A finding the filters leave open reaches a person
+
+- **WHEN** the filters give a finding for a person an `ask` verdict
+- **THEN** it goes into design.md's Open Questions and is asked through
+  the inquisitor, with no `requires` field
+
+### Requirement: An agent that merges past an open mechanism tracks it in an issue
+
+Anyone MAY merge a pull request while a mechanism finding is open. An
+agent that does SHALL say so in its final report and track the
+mechanism in a `spec-mechanism` issue, titled with its capabilities,
+naming its requirements and the kinds of finding they cause but no
+requirement of a referenced store. It SHALL reuse an open
+`spec-mechanism` issue for the same requirements, adding any new kind
+to its body, not a comment, or else file one that links any closed
+issue for them.
+
+#### Scenario: Merging past an open mechanism files an issue
+
+- **WHEN** an agent merges a pull request while the retry policy
+  mechanism of the capability `cache` is open, and no open
+  `spec-mechanism` issue names its requirements
+- **THEN** its report says it merged past the mechanism, and it files an
+  issue labelled `spec-mechanism`, titled with `cache`, naming those
+  requirements and the kinds of finding they cause
+- **AND** when a closed issue named them, the new issue links it
+
+#### Scenario: An open issue for the mechanism is reused
+
+- **WHEN** an agent merges past the retry policy mechanism, an open
+  `spec-mechanism` issue names its requirements, and the last read
+  before the merge found a kind of finding the issue does not name
+- **THEN** the agent adds that kind to the issue's body, adds no comment,
+  and files no issue
