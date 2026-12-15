@@ -1,6 +1,5 @@
-Section 0's measurements need no approval and can run first. The rest is
-the implementation, built on this branch once the spec is approved. Every test tags the scenario it checks with `@scenario <capability>:
-<Scenario name>`, where `<capability>` is `sequencer` (spec-trace).
+In every task below, each test tags the scenario it checks with
+`@scenario sequencer: <Scenario name>`, as the spec-trace skill requires.
 
 ## 0. Measure before building
 
@@ -228,12 +227,13 @@ it.
       issue events, comments, pushes to the default branch, dispatches and
       once a day, and that a push or other update to a pull request reaches
       the order at the next run
-- [ ] 9.4 Once 9.1 is on main, run `setup-ci --force` from a checkout of
-      main, so that the template it writes matches the commit it pins, and
-      with the owner's gh login, since `setup-ci` runs only as a writer, so
-      that `.github/workflows/sequencer.yml` pins in
-      `SEQUENCER_SKILLS_COMMIT` a commit holding the new template, and
-      land that file in a pull request of its own
+- [x] 9.4 Once 9.1 is on main, regenerate
+      `.github/workflows/sequencer.yml` with `setup-ci --force`, and land
+      it in a pull request of its own. Run it from a checkout of main:
+      `setup-ci` writes the template from its checkout and pins the
+      newest commit on main that changes the sequencer, so the two
+      match. Run it under the owner's gh login, since
+      `setup-ci` refuses a login without write access to the repository
 - [x] 9.5 A tagged test in `test_ghrepo.py` checks *A session's
       dispatch names the default branch*; *A Sequencer Igor's dispatch
       names the default branch* is an expected gap of task 7.1
