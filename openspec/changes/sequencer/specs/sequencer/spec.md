@@ -1268,7 +1268,7 @@ The order's issue SHALL say `Build dependencies between changes' code were
 not checked.` when some pair of changes exists and none counts as
 checked. When only some count as checked, it SHALL say `Build
 dependencies between these changes' code were not checked:`, then one
-line per row of `unchecked:`, written as the first scenario shows. It
+line per row of the record's `unchecked:` list, written as this requirement's scenario shows. It
 SHALL present a pair as checked only when the last run that published
 an order counted it checked.
 

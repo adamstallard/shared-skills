@@ -140,9 +140,9 @@ it.
 ## 5. The CI workflow
 
 - [x] 5.1 `.agents/skills/sequencer/ci/sequencer.yml`: every trigger
-      *The workflow recomputes the order on GitHub events and once a day*
-      names but those task 9.1 changes, one concurrency group, pull requests read as data, the sequencer script fetched from the shared-skills commit `setup-ci`
-      writes into the template, and OpenSpec's CLI installed with
+      that *The workflow recomputes the order on GitHub events and once a day*
+      names, one concurrency group, pull requests read as data, the sequencer script fetched from the shared-skills commit `setup-ci`
+      fills into the workflow it writes from the template, and OpenSpec's CLI installed with
       `npm ci` from a lockfile the skill holds beside the script, which
       pins a CLI version of 1.16.1 or later. The workflow also takes a
       `workflow_dispatch` run, with an edges file as its input or none, as *The workflow
@@ -205,28 +205,28 @@ it.
 
 ## 9. Triggering on no pull request event
 
-- [ ] 9.1 `.agents/skills/sequencer/ci/sequencer.yml`: drop the
+- [x] 9.1 `.agents/skills/sequencer/ci/sequencer.yml`: drop the
       `pull_request_target` and `pull_request_review` triggers, add no
       other pull request event, and reword the comment at the top of
       `sequencer.yml` to match
-- [ ] 9.2 Tests: in `test_setup_ci.py`, make `test_triggers` assert the
+- [x] 9.2 Tests: in `test_setup_ci.py`, make `test_triggers` assert the
       workflow's exact triggers, and move its `@scenario` tag from *Pull
       request events trigger through pull_request_target* to *The workflow
-      declares no pull_request trigger*; in `test_setup_ci.py`, remove the
-      `@scenario` tags, keeping the tests, of the four scenarios no
-      longer in the spec (*A commit to the default branch starts a run*, *A
-      review request starts a run*, *An issue event starts a run*, *A day
-      without events still gets a run*); move the tag *A fork's pull
+      declares no pull_request trigger*; in the same file, remove the
+      `@scenario` tags of the four scenarios no longer in the spec (*A
+      commit to the default branch starts a run*, *A review request starts
+      a run*, *An issue event starts a run*, *A day without events still
+      gets a run*), and keep their tests; move the tag *A fork's pull
       request cannot run code with the token* to *A pull request cannot
       run code with the workflow's write token*; in `test_model_api.py`,
       move the tag *A comment's run checks the pair a cancelled push run
       left* to *A comment's run checks the pair a push revised*; adjust
       each retagged test to its scenario
-- [ ] 9.3 SKILL.md's *When to run it* and
-      `.agents/skills/sequencer/README.md`: the workflow runs on issue
-      events, comments, pushes to the default branch, dispatches and once
-      a day; a push or other update to a pull request reaches the order at the next
-      run
+- [x] 9.3 Make SKILL.md's *When to run it* and
+      `.agents/skills/sequencer/README.md` say that the workflow runs on
+      issue events, comments, pushes to the default branch, dispatches and
+      once a day, and that a push or other update to a pull request reaches
+      the order at the next run
 - [ ] 9.4 Once 9.1 is on main, run `setup-ci --force` from a checkout of
       main, so that the template it writes matches the commit it pins, and
       with the owner's gh login, since `setup-ci` runs only as a writer, so

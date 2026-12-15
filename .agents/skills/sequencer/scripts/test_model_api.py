@@ -96,13 +96,14 @@ class Call(unittest.TestCase):
         api_publish(r, api)
         self.assertEqual(api.bodies, [])
 
-    def test_comment_run_checks_pair_left(self) -> None:
-        # @scenario sequencer: A comment's run checks the pair a cancelled push run left
+    def test_comment_run_checks_pair_push_revised(self) -> None:
+        # @scenario sequencer: A comment's run checks the pair a push revised
+        # The push revises #90's change, one of the pair.
         r = two_changes()
         api_publish(r, FakeApi((200, edges_reply(r, []))))
+        # A push to #90's branch revises its change and starts no run. The
+        # next api_publish stands for the run that a later comment starts.
         r.heads["head90"]["openspec/changes/b/tasks.md"] = "- [ ] revised\n"
-        # The push's run, cancelled, never happens here; the next publish
-        # stands for the comment's run.
         api = FakeApi((200, edges_reply(r, [])))
         api_publish(r, api)
         self.assertEqual(len(api.bodies), 1)

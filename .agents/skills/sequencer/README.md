@@ -23,9 +23,17 @@ goes first.
 Install the skill, then ask your agent to set up the sequencer's workflow
 in a repository. It runs `setup-ci` as you, a person with write access,
 and proposes `.github/workflows/sequencer.yml` in a pull request. Once
-merged, the workflow recomputes the order on every issue and pull request
-event, and once a day. It needs no secret unless you choose the API key
-below.
+you merge that pull request, the workflow recomputes the order:
+
+- when an issue is opened, edited, labelled, closed or reopened;
+- when someone comments on an issue or a pull request;
+- when a push reaches the default branch, which every merge does;
+- when an agent's session asks it to;
+- once a day.
+
+Nothing else a pull request does, such as a push to its branch or a
+review, starts a run: the order shows that change after the next run. The workflow
+needs no secret unless you choose the API key below.
 
 The model step runs in one of three ways, chosen at setup:
 
