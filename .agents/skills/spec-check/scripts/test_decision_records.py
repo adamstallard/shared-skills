@@ -424,12 +424,12 @@ class KeptMechanismTests(unittest.TestCase):
         self.brief = " ".join((here / "consistency-read.md").read_text().split())
 
     # @scenario spec-check: A kept mechanism is recorded
-    # @scenario spec-check: The agent asks a person before keeping a mechanism
     def test_a_kept_mechanism_is_recorded(self):
-        for words in ("ask a person whether to keep the mechanism, through the inquisitor skill, "
-                      "naming spec-check in the question's `requires` field",
-                      "add a Constraint entry to the record of each capability whose spec, or "
-                      "whose delta spec in the change, holds one of the mechanism's requirements",
+        for words in ("keep the mechanism with a Constraint entry when evidence supports it, "
+                      "asking no one",
+                      "keep it without asking anyone: add one Constraint entry to the decision "
+                      "record of every capability whose spec, or whose delta spec in the change, "
+                      "holds one of the mechanism's requirements",
                       "the title names the mechanism, its requirements, and the kinds of finding "
                       "it draws", "*Because* says why it stays",
                       "*Holds while* is `no read finds a new kind of finding in it`",
@@ -439,12 +439,38 @@ class KeptMechanismTests(unittest.TestCase):
         self.assertEqual(findings(record(constraints=(KEPT_MECHANISM,), rejected=()),
                                   names=("openspec/specs/cap/spec.md",)), [])
 
-    # @scenario spec-check: A keep with only the person's answer is not recorded
-    def test_a_keep_with_only_the_persons_answer_is_not_recorded(self):
+    # @scenario spec-check: Merging with a mechanism open needs a person
+    def test_merging_with_a_mechanism_open_needs_a_person(self):
+        for words in ("Close it by building the finding's simpler structure, which needs no "
+                      "question",
+                      "Without such evidence, merge the pull request with the mechanism finding "
+                      "still open only once a person agrees",
+                      "naming spec-check in the question's `requires` field so the filters "
+                      "cannot settle it"):
+            self.assertIn(words, self.skill)
+
+    # @scenario spec-check: A person's answer alone keeps no mechanism
+    def test_a_persons_answer_alone_keeps_no_mechanism(self):
         for words in ("*Evidence* holds that evidence, never the person's answer",
                       "With nothing but the answer behind the reason, add no entry and tell the "
                       "person why: the next read reports the mechanism again"):
             self.assertIn(words, self.skill)
+
+    # A recorded answer is what the inquisitor's first filter finds, so sending the
+    # finding through all four filters is what lets a recorded answer settle it.
+    # @scenario spec-check: A recorded answer settles a finding for a person
+    # @scenario spec-check: A finding the filters leave open reaches a person
+    def test_a_finding_for_a_person_goes_through_the_filters(self):
+        for words in ("A finding whose *Who decides* is a person** goes to the inquisitor skill "
+                      "as a question, through all four of its filters",
+                      "Give the question no `requires` field",
+                      "Only a question the filters leave open goes to a person and into "
+                      "design.md's *Open Questions*",
+                      "the questions about findings that the inquisitor's filters leave for a "
+                      "person"):
+            self.assertIn(words, self.skill)
+        self.assertIn("a person (a question for the inquisitor's filters, which may settle it; "
+                      "design.md's Open Questions only if they leave it open)", self.brief)
 
     # @scenario spec-check: A kept mechanism is reported again only for what is new
     def test_a_kept_mechanism_is_reported_again_only_for_what_is_new(self):
