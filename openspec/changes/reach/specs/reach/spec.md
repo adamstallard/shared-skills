@@ -42,10 +42,12 @@ harm.
 
 ### Requirement: A run without the access it needs stops
 
-Each run SHALL check first that its GitHub token can comment on, label,
+reach SHALL run on GitHub only as a GitHub App's installation, granted
+Issues at write and Metadata at read, since a user account that can
+read the collaborators list is itself an approver. Each run SHALL check first that its token can comment on, label,
 edit and pin the repository's issues, and can read its collaborators
-and their access, which decide who approves. A run
-that cannot SHALL stop before any post, saying which access it lacks.
+and their access, which decide who approves. A run that cannot SHALL
+stop before any post, saying which access it lacks.
 
 #### Scenario: An agent whose App is not installed on the repository stops
 
@@ -53,14 +55,20 @@ that cannot SHALL stop before any post, saying which access it lacks.
   reach's repository
 - **THEN** the run stops before any post, saying which access it lacks
 
+#### Scenario: A run as a user account is refused
+
+- **WHEN** an agent runs reach with a user's token, such as a personal
+  access token
+- **THEN** the run stops before any post, saying reach runs only as a
+  GitHub App
+
 ### Requirement: Approvers are collaborators with triage access or more
 
-An approver SHALL be a `User` account that, when reach checks an
-approval, the repository's collaborators list shows with triage access
-or more, and that is not on the agents' side: neither a `Bot` nor the
-author of any issue labelled `reach`, `reach-question` or
-`reach-proposed`. An admin adds an approver by inviting them as a
-collaborator with that access.
+An approver SHALL be an account with triage access or more on the
+repository's collaborators list, as reach reads it each time it checks a
+question issue. An
+admin adds an approver by inviting them as a collaborator with that
+access.
 
 #### Scenario: A collaborator with triage access is an approver
 
@@ -72,36 +80,42 @@ collaborator with that access.
 
 - **WHEN** a reach agent's GitHub App, which can label issues through
   its installation, adds `reach-approved` to a question issue
-- **THEN** reach does not count it as an approval
-
-#### Scenario: An agent's user account cannot approve
-
-- **WHEN** an agent's `User` account, which opened an attempt's issue,
-  is later given triage access and adds `reach-approved` to a question
-  issue
-- **THEN** reach does not count it as an approval
+- **THEN** reach does not count it as a yes, since the App is not on
+  the collaborators list
 
 ### Requirement: An approval is a label an approver adds to reach's question issue
 
 For each approval it needs, reach SHALL open an issue labelled
-`reach-question` that states what it asks approval for. The issue holds
-no mention, since approvers watch that label, and no `?`, so the
-inquisitor's post hook finds no question in it. The `reach-approved` label on it SHALL count as a yes while it
-stays on and the account that, by the issue's events, last added it is
-an approver. Closing the issue without that label SHALL count as a no.
-No comment counts as either.
+`reach-question` whose body states what it asks approval for, with no
+mention and no `?`, so that it notifies no one and holds no question to
+vet. The issue is a no while it is closed and an approver closed it
+last; a yes while it is open, carries `reach-approved`, and an approver
+added that label last; and otherwise pending. reach SHALL reopen a
+pending question issue that is closed. No comment decides anything.
 
 #### Scenario: A label added by an approver approves
 
 - **WHEN** an approver adds `reach-approved` to the question issue for a
   new kind
-- **THEN** the kind is approved
+- **THEN** the issue is a yes, and the kind is approved
 
 #### Scenario: A label added by someone else does not approve
 
 - **WHEN** the `reach-approved` label on a question issue was added by an
   account with only read access
-- **THEN** reach does not count it as an approval
+- **THEN** the issue stays pending
+
+#### Scenario: A yes lapses
+
+- **WHEN** an approver's `reach-approved` label is removed from a
+  question issue, or the approver who added it drops below triage access
+- **THEN** the issue is pending again
+
+#### Scenario: A close by someone else decides nothing
+
+- **WHEN** a reach agent, or any account that is not an approver, closes
+  a pending question issue
+- **THEN** reach's next run reopens it, and it stays pending
 
 #### Scenario: A label on an issue that is not a question issue does not approve
 
@@ -113,7 +127,7 @@ No comment counts as either.
 
 - **WHEN** an approver comments "yes" on a question issue and adds no
   label
-- **THEN** the question stays unapproved
+- **THEN** the question stays pending
 
 #### Scenario: A question issue mentions no one
 
@@ -123,19 +137,20 @@ No comment counts as either.
 ### Requirement: An approver approves each new kind of attempt
 
 reach SHALL recognize a kind by its question issue: each attempt's issue
-SHALL link it, and an approach that no question issue describes is a
-new kind. Before starting an attempt of a kind that has no question
-issue, reach SHALL open one, and the first run that works the attempt
-after a yes there SHALL start it. reach SHALL refuse an attempt of a
-kind whose question issue was closed with a no, and SHALL never open
-another question issue for that kind.
+SHALL link it, and an approach that, in the agent's judgment, no
+question issue describes is a new kind. Before starting an attempt of a
+new kind, reach SHALL open a question issue whose body holds the
+proposed attempt, and the first run, by any agent, to find it a yes
+SHALL start the attempt from it. reach SHALL refuse an attempt of a kind
+whose question issue is a no, and open no other question issue for it.
 
 #### Scenario: A new kind waits for approval
 
 - **WHEN** an agent proposes the first attempt that offers a badge to
   people who invite a friend
-- **THEN** reach opens a question issue for that kind and starts the
-  attempt only once the issue has a yes
+- **THEN** reach opens a question issue for that kind whose body holds
+  the proposed attempt, and a later run starts the attempt from it once
+  the issue is a yes
 
 #### Scenario: An approval of one kind approves no other
 
@@ -145,9 +160,8 @@ another question issue for that kind.
 
 #### Scenario: A refused kind is never asked again
 
-- **WHEN** an approver closes a kind's question issue without the
-  `reach-approved` label, and an agent later proposes an attempt of that
-  kind
+- **WHEN** an approver closes a kind's question issue, and an agent later
+  proposes an attempt of that kind
 - **THEN** reach refuses the attempt and opens no new question issue
 
 #### Scenario: An approved kind needs no approval per post
