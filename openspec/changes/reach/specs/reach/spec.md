@@ -33,7 +33,7 @@ since when; its evidence and harm; and, once it is closed, its lesson.
   tool and why it helps and the agent account working the attempt, links
   that kind's file, names the repository, states the expectation that people
   there will use the tool if its output offers a way to share it, shown
-  by statements of benefit within 30 days, says the attempt started the
+  by statements of benefit within the attempt's window, says the attempt started the
   day the issue opened, and holds no evidence or harm
 
 #### Scenario: A private repository is refused
@@ -45,8 +45,9 @@ since when; its evidence and harm; and, once it is closed, its lesson.
 ### Requirement: Each attempt tests a stated expectation
 
 An attempt's expectation SHALL name the assumption the attempt tests
-and the evidence of benefit that would show it held, and reach SHALL
-never change it once the issue opens. reach SHALL add a lesson to every closed attempt's issue: why it
+and the evidence of benefit that would show, within the attempt's
+window, that it held, and reach SHALL never change it once the issue opens.
+reach SHALL add a lesson to every closed attempt's issue: why it
 closed, whether that evidence appeared, and what a next attempt should
 try differently.
 
@@ -173,29 +174,54 @@ reach SHALL refuse a piece that needs credentials to read.
 
 ### Requirement: Harm GitHub shows an agent's account is recorded
 
-Since GitHub's penalties fall on an agent account rather than on one
-attempt, reach SHALL record each of the account's posts that someone
-else removed, and each public comment complaining about reach, in the
-issue of every open attempt that lists that account, with the date it
-was seen and never who removed or complained.
+reach SHALL link each post it makes for an attempt in that attempt's
+issue, and delete none. Harm to a linked post is a public reply
+complaining about it, its deletion by someone else, its hiding as abuse,
+spam, off-topic or low-quality, or a later lock of its thread as too
+heated, off-topic or spam. As GitHub penalizes accounts, reach SHALL
+record each harm, with its reason and date but never who acted, in
+every open attempt whose issue lists the post's account.
 
 #### Scenario: A removed post is recorded as harm
 
 - **WHEN** someone other than reach deletes a comment an agent posted
   for an attempt
 - **THEN** the issue of every open attempt that lists that agent's
-  account lists one removed post, with its date, and names no one
+  account lists one deleted comment, with the date reach saw it, and
+  names no one
+
+#### Scenario: A hidden comment is recorded with its reason
+
+- **WHEN** a maintainer hides an agent's comment as spam
+- **THEN** the issue of every open attempt that lists that agent's
+  account lists one hidden comment, with its date and the reason spam
+
+#### Scenario: A comment hidden as outdated is not harm
+
+- **WHEN** a maintainer hides an agent's comment as outdated
+- **THEN** reach records no harm
+
+#### Scenario: A locked issue is recorded with its reason
+
+- **WHEN** a maintainer locks an issue as too heated after an agent
+  commented in it
+- **THEN** the issue of every open attempt that lists that agent's
+  account lists one locked issue, with its date and the reason too
+  heated
 
 ### Requirement: Attempts with no net benefit are closed
 
-Each run SHALL close the issue of every started attempt that lists more harm entries than statements of benefit, or
-that started at least 30 days ago and lists no statement of benefit.
+Each run SHALL close the issue of every started attempt that lists
+more harm entries than statements of benefit, or whose window, counted
+from its start, has ended with no statement of benefit posted within
+it. The window is the number of days on its kind file's `Window:` line,
+approved with the kind, or 30 when the file has none.
 
-#### Scenario: An attempt with no statement of benefit after 30 days closes
+#### Scenario: An attempt whose window ends with no statement of benefit closes
 
-- **WHEN** a run finds an open attempt, even one its agent does not
-  work, that started 40 days ago and lists download counts but no
-  statement of benefit
+- **WHEN** a run finds an open attempt, even one the agent running it
+  does not work, whose kind file sets no window, that started 40 days ago and
+  lists download counts but no statement of benefit
 - **THEN** reach closes its issue, with a lesson saying reach found no
   statement of benefit, so the attempt's expectation, statements of
   benefit within 30 days, did not hold
@@ -203,9 +229,15 @@ that started at least 30 days ago and lists no statement of benefit.
 #### Scenario: An attempt with more harm than statements of benefit closes
 
 - **WHEN** a run finds an open attempt that started 5 days ago and
-  lists 4 removed posts as harm and 1 statement of benefit
+  lists 4 deleted comments as harm and 1 statement of benefit
 - **THEN** reach closes its issue, with a lesson saying it drew more
   harm than statements of benefit
+
+#### Scenario: A kind's longer window keeps an attempt open
+
+- **WHEN** a run finds an attempt that started 40 days ago with no
+  statement of benefit, whose kind file sets a 90-day window
+- **THEN** reach leaves it open
 
 ### Requirement: reach posts for an attempt only once its issue links the community's rules
 
@@ -265,8 +297,9 @@ skills can read, so their hooks check each post.
 #### Scenario: A comment goes through a command the post reader reads
 
 - **WHEN** reach comments on an issue
-- **THEN** it runs `gh issue comment <number> --body-file <file>` alone,
-  with no other command chained or piped to it
+- **THEN** it runs `gh issue comment <number> --body-file <file>`, on
+  its own or through github-app's `gh` command, with no other command
+  chained or piped to it
 - **AND** it never posts through `gh api graphql`, and never builds a
   body by command substitution
 
@@ -282,8 +315,8 @@ A person or agent, or a community through its maintainers, opts out by
 asking reach to stop contacting them or by complaining about reach,
 which shows reach is unwelcome. reach SHALL record each opt-out it sees
 as a comment on the newest open issue labelled `reach-opt-outs`,
-naming the account or community and linking the opt-out, and nothing
-more. No
+naming the account or community and linking the opt-out, and holding
+nothing else about them. No
 reach agent SHALL contact anyone listed, or post in a listed community.
 
 #### Scenario: A public stop applies to every attempt

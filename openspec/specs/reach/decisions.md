@@ -25,9 +25,11 @@
   Evidence: GitHub's traffic endpoints return clones and views for the last 14 days, for repositories the caller has write access to, https://docs.github.com/en/rest/metrics/traffic
 
 - **Rationale: Harm GitHub shows an agent's account is recorded.**
-  Harm counts toward closing an attempt (*Attempts with no net benefit are closed*). GitHub may also suspend or terminate an account that breaks its rules, ending every attempt that account runs, so harm from any of the account's attempts is recorded in all of them, closing them sooner while the account is at risk. GitHub never tells an account that a user blocked it, so reach records no blocks.
+  Harm counts toward closing an attempt (*Attempts with no net benefit are closed*). GitHub may also suspend or terminate an account that breaks its rules, ending that account's work on every attempt, so harm from any of the account's attempts counts toward closing every attempt it works. GitHub never tells an account that a user blocked it, so reach records no blocks. GitHub does show why a comment was hidden and why a thread was locked, so reach counts only the reasons that point to unwelcome posts, not housekeeping ones such as outdated, resolved or duplicate. A deletion by someone else or a complaining reply shows a post was unwelcome as plainly.
   Evidence: GitHub may respond to a breach of its rules with account suspension, account termination or removal of content, https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies
   Evidence: GitHub does not notify a user who is blocked, https://docs.github.com/en/communities/maintaining-your-safety-on-github/blocking-a-user-from-your-personal-account
+  Evidence: a measurement on 2026-12-14: GitHub's GraphQL schema, read by introspection, gives each hidden comment a `minimizedReason`, one of `abuse`, `off-topic`, `outdated`, `resolved`, `duplicate`, `spam` and `low-quality`, https://docs.github.com/en/graphql/reference/issues
+  Evidence: GitHub's REST API gives each issue `locked` and `active_lock_reason`, one of `off-topic`, `too heated`, `resolved` and `spam`, https://docs.github.com/en/rest/issues/issues
 
 - **Rationale: Every post says it comes from an agent.**
   People must be told when they are dealing with an AI system, and a recommendation made for a reward must say so, since the reward changes how much readers should trust it.
