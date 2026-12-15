@@ -425,13 +425,13 @@ class KeptMechanismTests(unittest.TestCase):
 
     # @scenario spec-check: A kept mechanism is recorded
     def test_a_kept_mechanism_is_recorded(self):
-        for words in ("keep the mechanism with a Constraint entry when evidence supports it, "
-                      "asking no one",
+        for words in ("keep the mechanism with a Constraint entry when evidence supports it",
                       "keep it without asking anyone: add one Constraint entry to the decision "
                       "record of every capability whose spec, or whose delta spec in the change, "
                       "holds one of the mechanism's requirements",
                       "the title names the mechanism, its requirements, and the kinds of finding "
                       "it draws", "*Because* says why it stays",
+                      "*Evidence* holds that evidence, never the person's answer",
                       "*Holds while* is `no read finds a new kind of finding in it`",
                       "a rule the code or the specs must keep"):
             self.assertIn(words, self.skill)
@@ -439,23 +439,22 @@ class KeptMechanismTests(unittest.TestCase):
         self.assertEqual(findings(record(constraints=(KEPT_MECHANISM,), rejected=()),
                                   names=("openspec/specs/cap/spec.md",)), [])
 
-    # @scenario spec-check: Merging with a mechanism open needs a person
-    def test_merging_with_a_mechanism_open_needs_a_person(self):
-        for words in ("Close it by building the finding's simpler structure, which needs no "
-                      "question",
-                      "Without such evidence, merge the pull request with the mechanism finding "
-                      "still open only once a person agrees",
-                      "naming spec-check in the question's `requires` field, so that the "
-                      "inquisitor neither defers the question nor decides it as cheap to reverse",
-                      "A person's answer that the mechanism should stay counts as agreeing to the "
-                      "merge, and adds no Constraint entry"):
-            self.assertIn(words, self.skill)
-
-    # @scenario spec-check: A person's answer alone keeps no mechanism
-    def test_a_persons_answer_alone_keeps_no_mechanism(self):
-        for words in ("*Evidence* holds that evidence, never the person's answer",
-                      "With nothing but the answer behind the reason, add no entry and tell the "
-                      "person why: the next read reports the mechanism again"):
+    # An agent files and reuses `spec-mechanism` issues by following SKILL.md,
+    # so these scenarios are checked through the instructions' wording.
+    # @scenario spec-check: Merging past an open mechanism files an issue
+    # @scenario spec-check: An open issue for the mechanism is reused
+    def test_merging_past_an_open_mechanism_tracks_it_in_an_issue(self):
+        for words in ("Anyone may merge the pull request with the finding still open; an agent that "
+                      "does tracks the mechanism in an issue",
+                      "it tracks the mechanism in a GitHub issue labelled `spec-mechanism`",
+                      "Its final report names the mechanism and the issue",
+                      "gh issue list --label spec-mechanism --state all",
+                      "An open match: reuse it. When the last read found a kind of finding the "
+                      "issue does not name, add the kind to the issue's body, not in a comment",
+                      "No open match: file an issue titled `<capabilities>: <mechanism name>`",
+                      "quotes no text from a referenced store",
+                      "puts a `Closes #<n>` line in its body, so the merge closes the issue",
+                      "Link a closed match from the new issue"):
             self.assertIn(words, self.skill)
 
     # A recorded answer is what the inquisitor's first filter finds, so sending the
@@ -465,22 +464,26 @@ class KeptMechanismTests(unittest.TestCase):
     def test_a_finding_for_a_person_goes_through_the_filters(self):
         for words in ("A finding whose *Who decides* is a person** goes to the inquisitor skill "
                       "as a question, through all four of its filters",
-                      "Give the question no `requires` field",
                       "Only a question the filters leave open goes to a person and into "
                       "design.md's *Open Questions*",
                       "the questions about findings that the inquisitor's filters leave for a "
                       "person"):
             self.assertIn(words, self.skill)
+        # A skill named in a question's `requires` field makes the inquisitor skip
+        # filters 2 and 4. The Fixing section never mentions the field, so it never
+        # tells the agent to name one.
+        self.assertNotIn("`requires` field", self.skill.split("## 3. Fixing")[1].split("## ")[0])
         self.assertIn("a person (a question for the inquisitor's filters, which may settle it; "
                       "design.md's Open Questions only if they leave it open)", self.brief)
 
     # @scenario spec-check: A kept mechanism is reported again only for what is new
     def test_a_kept_mechanism_is_reported_again_only_for_what_is_new(self):
-        for words in ("A mechanism kept by a Constraint entry in one of the listed records (an "
-                      "entry whose *Holds while* is `no read finds a new kind of finding in it`) "
-                      "gets no mechanism finding, unless at least one of its 3 or "
-                      "more findings is of a kind the entry does not name",
-                      "New: <the kind of finding the entry does not name>"):
+        for words in ("A mechanism gets no mechanism finding when it is kept by a Constraint "
+                      "entry in one of the listed records",
+                      "or tracked by an open issue labelled `spec-mechanism` in this repository",
+                      "Report it anyway when at least one of its 3 or more findings is of a kind "
+                      "the entry or issue does not name",
+                      "New: <the kind of finding the entry or issue does not name>"):
             self.assertIn(words, self.brief)
 
 

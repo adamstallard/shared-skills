@@ -355,24 +355,18 @@ no mechanism findings.
   creates it. Remove a cut candidate (item 12 of consistency-read.md's
   checklist) when its finding's *Who decides* line names the author.
 - **A finding whose *Who decides* is a person** goes to the inquisitor
-  skill as a question, through all four of its filters. Give the question
-  no `requires` field, which would skip two of them. Only a question the
-  filters leave open goes to a person and into design.md's *Open
+  skill as a question, through all four of its filters. Only a question
+  the filters leave open goes to a person and into design.md's *Open
   Questions*.
 - **A mechanism finding** names requirements, under any titles, that
   serve one purpose, and the findings those requirements cause. Amending those
   findings leaves it open: `sign` counts it as open until a later read
   no longer reports it. Close it by building the finding's simpler
-  structure, which needs no question, or keep the mechanism with a
-  Constraint entry when evidence supports it, asking no one (see
-  [Keeping a mechanism](#keeping-a-mechanism)). Without such evidence,
-  merge the pull request with the mechanism finding still open only once
-  a person agrees. Ask through the inquisitor skill, not design.md,
-  naming spec-check in the question's `requires` field, so that the
-  inquisitor neither defers the question nor decides it as cheap to
-  reverse: with no evidence, only a person may accept the findings the
-  mechanism goes on drawing. A person's answer that the mechanism should
-  stay counts as agreeing to the merge, and adds no Constraint entry.
+  structure, or keep the mechanism with a Constraint entry when evidence
+  supports it (see [Keeping a mechanism](#keeping-a-mechanism)); neither
+  needs a question. Anyone may merge the pull request with the finding
+  still open; an agent that does tracks the mechanism in an issue (see
+  [Merging past an open mechanism](#merging-past-an-open-mechanism)).
 - **A conflict with another change or pull request** is reported, not edited:
   name it, quote both sides, and leave the other change alone.
 - **A fact about the platform nobody has measured** is measured while you
@@ -417,9 +411,35 @@ the mechanism's requirements:
 - *Paths* names each such capability's `openspec/specs/<capability>/spec.md`.
 
 Later reads skip the mechanism unless it draws a kind of finding the
-entry does not name. With nothing but the answer behind the reason, add
-no entry and tell the person why: the next read reports the mechanism
-again.
+entry does not name. Without such evidence, add no entry: the next read
+reports the mechanism again.
+
+### Merging past an open mechanism
+
+After an agent merges a pull request whose last consistency read left
+a mechanism finding open, it tracks the mechanism in a GitHub issue
+labelled `spec-mechanism` (creating the label if the repository lacks
+it). Its final report names the mechanism and the issue.
+
+1. Search once for each capability holding one of the mechanism's
+   requirements: `gh issue list --label spec-mechanism --state all
+   --search "<capability>" --json number,title,state,body`. An issue
+   matches when it names the same requirements; you judge the match.
+2. An open match: reuse it. When the last read found a kind of finding
+   the issue does not name, add the kind to the issue's body, not in a
+   comment.
+3. No open match: file an issue titled `<capabilities>: <mechanism
+   name>`. Its body names the requirements, the kinds of finding they
+   cause, and the pull request just merged. It quotes no text from a
+   referenced store (another repository's specs, which may be private),
+   since the issue may be public. Link a closed match from the new
+   issue: a closed one means the mechanism was fixed once.
+
+An agent writing a pull request that restructures a tracked mechanism
+puts a `Closes #<n>` line in its body, so the merge closes the issue.
+
+Later reads skip a mechanism an open issue tracks, unless it draws a
+kind of finding the issue does not name.
 
 ## Decision records
 
@@ -977,6 +997,6 @@ Say, in this order: the mechanical result (errors fixed, checks judged, the
 read and which changes it covered, or that it is deferred to the round's
 end, the findings and what each became (amended, open question, reported to
 another change), each mechanism finding and whether the change simplified
-the mechanism, kept it on evidence, or merged with its finding still
-open because a person agreed, and
+the mechanism, kept it on evidence, or left it open (naming the issue
+for one you merged past), and
 anything not checked.
