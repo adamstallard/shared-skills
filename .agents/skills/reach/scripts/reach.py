@@ -27,10 +27,10 @@ import reach_gh  # noqa: E402
 from reach_gh import GITHUB_APP, Access, Comment, Git, GitHub, Issue, ReadFailed, RepoInfo, Web  # noqa: E402
 from reach_model import (DEFAULT_WINDOW, DISCLOSURE, JOIN_LABEL, LABEL, OPT_OUT_LABEL, PROPOSED_LABEL, SLUG,  # noqa: E402
                          THREAD_URL, Attempt, Proposal, Refused, attempt_body, attempt_title, close_reason,
-                         dismiss_text, easiest_way, join_body, kind_fields, kind_path, lesson, lock_harm, hide_harm, missing_rules,
+                         dismiss_text, easiest_way, join_body, kind_path, lesson, lock_harm, hide_harm, missing_rules,
                          opt_out_comment, opt_out_name, opt_outs_body, url_text, opted_out, parse_attempt, parse_day, parse_way,
                          post_text, proposed_body, proposed_title, repo_of, reply_text, reward_of, rules_wanted,
-                         started, window_lines, window_of, with_contribution, with_count, with_harm, with_lesson,
+                         started, kind_file, window_of, with_contribution, with_count, with_harm, with_lesson,
                          with_post, with_pull, with_rules, with_statement)
 from reach_text import TextRefused, check_no_at, close_sections, fence, outside_fences  # noqa: E402
 
@@ -245,8 +245,8 @@ def cmd_propose(ctx: Ctx, args: argparse.Namespace) -> Plan:
         "--body-file", BODY], body, "attempt"))
     if not approved:
         plan.notes.append(f"no kind file {kind_path(p.kind)} is on the default branch, so the attempt waits. Once "
-                          "the issue opens, write the kind file and run `kind-pr --attempt <its number> "
-                          "--kind-file <file>`.")
+                          "the issue opens, describe the kind in a file and run `kind-pr --attempt <its number> "
+                          "--description-file <file>`.")
     return plan
 
 
@@ -267,14 +267,7 @@ def cmd_kind_pr(ctx: Ctx, args: argparse.Namespace) -> Plan:
     branch = f"reach/kind-{a.kind}-{a.number}"
     if ctx.gh.pulls_from(ctx.repository, branch):
         raise Refused(f"a pull request from {branch} exists already")
-    # surrogateescape keeps bytes that are not UTF-8 for kind_fields to refuse.
-    given = Path(args.kind_file).read_text(encoding="utf-8", errors="surrogateescape")
-    if window_lines(given):
-        raise Refused("the kind file holds a `Window:` line: leave it out, and give the window with --window")
-    # Every kind file kind-pr proposes states its window, so no run falls
-    # back to a default.
-    text = given.rstrip("\r\n") + f"\n\nWindow: {args.window}\n"
-    kind_fields(text)  # refuses a malformed kind file before the pull request exists
+    text = kind_file(a.kind, Path(args.description_file).read_bytes(), args.reward, args.window)
     sha = ctx.git.commit_file(ctx.info.default_branch, kind_path(a.kind), lambda old: text,
                               f"Propose the reach kind {a.kind}", ctx.access.author)
     return Plan([
@@ -367,7 +360,7 @@ def cmd_run(ctx: Ctx, args: argparse.Namespace) -> Plan:
             pulls = ctx.gh.pulls_from(ctx.repository, branch)
             if not pulls:
                 plan.notes.append(f"#{a.number} waits for a kind pull request: run `kind-pr --attempt {a.number} "
-                                  "--kind-file <file>`.")
+                                  "--description-file <file>`.")
                 continue
             pull = pulls[0]  # GitHub lists the newest first
             if a.pull is None:
@@ -443,16 +436,11 @@ def _show(c: Comment, hint: str = "") -> str:
 
 
 def judge(ctx: Ctx, plan: Plan) -> None:
-    """List, for the agent to judge, every comment by someone other than a
-    reach agent, in each watched place (the open join issues and every
-    attempt's issue) and in the thread after each post that any attempt,
-    open or closed, lists, unless reach's text links it. That text is the
-    attempts' bodies, the reach-proposed issues, the agents' comments on
-    the opt-out list and on every join issue, and their comments in the
-    threads read here. A reply, opt-out, harm entry, idea, credit or
-    dismissal each puts a link in one of these, so GitHub holds what has
-    been answered. The agent decides what each comment means: an offer to
-    help, a complaint, an opt-out, or nothing."""
+    """List the comments for the agent to judge (reach spec: *A comment
+    stays listed until reach's text links it*). reach's text is the
+    attempts' bodies, the reach-proposed issues, and every reach agent's
+    comments on the opt-out list, on every join issue, and in the threads
+    after each post an attempt lists."""
     agents = ctx.agents()
     threads: list[tuple[list[Comment], str]] = []
     for repo, number in sorted(ctx.watched_places()):
@@ -706,7 +694,8 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--way", action="append", help="`<task> | <time> | <skills>`")
     s = sub.add_parser("kind-pr")
     s.add_argument("--attempt", type=int, required=True)
-    s.add_argument("--kind-file", required=True)
+    s.add_argument("--description-file", required=True)
+    s.add_argument("--reward")
     s.add_argument("--window", type=int, default=DEFAULT_WINDOW, help="the kind's window in days; 30 by default")
     s = sub.add_parser("post")
     s.add_argument("--attempt", type=int, required=True)

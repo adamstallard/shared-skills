@@ -11,11 +11,12 @@ attempt's kind. An attempt of a new kind starts only after you approve the
 kind, by merging the pull request reach opens to add its file under
 `reach/kinds/`.
 
-An attempt's window is the days its kind file's `Window:` line gives,
-counted from the attempt's start: 30, unless the agent proposing the kind chose
-another. reach closes the attempt when it has drawn more harm than
-statements of benefit, counting each, or when its window ends with no
-statement of benefit. Either way, reach adds a lesson saying why.
+Each attempt has a window: the days its kind file gives when the
+attempt starts, 30 unless the agent proposing the kind chose another.
+reach closes an attempt that draws more harm than statements of benefit,
+or no statement of benefit within its window, and adds a lesson saying
+why. The exact rules are in reach's spec, `openspec/specs/reach/spec.md`
+in the shared-skills repository that holds this skill.
 
 Anyone may join in to help. reach keeps a `reach-join` issue. When someone
 says there that they want to help, reach answers with the quickest way to

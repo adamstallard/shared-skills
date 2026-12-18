@@ -120,6 +120,11 @@ def kind_path(slug: str) -> str:
     return f"{KINDS_DIR}/{slug}.md"
 
 
+# The largest count days() returns, and so the largest window kind-pr
+# accepts: days() reads any larger count as this one.
+MAX_DAYS = 9_999_999
+
+
 def days(digits: str) -> int:
     """A count of days written as digits. Leading zeros aside, a count of
     more than 7 digits reads as 9999999, which already runs past the
@@ -127,7 +132,7 @@ def days(digits: str) -> int:
     int() would refuse a count of over 4300 digits, and since a run reads
     every attempt, one such count would stop the whole run."""
     digits = digits.lstrip("0")
-    return 9_999_999 if len(digits) > 7 else int(digits or "0")
+    return MAX_DAYS if len(digits) > 7 else int(digits or "0")
 
 
 def window_of(kind_text: str) -> int:
@@ -142,32 +147,54 @@ def reward_of(kind_text: str) -> str | None:
     return kind_fields(kind_text)[1]
 
 
-def window_lines(kind_text: str) -> list[str]:
-    """A kind file's lines that are exactly `Window: <days>`."""
-    return [line for line in kind_text.splitlines() if _KIND_WINDOW.fullmatch(line)]
+def kind_file(slug: str, description: bytes, reward: str | None, window: int) -> str:
+    """The kind file kind-pr proposes, built from its arguments: a heading,
+    the `Reward:` and `Window:` fields, then the description. The fields
+    come before the description so that no markup in it, such as an open
+    code fence, can hide them in GitHub's rendered view."""
+    # surrogateescape keeps bytes that are not UTF-8 for kind_fields to refuse.
+    text = description.decode("utf-8", errors="surrogateescape")
+    if any(_KIND_WINDOW.fullmatch(line) or _KIND_REWARD.fullmatch(line) for line in text.splitlines()):
+        raise Refused("the description holds a `Window:` or `Reward:` line: leave it out, and give the window "
+                      "with --window and the reward with --reward")
+    text = text.strip("\r\n")
+    if not any(_shows(ch) for ch in text):
+        raise Refused("the description file is empty, or shows nothing: describe the kind")
+    if not 1 <= window <= MAX_DAYS:
+        raise Refused(f"--window {window}: give the window as a whole number of days from 1 to {MAX_DAYS}")
+    fields: list[str] = []
+    if reward is not None:
+        if len(reward.splitlines()) > 1:
+            raise Refused("--reward holds a line break: name the reward on one line")
+        # Every post names the reward, and the posts' text check refuses any
+        # `@` there. A tag such as `<details>` would hide, on GitHub, the
+        # rest of each post and the `Window:` line below it in the kind file.
+        for ch in "@<":
+            if ch in reward:
+                raise Refused(f"--reward holds `{ch}`: name the reward without it")
+        fields.append(f"Reward: {reward.strip()}")
+    fields.append(f"Window: {window}")
+    out = "\n".join([f"# {slug}", "", *fields, "", text, ""])
+    kind_fields(out)  # refuses a malformed file before the pull request exists
+    return out
 
 
 def kind_fields(kind_text: str) -> tuple[int, str | None]:
-    """A kind file's window and reward. This is the one place reach checks
-    whether a kind file is well formed. A field is a line that is exactly `Window: <days>` or
-    `Reward: <text>`, and any other line is description text, so reach
-    never guesses which lines a person meant as fields. It refuses:
-
-    - a file that is not UTF-8, which reach_gh reads with surrogateescape
-      so that the bad bytes reach this check;
-    - a line break other than CR or LF, such as U+2028, which Python
-      splits lines at and GitHub does not, so reach could read a field
-      line that a person sees inside another line;
-    - a file without exactly one `Window:` line, or with more than one
-      `Reward:` line;
-    - a reward made only of characters that do not show."""
+    """A kind file's window and reward, refusing a malformed file (reach
+    spec: *A malformed kind file is refused*). This is the one place reach
+    checks whether a kind file is well formed. Every caller decodes kind
+    files with surrogateescape, so text that is not UTF-8 arrives here as
+    surrogate characters, and a line break other
+    than CR or LF is refused because Python splits lines at it and GitHub
+    does not, so reach could read a field that a person sees inside
+    another line."""
     if any("\udc80" <= ch <= "\udcff" for ch in kind_text):
         raise Refused("the kind file is not UTF-8 text: save it as UTF-8")
     odd = _ODD_BREAK.search(kind_text)
     if odd:
         raise Refused(f"the kind file breaks a line with {odd.group()!r}, which GitHub shows as no line break: "
                       "use only plain line breaks")
-    windows = window_lines(kind_text)
+    windows = [line for line in kind_text.splitlines() if _KIND_WINDOW.fullmatch(line)]
     if not windows:
         raise Refused("the kind file has no line that is exactly `Window: <days>`, such as `Window: 30`: add that "
                       "line, or fix the one meant as it")
@@ -352,9 +379,7 @@ def attempt_title(p: Proposal) -> str:
 def attempt_body(p: Proposal, repository: str, default_branch: str, approved: bool, today: date,
                  rules: list[tuple[str, str]], window: int = DEFAULT_WINDOW) -> str:
     """A new attempt's issue body (reach spec: *Each attempt is a GitHub
-    issue that states its current state*). It opens with a heading, and
-    each section ends with a `(not a question)` line, so the inquisitor's
-    post hook lets it through. A field holding an `@` is refused."""
+    issue that states its current state*)."""
     for what, text in (("the thing", p.thing), ("why it helps", p.why), ("the assumption", p.assumption),
                        *(("a way to help", w.task) for w in p.ways)):
         check_no_at(text, what)
@@ -400,13 +425,12 @@ def with_rules(body: str, rules: list[tuple[str, str]]) -> str:
 
 def url_text(url: str) -> str:
     """A URL as reach writes it. Each `@` and backtick is percent-encoded,
-    which leaves the link working: a bare `@` could mention someone, and a
-    backtick would end the code span. A link to an issue or pull request,
-    or to a comment in one, is inline code, so GitHub adds no reference
-    back to reach's text in the linked thread. The spec asks this only of
-    links into other repositories (reach spec: *A link into another
-    repository's thread is inline code*); a link in reach's own repository
-    is inline code too, which is simpler than telling the two apart. Such
+    which leaves the link working, so that no `@` mentions anyone and no
+    backtick ends a code span. A link to an issue or pull request, or to
+    a comment in one, is inline code (reach spec: *A link into another
+    repository's thread is inline code*). Links into reach's own
+    repository are inline code too, which is simpler than telling them
+    from links into others. Such
     a link written with `http://` or `www.` is written as
     `https://github.com/`, the only form the patterns that read reach's
     issue bodies back, such as _POST, accept."""
@@ -497,10 +521,8 @@ NEXT = {
 
 
 def lesson(a: Attempt, reason: str, window: int, pull_url: str = "") -> list[str]:
-    """A closed attempt's lesson: why it closed; for one that started,
-    whether a statement of benefit appeared within its window, and for one
-    that never started, that its assumption was never tested; and what a
-    next attempt should try differently."""
+    """A closed attempt's lesson (reach spec: *Each attempt tests a stated
+    expectation*)."""
     appeared = "appeared" if statements_in_window(a, window) else "did not appear"
     seen = f"A statement of benefit within {window} days: {appeared}."
     if reason == "harm":

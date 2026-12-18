@@ -15,37 +15,22 @@ description: >-
 reach runs experiments. Each one, an **attempt**, brings one thing to one
 community, a public GitHub repository, by one approach, the attempt's
 **kind**. Each attempt is an issue labelled `reach` in reach's own public
-repository. Its body states the thing, the agent accounts working it, its
-kind, its community, its expectation, whether it has started, its **ways
-to help**, its evidence and harm, and once closed, its lesson. A way to
-help is a task, the time it takes and the skills it needs; newcomers are
-pointed to one.
+repository. Its issue lists **ways to help**: each a task, the time it
+takes and the skills it needs. When someone says they want to help,
+`reply` points them to one.
 
-A kind is approved when a person merges the pull request that adds
-`reach/kinds/<kind>.md` to the default branch. A kind file's fields are
-its lines that are exactly `Window: <days>` or `Reward: <text>`; every
-other line is description. When a kind file has a `Reward:` line, every
-post for an attempt of the kind names that reward. `kind-pr` writes the
-`Window:` line itself, 30 days unless you pass `--window <days>`, so
-leave that line out of the file you give it.
+reach's spec, `openspec/specs/reach/spec.md` in the shared-skills
+repository, defines these terms and holds every rule: what an attempt's
+issue holds, when an attempt starts and closes, its window, what a kind
+file may hold, and what reach refuses. reach's script, below, applies
+those rules; this file says what you do.
 
-reach refuses a malformed kind file: one that is not UTF-8, that breaks
-a line with anything but a newline or carriage return (such as U+2028),
-or that holds no `Window:` line or more than one, more than one
-`Reward:` line, or a reward made only of characters that do not show.
-`kind-pr` checks the file after adding its `Window:` line, and refuses a
-malformed one. `propose` refuses a kind whose file on the default branch
-is malformed, `post` refuses to post for an attempt of that kind, and a
-run leaves a waiting attempt of that kind waiting, even once its pull
-request is merged.
-
-An attempt's expectation is the assumption it tests, such as "people
-will use the tool if its output offers a way to share it". reach counts
-the assumption as holding once a statement of benefit is posted within
-the attempt's window: the days, counted from the attempt's start, that
-its kind file's `Window:` line gave then. reach writes the window in the
-issue at the start, and a later change to the kind file does not change
-it.
+A kind is approved when a person merges the pull request that adds its
+kind file, `reach/kinds/<kind>.md`. To propose a kind, describe it in a
+file, with no `Window:` or `Reward:` line, and run `kind-pr`. It builds
+the kind file from your description, the reward you pass with
+`--reward`, if any, and the window you pass with `--window`, 30 days by
+default.
 
 ## How the script works
 
@@ -84,17 +69,15 @@ step you run that writes fails.
 
 Run `python3 -I $R run` and carry out its steps. It:
 
-- records harm GitHub shows on each post an attempt lists: a deletion, a
-  hide as abuse, spam, off-topic or low-quality, or a lock as too heated,
-  off-topic or spam. It records each in every open attempt whose agents
-  include the post's account, since what an account does in one attempt
-  bears on every attempt it works;
-- links a waiting attempt's kind pull request. Once the pull request is
-  merged, it starts the attempt; once the pull request is closed unmerged,
-  it closes the attempt with a lesson;
-- closes, with a lesson, each started attempt with more harm than
-  statements of benefit, or whose window ended with no statement of benefit
-  posted within it;
+- records harm on each post an attempt lists: a deletion, or a hide or
+  lock whose reason GitHub shows. It records it in every open attempt
+  whose agents include the post's account, since GitHub penalizes an
+  account, not an attempt;
+- starts each waiting attempt whose kind file is now on the default
+  branch, and links each waiting attempt's kind pull request;
+- closes, with a lesson, each waiting attempt whose kind pull request
+  closed unmerged, and each started attempt that the spec says to
+  close;
 - adds a lesson to an attempt a person closed;
 - opens the `reach-join` issue when it is missing, and on a later run a
   pull request linking it from the README.
@@ -130,7 +113,7 @@ Each is `python3 -I $R [--identity <name>] <command> …`.
 | `check` | Nothing; says whether the account has the access reach needs |
 | `run` | The run above |
 | `propose --thing T --why W --kind K --community owner/repo --assumption A --way H…` | A new attempt's issue, started if `K`'s kind file is approved, else waiting. `A` is the assumption the attempt tests. Each `H` is a way to help: its task, time and skills in one quoted argument, split by vertical bars |
-| `kind-pr --attempt N --kind-file F [--window D]` | Pushing a branch holding the kind file, with a `Window: D` line added (30 by default), and its pull request, which says `Part of #N` |
+| `kind-pr --attempt N --description-file F [--reward R] [--window D]` | Pushing a branch holding the kind file of #N's kind, built from `F`, `R` and `D` (30 by default), and its pull request, which says `Part of #N` |
 | `post --attempt N --to <issue or pull request URL> --file F [--to-account L]… [--reward R]` | A comment in the attempt's community, saying an AI agent wrote it and naming any reward. `L` is each login the post addresses |
 | `record-post --attempt N --url U` | Linking a post in the attempt's issue; run it after each `post` |
 | `link-rules --attempt N` | Linking the community's code of conduct and contributing guide |

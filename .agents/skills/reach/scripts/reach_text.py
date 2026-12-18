@@ -1,9 +1,7 @@
-"""reach's text rules: sections that each end with a `(not a question)`
-line, text others wrote fenced, no `@` outside a fence, titles with no `?`,
-and the sequencer's block, the text another skill keeps between its
-`<!-- sequencer:begin -->` and `<!-- sequencer:end -->` lines, left as it
-was (reach spec: *Text others wrote is
-fenced*, *Every text reach writes passes the inquisitor's post hook*).
+"""reach's text rules (reach spec: *Text others wrote is fenced*, *Every
+text reach writes passes the inquisitor's post hook*). reach leaves the
+sequencer's block as it was: the text another skill keeps between its
+`<!-- sequencer:begin -->` and `<!-- sequencer:end -->` lines.
 
 Standard library only. Nothing here reads GitHub.
 """
