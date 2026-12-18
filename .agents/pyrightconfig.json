@@ -4,7 +4,8 @@
     "lib/gh-shell/post_reader.py",
     "lib/config-home",
     "skills/linear-app/scripts/linear_app.py",
-    "skills/sequencer/scripts"
+    "skills/sequencer/scripts",
+    "skills/reach/scripts"
   ],
   "typeCheckingMode": "strict",
   "pythonVersion": "3.12",
@@ -33,6 +34,14 @@
     },
     {
       "root": "skills/sequencer/scripts"
+    },
+    {
+      "root": "skills/reach/scripts",
+      "extraPaths": [
+        "skills/inquisitor/scripts",
+        "lib/gh-shell",
+        "lib/config-home"
+      ]
     }
   ]
 }
