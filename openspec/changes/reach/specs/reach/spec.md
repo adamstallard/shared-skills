@@ -422,12 +422,13 @@ how to help. reach SHALL offer ways to help only to someone who joined.
 
 ### Requirement: A comment stays listed until reach's text links it
 
-Each reply reach posts SHALL link the comment it answers. Each run
-SHALL list for the agent to judge every comment that no reach agent
-wrote and no reach agent's text, such as a reply, harm entry or credit,
-links yet: in each place reach watches, and after each post that any
-attempt's issue links, open or closed. So GitHub holds what reach has
-answered, and reach stores no state.
+Each reply reach posts SHALL link the comment it answers, and
+`dismiss` SHALL post a single comment on the join issue linking every
+comment the agent gives it as needing nothing. Each run's plan SHALL
+list for the agent to judge every comment that no reach agent wrote or
+links yet: in each place reach watches, and among the replies under each
+post that any attempt's issue links, the attempt open or closed. So
+GitHub holds what reach has answered, and reach stores no state.
 
 #### Scenario: A reply links the comment it answers
 
@@ -446,6 +447,13 @@ answered, and reach stores no state.
 - **WHEN** someone replies under a post that only a closed attempt's
   issue links
 - **THEN** the next run lists the reply for the agent to judge
+
+#### Scenario: A comment that needs nothing is dismissed
+
+- **WHEN** someone replies "thanks" under an attempt's post, and the
+  agent, judging it needs nothing, runs `dismiss` with it
+- **THEN** reach plans one comment on the join issue linking the reply,
+  and the next run does not list the reply
 
 ### Requirement: A newcomer is pointed to the easiest way to help that fits
 
@@ -551,6 +559,28 @@ There the text notifies no one, links nothing, and cannot be taken for a
   issue body, and reach then adds evidence to it
 - **THEN** reach's edit keeps that line as it was, and adds no `@` of
   its own
+
+### Requirement: A link into another repository's thread is inline code
+
+reach SHALL write each link that points to an issue, pull request or
+comment in another repository as inline code, since GitHub adds no
+reference to the linked thread from a code span. reach SHALL count such
+a link, when it finds which comments its text links, as it counts a bare
+one.
+
+#### Scenario: A listed post adds no reference to its thread
+
+- **WHEN** an agent's comment sits in a community's issue, and reach
+  records it among an attempt's posts
+- **THEN** the attempt's issue links the comment as inline code, and,
+  since that link still counts, the next run lists the replies after the
+  comment for the agent to judge
+
+#### Scenario: An opt-out's inline link answers the reply
+
+- **WHEN** reach records an opt-out whose link, as inline code, points
+  to a reply in a community's issue
+- **THEN** the next run does not list that reply for the agent to judge
 
 ### Requirement: Every text reach writes passes the inquisitor's post hook
 
