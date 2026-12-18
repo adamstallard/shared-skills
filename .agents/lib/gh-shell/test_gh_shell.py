@@ -237,6 +237,18 @@ class HandbackScenarioTests(unittest.TestCase):
     def test_a_gh_call_only_passed_as_an_argument_is_found(self):
         self.assertEqual(self.named("echo gh pr ready 7 -R o/r"), [("7", "o/r")])
 
+    # @scenario gh-shell: A gh call by path or two -c words deep is found, three deep is not
+    def test_a_gh_call_by_path_or_two_c_words_deep_is_found_three_deep_is_not(self):
+        self.assertEqual(self.named("/usr/bin/gh pr ready 7"), [("7", None)])
+        self.assertEqual(self.named("""sh -c "bash -c 'gh pr ready 7'" """), [("7", None)])
+        self.assertEqual(self.read("""sh -c "sh -c \\"sh -c 'gh pr ready 7'\\"" """)[0], [])
+
+    # @scenario gh-shell: A heredoc's text in a commit message holds no hand-back
+    def test_a_heredoc_s_text_in_a_commit_message_holds_no_hand_back(self):
+        command = ("git commit -m \"$(cat <<'EOF'\n"
+                   "Teach the reader's \"gh pr ready\" check\nEOF\n)\"")
+        self.assertEqual(self.read(command), ([], None, None))
+
     # @scenario gh-shell: A word that expands is unknown, not empty
     def test_a_word_that_expands_is_unknown_not_empty(self):
         found = self.read('gh pr edit 7 -R o/r --add-reviewer "$WHO"')[0]
@@ -310,7 +322,7 @@ class HandbackScenarioTests(unittest.TestCase):
                 self.assertFalse(self.judged(command))
         self.assertTrue(self.judged("GH_REPO=o/r gh pr ready 7"))
 
-    # @scenario gh-shell: Only the short list stands beside a hand-back
+    # @scenario gh-shell: Only the listed commands stand beside a hand-back
     def test_only_the_short_list_stands_beside_a_hand_back(self):
         self.assertTrue(self.judged("git push -u origin HEAD && gh pr ready 7"))
         for command in ("echo done && gh pr ready 7", "git log && gh pr create --fill",

@@ -71,51 +71,19 @@ server's name holds `github`, ignoring case.
   `draft: false`, from the MCP server `my-github`
 - **THEN** gh-shell finds a hand-back
 
-### Requirement: gh-shell finds a hand-back only where gh is the command
-
-gh-shell SHALL find a hand-back in a shell command only when its shell
-reader splits the whole command (gh-post's *The reader splits a command
-line into simple commands*), and at least one simple command in it is a
-hand-back whose program is gh or github-app's script, found as *gh-shell
-passes over leading assignments and keywords to find gh* says, and that
-simple command holds no word that expands (*No word of a judged command
-expands*). Other simple commands' words don't stop it.
-
-#### Scenario: A gh call another program runs is not found
-
-- **WHEN** a hook reads `timeout 60 gh pr ready 7 -R o/r`
-- **THEN** gh-shell finds no hand-back in it
-
-#### Scenario: A command the reader cannot split holds no hand-back
-
-- **WHEN** a hook reads `gh pr ready 7 -R o/r # it's done`, whose comment
-  holds a quote
-- **THEN** gh-shell finds no hand-back in it
-
-#### Scenario: A gh call with a word that expands holds no hand-back
-
-- **WHEN** a hook reads `gh pr edit 7 -R o/r --add-reviewer "$WHO"`
-- **THEN** gh-shell finds no hand-back in it, and gives no reason
-  (*gh-shell gives the reason it does not judge a hand-back*), because
-  even read with `"$WHO"` as empty text the call is no hand-back: its
-  `--add-reviewer` is empty
-
 ### Requirement: gh-shell passes over leading assignments and keywords to find gh
 
 To find a simple command's program, gh-shell SHALL pass over its leading
 assignments and the keywords `if`, `then`, `elif`, `else`, `do`,
-`while`, `until`, `!`, `{` and `time`, checking none of the keywords
-against *No word of a judged command expands*. A closing `}` is not on
-the list, so it is checked, and expands. This is gh-shell's own list:
-gh-post's reader takes `time` as a program, so it reads `time gh pr
-comment …` as a post another program sends.
+`while`, `until`, `!`, `{` and `time`; a keyword is not a command
+beside a hand-back. A closing `fi`, `done` or `}` alone is no command, as
+gh-post's scenario *A command line splits into simple commands* says.
 
 #### Scenario: gh after a keyword is found
 
-- **WHEN** a hook reads `time gh pr ready 7` and `{ gh pr ready 7 -R
-  o/r; }`
-- **THEN** gh-shell finds a hand-back in each, and judges the first but
-  not the second, whose closing `}` expands
+- **WHEN** a hook reads `time gh pr ready 7`, `{ gh pr ready 7 -R o/r; }`
+  and `if gh pr ready 7; then true; fi`
+- **THEN** gh-shell finds a hand-back in each, and judges each
 
 ### Requirement: gh-shell reads a gh call run through github-app's script as that gh call
 
@@ -137,20 +105,19 @@ assignment and the script's own words, such as `$G`.
 ### Requirement: A hand-back names its pull request by number or names none
 
 A hand-back SHALL **name its pull request by number** when it gives the
-pull request's number in ASCII digits, or its URL, which holds the
-number: `<repository URL>/pull/<number>`, with or without a page after
-it, such as `/files`.
+pull request's number in ASCII digits, alone or after a `#` (gh reads
+`#7` as pull request 7), or its URL, which holds the number: `<repository
+URL>/pull/<number>`, with or without a page after it, such as `/files`.
 An MCP `update_pull_request` names it by its `pullNumber`, or else its
-`pull_number`. Any other selector, such as a branch or `#7`, and no
-selector, as in `gh pr create`, name none by number.
+`pull_number`. Any other selector, such as a branch, and no selector, as
+in `gh pr create`, name none by number.
 
 #### Scenario: A number or a URL names the pull request, a branch does not
 
-- **WHEN** a hook reads `gh pr ready 12`, `gh pr ready
-  https://github.com/o/r/pull/12/files`, `gh pr ready spec` and `gh pr
-  ready '#12'`
-- **THEN** the first two name pull request 12 by number, and the last two
-  name none by number
+- **WHEN** a hook reads `gh pr ready 12`, `gh pr ready '#12'`, `gh pr
+  ready https://github.com/o/r/pull/12/files` and `gh pr ready spec`
+- **THEN** the first three name pull request 12 by number, and the last
+  names none by number
 
 ### Requirement: A hand-back names its repository by its URL, -R, GH_REPO or its MCP owner
 
@@ -170,11 +137,13 @@ right before gh, when no `-R` or `--repo` is given; or from the MCP call's
 
 ### Requirement: A judged command holds one gh call, which is a hand-back
 
-gh-shell SHALL **judge** a shell command, so that a hook may take what it
-printed as its hand-back's pull request, only when the command holds a
-hand-back gh-shell finds, runs no other gh call, and meets *No word of a judged command expands*, *A judged command sets no
-variable but GH_REPO* and the list of commands allowed beside its
-hand-back. gh-shell SHALL judge every MCP hand-back.
+gh-shell SHALL **judge** a shell command, trusting its output to name
+the pull request it handed back, exactly when: gh-post's reader splits
+it whole; every word is literal; it holds one gh call, a hand-back,
+which is its simple command's program or is run by github-app's script;
+it meets *A judged command sets no variable but GH_REPO*; and each other
+simple command meets *Beside a hand-back stand only cd, true, sleep and
+git push, add or commit*. It SHALL judge every MCP hand-back.
 
 #### Scenario: A second gh call leaves a command unjudged
 
@@ -182,87 +151,154 @@ hand-back. gh-shell SHALL judge every MCP hand-back.
 - **THEN** gh-shell finds the `gh pr ready` hand-back and does not judge
   the command
 
-### Requirement: No word of a judged command expands
+#### Scenario: A word that is not literal leaves a command unjudged
 
-gh-shell SHALL not judge a command holding a word the shell would expand:
-one with `$` or a backtick outside single quotes, counted as expanding
-even when escaped inside double quotes; or, outside quotes and unescaped, `{`, `}`, `*`, `?`, `[`,
-a carriage return, `=` starting a word, or a `~` with no `/` right after
-it, starting a word or after `=` or `:`. Only `~/`, as a body file under
-the home folder uses, is allowed: whatever it expands to, it names only
-a file.
-
-#### Scenario: A body file under the home folder leaves a command judged
-
-- **WHEN** an agent runs `gh pr create --title x --body-file ~/pr.md`
-- **THEN** gh-shell judges the command
-
-#### Scenario: An escaped dollar and a ~user path expand, an escaped glob does not
-
-- **WHEN** a hook reads `gh pr create -t "costs \$5"`, `gh pr create
-  --body-file ~root/pr.md` and `gh pr create -t costs\*5`
+- **WHEN** a hook reads `cd ~/x && gh pr ready 7`, `gh pr create -t
+  costs\*5`, and `gh pr
+  create -t 'costs $5'`
 - **THEN** gh-shell judges only the last
 
 ### Requirement: A judged command sets no variable but GH_REPO
 
 gh-shell SHALL not judge a command that assigns a variable, except
 `GH_REPO=<value>`, with a value, right before the gh call. `GH_REPO`
-before another command, an assignment with no command after it, and
-`printf -v`, which assigns one, each leave the command unjudged. An
-assignment naming github-app's script counts as no assignment.
+before another command, and an assignment with no command after it,
+each leave the command unjudged.
 
 #### Scenario: Only GH_REPO may be set, and only before gh
 
 - **WHEN** a hook reads `FOO=1 gh pr ready 7`, `GH_REPO=o/r cd x && gh pr
-  ready 7`, `X=1; gh pr ready 7`, `printf -v x y && gh pr ready 7` and
-  `GH_REPO=o/r gh pr ready 7`
+  ready 7`, `X=1; gh pr ready 7` and `GH_REPO=o/r gh pr ready 7`
 - **THEN** gh-shell judges only the last
 
-### Requirement: Beside a hand-back named by number stand only git, cd, echo, printf, true and sleep
+### Requirement: gh-shell gives the reason it does not judge a hand-back
 
-When a hand-back names its pull request by number, gh-shell SHALL judge
-its command only when each other command in it is `git`, with any
-subcommand, `cd`, `true`, `sleep`, `echo` or `printf`. An `echo` or
-`printf` whose words hold `/pull/` followed by a digit, or `Pull request
-<owner>/<repo>#` followed by a digit, leaves the command unjudged,
-because the hook could take what it prints for gh's output. The check
-reads the words as written, not what they print.
+When gh-shell finds a hand-back and does not judge its command, it SHALL
+give the reason: the first condition the command breaks, in the order
+*A judged command holds one gh call, which is a hand-back* lists them,
+naming the word or simple command that breaks it. When it finds no hand-back,
+it SHALL give none.
 
-#### Scenario: An echo printing a pull request URL leaves the command unjudged
+#### Scenario: A gh call another program runs gets a reason
 
-- **WHEN** an agent runs `echo https://github.com/o/r/pull/13 && gh pr
-  ready 7`
-- **THEN** gh-shell does not judge the command
+- **WHEN** a hook reads `timeout 60 gh pr ready 12 -R o/r`
+- **THEN** gh-shell finds a hand-back of pull request 12 in `o/r`, does
+  not judge the command, and gh-shell's reason names `timeout`
+- **AND** it gives no reason for `timeout 60 gh pr view 12`
 
-#### Scenario: A printf that builds a URL from its arguments is judged
+#### Scenario: A gh call inside a shell's -c word gets a reason
 
-- **WHEN** an agent runs `printf "%s/pull/%s" https://github.com/o/r 13 &&
-  gh pr ready 7`
-- **THEN** gh-shell judges the command
+- **WHEN** a hook reads `bash -c 'gh pr ready 7'` and `bash -c "sh -c 'gh
+  pr ready 7'"`
+- **THEN** gh-shell finds a hand-back in each, judges neither, and gives
+  a reason for each
 
-### Requirement: Beside a hand-back that names none by number stand only cd, true, sleep and git push, add or commit
+#### Scenario: A gh call with a word that expands gets a reason
 
-When a hand-back names no pull request by number, gh-shell SHALL judge
-its command only when each other command in it is `cd`, `true`, `sleep`,
-or `git push`, `git add` or `git commit` with only the options the next
-two requirements list, because gh may print no pull request, and the hook
-would take another command's printed pull request for the hand-back's.
+- **WHEN** a hook reads `gh pr ready 7 -R "$REPO"`
+- **THEN** gh-shell finds a hand-back of pull request 7 that names no
+  repository, and its reason names `"$REPO"`
 
-#### Scenario: A hand-back with no pull request number allows only the short list beside it
+#### Scenario: A closing keyword is never named as a program
 
-- **WHEN** an agent runs `git log && gh pr create --fill`
-- **THEN** gh-shell does not judge the command, and its reason says the
-  list beside a hand-back that names no pull request by number was broken
+- **WHEN** a hook reads `if gh pr ready 7; then echo ok; fi`
+- **THEN** gh-shell's reason names `echo ok`, never `fi`
 
-### Requirement: git add and git push beside a hand-back that names none take only listed options
+### Requirement: gh-shell looks for a hand-back in every gh call
 
-Beside a hand-back that names no pull request by number, `git add` SHALL
-take only `-A`, `--all`, `-u`, `--update` and
-`--`, and `git push` only `-u`, `--set-upstream`, `-q`, `--quiet`, `-f`,
-`--force`, `--force-with-lease` or `--force-with-lease=<value>`, `--tags`,
-`--follow-tags`, `--no-verify` and `--`, besides words not starting with
-`-`. Short options may be grouped, as in `-Au`. Nothing after `--` is
-checked.
+A **gh call** SHALL be a word `gh`, or a path ending in `/gh`, with the
+words after it in its simple command, or the gh call that github-app's
+script runs. gh-shell SHALL look for a hand-back in every gh call, even
+one only passed as an argument, because a program before gh, such as
+`timeout`, may run it, and gh-shell does not tell which programs do. It
+SHALL also read the `-c` word of `sh`, `bash`, `zsh`, `dash`, `ksh` or
+`fish` as a command line, and a `-c` word inside that one, no deeper.
+
+#### Scenario: A gh call only passed as an argument is found
+
+- **WHEN** a hook reads `echo gh pr ready 7 -R o/r`
+- **THEN** gh-shell finds a hand-back of pull request 7 in `o/r`
+
+#### Scenario: A gh call by path or two -c words deep is found, three deep is not
+
+- **WHEN** a hook reads `/usr/bin/gh pr ready 7`, `sh -c "bash -c 'gh pr
+  ready 7'"` and `sh -c "sh -c \"sh -c 'gh pr ready 7'\""`
+- **THEN** gh-shell finds a hand-back in the first two, and none in the
+  last
+
+### Requirement: A word that is not literal is unknown
+
+gh-shell SHALL read a word that is not literal (gh-post's *A literal word
+is one the shell does not expand*) as **unknown**: it matches no `pr`,
+verb or flag name, and names no pull request, repository or reviewer. A
+flag whose value is unknown still counts as given, with a value that is
+not empty, even when the value is in the flag's own word, as in
+`--add-reviewer="$WHO"`.
+
+#### Scenario: A word that expands is unknown, not empty
+
+- **WHEN** a hook reads `gh pr edit 7 -R o/r --add-reviewer "$WHO"`, `gh
+  pr edit 7 --add-reviewer="$WHO"`, `gh pr ready "$N" -R o/r` and `gh pr
+  "$V" 7`
+- **THEN** gh-shell finds a `--add-reviewer` or `ready` hand-back in the
+  first three, and none in the last, whose verb is unknown
+- **AND** the first names pull request 7 in `o/r` and no reviewer, and the
+  third names `o/r` but no pull request
+
+### Requirement: gh-shell splits plainly a line its reader cannot split
+
+gh-shell SHALL split plainly a line gh-post's reader cannot split: into
+words at blanks, removing quotes, and into simple commands at `;`, `&`,
+`|`, `(`, `)` and line breaks outside quotes, dropping comments. It
+SHALL read each backtick substitution, and each `$(…)` inside double
+quotes, as its own line by these rules. If a quote never closes, the
+line SHALL be one simple command split at blanks and line breaks, and a
+hand-back in it SHALL name nothing, as its word bounds are unsure.
+
+#### Scenario: A line the reader cannot split is split plainly
+
+- **WHEN** a hook reads `gh pr ready 7 -R o/r # it's done`, whose comment
+  holds a quote, `gh pr ready 7 -R o/r && echo "$(date)"`, whose `$(…)`
+  inside double quotes gh-post's reader refuses, and `echo` followed by
+  `gh pr ready 7 -R o/r` inside backticks
+- **THEN** gh-shell finds in each a hand-back of pull request 7 in `o/r`
+
+#### Scenario: A heredoc's text in a commit message holds no hand-back
+
+- **WHEN** a hook reads `git commit -m "$(cat <<'EOF'`, a line `Teach the
+  reader's "gh pr ready" check`, a line `EOF` and a line `)"`
+- **THEN** gh-shell finds no hand-back
+
+#### Scenario: A hand-back beside a quote that does not close names nothing
+
+- **WHEN** a hook reads `gh pr ready 7 -R o/r; echo it's`
+- **THEN** gh-shell finds a hand-back that names no pull request or
+  repository, and gives a reason
+
+### Requirement: Beside a hand-back stand only cd, true, sleep and git push, add or commit
+
+gh-shell SHALL judge a command holding a hand-back only when each other
+simple command in it is `cd`, `true` or `sleep`, with any words, or `git
+push`, `git add` or `git commit` with only the options the next two
+requirements list, because when gh prints no pull request, as when it
+fails, spec-check's hook would take a pull request another command
+printed for the hand-back's.
+
+#### Scenario: Only the listed commands stand beside a hand-back
+
+- **WHEN** a hook reads `git push -u origin HEAD && gh pr ready 7`, `echo
+  done && gh pr ready 7`, `git log && gh pr create --fill` and `printf
+  'https://github.com/o/r/pull/7' && gh pr ready 7`
+- **THEN** gh-shell judges only the first
+
+### Requirement: git add and git push beside a hand-back take only listed options
+
+Beside a hand-back, `git add` SHALL take only `-A`, `--all`, `-u`,
+`--update` and `--`, and `git push` only `-u`, `--set-upstream`, `-q`,
+`--quiet`, `-f`, `--force`, `--force-with-lease` or
+`--force-with-lease=<value>`, `--tags`, `--follow-tags`, `--no-verify`
+and `--`, besides words not starting with `-`. Short options may be
+grouped, as in `-Au`. Nothing after `--` is checked.
 
 #### Scenario: git push takes only the listed options
 
@@ -270,49 +306,18 @@ checked.
   `git push --dry-run && gh pr create -t x`
 - **THEN** gh-shell judges the first and not the second
 
-### Requirement: git commit beside a hand-back that names none takes only listed options
+### Requirement: git commit beside a hand-back takes only listed options
 
-Beside a hand-back that names no pull request by number, `git commit`
-SHALL take only `-a`, `--all`, `-q`, `--quiet`, `-s`,
-`--signoff`, `--amend`, `--no-edit`, `--allow-empty`, `-n` and
-`--no-verify`, and `-m`, `--message`, `-F` or `--file` with a value,
-besides words not starting with `-`. Short options may be grouped, as in
-`-am msg`: an `m` or `F` takes the rest of its group as its value, or the
-next word when it ends the group. A `--` leaves the command unjudged.
+Beside a hand-back, `git commit` SHALL take only `-a`, `--all`, `-q`,
+`--quiet`, `-s`, `--signoff`, `--amend`, `--no-edit`, `--allow-empty`,
+`-n` and `--no-verify`, and `-m`, `--message`, `-F` or `--file` with a
+value, besides words not starting with `-`. Short options may be
+grouped, as in `-am msg`: an `m` or `F` takes the rest of its group as
+its value, or the next word when it ends the group. After `--`, nothing
+is checked.
 
 #### Scenario: git commit takes only the listed options
 
-- **WHEN** a hook reads `git commit -am msg && gh pr create -t x`, `git
-  commit -v -m x && gh pr create -t x` and `git commit -- f && gh pr
-  create -t x`
-- **THEN** gh-shell judges only the first
-
-### Requirement: gh-shell gives the reason it does not judge a hand-back
-
-When gh-shell does not judge a command holding a hand-back, it SHALL give
-a judging condition the command breaks, and whether that was the list
-beside a hand-back that names none. It SHALL also give one for a
-hand-back it does not find: inside another program's words, or a shell's
-`-c` word, up to two deep; in a gh call whose expanding
-words, read as empty text, leave a hand-back; or in a command its reader
-cannot split, whose words split plainly hold one. Otherwise it SHALL give none.
-
-#### Scenario: A gh call another program runs gets a reason
-
-- **WHEN** a hook reads `timeout 60 gh pr ready 12`
-- **THEN** gh-shell finds no hand-back, and its reason names `timeout`
-- **AND** it gives no reason for `timeout 60 gh pr view 12`
-
-#### Scenario: A gh call inside a shell's -c word gets a reason
-
-- **WHEN** a hook reads `bash -c 'gh pr ready 7'` and `bash -c "sh -c 'gh
-  pr ready 7'"`
-- **THEN** gh-shell finds no hand-back in either, and gives a reason for
-  each
-
-#### Scenario: A gh call with a word that expands gets a reason
-
-- **WHEN** a hook reads `gh pr ready 7 -R "$REPO"`
-- **THEN** gh-shell finds no hand-back, and its reason names `"$REPO"`,
-  since read with `"$REPO"` as empty text the call is still a `gh pr
-  ready` hand-back
+- **WHEN** a hook reads `git commit -am msg -- f && gh pr create -t x`
+  and `git commit -v -m x && gh pr create -t x`
+- **THEN** gh-shell judges the first and not the second

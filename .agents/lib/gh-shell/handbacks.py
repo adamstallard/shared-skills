@@ -541,15 +541,16 @@ def handbacks_in_command(reader: Reader | None,
     """([Handback], sole, reason) for a shell command.
 
     - [Handback]: each hand-back in it, in every gh call (gh-shell's *gh-shell
-      finds a hand-back in every gh call*).
-    - sole: that hand-back, when the command is judged (gh-shell's *A judged
-      command holds one gh call, which is a hand-back*): a hook may then
-      take the one pull request the command printed as its hand-back's.
+      looks for a hand-back in every gh call*).
+    - sole: the command's one hand-back, when the command is judged
+      (gh-shell's *A judged command holds one gh call, which is a
+      hand-back*): a hook may then take the one pull request the command
+      printed as the pull request that hand-back went to.
     - reason: why a command holding a hand-back is not judged, naming the
       word or simple command that breaks the first condition broken; None
       when it is judged or holds no hand-back.
 
-    With no shared reader, nothing is found and no reason is given."""
+    With reader None, nothing is found and no reason is given."""
     stripped = re.sub(r"\\\n|['\"\\]", "", command)
     if reader is None or not HANDBACK_WORDS.search(stripped):
         return [], None, None
