@@ -1,19 +1,30 @@
 ## Purpose
 
 reach runs experiments that bring a valuable thing, such as a tool, a
-project or an idea, to the people and agents the thing can help. Each
-experiment is an attempt, tracked in a public GitHub issue: one approach
-to bringing one thing to one community. The approach is the attempt's
-kind, such as a referral badge. The community is a GitHub repository,
-and reach writes and talks with people only in GitHub issues and pull
-requests. A post is any comment, issue or pull request reach writes,
-wherever it writes it. The attempt's issue records the evidence of
-benefit that the attempt draws, such as statements of benefit (see
-*Evidence of benefit is public and dated*), and the harm it draws. A run
-is one use of reach's `run` command, its routine pass, by an agent. Anyone may join in
-to help with reach's attempts: reach points each newcomer to an easy way
-to help, turns their ideas into proposed attempts, and credits what they
-do.
+project or an idea, to the people and agents the thing can help, and
+records in public the benefit and harm each experiment draws. Anyone may join
+in to help. Its terms:
+
+- **Attempt**: one experiment, bringing one thing to one community, a
+  GitHub repository, by one kind of approach, such as a referral badge.
+- **Kind file**: `reach/kinds/<kind>.md` on the default branch of
+  reach's repository, describing one kind; a copy in an open pull
+  request is not one. Its fields are its lines that
+  are exactly `Window: <days>`, with the days in digits, or
+  `Reward: <text>`, the reward every post for an attempt of the kind
+  names; its other lines are description.
+- **Waiting, started, closed**: an attempt's states (see *An attempt is
+  waiting, started or closed*). A waiting or started attempt is open.
+- **Post**: any comment, issue or pull request reach writes, wherever it
+  writes it.
+- **Reply**: a post answering someone else's comment.
+- **Run**: one use of reach's `run` command, its routine pass, by an
+  agent.
+- **Statement of benefit**: a public post saying someone was helped by
+  the thing, its idea or a work derived from it, or that an organization
+  adopted it.
+- **Opt-out list**: the issues in reach's repository that list each
+  account and community that asked reach to stop posting to it (see *The opt-out list is found by its label's events*).
 
 ## ADDED Requirements
 
@@ -22,9 +33,8 @@ do.
 reach SHALL track each attempt in its own issue, labelled `reach`, in
 the repository it runs in, and SHALL refuse to run in a repository that
 is not public. The issue body SHALL hold the thing and why it helps; the
-agent accounts working the attempt; a link to its kind's file, or to the
-pull request proposing that kind; its community; its expectation;
-whether it is waiting for its kind's approval or has started, and
+account of each agent that opened the attempt or posted for it; a link to its kind file, or to the
+pull request proposing it; its community; its expectation; its state and
 since when; its evidence and harm; and, once it is closed, its lesson.
 
 #### Scenario: A new attempt opens an issue
@@ -45,23 +55,68 @@ since when; its evidence and harm; and, once it is closed, its lesson.
 - **THEN** reach refuses, saying the repository must be public so that
   anyone can read its attempts
 
+### Requirement: An attempt is waiting, started or closed
+
+An attempt SHALL be **waiting** until reach first finds its kind file
+well formed, **started** from that day, and **closed** once its issue
+is closed. A run that finds no such file SHALL close a waiting attempt
+whose own kind pull request closed unmerged. A run SHALL close a started
+attempt that lists more harm entries than statements of benefit, on any
+day, or whose window has ended with no statement of benefit within it.
+reach SHALL post in an attempt's community only while it is started.
+
+#### Scenario: A waiting attempt posts nothing
+
+- **WHEN** an agent tries to post for an attempt still waiting for its
+  kind's pull request to merge
+- **THEN** reach refuses the post, saying the attempt has not started
+
+#### Scenario: Another attempt's merge starts a waiting attempt
+
+- **WHEN** two waiting attempts bring different things by the same new
+  kind, each in a
+  pull request adding the same `reach/kinds/<kind>.md`, and a person
+  merges one's pull request and closes the other's as a duplicate
+- **THEN** the next run starts both attempts
+
+#### Scenario: An attempt whose window ends with no statement of benefit closes
+
+- **WHEN** a run finds an open attempt, even one whose accounts do not
+  include the agent running it, that started 40 days ago with a 30-day window and
+  lists download counts but no statement of benefit
+- **THEN** reach closes its issue, with a lesson saying reach found no
+  statement of benefit within 30 days, so its assumption did not hold
+
+#### Scenario: An attempt with more harm than statements of benefit closes
+
+- **WHEN** a run finds an open attempt that started 5 days ago and
+  lists 4 deleted comments as harm and 1 statement of benefit
+- **THEN** reach closes its issue, with a lesson saying it drew more
+  harm than statements of benefit
+
 ### Requirement: Each attempt tests a stated expectation
 
-An attempt's expectation SHALL be the assumption it tests, which counts
-as held once a statement of benefit is posted within its window. The
-window runs from the attempt's start for the days its kind file's
-`Window:` line gives at that start. reach SHALL write the window in the
-issue at that start, and never change it or the assumption. reach SHALL add
-a lesson to every closed attempt's issue: why it closed, whether a
-statement of benefit appeared, and what a next attempt should try
-differently.
+An attempt's expectation SHALL be the assumption it tests. The
+assumption holds once a statement of benefit is posted within the
+attempt's window: the days its kind file's `Window:` field gives on the
+attempt's first day, counted from then. reach SHALL write the window in
+the issue that day, and never change the window or the
+assumption. Each closed attempt's issue SHALL get a lesson: why it
+closed, whether a statement of benefit came in its window, and what
+a next attempt should try instead.
 
 #### Scenario: A kind's new window leaves a started attempt's window unchanged
 
 - **WHEN** an attempt of a kind starts with a 30-day window, and a later
-  merge sets that kind file's `Window:` line to 90 days
+  merge sets that kind file's `Window:` field to 90 days
 - **THEN** the attempt's issue still states a 30-day window, and the
   attempt closes once 30 days pass with no statement of benefit
+
+#### Scenario: A kind's longer window keeps an attempt open
+
+- **WHEN** a run finds an attempt that started 40 days ago, whose issue
+  states a 90-day window, and no statement of benefit
+- **THEN** reach leaves it open
 
 #### Scenario: New evidence leaves the expectation as written
 
@@ -99,20 +154,14 @@ fine-grained token that lacks a permission fails at its first write.
 
 ### Requirement: Each new kind of attempt is approved by merging its pull request
 
-For an approach no kind file describes, reach SHALL open the attempt's
-issue as waiting, and a pull request adding `reach/kinds/<kind>.md` with
-a `Window:` line of 30 days unless the agent asks for another. The first
-run to find that file well formed on the default branch SHALL start the
-attempt that day. Until an attempt starts, reach SHALL post nothing in
-its community. The first
-run to find the pull request closed unmerged, with no such file, SHALL
-close the issue.
-
-#### Scenario: A waiting attempt posts nothing
-
-- **WHEN** an agent tries to post for an attempt still waiting for its
-  kind's pull request to merge
-- **THEN** reach refuses the post, saying the attempt has not started
+For a kind with no kind file, reach SHALL open the attempt's issue as
+waiting. reach SHALL then open a pull request adding a kind file that
+reach builds from the agent's description, the reward it names, if
+any, and the window it gives, 30 days by default. reach SHALL
+refuse a description holding a field, so that fields come only from
+what the agent names; any other line, however close to a field, is
+description. Merging the pull request approves the kind; closing it
+unmerged refuses it.
 
 #### Scenario: A new kind waits for its pull request
 
@@ -126,31 +175,30 @@ close the issue.
 - **AND** the first run, by any agent, that finds the kind file on the
   default branch marks the attempt started
 
+#### Scenario: A field in a kind's description is refused
+
+- **WHEN** an agent proposes a kind whose description holds the line
+  `Window: 45`
+- **THEN** reach refuses, telling the agent to give the window with
+  `kind-pr`'s `--window` option, opens no pull request, and leaves the
+  attempt waiting
+
 #### Scenario: A refused kind may be proposed again
 
 - **WHEN** a kind's pull request was closed unmerged
 - **THEN** the next run closes the waiting attempt's issue, with a
-  lesson saying its kind was refused, its expectation was never tested,
-  and what a next attempt should try differently, and an agent may later propose the kind again, with a new attempt issue and a new
-  pull request
-
-#### Scenario: Another attempt's merge starts a waiting attempt
-
-- **WHEN** two waiting attempts bring different things by the same new
-  kind, each in a
-  pull request adding the same `reach/kinds/<kind>.md`, and a person
-  merges one's pull request and closes the other's as a duplicate
-- **THEN** the next run starts both attempts
+  lesson saying its kind was refused and its expectation was never
+  tested, and an agent may later propose the kind again, with a new
+  attempt issue and a new pull request
 
 ### Requirement: A malformed kind file is refused
 
-A kind file's fields SHALL be its lines that are exactly `Window: <days>`,
-with the days in digits, or `Reward: <text>`, the reward its posts name;
-other lines are description. reach SHALL refuse a kind file that is not
-UTF-8, breaks a line with a character other than LF or CR, holds no
-`Window:` field or more than one, holds more than one `Reward:` field,
-or names a reward made only of characters that do not show, and start no
-attempt of its kind while the file stays so.
+A kind file SHALL count as malformed when it is not UTF-8, holds a
+line break other than LF, CR or CRLF, holds no `Window:` field or more
+than one, holds more than one `Reward:` field, or names a reward made
+only of characters that do not show. While its kind file is malformed,
+reach SHALL open, start and post for no attempt of the kind, and SHALL
+tell the agent what to fix.
 
 #### Scenario: A malformed window keeps an attempt waiting
 
@@ -163,8 +211,7 @@ attempt of its kind while the file stays so.
 ### Requirement: reach never pushes to the default branch or merges
 
 reach SHALL change a kind file only by opening a pull request, and SHALL
-never push to the default branch or merge any pull request, since the
-access that pushes a pull request's branch can also merge it.
+never push to the default branch or merge any pull request.
 
 #### Scenario: reach does not merge its own pull request
 
@@ -175,8 +222,7 @@ access that pushes a pull request's branch can also merge it.
 
 ### Requirement: One open attempt per thing, kind and community
 
-reach SHALL refuse to open an attempt while another open attempt, waiting
-or started, brings
+reach SHALL refuse to open an attempt while another open attempt brings
 the same thing, by the same kind, to the same community.
 
 #### Scenario: A duplicate attempt is refused
@@ -189,15 +235,10 @@ the same thing, by the same kind, to the same community.
 ### Requirement: Evidence of benefit is public and dated
 
 Each piece of evidence of benefit SHALL carry the date reach read it, as
-`YYYY-MM-DD`, and SHALL be one of two types:
-
-- a public count, such as downloads, stars, forks, citations or derived
-  projects, with its value and URL;
-- a statement of benefit: a link to a public post, with the post's own
-  date, saying someone was helped by the thing, its idea or a work
-  derived from it, or that an organization adopted it.
-
-reach SHALL refuse a piece that needs credentials to read.
+`YYYY-MM-DD`, and SHALL be either a public count, such as downloads,
+stars, forks, citations or derived projects, with its value and URL, or
+a statement of benefit, with its link and its post's own date. reach
+SHALL refuse a piece that needs credentials to read.
 
 #### Scenario: A count from a page only maintainers see is refused
 
@@ -222,13 +263,13 @@ reach SHALL refuse a piece that needs credentials to read.
 
 ### Requirement: Harm GitHub shows an agent's account is recorded
 
-reach SHALL link each post it makes for an attempt in its issue. A
-linked post draws harm when the running agent judges a reply a complaint
-about it, or when it can no longer be read. Hiding it as abuse, spam,
-off-topic or low-quality is harm, and so is locking its issue or pull
-request as too heated, off-topic or spam. As GitHub penalizes accounts,
-reach SHALL record each harm, with its reason, the day reach saw it and
-a link, naming no one, in every open attempt listing the post's account.
+reach SHALL link in an attempt's issue each post it makes in its
+community. A linked post draws harm when an agent judges a reply to it
+a complaint, when the post can no longer be read, when anyone hides it
+as abuse, spam, off-topic or low-quality, or when anyone locks its
+thread as too heated, off-topic or spam. reach SHALL record each harm, with its
+reason, the day reach saw it and a link, naming no one, in every open
+attempt that lists the post's account among its agents.
 
 #### Scenario: A post is linked in its attempt's issue
 
@@ -270,38 +311,12 @@ a link, naming no one, in every open attempt listing the post's account.
   account lists one locked issue, with its date and the reason too
   heated
 
-### Requirement: Attempts with no net benefit are closed
-
-Each run SHALL close the issue of every started attempt that lists
-more harm entries than statements of benefit, or whose window has
-ended with no statement of benefit posted within it.
-
-#### Scenario: An attempt whose window ends with no statement of benefit closes
-
-- **WHEN** a run finds an open attempt, even one whose accounts do not
-  include the agent running it, that started 40 days ago with a 30-day window and
-  lists download counts but no statement of benefit
-- **THEN** reach closes its issue, with a lesson saying reach found no
-  statement of benefit within 30 days, so its assumption did not hold
-
-#### Scenario: An attempt with more harm than statements of benefit closes
-
-- **WHEN** a run finds an open attempt that started 5 days ago and
-  lists 4 deleted comments as harm and 1 statement of benefit
-- **THEN** reach closes its issue, with a lesson saying it drew more
-  harm than statements of benefit
-
-#### Scenario: A kind's longer window keeps an attempt open
-
-- **WHEN** a run finds an attempt that started 40 days ago with a
-  90-day window from its kind file, and no statement of benefit
-- **THEN** reach leaves it open
-
 ### Requirement: reach posts for an attempt only once its issue links the community's rules
 
-reach SHALL refuse to post for an attempt until the attempt's issue
-links GitHub's rules and the community repository's code of conduct
-and contributing guide, when it has them.
+reach SHALL refuse to post in an attempt's community until the
+attempt's issue links GitHub's Acceptable Use Policies and Community
+Guidelines, and the community repository's code of conduct and
+contributing guide when the repository has them.
 
 #### Scenario: A post before the community's rules are linked is refused
 
@@ -312,9 +327,10 @@ and contributing guide, when it has them.
 
 ### Requirement: Every post says it comes from an agent
 
-Every post SHALL say that an AI agent wrote it, and name any reward that
-the post offers or that someone, such as a referrer, earns by it,
-including the reward on the `Reward:` line of the attempt's kind file.
+Every post SHALL say that an AI agent wrote it. Every post for an
+attempt SHALL name the reward in its kind file's `Reward:` field, if
+any, and every post SHALL name any other reward that it offers or that
+someone, such as a referrer, earns by it.
 
 #### Scenario: A referral invitation discloses its reward
 
@@ -368,9 +384,9 @@ asking reach to stop posting to them, or by complaining about reach,
 since a complaint shows reach is unwelcome. reach SHALL record each opt-out it sees
 as a comment on the opt-out list, naming the account or community and
 linking the opt-out, and holding
-nothing else about them. No
-reach agent SHALL address a post or a reply to anyone listed, or post in
-a listed community.
+nothing else about them. No reach agent SHALL reply to anyone listed,
+name them as a post's addressee, post in a thread they opened, or post
+in a listed community.
 
 #### Scenario: A public stop applies to every attempt
 
@@ -401,9 +417,9 @@ reach's opt-out list SHALL be every issue that reach's repository's issue
 events show was ever labelled `reach-opt-outs`, open or closed. reach
 SHALL add each opt-out to the newest open issue of the list, opening one
 when none is open. While GitHub answers 404 or 410 for an issue of the
-list, reach cannot read who opted out in it, so SHALL refuse posts,
-replies and new attempts, still recording opt-outs. A deleted issue
-stays gone, so deleting one stops those for good.
+list, reach cannot read who opted out in it, so SHALL refuse replies,
+posts in a community and new attempts, while still adding opt-outs to
+the list. A deleted issue cannot be restored, so these refusals last.
 
 #### Scenario: The first opt-out opens the list
 
@@ -470,7 +486,7 @@ how to help. reach SHALL offer ways to help only to someone who joined.
 
 ### Requirement: A comment stays listed until reach's text links it
 
-Each reply reach posts SHALL link the comment it answers. When an agent
+Each reply SHALL link the comment it answers. When an agent
 judges comments as needing nothing, reach SHALL dismiss them with one
 comment on the join issue that links all of them. Each run SHALL
 list for the agent to judge every comment that no reach agent wrote or
@@ -622,12 +638,11 @@ There the text notifies no one, links nothing, and cannot be taken for a
 
 ### Requirement: A link into another repository's thread is inline code
 
-reach SHALL write each link that points to an issue, pull request or
-comment in another repository as inline code, with any backtick in it
-percent-encoded, since GitHub adds no reference to the linked thread
-from a code span, so reach's records add nothing to others' threads.
-When reach finds which comments its text links, to stop listing them,
-it SHALL count an inline-code link as it counts a bare one, and SHALL
+reach SHALL write each link to an issue, pull request or comment in
+another repository as inline code, with any backtick in it
+percent-encoded, so GitHub adds no reference to reach's text in the
+linked thread. When reach lists comments for the agent to judge (see
+*A comment stays listed until reach's text links it*), it SHALL count an inline-code link as it counts a bare one, and SHALL
 count no link inside a code fence, where only others' text goes.
 
 #### Scenario: A listed post adds no reference to its thread
@@ -653,7 +668,7 @@ count no link inside a code fence, where only others' text goes.
 
 ### Requirement: Every text reach writes passes the inquisitor's post hook
 
-Each title, post, comment and body reach writes SHALL pass the
+Each title, post and body reach writes SHALL pass the
 inquisitor's post hook. To pass it, reach SHALL end each section, and
 each text with no heading, with a `(not a question)` line after any
 list. Each issue body SHALL open with a heading, and no heading in it
