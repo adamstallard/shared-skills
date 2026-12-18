@@ -27,7 +27,7 @@ import reach_gh  # noqa: E402
 from reach_gh import GITHUB_APP, Access, Comment, Git, GitHub, Issue, ReadFailed, RepoInfo, Web  # noqa: E402
 from reach_model import (DEFAULT_WINDOW, DISCLOSURE, JOIN_LABEL, LABEL, OPT_OUT_LABEL, PROPOSED_LABEL, SLUG,  # noqa: E402
                          THREAD_URL, Attempt, Proposal, Refused, attempt_body, attempt_title, close_reason,
-                         easiest_way, join_body, kind_fields, kind_path, lesson, lock_harm, hide_harm, missing_rules,
+                         dismiss_text, easiest_way, join_body, kind_fields, kind_path, lesson, lock_harm, hide_harm, missing_rules,
                          opt_out_comment, opt_out_name, opt_outs_body, url_text, opted_out, parse_attempt, parse_day, parse_way,
                          post_text, proposed_body, proposed_title, repo_of, reply_text, reward_of, rules_wanted,
                          started, window_of, with_contribution, with_count, with_harm, with_lesson,
@@ -432,14 +432,15 @@ def _show(c: Comment, hint: str = "") -> str:
 
 def judge(ctx: Ctx, plan: Plan) -> None:
     """List, for the agent to judge, every comment by someone other than a
-    reach agent, in each watched place and in the thread after each post
-    that any attempt, open or closed, lists, unless reach's text links it.
-    That text is the attempts' bodies, the reach-proposed issues, the
-    agents' comments on the opt-out list and their comments in the threads
-    read here; a reply, opt-out, harm entry, idea or credit each puts a link
-    there, so GitHub holds what has been answered. The agent decides what
-    each comment means: an offer to help, a complaint, an opt-out, or
-    nothing."""
+    reach agent, in each watched place (the open join issues and every
+    attempt's issue) and in the thread after each post that any attempt,
+    open or closed, lists, unless reach's text links it. That text is the
+    attempts' bodies, the reach-proposed issues, the agents' comments on
+    the opt-out list and on every join issue, and their comments in the
+    threads read here. A reply, opt-out, harm entry, idea, credit or
+    dismissal each puts a link in one of these, so GitHub holds what has
+    been answered. The agent decides what each comment means: an offer to
+    help, a complaint, an opt-out, or nothing."""
     agents = ctx.agents()
     threads: list[tuple[list[Comment], str]] = []
     for repo, number in sorted(ctx.watched_places()):
@@ -456,7 +457,10 @@ def judge(ctx: Ctx, plan: Plan) -> None:
             threads.append((comments[at + 1:], f" (a reply to {url}: a complaint is harm and an opt-out)"))
     texts = [a.body for a in ctx.attempts()]
     texts += [i.body for i in ctx.gh.issues(ctx.repository, PROPOSED_LABEL)]
-    for n in ctx.gh.labelled_ever(ctx.repository, OPT_OUT_LABEL):
+    # Every issue ever labelled as the opt-out list or a join issue, open or
+    # closed: a dismissal on a join issue a person later closed still counts.
+    for n in sorted({*ctx.gh.labelled_ever(ctx.repository, OPT_OUT_LABEL),
+                     *ctx.gh.labelled_ever(ctx.repository, JOIN_LABEL)}):
         texts += [c.body for c in ctx.gh.comments(ctx.repository, n) if c.author.lower() in agents]
     texts += [c.body for comments, _ in threads for c in comments if c.author.lower() in agents]
     linked = {int(x) for text in texts for x in LINKED.findall(unfenced(text))}
@@ -634,6 +638,26 @@ def cmd_credit(ctx: Ctx, args: argparse.Namespace) -> Plan:
     return Plan([ctx.edit(a.number, a.body, body, f"Credit {c.author} in #{a.number}.")])
 
 
+def cmd_dismiss(ctx: Ctx, args: argparse.Namespace) -> Plan:
+    """One comment on the lowest-numbered open join issue linking each
+    comment the agent judged as needing nothing, so no later run lists them (reach spec: *A comment
+    stays listed until reach's text links it*)."""
+    joins = ctx.join_issues()
+    if not joins:
+        raise Refused("no join issue is open to hold the dismissal: run `run`, which opens one")
+    urls: list[str] = []
+    for url in cast(list[str], args.comment):
+        m = THREAD_URL.match(url)
+        if not m or not m.group(4):
+            raise Refused(f"{url} is no comment on a GitHub issue or pull request")
+        c = comment_in(ctx, m.group(1), int(m.group(3)), int(m.group(4)), url)
+        if c.url not in urls:
+            urls.append(c.url)
+    n = joins[0].number
+    return Plan([comment_step("issues", ctx.repository, n, dismiss_text(urls),
+                              f"Dismiss {len(urls)} comment(s) on #{n}.", "dismiss")])
+
+
 def cmd_fetch(ctx: Ctx, args: argparse.Namespace) -> Plan:
     status, text = ctx.web.fetch(args.url)
     if status != 200:
@@ -645,7 +669,8 @@ def cmd_fetch(ctx: Ctx, args: argparse.Namespace) -> Plan:
 COMMANDS = {
     "check": cmd_check, "run": cmd_run, "propose": cmd_propose, "kind-pr": cmd_kind_pr, "post": cmd_post,
     "record-post": cmd_record_post, "link-rules": cmd_link_rules, "evidence": cmd_evidence, "harm": cmd_harm,
-    "opt-out": cmd_opt_out, "reply": cmd_reply, "idea": cmd_idea, "credit": cmd_credit, "fetch": cmd_fetch,
+    "opt-out": cmd_opt_out, "reply": cmd_reply, "idea": cmd_idea, "credit": cmd_credit, "dismiss": cmd_dismiss,
+    "fetch": cmd_fetch,
 }
 
 
@@ -697,6 +722,8 @@ def parser() -> argparse.ArgumentParser:
     for name in ("--comment", "--link", "--date"):
         s.add_argument(name, required=True)
     s.add_argument("--attempt", type=int, required=True)
+    s = sub.add_parser("dismiss")
+    s.add_argument("--comment", action="append", required=True)
     s = sub.add_parser("fetch")
     s.add_argument("url")
     return p

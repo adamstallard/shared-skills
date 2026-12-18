@@ -5,7 +5,7 @@ reach's issues."""
 import unittest
 
 from fake_reach import AGENT, COMMUNITY, REACH, FakeGitHub, FakeWeb, add_attempt, hook_problems, run
-from reach_model import parse_attempt
+from reach_model import DISCLOSURE, parse_attempt
 from reach_text import NOT_A_QUESTION, section_lines
 
 
@@ -86,6 +86,54 @@ class Links(unittest.TestCase):
         self.assertIn(f"Link: `{reply.url}`", text)
         gh.add_comment(REACH, 30, AGENT, text)
         self.assertNotIn(reply.url, run(gh, "run").out)
+
+    def test_a_comment_that_needs_nothing_is_dismissed(self) -> None:
+        # @scenario reach: A comment that needs nothing is dismissed
+        gh = FakeGitHub()
+        joined(gh)
+        add_attempt(gh, 7)
+        posted(gh, 7)
+        thanks = gh.add_comment(COMMUNITY, 3, "dee", "thanks")
+        self.assertIn(thanks.url, run(gh, "run").out)
+        r = run(gh, "dismiss", "--comment", thanks.url, "--comment", thanks.url)
+        self.assertEqual(len(r.commands), 1, r.commands)
+        self.assertTrue(r.command("issue", "comment").startswith("gh issue comment 1 "))
+        text = r.text_for("issue", "comment")
+        self.assertEqual(text.count(thanks.url), 1)
+        self.assertIn(f"`{thanks.url}`", text)
+        self.assertEqual(hook_problems(r, r.command("issue", "comment")), [])
+        self.assertIn(DISCLOSURE, text)
+        gh.add_comment(REACH, 1, AGENT, text)
+        self.assertNotIn(thanks.url, run(gh, "run").out)
+
+    def test_a_dismissal_outlives_its_join_issue(self) -> None:
+        # Found by bug-hunter: once a person closed the join issue holding
+        # a dismissal, no run read it, and the dismissed comment came back.
+        gh = FakeGitHub()
+        joined(gh)
+        add_attempt(gh, 7)
+        posted(gh, 7)
+        thanks = gh.add_comment(COMMUNITY, 3, "dee", "thanks")
+        gh.add_comment(REACH, 1, AGENT, run(gh, "dismiss", "--comment", thanks.url).text_for("issue", "comment"))
+        gh.items[(REACH, 1)].open = False
+        gh.add_issue(REACH, 2, "# Join reach\n\n(not a question)\n", ("reach-join",))
+        self.assertNotIn(thanks.url, run(gh, "run").out)
+
+    def test_dismiss_refuses_what_is_no_readable_comment(self) -> None:
+        gh = FakeGitHub()
+        joined(gh)
+        gh.add_issue(COMMUNITY, 3, "a thread", author="maint")
+        for url in (f"https://github.com/{COMMUNITY}/issues/3", f"https://github.com/{COMMUNITY}/issues/3#issuecomment-9"):
+            r = run(gh, "dismiss", "--comment", url)
+            self.assertEqual(r.code, 1, url)
+
+    def test_dismiss_needs_an_open_join_issue(self) -> None:
+        gh = FakeGitHub()
+        gh.add_issue(COMMUNITY, 3, "a thread", author="maint")
+        c = gh.add_comment(COMMUNITY, 3, "dee", "thanks")
+        r = run(gh, "dismiss", "--comment", c.url)
+        self.assertEqual(r.code, 1)
+        self.assertIn("join issue", r.err)
 
     def test_harm_entry_marks_a_reply_answered(self) -> None:
         gh = FakeGitHub()

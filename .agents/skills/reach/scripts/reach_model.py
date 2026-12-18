@@ -611,6 +611,16 @@ def reply_text(quote: str, link: str, way: Way | None, attempt_url: str, rest: s
     return close_sections("\n".join(lines))
 
 
+def dismiss_text(urls: list[str]) -> str:
+    """One comment linking comments that need nothing from reach, such as a
+    thanks. reach stores nothing else about a dismissal: judge lists no
+    comment that a reach agent's text links, so these links alone keep the
+    comments off its list."""
+    lines = ["These comments need nothing from reach, so its runs no longer list them:", "",
+             *[f"- {url_text(u)}" for u in urls], "", DISCLOSURE, ""]
+    return close_sections("\n".join(lines))
+
+
 def post_text(draft: str, rewards: list[str]) -> str:
     """A post for an attempt: the draft, a line saying an AI agent wrote it,
     and each reward the post offers or earns someone (reach spec: *Every post
