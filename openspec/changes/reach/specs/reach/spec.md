@@ -134,11 +134,13 @@ request closed unmerged, with no such file, SHALL close the issue.
 
 ### Requirement: A malformed kind file is refused
 
-reach SHALL refuse a kind file that is not UTF-8 or holds a malformed
-`Window:` or `Reward:` line, such as one with a hidden character or a
-space before its colon, and SHALL start no attempt of its kind while the
-file stays so, since an attempt's window never changes once it starts,
-and every post names the reward.
+reach SHALL refuse a kind file that is not UTF-8, that breaks a line with
+anything but a newline or carriage return (such as U+2028), that holds
+an empty or second `Window:` line, or that holds a malformed `Window:` or
+`Reward:` line, such as one with a space before its colon or a character
+that does not show, like a zero-width space. It SHALL start no attempt
+of its kind while the file stays so, since an attempt's window never
+changes once it starts, and a post keeps the reward it named.
 
 #### Scenario: A malformed window keeps an attempt waiting
 
@@ -386,7 +388,9 @@ reach agent SHALL contact anyone listed, or post in a listed community.
 reach's opt-out list SHALL be every issue that the repository's feed of
 issue events shows was ever labelled `reach-opt-outs`, open or closed.
 reach SHALL add each opt-out to the newest open issue of the list, and
-open one when none is open.
+open one when none is open. While GitHub answers 404 or 410 for an
+issue of the list, as for a deleted one, reach SHALL refuse every post
+and every new attempt, since it cannot read who opted out in that issue.
 
 #### Scenario: The first opt-out opens the list
 
@@ -401,6 +405,12 @@ open one when none is open.
   that lists a person's opt-out, and an attempt plans to post to them
 - **THEN** reach still finds the issue by its `labeled` event, and
   refuses the post
+
+#### Scenario: A deleted opt-out issue stops posts
+
+- **WHEN** a person deletes an issue that was labelled `reach-opt-outs`,
+  and an agent then plans a post or proposes a new attempt
+- **THEN** reach refuses it, telling the agent that the issue is gone
 
 ### Requirement: Anyone may join where reach watches
 
