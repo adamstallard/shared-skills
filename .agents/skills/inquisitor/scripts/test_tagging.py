@@ -61,7 +61,6 @@ class Tag(unittest.TestCase):
             mock.patch("github.decision_approver", side_effect=approver),
             mock.patch("github.last_commit_author", side_effect=author),
             mock.patch("github.session_login", side_effect=session_login),
-            mock.patch("github.gh_login", side_effect=lambda: self.gh_user),
             mock.patch("config.load", side_effect=load),
             mock.patch("tagging.reviewers", side_effect=reviewers),
         ]
@@ -79,11 +78,10 @@ class Tag(unittest.TestCase):
         verdicts_dir().mkdir(parents=True, mode=0o700, exist_ok=True)
         (verdicts_dir() / f"{HASH}.json").write_text(json.dumps(rec))
 
-    def tag(self, identity: str | None = None, persons: tuple[str, ...] = ()) -> TagResult:
+    def tag(self, identity: str | None = None) -> TagResult:
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            self.assertEqual(tagging.run(tagging.TagArgs(hash=HASH, identity=identity,
-                                                         persons=persons)), 0)
+            self.assertEqual(tagging.run(tagging.TagArgs(hash=HASH, identity=identity)), 0)
         return json.loads(out.getvalue())
 
     def recorded(self) -> VerdictRecord:
@@ -241,101 +239,12 @@ class Tag(unittest.TestCase):
         self.assertIn("security advisory", str(cm.exception))
         with self.assertRaises(Refused):
             tagging.run(tagging.TagArgs(hash="nothex"))
+        with self.assertRaises(Refused) as bad_hash:
+            tagging.run(tagging.TagArgs(hash="nothex"))
+        self.assertIn("--hash must be", str(bad_hash.exception))
         self.record()
         with self.assertRaises(Refused):
             tagging.run(tagging.TagArgs(hash=HASH, identity="../bot"))
-
-    def test_each_named_person_is_tagged(self) -> None:
-        # @scenario inquisitor: Each person a requiring skill names is tagged
-        # zed has no write access, and dave, a listed reviewer with write access, would be
-        # tagged without --person. The named people are tagged instead, in order, with no
-        # write access checked and no picker.
-        self.record(requires="reach")
-        self.access[("o/api", "zed")] = False
-        self.reviewers["o/api"] = ["dave"]
-        self.access[("o/api", "dave")] = True
-        self.assertEqual(self.tag(identity="bot", persons=("alice", "zed")),
-                         {"version": 1, "lines": ["@alice", "@zed"], "picker": False})
-        self.assertEqual(self.called, [])
-        self.assertEqual(self.tag(persons=("zed",)),
-                         {"version": 1, "lines": ["@zed"], "picker": False})
-        # A login named twice, in upper or lower case, gets one tag line.
-        self.assertEqual(self.tag(persons=("zed", "Zed", "dave"))["lines"], ["@zed", "@dave"])
-
-    def test_named_own_login_for_an_app_post_records_the_identity(self) -> None:
-        # @scenario inquisitor: A tag made for an App's post blocks a plain gh post
-        # @scenario inquisitor: A plain post never tags a login that may be its own
-        # gh_user makes alice the login a plain gh post goes out as. Tagging her, in any
-        # letter case, is safe only for the App's post, so `tag` records the identity in
-        # the verdict record; test_hooks' test_app_identity shows a recorded identity
-        # blocking a plain gh post. A later run naming only others removes it, as does
-        # one where gh reads carol.
-        self.record(requires="reach")
-        self.tag(identity="bot", persons=("Alice", "zed"))
-        self.assertEqual(self.recorded().get("identity"), "bot")
-        self.tag(identity="bot", persons=("zed",))
-        self.assertNotIn("identity", self.recorded())
-        self.tag(identity="bot", persons=("alice", "zed"))
-        self.gh_user = "carol"
-        self.tag(identity="bot", persons=("alice", "zed"))
-        self.assertNotIn("identity", self.recorded())
-
-    def test_person_only_for_a_required_question(self) -> None:
-        # @scenario inquisitor: A person is named only for a question a skill requires
-        for requires, persons in ((None, ("zed",)), ("reach", ("../x",)), ("reach", ("zed", "-x"))):
-            with self.subTest(requires=requires, persons=persons):
-                if requires is None:
-                    self.record()
-                else:
-                    self.record(requires=requires)
-                before = (verdicts_dir() / f"{HASH}.json").read_bytes()
-                out = io.StringIO()
-                with contextlib.redirect_stdout(out), self.assertRaises(Refused):
-                    tagging.run(tagging.TagArgs(hash=HASH, identity="bot", persons=persons))
-                self.assertEqual(out.getvalue(), "")
-                self.assertEqual((verdicts_dir() / f"{HASH}.json").read_bytes(), before)
-        # A question that concerns no repository is about one person's way of working,
-        # which is never posted, whoever is named.
-        self.record(requires="reach", concerns={})
-        with self.assertRaises(Refused):
-            self.tag(persons=("zed",))
-
-    def test_own_login_asked_not_tagged(self) -> None:
-        # @scenario inquisitor: The post's own login is asked, not tagged
-        # The post goes out as alice, the login `gh api user` reads.
-        self.record(requires="reach")
-        self.assertEqual(self.tag(persons=("alice", "zed")),
-                         {"version": 1, "lines": ["@zed"], "picker": True})
-        self.assertEqual(self.tag(persons=("ALICE",)), PICKER)
-        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ATTENDED": "0"}):
-            self.assertEqual(self.tag(persons=("alice",)),
-                             {"version": 1, "lines": [], "picker": False})
-            self.assertEqual(self.tag(persons=("alice", "zed")),
-                             {"version": 1, "lines": ["@zed"], "picker": False})
-        # Through an App the post goes out as the App's bot login, which ends in `[bot]`
-        # and so is never a --person: alice is tagged.
-        self.assertEqual(self.tag(identity="bot", persons=("alice",))["lines"], ["@alice"])
-        # gh gives a login in its registered case; it matches a --person in any case.
-        self.gh_user = "Alice"
-        self.assertEqual(self.tag(persons=("alice", "zed")),
-                         {"version": 1, "lines": ["@zed"], "picker": True})
-
-    def test_unreadable_own_login_never_tags_it(self) -> None:
-        # @scenario inquisitor: A plain post never tags a login that may be its own
-        # When gh cannot read the login a plain post goes out as, any named login may be it.
-        # So `tag` refuses for a plain post and records nothing. For an App's post it prints
-        # every named login and records the identity; test_hooks' test_app_identity shows
-        # that identity blocking a plain gh post.
-        self.record(requires="reach")
-        self.gh_user = None
-        before = (verdicts_dir() / f"{HASH}.json").read_bytes()
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out), self.assertRaises(Refused):
-            tagging.run(tagging.TagArgs(hash=HASH, persons=("alice", "zed")))
-        self.assertEqual(out.getvalue(), "")
-        self.assertEqual((verdicts_dir() / f"{HASH}.json").read_bytes(), before)
-        self.assertEqual(self.tag(identity="bot", persons=("alice",))["lines"], ["@alice"])
-        self.assertEqual(self.recorded().get("identity"), "bot")
 
     def test_damaged_record_is_named(self) -> None:
         # The refusal names the record file that is not JSON, for whoever reads it to remove:

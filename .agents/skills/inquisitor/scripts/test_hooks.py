@@ -788,16 +788,6 @@ class Post(Base):
                         f"  Related: https://github.com/o/r/pull/3\n  {tag}\n")
                 self.assertEqual(self.post(body)[0], 0)
 
-    # @scenario inquisitor: Each person a requiring skill names gets a tag line
-    # (spec-trace's checker fails CI on a tag naming no scenario.) The post hook passes a
-    # question reach requires with a tag line for each named person, below its
-    # person-required line, without vetting it again.
-    def test_tag_lines_for_each_named_person(self) -> None:
-        question = "May we try a referral program?"
-        self.record(post_hash(question), "ask", requires="reach")
-        required = PERSON_REQUIRED_FORMAT.format(skill="reach")
-        self.assertEqual(self.post(f"{OPEN}{question}\n  {required}\n  @alice\n  @zed\n")[0], 0)
-
     # @scenario inquisitor: Signing after vetting keeps the post vetted
     def test_signed(self) -> None:
         self.record(post_hash("Should retries back off?"), "ask")
