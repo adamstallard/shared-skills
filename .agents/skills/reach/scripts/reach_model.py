@@ -55,19 +55,10 @@ _POST = re.compile(r"^- (https://github\.com/\S+) by (\S+)$")
 _STATEMENT = re.compile(r"^- Statement of benefit, posted (\d{4}-\d{2}-\d{2}), read (\d{4}-\d{2}-\d{2}): (\S+)$")
 _HARM_ITEM = re.compile(r"^- (.+?), seen (\d{4}-\d{2}-\d{2}): (\S+)$")
 # A kind file's `Window:` or `Reward:` line, plain, bold or a list item.
-_KIND_FIELD = r"^[\s*_-]*{name}[*_]*:[\s*_]*(.+?)[\s*_]*$"
+_KIND_FIELD = r"[\s*_-]*{name}[*_]*:(.*)"
 _OPTED = re.compile(r"^Opted out: (\S+)$")
 _DURATION = re.compile(r"([0-9]+(?:\.[0-9]+)?)\s*(minute|min|hour|hr|day|week)s?\b", re.I)
 _MINUTES = {"minute": 1, "min": 1, "hour": 60, "hr": 60, "day": 60 * 24, "week": 60 * 24 * 7}
-# What a person says when they join: that they want to help, or a
-# question asking how they can (reach spec: *Anyone may join where reach watches*). "This helped me"
-# is no such saying.
-_JOINS = re.compile(
-    r"\b(?:i(?:'d| would)? (?:like|love|want|wish) to (?:help|contribute|join|pitch in|volunteer)"
-    r"|(?:want|happy|glad|keen|willing|eager|able) to (?:help|contribute|join|pitch in|volunteer)"
-    r"|how (?:can|could|do|might|should) (?:i|we) (?:help|contribute|join|get involved|pitch in)"
-    r"|count me in|i(?:'m| am) in\b|sign me up|i(?:'d| would)? (?:like|love) to get involved"
-    r"|can i help|could i help|let me help|i can help|i could help)", re.I)
 
 
 class Refused(Exception):
@@ -119,8 +110,14 @@ def reward_of(kind_text: str) -> str | None:
 
 def kind_field(kind_text: str, name: str) -> str | None:
     """The value on a kind file's first `<name>:` line, or None."""
-    m = re.search(_KIND_FIELD.format(name=name), kind_text, re.M | re.I)
-    return m.group(1) if m else None
+    # Line by line, so a field whose line has nothing after the colon, as in
+    # `Reward:`, `**Reward**:` or `**Reward:**`, is empty rather than taking
+    # the next line's text.
+    for line in kind_text.splitlines():
+        m = re.fullmatch(_KIND_FIELD.format(name=name), line, re.I)
+        if m:
+            return re.sub(r"^[\s*_]+|[\s*_]+$", "", m.group(1)) or None
+    return None
 
 
 # -- ways to help ---------------------------------------------------------------
@@ -174,20 +171,6 @@ def easiest_way(ways: list[Way], fits: list[str]) -> Way | None:
 
     pool = [w for w in ways if fitting(w)] or ways
     return min(pool, key=lambda w: (w.minutes(), w.attempt)) if pool else None
-
-
-# A negation followed by at most two words and then a joining phrase, with
-# no "but" or the like among those words: "I'm not able to help" declines, while "I don't
-# code but I'd like to help" joins.
-_BETWEEN = r"(?:(?!(?:but|though|although|however|yet)\b)\w+\s+){0,2}$"
-_NEGATED = re.compile(r"(?:\b(?:not|never|no longer|cannot)|n't)\s+" + _BETWEEN, re.I)
-
-
-def joins(text: str) -> bool:
-    """Whether a comment says its writer wants to help, or asks how to:
-    a joining phrase with no negation in the few words before it."""
-    text = text.replace("\u2019", "'")  # phone keyboards type a curly apostrophe
-    return any(not _NEGATED.search(text[:m.start()]) for m in _JOINS.finditer(text))
 
 
 # -- an attempt -----------------------------------------------------------------

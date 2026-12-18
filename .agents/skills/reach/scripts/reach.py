@@ -26,7 +26,7 @@ import reach_gh  # noqa: E402
 from reach_gh import GITHUB_APP, Access, Comment, Git, GitHub, Issue, ReadFailed, RepoInfo, Web  # noqa: E402
 from reach_model import (DISCLOSURE, JOIN_LABEL, LABEL, OPT_OUT_LABEL, PROPOSED_LABEL, SLUG,  # noqa: E402
                          THREAD_URL, Attempt, Proposal, Refused, attempt_body, attempt_title, close_reason,
-                         easiest_way, join_body, joins, kind_path, lesson, lock_harm, hide_harm, missing_rules,
+                         easiest_way, join_body, kind_path, lesson, lock_harm, hide_harm, missing_rules,
                          opt_out_comment, opt_out_name, opt_outs_body, url_text, opted_out, parse_attempt, parse_day, parse_way,
                          post_text, proposed_body, proposed_title, repo_of, reply_text, reward_of, rules_wanted,
                          started, watched, window_of, with_contribution, with_count, with_harm, with_lesson,
@@ -167,10 +167,20 @@ def comment_at(ctx: Ctx, url: str) -> tuple[str, int, Comment]:
     if (repo.lower(), number) not in ctx.watched_places():
         raise Refused(f"{url} is in no place reach watches: the join issue, an attempt's issue, "
                       "or an issue the join issue lists")
-    c = ctx.gh.comment(repo, int(m.group(4)))
+    return repo, number, comment_in(ctx, repo, number, int(m.group(4)), url)
+
+
+def comment_in(ctx: Ctx, repo: str, number: int, comment_id: int, url: str) -> Comment:
+    """The comment with that id, refused unless it is in repo#number:
+    GitHub finds a comment by its id anywhere in a repository, whatever
+    issue number a URL names."""
+    c = ctx.gh.comment(repo, comment_id)
     if c is None:
         raise Refused(f"{url} cannot be read: it was deleted, or is not public")
-    return repo, number, c
+    t = THREAD_URL.match(c.url)
+    if not t or (t.group(1).lower(), int(t.group(3))) != (repo.lower(), number):
+        raise Refused(f"{url} names a comment that is not in {repo}#{number}")
+    return c
 
 
 def comment_step(kind: str, repo: str, number: int, text: str, what: str, name: str) -> Step:
@@ -387,22 +397,22 @@ def join_steps(ctx: Ctx, plan: Plan) -> None:
                        f"may say they would like to help, from the README.\n\n{DISCLOSURE}\n"), "readme-pr"))
 
 
-def _show(c: Comment, hint: str) -> str:
+def _show(c: Comment, hint: str = "") -> str:
     return f"- {c.url} by {c.author}{hint}:\n{fence(c.body)}"
 
 
 def judge(ctx: Ctx, plan: Plan) -> None:
-    """List what only the agent can judge: each comment where reach
-    watches that came after the last reach agent's comment there, marked
-    when it reads as someone joining; and each reply to reach's posts,
-    which may complain or opt out."""
+    """List, for the agent to judge, every comment by someone other than a
+    reach agent: in each watched place, those after the last reach agent's
+    comment in that place; and in the thread of each post an open attempt
+    lists, those after the post. The agent decides what each means: an
+    offer to help, a complaint, an opt-out, or nothing."""
     agents = ctx.agents()
     for repo, number in sorted(ctx.watched_places()):
         comments = ctx.gh.comments(repo, number)
         last = max((i for i, c in enumerate(comments) if c.author.lower() in agents), default=-1)
         for c in comments[last + 1:]:
-            hint = " (reads as joining: reply with `reply`)" if joins(c.body) else ""
-            plan.judge.append(_show(c, hint))
+            plan.judge.append(_show(c))
     seen: set[str] = set()
     for a in ctx.attempts():
         if not a.open:
@@ -508,14 +518,18 @@ def cmd_harm(ctx: Ctx, args: argparse.Namespace) -> Plan:
     account = next((acc for a in ctx.attempts() for u, acc in a.posts if u == args.post), None)
     if account is None:
         raise Refused(f"no attempt lists the post {args.post}")
-    if ctx.gh.comment(r.group(1), int(r.group(4))) is None:
-        raise Refused(f"{args.reply} cannot be read")
+    c = comment_in(ctx, r.group(1), int(r.group(3)), int(r.group(4)), args.reply)
+    if c.author.lower() in ctx.agents():
+        raise Refused(f"{args.reply} was written by a reach agent, so it is no complaint")
     plan = Plan()
-    # Each reply is its own harm, so the entry links the reply, not the post.
-    reply = url_text(args.reply)
+    # Each reply is its own harm, so the entry links the reply, not the post,
+    # by the URL GitHub gives for it. A reply already listed is matched by its
+    # comment id, since one reply's URL can differ in case or in /issues/
+    # against /pull/.
+    reply = url_text(c.url)
     for a in ctx.attempts():
         if a.open and account.lower() in {x.lower() for x in a.agents}:
-            if not any(h[0] == "Complaining reply" and h[2] == reply for h in a.harm):
+            if not any(h[0] == "Complaining reply" and h[2].endswith(f"#issuecomment-{c.id}") for h in a.harm):
                 plan.steps.append(ctx.edit(a.number, with_harm(a.body, "Complaining reply", reply, ctx.today),
                                            f"Record harm in #{a.number}."))
     plan.notes.append("a complaint is an opt-out too: run `opt-out` for its writer.")
@@ -545,8 +559,6 @@ def cmd_opt_out(ctx: Ctx, args: argparse.Namespace) -> Plan:
 def cmd_reply(ctx: Ctx, args: argparse.Namespace) -> Plan:
     repo, number, c = comment_at(ctx, args.comment)
     refuse_opted_out(ctx, repo, number, {c.author.lower()})
-    if not joins(c.body):
-        raise Refused(f"{c.author} did not say they want to help, or ask how to, so reach offers them no way to help")
     open_attempts = [a for a in ctx.attempts() if a.open]
     way = easiest_way([w for a in open_attempts for w in a.ways], args.fits or [])
     rest = Path(args.note_file).read_text(encoding="utf-8") if args.note_file else ""

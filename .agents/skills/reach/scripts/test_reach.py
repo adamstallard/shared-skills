@@ -506,7 +506,6 @@ class Joining(unittest.TestCase):
         c = gh.add_comment(REACH, 1, "ana", "I would like to help!")
         r = run(gh, "run")
         self.assertIn(c.url, r.out)
-        self.assertIn("reads as joining", r.out)
         r = run(gh, "reply", "--comment", c.url)
         cmd = r.command("issue", "comment")
         self.assertEqual(shlex.split(cmd)[3], "1")
@@ -529,10 +528,11 @@ class Joining(unittest.TestCase):
         # @scenario reach: Someone a thing helped, who never asked to help, gets no offer
         gh = self.setUpJoin()
         c = gh.add_comment(REACH, 7, "cy", "This tool helped me a lot, thanks.")
-        r = run(gh, "reply", "--comment", c.url)
-        self.assertEqual(r.code, 1)
-        self.assertIn("offers them no way to help", r.err)
-        self.assertNotIn("reads as joining", run(gh, "run").out)
+        r = run(gh, "run")
+        # The run lists the comment for the agent to judge, and plans no reply:
+        # only the agent, by running `reply`, offers a way to help.
+        self.assertIn(c.url, r.out)
+        self.assertFalse([cmd for cmd in r.commands if "comment" in shlex.split(cmd)[:3]])
 
     def test_docs_writer_gets_docs_task(self) -> None:
         # @scenario reach: A newcomer who writes docs is pointed to a docs task

@@ -2,7 +2,7 @@
 
 import unittest
 
-from reach_model import opt_out_comment, parse_way, easiest_way, joins
+from reach_model import opt_out_comment, parse_way, easiest_way
 from reach_text import (NOT_A_QUESTION, TextRefused, add_to_section, check_no_at, clean_title, close_sections,
                         fence, section_lines)
 
@@ -50,11 +50,6 @@ class Model(unittest.TestCase):
         all_way = easiest_way(ways, ["cooking"])
         assert all_way is not None
         self.assertEqual(all_way.task, "plugin")
-
-    def test_joining(self) -> None:
-        self.assertTrue(joins("How can I help?"))
-        self.assertTrue(joins("I'd like to contribute"))
-        self.assertFalse(joins("This helped me a lot"))
 
     def test_opt_out_drops_at(self) -> None:
         self.assertTrue(opt_out_comment("@dana", "https://x").startswith("Opted out: dana\n"))

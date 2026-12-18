@@ -234,13 +234,6 @@ class Iteration2(unittest.TestCase):
         self.assertEqual(r.code, 1)
         self.assertIn("maint opted out", r.err)
 
-    def test_negated_offer_is_not_joining(self) -> None:
-        from reach_model import joins
-        for text in ("This helped me a lot. I'm not able to contribute right now, sorry.",
-                     "I don't want to join anything though", "I am not willing to help"):
-            self.assertFalse(joins(text), text)
-        self.assertTrue(joins("I'm not sure how, but I want to help"))
-
     def test_same_statement_counts_once(self) -> None:
         gh = FakeGitHub()
         add_attempt(gh, 7)
@@ -253,19 +246,6 @@ class Iteration2(unittest.TestCase):
 
 
 class Iteration3(unittest.TestCase):
-    def reply(self, comment: str) -> int:
-        gh = FakeGitHub()
-        join_ready(gh)
-        add_attempt(gh, 7, ways=("try it | 5 minutes | shell",))
-        c = gh.add_comment(REACH, 1, "ana", comment)
-        return run(gh, "reply", "--comment", c.url).code
-
-    def test_curly_apostrophe_joins(self) -> None:
-        self.assertEqual(self.reply("I’d love to help!"), 0)
-
-    def test_but_clause_joins(self) -> None:
-        self.assertEqual(self.reply("I don't code but I'd like to help"), 0)
-
     def test_bold_label_with_colon_outside(self) -> None:
         from reach_model import reward_of
         self.assertEqual(window_of("**Window**: 90 days\n"), 90)
@@ -293,6 +273,145 @@ class GhGaps(unittest.TestCase):
                                                     "visibility": "internal"}), "")})
         self.assertFalse(gh.repo("o/old").public)
         self.assertFalse(gh.repo("o/int").public)
+
+
+
+class Run4(unittest.TestCase):
+    """bug-hunter's regression tests for the change that left the agent to
+    judge who asks to help."""
+
+    def harm_setup(self) -> tuple[FakeGitHub, str]:
+        gh = FakeGitHub()
+        gh.add_issue(COMMUNITY, 3, "a thread", author="maint")
+        add_attempt(gh, 7)
+        post = gh.add_comment(COMMUNITY, 3, "reach-agent[bot]", "hi")
+        gh.items[(REACH, 7)].body += f"\n## Posts\n\n- {post.url} by reach-agent[bot]\n\n{NOT_A_QUESTION}\n"
+        return gh, post.url
+
+    def test_empty_field_does_not_take_the_next_line(self) -> None:
+        from reach_model import reward_of
+        self.assertIsNone(reward_of("**Reward**:\n\n- the referrer earns a badge\n"))
+        self.assertEqual(window_of("Window:\n45 people\n"), 30)
+
+    def test_one_reply_written_two_ways_is_one_harm(self) -> None:
+        gh, post = self.harm_setup()
+        reply = gh.add_comment(COMMUNITY, 3, "a", "this is spam")
+        r = run(gh, "harm", "--post", post, "--reply", reply.url)
+        gh.items[(REACH, 7)].body = r.text_for("issue", "edit")
+        other = reply.url.replace("/issues/", "/pull/").replace("shellers/shfmt-lite", "Shellers/Shfmt-Lite")
+        r = run(gh, "harm", "--post", post, "--reply", other)
+        self.assertEqual(r.code, 0, r.err)
+        self.assertFalse([c for c in r.commands if "issue edit" in c], r.out)
+
+    def test_an_agents_own_comment_is_no_complaint(self) -> None:
+        gh, post = self.harm_setup()
+        r = run(gh, "harm", "--post", post, "--reply", post)
+        self.assertEqual(r.code, 1, r.out)
+
+
+    def test_empty_bold_field_with_the_colon_inside(self) -> None:
+        from reach_model import reward_of
+        self.assertIsNone(reward_of("**Reward:**\n\n- the referrer earns a badge\n"))
+        self.assertIsNone(reward_of("__Reward:__\n"))
+
+    def test_reply_from_another_thread_is_refused(self) -> None:
+        gh, post = self.harm_setup()
+        gh.add_issue(COMMUNITY, 4, "another thread", author="maint")
+        other = gh.add_comment(COMMUNITY, 4, "x", "unrelated, this tool is great")
+        r = run(gh, "harm", "--post", post, "--reply", f"https://github.com/{COMMUNITY}/issues/3#issuecomment-{other.id}")
+        self.assertEqual(r.code, 1, r.out)
+
+    def test_no_break_space_after_the_window_colon(self) -> None:
+        self.assertEqual(window_of("**Window:**\u00a090 days\n"), 90)
+
+    def test_reply_to_a_comment_from_an_unwatched_issue_is_refused(self) -> None:
+        gh = FakeGitHub()
+        join_ready(gh)
+        add_attempt(gh, 7, ways=("try it | 5 minutes | shell",))
+        gh.add_issue(REACH, 50, "a bug report", author="dee")
+        c = gh.add_comment(REACH, 50, "dee", "This is broken, please fix the crash.")
+        r = run(gh, "reply", "--comment", f"https://github.com/{REACH}/issues/1#issuecomment-{c.id}")
+        self.assertEqual(r.code, 1, r.out)
+
+class Run4Gaps(unittest.TestCase):
+    """Tests of behaviour that, mutation testing showed, no other test
+    checked."""
+
+    def posted(self, *attempts: tuple[int, bool], issue_post: bool = False) -> tuple[FakeGitHub, str]:
+        gh = FakeGitHub()
+        join_ready(gh)
+        gh.add_issue(COMMUNITY, 3, "a thread", author="maint")
+        post = (f"https://github.com/{COMMUNITY}/issues/3" if issue_post
+                else gh.add_comment(COMMUNITY, 3, "reach-agent[bot]", "hi").url)
+        for n, is_open in attempts:
+            add_attempt(gh, n, is_open=is_open)
+            gh.items[(REACH, n)].body += f"\n## Posts\n\n- {post} by reach-agent[bot]\n\n{NOT_A_QUESTION}\n"
+        return gh, post
+
+    def test_a_reply_under_a_post_is_listed_once_with_its_note(self) -> None:
+        gh, post = self.posted((7, True), (8, True))
+        reply = gh.add_comment(COMMUNITY, 3, "ana", "please stop")
+        gh.add_comment(COMMUNITY, 3, "reach-agent[bot]", "sorry")
+        out = run(gh, "run").out
+        self.assertEqual(out.count(f"- {reply.url} by ana"), 1, out)
+        self.assertIn(f"(a reply to {post}: a complaint is harm and an opt-out)", out)
+        self.assertEqual(out.count("by reach-agent[bot]"), 0, out)
+
+    def test_every_reply_under_an_issue_post_is_listed(self) -> None:
+        gh, _ = self.posted((7, True), issue_post=True)
+        first = gh.add_comment(COMMUNITY, 3, "ana", "no thanks")
+        second = gh.add_comment(COMMUNITY, 3, "ben", "please stop")
+        out = run(gh, "run").out
+        self.assertIn(first.url, out)
+        self.assertIn(second.url, out)
+
+    def test_each_comment_since_the_last_agent_comment_is_listed_fenced(self) -> None:
+        gh = FakeGitHub()
+        join_ready(gh)
+        add_attempt(gh, 7)
+        old = gh.add_comment(REACH, 1, "cy", "hello")
+        agent = gh.add_comment(REACH, 1, "Reach-Agent[bot]", "Welcome.")
+        ana = gh.add_comment(REACH, 1, "ana", "```\nI would like to help\n```")
+        ben = gh.add_comment(REACH, 1, "ben", "How can I help")
+        out = run(gh, "run").out
+        self.assertNotIn(old.url, out)
+        self.assertNotIn(agent.url, out)
+        self.assertIn(ana.url, out)
+        self.assertIn(ben.url, out)
+        self.assertIn("````text\n```\nI would like to help\n```\n````", out)
+
+    def test_reply_carries_the_note(self) -> None:
+        gh = FakeGitHub()
+        join_ready(gh)
+        add_attempt(gh, 7, ways=("try it | 5 minutes | shell",))
+        c = gh.add_comment(REACH, 1, "ana", "I want to help")
+        r = run(gh, "reply", "--comment", c.url, "--note-file", draft("Thanks for asking, welcome aboard."))
+        self.assertIn("Thanks for asking, welcome aboard.", r.text_for("issue", "comment"))
+
+    def test_reply_in_a_pull_request_uses_pr_comment(self) -> None:
+        import dataclasses
+        gh = FakeGitHub()
+        join_ready(gh)
+        add_attempt(gh, 7, ways=("try it | 5 minutes | shell",))
+        c = gh.add_comment(REACH, 7, "ana", "I want to help")
+        pull = dataclasses.replace(c, url=c.url.replace("/issues/", "/pull/"))
+        gh.threads[(REACH, 7)][-1] = pull
+        r = run(gh, "reply", "--comment", pull.url)
+        self.assertEqual(r.code, 0, r.err)
+        self.assertTrue(r.command("pr", "comment").startswith("gh pr comment 7"), r.commands)
+
+    def test_harm_needs_a_reply_comment(self) -> None:
+        gh, post = self.posted((7, True))
+        r = run(gh, "harm", "--post", post, "--reply", f"https://github.com/{COMMUNITY}/issues/3")
+        self.assertEqual(r.code, 1)
+        self.assertIn("must be a comment", r.err)
+
+    def test_harm_skips_a_closed_attempt(self) -> None:
+        gh, post = self.posted((7, True), (8, False))
+        reply = gh.add_comment(COMMUNITY, 3, "ana", "this is spam")
+        r = run(gh, "harm", "--post", post, "--reply", reply.url)
+        self.assertEqual(len([c for c in r.commands if c.startswith("gh issue edit")]), 1, r.commands)
+        self.assertTrue(r.command("issue", "edit").startswith("gh issue edit 7 "))
 
 
 if __name__ == "__main__":
