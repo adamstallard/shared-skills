@@ -17,7 +17,7 @@
   Evidence: GitHub's Acceptable Use Policies forbid automated excessive bulk activity and coordinated inauthentic activity, https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies
 
 - **Rationale: Each attempt tests a stated expectation.**
-  An attempt's assumption, and the evidence expected for it, are written when its issue opens and never changed, because an assumption chosen after the evidence is read is fitted to that evidence and so tests nothing.
+  An attempt's assumption is written when its issue opens, and its window when it starts, and neither changes, because an assumption or a window chosen after the evidence is read is fitted to that evidence and so tests nothing.
   Evidence: the Center for Open Science, on preregistering research, says the same data cannot be used both to generate and to test a hypothesis, https://www.cos.io/initiatives/prereg
 
 - **Rationale: Evidence of benefit is public and dated.**

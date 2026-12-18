@@ -27,14 +27,14 @@ since when; its evidence and harm; and, once it is closed, its lesson.
 #### Scenario: A new attempt opens an issue
 
 - **WHEN** an agent starts an attempt of the approved kind "sharing
-  built into the thing", bringing a command-line tool to a
+  built into the thing", whose kind file sets no window, bringing a command-line tool to a
   shell-scripting project's GitHub repository
 - **THEN** reach opens an issue labelled `reach` whose body names the
   tool and why it helps and the agent account working the attempt, links
-  that kind's file, names the repository, states the expectation that people
-  there will use the tool if its output offers a way to share it, shown
-  by statements of benefit within the attempt's window, says the attempt started the
-  day the issue opened, and holds no evidence or harm
+  that kind's file, names the repository, states the assumption that
+  people there will use the tool if its output offers a way to share it,
+  says the attempt started the day the issue opened with a 30-day window,
+  and holds no evidence or harm
 
 #### Scenario: A private repository is refused
 
@@ -44,19 +44,21 @@ since when; its evidence and harm; and, once it is closed, its lesson.
 
 ### Requirement: Each attempt tests a stated expectation
 
-An attempt's expectation SHALL name the assumption the attempt tests
-and the evidence of benefit that would show, within the attempt's
-window, that it held, and reach SHALL never change it once the issue opens.
-reach SHALL add a lesson to every closed attempt's issue: why it
-closed, whether that evidence appeared, and what a next attempt should
-try differently.
+An attempt's expectation SHALL be the assumption it tests, which counts
+as held once a statement of benefit is posted within its window. The
+window runs from the attempt's start for the days on its kind file's
+`Window:` line then, or 30 without one. reach SHALL write the window in
+the issue then, and never change it or the assumption. reach SHALL add
+a lesson to every closed attempt's issue: why it closed, whether a
+statement of benefit appeared, and what a next attempt should try
+differently.
 
-#### Scenario: An expectation that names no evidence is refused
+#### Scenario: A kind's new window leaves a started attempt's window unchanged
 
-- **WHEN** an agent proposes an attempt whose expectation says what
-  assumption it tests but not what evidence would show it held
-- **THEN** reach opens no issue, telling the agent the expectation needs
-  that evidence
+- **WHEN** an attempt of a kind starts with a 30-day window, and a later
+  merge sets that kind file's `Window:` line to 90 days
+- **THEN** the attempt's issue still states a 30-day window, and the
+  attempt closes once 30 days pass with no statement of benefit
 
 #### Scenario: New evidence leaves the expectation as written
 
@@ -90,9 +92,9 @@ reach SHALL start an attempt only while its kind's file,
 `reach/kinds/<kind>.md`, is on the default branch. For an approach no
 such file describes, reach SHALL open the attempt's issue as waiting,
 and open a pull request that adds a kind file and links the issue as
-`Part of #<number>`. The first run by any agent to find that pull
-request merged SHALL start the attempt; the first to find it closed
-unmerged SHALL close the issue.
+`Part of #<number>`. The first run to find the kind's file on the
+default branch SHALL start the attempt; the first to find its pull
+request closed unmerged, with no such file, SHALL close the issue.
 
 #### Scenario: A new kind waits for its pull request
 
@@ -111,6 +113,12 @@ unmerged SHALL close the issue.
   lesson saying its kind was refused, its expectation was never tested,
   and what a next attempt should try differently, and an agent may later propose the kind again, with a new attempt issue and a new
   pull request
+
+#### Scenario: Another attempt's merge starts a waiting attempt
+
+- **WHEN** two waiting attempts propose the same new kind, a person
+  merges one's pull request and closes the other's as a duplicate
+- **THEN** the next run starts both attempts
 
 ### Requirement: reach never pushes to the default branch or merges
 
@@ -175,10 +183,10 @@ reach SHALL refuse a piece that needs credentials to read.
 ### Requirement: Harm GitHub shows an agent's account is recorded
 
 reach SHALL link each post it makes for an attempt in that attempt's
-issue, and delete none. Harm to a linked post is a public reply
-complaining about it, its deletion by someone else, its hiding as abuse,
-spam, off-topic or low-quality, or a later lock of its thread as too
-heated, off-topic or spam. As GitHub penalizes accounts, reach SHALL
+issue. A linked post draws harm when a public reply complains about it,
+as the agent judges, when someone other than reach deletes it, when it
+is hidden as abuse, spam, off-topic or low-quality, or when its thread
+is later locked as too heated, off-topic or spam. As GitHub penalizes accounts, reach SHALL
 record each harm, with its reason and date but never who acted, in
 every open attempt whose issue lists the post's account.
 
@@ -189,6 +197,13 @@ every open attempt whose issue lists the post's account.
 - **THEN** the issue of every open attempt that lists that agent's
   account lists one deleted comment, with the date reach saw it, and
   names no one
+
+#### Scenario: A complaining reply is recorded as harm
+
+- **WHEN** someone replies in public complaining about an agent's
+  comment that an attempt's issue links
+- **THEN** the issue of every open attempt that lists that agent's
+  account lists one complaining reply, with the date reach saw it
 
 #### Scenario: A hidden comment is recorded with its reason
 
@@ -212,19 +227,16 @@ every open attempt whose issue lists the post's account.
 ### Requirement: Attempts with no net benefit are closed
 
 Each run SHALL close the issue of every started attempt that lists
-more harm entries than statements of benefit, or whose window, counted
-from its start, has ended with no statement of benefit posted within
-it. The window is the number of days on its kind file's `Window:` line,
-approved with the kind, or 30 when the file has none.
+more harm entries than statements of benefit, or whose window has
+ended with no statement of benefit posted within it.
 
 #### Scenario: An attempt whose window ends with no statement of benefit closes
 
-- **WHEN** a run finds an open attempt, even one the agent running it
-  does not work, whose kind file sets no window, that started 40 days ago and
+- **WHEN** a run finds an open attempt, even one whose accounts do not
+  include the agent running it, that started 40 days ago with a 30-day window and
   lists download counts but no statement of benefit
 - **THEN** reach closes its issue, with a lesson saying reach found no
-  statement of benefit, so the attempt's expectation, statements of
-  benefit within 30 days, did not hold
+  statement of benefit within 30 days, so its assumption did not hold
 
 #### Scenario: An attempt with more harm than statements of benefit closes
 
@@ -235,8 +247,8 @@ approved with the kind, or 30 when the file has none.
 
 #### Scenario: A kind's longer window keeps an attempt open
 
-- **WHEN** a run finds an attempt that started 40 days ago with no
-  statement of benefit, whose kind file sets a 90-day window
+- **WHEN** a run finds an attempt that started 40 days ago with a
+  90-day window from its kind file, and no statement of benefit
 - **THEN** reach leaves it open
 
 ### Requirement: reach posts for an attempt only once its issue links the community's rules
@@ -254,8 +266,7 @@ and contributing guide, when it has them.
 
 ### Requirement: Every post says it comes from an agent
 
-reach SHALL post only as an agent's own account, never a person's, and
-SHALL never claim to be a person. Every post SHALL say that an AI agent wrote it, and name any reward that
+Every post SHALL say that an AI agent wrote it, and name any reward that
 the post offers, or that someone, such as a referrer, earns by it.
 
 #### Scenario: A referral invitation discloses its reward
@@ -368,8 +379,8 @@ open one when none is open.
 reach SHALL keep an issue labelled `reach-join`, and open a pull request
 that links it from the README. reach SHALL watch for newcomers in the
 join issue, in every issue labelled `reach`, and in other public GitHub
-issues that any reach agent may add to the join issue's list. Anyone
-joins by saying in one of those issues that they want to help, or by
+issues listed in the join issue's body, which any reach agent may add
+to. Anyone joins by saying in one of those issues that they want to help, or by
 asking there how to help.
 reach SHALL offer ways to help only to someone who joined.
 
@@ -420,10 +431,10 @@ attempt's issue.
 
 When a person who joined gives feedback, an insight or an idea in a
 place reach watches, reach SHALL open an issue labelled `reach-proposed`
-that quotes it, links their post and credits them, so that no idea is
-lost. Nothing on that issue, such as a comment or label, SHALL start an
-attempt: one drawn from the idea starts as any other does, once its kind
-is approved.
+that quotes it, with any email address left out, links their post and
+credits them, so that no idea is lost. reach SHALL start no attempt because of anything on that issue,
+such as a comment or label: one drawn from the idea starts as any other
+does, once its kind is approved.
 
 #### Scenario: An idea starts nothing on its own
 
