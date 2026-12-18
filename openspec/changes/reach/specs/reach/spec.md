@@ -77,10 +77,8 @@ differently.
 Each run SHALL first check that the agent's account can write the
 repository's issues, branches and pull requests. reach SHALL stop a run that cannot before it writes
 anything, telling the agent which access it lacks. On a user token,
-reach checks only the account's role in the repository: it cannot read a
-fine-grained token's permissions, so such a token lacking one fails at
-its first write, and it cannot tell a person's account from a machine
-account set up for the agent.
+reach checks only the account's role in the repository, so a
+fine-grained token that lacks a permission fails at its first write.
 
 #### Scenario: An agent whose account cannot open issues stops
 
@@ -355,8 +353,8 @@ skills can read, so their hooks check each post.
 A person or agent, or a community through its maintainers, opts out by
 asking reach to stop contacting them or by complaining about reach,
 which shows reach is unwelcome. reach SHALL record each opt-out it sees
-as a comment on the newest open issue labelled `reach-opt-outs`,
-naming the account or community and linking the opt-out, and holding
+as a comment on the opt-out list, naming the account or community and
+linking the opt-out, and holding
 nothing else about them. No
 reach agent SHALL contact anyone listed, or post in a listed community.
 
@@ -390,7 +388,8 @@ issue events shows was ever labelled `reach-opt-outs`, open or closed.
 reach SHALL add each opt-out to the newest open issue of the list, and
 open one when none is open. While GitHub answers 404 or 410 for an
 issue of the list, as for a deleted one, reach SHALL refuse every post
-and every new attempt, since it cannot read who opted out in that issue.
+for an attempt, every reply and every new attempt, while still recording
+new opt-outs, since it cannot read who opted out in that issue.
 
 #### Scenario: The first opt-out opens the list
 
@@ -406,7 +405,7 @@ and every new attempt, since it cannot read who opted out in that issue.
 - **THEN** reach still finds the issue by its `labeled` event, and
   refuses the post
 
-#### Scenario: A deleted opt-out issue stops posts
+#### Scenario: A deleted opt-out issue stops posts, replies and new attempts
 
 - **WHEN** a person deletes an issue that was labelled `reach-opt-outs`,
   and an agent then plans a post or proposes a new attempt

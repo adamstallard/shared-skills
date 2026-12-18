@@ -4,7 +4,7 @@ import json
 import unittest
 from unittest import mock
 
-from reach_gh import GITHUB_APP, GhGitHub, app_access
+from reach_gh import GITHUB_APP, GhGitHub, ReadFailed, app_access
 
 
 class Canned(GhGitHub):
@@ -42,6 +42,14 @@ class Reads(unittest.TestCase):
         gh = Canned({})
         self.assertIsNone(gh.default_file("o/r", "reach/kinds/x.md"))
         self.assertIsNone(gh.comment("o/r", 9))
+
+    def test_comments_of_a_gone_issue_are_none(self) -> None:
+        for err in ("gh: Not Found (HTTP 404)", "gh: This issue was deleted (HTTP 410)"):
+            with self.subTest(err=err):
+                self.assertIsNone(Canned({"comments": (1, "", err)}).comments("o/r", 4))
+        self.assertEqual(Canned({"comments": (0, "[[]]", "")}).comments("o/r", 4), [])
+        with self.assertRaises(ReadFailed):
+            Canned({"comments": (1, "", "gh: Server Error (HTTP 500)")}).comments("o/r", 4)
 
     def test_hidden_reason(self) -> None:
         from reach_gh import Comment

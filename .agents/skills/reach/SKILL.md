@@ -24,11 +24,16 @@ pointed to one.
 A kind is approved when a person merges the pull request that adds
 `reach/kinds/<kind>.md` to the default branch. A kind file may hold a
 `Window: <days>` line (30 without one) and a `Reward: <text>` line.
-reach refuses a kind file that is not UTF-8, a window that is not a
-count of days, such as `2 weeks`, a `Window:` or `Reward:` line with a
-hidden character or a space before its colon, and a reward made only of
-blank or invisible characters. `kind-pr` and `propose` refuse such a
-kind file, `post` refuses to post for an attempt of its kind, and a run
+reach refuses a kind file that is not UTF-8, or that holds any of these:
+a window that is not a count of days, such as `2 weeks`; an empty or
+second `Window:` line; a `Window:` or `Reward:` line that is not plain,
+such as one with a space or a character that does not show before its
+colon, or with `(days)` after its name; a line break other than a newline
+or carriage return, such as U+2028; or a reward made only of characters
+that do not show. It refuses rather than guesses, since a wrong guess
+would stay: an attempt's window never changes once it starts, and a post
+keeps the reward it named. `kind-pr` refuses such a kind file, `propose`
+refuses a kind whose file on the default branch is one, `post` refuses to post for an attempt of its kind, and a run
 does not start a waiting attempt of its kind, even once its pull request
 is merged. Every
 post for an attempt of that kind names the reward. Either line may

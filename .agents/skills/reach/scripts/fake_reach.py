@@ -49,6 +49,9 @@ class FakeGitHub:
     threads: dict[tuple[str, int], list[Comment]] = field(default_factory=lambda: {})
     hidden_as: dict[int, str] = field(default_factory=lambda: {})
     deleted: set[int] = field(default_factory=lambda: set())
+    # Issues whose comments the fake reads as gone, standing in for GitHub's
+    # 404 or 410 for an issue a person deleted.
+    gone: set[tuple[str, int]] = field(default_factory=lambda: set())
     events: list[tuple[str, int, str]] = field(default_factory=lambda: [])
     pulls: dict[tuple[str, str], list[Pull]] = field(default_factory=lambda: {})
     files: dict[tuple[str, str], str] = field(default_factory=lambda: {})
@@ -95,7 +98,9 @@ class FakeGitHub:
         i = self.items.get((repository, number))
         return None if i is None else self._issue(repository, number, i)
 
-    def comments(self, repository: str, number: int) -> list[Comment]:
+    def comments(self, repository: str, number: int) -> list[Comment] | None:
+        if (repository, number) in self.gone:
+            return None
         return [c for c in self.threads.get((repository, number), []) if c.id not in self.deleted]
 
     def comment(self, repository: str, comment_id: int) -> Comment | None:

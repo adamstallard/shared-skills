@@ -5,7 +5,7 @@ reach's issues."""
 import unittest
 
 from fake_reach import AGENT, COMMUNITY, REACH, FakeGitHub, FakeWeb, add_attempt, hook_problems, run
-from reach_model import DISCLOSURE, parse_attempt
+from reach_model import DISCLOSURE, opt_out_comment, parse_attempt, url_text
 from reach_text import NOT_A_QUESTION, section_lines
 
 
@@ -86,6 +86,18 @@ class Links(unittest.TestCase):
         self.assertIn(f"Link: `{reply.url}`", text)
         gh.add_comment(REACH, 30, AGENT, text)
         self.assertNotIn(reply.url, run(gh, "run").out)
+
+    def test_http_and_www_thread_links_are_inline_code(self) -> None:
+        # Written bare, a link with http:// or www. would make GitHub add a
+        # reference to reach's opt-out list in the community's thread.
+        url = f"https://github.com/{COMMUNITY}/issues/3#issuecomment-9"
+        for given in (url.replace("https://", "http://"), url.replace("https://", "https://www."),
+                      url.replace("https://github.com", "HTTP://WWW.GITHUB.COM")):
+            with self.subTest(given=given):
+                self.assertIn(f"Link: `{url}`", opt_out_comment("dee", given))
+        self.assertEqual(url_text("http://example.org/a"), "http://example.org/a")
+        # A GitHub link that is not to a thread is kept as written.
+        self.assertEqual(url_text("http://www.github.com/o/r"), "http://www.github.com/o/r")
 
     def test_a_comment_that_needs_nothing_is_dismissed(self) -> None:
         # @scenario reach: A comment that needs nothing is dismissed

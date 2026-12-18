@@ -66,6 +66,10 @@ _HARM_ITEM = re.compile(r"^- (.+?), seen (\d{4}-\d{2}-\d{2}): `?([^\s`]+)`?$")
 # A URL that starts as a link to an issue or pull request, in any
 # repository and in any case, so it also matches a link to a comment in one.
 _THREAD_LINK = re.compile(r"^https://github\.com/[^/\s]+/[^/\s]+/(?:issues|pull)/[0-9]+", re.I)
+# GitHub's address written with http or https, with or without `www.`,
+# in any case. url_text rewrites it to `https://github.com/` in a link to
+# an issue, pull request or comment, and in no other link.
+_GITHUB = re.compile(r"^https?://(?:www\.)?github\.com/", re.I)
 # A kind file's `Window:` or `Reward:` line, plain, bold or a list item.
 _KIND_FIELD = r"[\s*_-]*{name}[*_]*:(.*)"
 # kind_fields takes a line as meant for a field when, after NFKC
@@ -75,6 +79,12 @@ _KIND_FIELD = r"[\s*_-]*{name}[*_]*:(.*)"
 # characters, rather than removing the ones that do not show, catches a
 # hidden character without a list of them.
 _LOOSE_FIELD = re.compile(r"(window|reward):", re.I)
+# Text in brackets. kind_fields runs the _LOOSE_FIELD check on each line
+# both as written and with this text dropped, so that `Window (days): 45`
+# is taken as meant for a field, and refused as not a plain one.
+_BRACKETED = re.compile(r"\([^)]*\)|\[[^\]]*\]")
+# The line breaks Python's splitlines splits at besides CR and LF.
+_ODD_BREAK = re.compile(r"[\v\f\x1c-\x1e\x85\u2028\u2029]")
 # Characters that print as blanks though Python counts them printable: the
 # Hangul fillers and the braille blank.
 _BLANKS = {"\u115f", "\u1160", "\u3164", "\uffa0", "\u2800"}
@@ -143,26 +153,47 @@ def reward_of(kind_text: str) -> str | None:
 
 
 def kind_fields(kind_text: str) -> tuple[int, str | None]:
-    """The only gate for a kind file: its window and its reward. It refuses
-    rather than guesses, since an attempt's window is fixed for good once
-    it starts, and every post names the reward. It refuses:
+    """A kind file's window and reward. This is the one place reach checks
+    a kind file. It refuses rather than guesses, since a wrong guess would
+    stay: an attempt's window is fixed once it starts, and a post keeps the
+    reward it named.
+    It refuses:
 
-    - a file that is not UTF-8, which its caller decodes with
-      surrogateescape so that the bad bytes reach this check;
+    - a file that is not UTF-8, which reach_gh reads with surrogateescape
+      so that the bad bytes reach this check;
+    - a line break other than CR or LF, such as U+2028, which Python
+      splits lines at and GitHub does not, so reach could read a field
+      line that a person sees inside another line;
     - a line meant as a `Window:` or `Reward:` field that is not a plain
-      one, such as one with a hidden character or a space before the colon;
+      one, such as one with a hidden character, a space before the colon
+      or `(days)` after the name;
+    - a second `Window:` line, or one with no value;
     - a window that is not a count of days, such as `2 weeks`;
-    - a reward that shows nothing."""
+    - a `Reward:` value made only of characters that do not show. An
+      empty `Reward:` line means no reward."""
     if any("\udc80" <= ch <= "\udcff" for ch in kind_text):
         raise Refused("the kind file is not UTF-8 text: save it as UTF-8")
+    odd = _ODD_BREAK.search(kind_text)
+    if odd:
+        raise Refused(f"the kind file breaks a line with {odd.group()!r}, which GitHub shows as no line break: "
+                      "use only plain line breaks")
     for line in kind_text.splitlines():
-        m = _LOOSE_FIELD.match(re.sub(r"[^A-Za-z:]", "", unicodedata.normalize("NFKC", line)))
+        text = unicodedata.normalize("NFKC", line)
+        # Checking only the line with bracketed text dropped would miss a
+        # field line wholly in brackets, such as `(Window: 45)`.
+        m = next((m for t in (text, _BRACKETED.sub("", text))
+                  if (m := _LOOSE_FIELD.match(re.sub(r"[^A-Za-z:]", "", t)))), None)
         if m and not re.fullmatch(_KIND_FIELD.format(name=m.group(1)), line, re.I):
             name = m.group(1).capitalize()
             raise Refused(f"the kind file's line {line!r} names {name} but is not a plain `{name}:` line: write it "
                           f"as `{name}: <value>` on a line of its own, plain, in bold or after `- `")
     window, reward = DEFAULT_WINDOW, kind_field(kind_text, "Reward")
+    lines = [line for line in kind_text.splitlines() if re.fullmatch(_KIND_FIELD.format(name="Window"), line, re.I)]
+    if len(lines) > 1:
+        raise Refused(f"the kind file has {len(lines)} Window lines, {lines!r}: keep one")
     value = kind_field(kind_text, "Window")
+    if lines and value is None:
+        raise Refused(f"the kind file's Window line, {lines[0]!r}, has no value: write it as `Window: <days>`")
     if value is not None:
         w = _WINDOW_VALUE.fullmatch(value)
         if not w:
@@ -407,9 +438,13 @@ def url_text(url: str) -> str:
     back to reach's text in the linked thread. The spec asks this only of
     links into other repositories (reach spec: *A link into another
     repository's thread is inline code*); a link in reach's own repository
-    is inline code too, which is simpler than telling the two apart."""
+    is inline code too, which is simpler than telling the two apart. Such
+    a link written with `http://` or `www.` is written as
+    `https://github.com/`, the only form the patterns that read reach's
+    issue bodies back, such as _POST, accept."""
     text = url.replace("@", "%40").replace("`", "%60")
-    return f"`{text}`" if _THREAD_LINK.match(url) else text
+    thread = _GITHUB.sub("https://github.com/", text)
+    return f"`{thread}`" if _THREAD_LINK.match(thread) else text
 
 
 def with_count(body: str, value: str, what: str, url: str, today: date) -> str:

@@ -129,10 +129,17 @@ class Ctx:
         return a, issue
 
     def opt_outs(self) -> set[str]:
+        """Everyone on the opt-out list. It refuses when an issue of the
+        list is gone, as when someone deleted it: the opt-outs it held can no
+        longer be read, so no post can be checked against them."""
         if self._opt is None:
             texts: list[str] = []
             for n in self.gh.labelled_ever(self.repository, OPT_OUT_LABEL):
-                texts += [c.body for c in self.gh.comments(self.repository, n)]
+                comments = self.gh.comments(self.repository, n)
+                if comments is None:
+                    raise Refused(f"#{n}, an issue of the opt-out list, is gone, so reach cannot tell who opted out "
+                                  "there, and posts nothing")
+                texts += [c.body for c in comments]
             self._opt = opted_out(texts)
         return self._opt
 
@@ -444,7 +451,7 @@ def judge(ctx: Ctx, plan: Plan) -> None:
     agents = ctx.agents()
     threads: list[tuple[list[Comment], str]] = []
     for repo, number in sorted(ctx.watched_places()):
-        threads.append((ctx.gh.comments(repo, number), ""))
+        threads.append((ctx.gh.comments(repo, number) or [], ""))
     seen: set[str] = set()
     for a in ctx.attempts():
         for url, _ in a.posts:
@@ -452,7 +459,7 @@ def judge(ctx: Ctx, plan: Plan) -> None:
             if not m or url in seen:
                 continue
             seen.add(url)
-            comments = ctx.gh.comments(m.group(1), int(m.group(3)))
+            comments = ctx.gh.comments(m.group(1), int(m.group(3))) or []
             at = next((i for i, c in enumerate(comments) if m.group(4) and str(c.id) == m.group(4)), -1)
             threads.append((comments[at + 1:], f" (a reply to {url}: a complaint is harm and an opt-out)"))
     texts = [a.body for a in ctx.attempts()]
@@ -461,7 +468,7 @@ def judge(ctx: Ctx, plan: Plan) -> None:
     # closed: a dismissal on a join issue a person later closed still counts.
     for n in sorted({*ctx.gh.labelled_ever(ctx.repository, OPT_OUT_LABEL),
                      *ctx.gh.labelled_ever(ctx.repository, JOIN_LABEL)}):
-        texts += [c.body for c in ctx.gh.comments(ctx.repository, n) if c.author.lower() in agents]
+        texts += [c.body for c in ctx.gh.comments(ctx.repository, n) or [] if c.author.lower() in agents]
     texts += [c.body for comments, _ in threads for c in comments if c.author.lower() in agents]
     linked = {int(x) for text in texts for x in LINKED.findall(unfenced(text))}
     listed: set[int] = set()
@@ -590,7 +597,11 @@ def cmd_harm(ctx: Ctx, args: argparse.Namespace) -> Plan:
 def cmd_opt_out(ctx: Ctx, args: argparse.Namespace) -> Plan:
     text = opt_out_comment(args.who, args.link)
     who = opt_out_name(args.who).lower()
-    if who in ctx.opt_outs():
+    try:
+        listed = who in ctx.opt_outs()
+    except Refused:  # a gone issue of the list stops posts and new attempts, not this listing
+        listed = False
+    if listed:
         return Plan(notes=[f"{who} is on the opt-out list already."])
     issues = [ctx.gh.issue(ctx.repository, n) for n in ctx.gh.labelled_ever(ctx.repository, OPT_OUT_LABEL)]
     open_ = [i for i in issues if i is not None and i.open]

@@ -48,6 +48,47 @@ class Regressions(unittest.TestCase):
         self.assertEqual(r.code, 1)
         self.assertIn("in no place reach watches", r.err)
 
+    def test_a_deleted_labelled_issue_is_skipped(self) -> None:
+        # A run reads every issue ever labelled reach-join or reach-opt-outs
+        # for links that mark comments answered. It skips one whose comments
+        # GitHub answers 404 or 410 for, as for one a person deleted, and
+        # since a run checks no opt-out, it does not stop.
+        gh = FakeGitHub()
+        join_ready(gh)
+        add_attempt(gh, 7)
+        for n, label in ((20, "reach-join"), (30, "reach-opt-outs")):
+            gh.add_issue(REACH, n, "gone", (label,))
+            del gh.items[(REACH, n)]
+            gh.gone.add((REACH, n))
+        r = run(gh, "run")
+        self.assertEqual(r.code, 0, r.err)
+        # A gone issue of the opt-out list stops posts, but not the listing
+        # of a new opt-out.
+        gh.add_issue(REACH, 31, "# reach opt-outs\n", ("reach-opt-outs",))
+        r = run(gh, "opt-out", "--who", "dana", "--link", "https://github.com/x/y/issues/1#issuecomment-2")
+        self.assertEqual(r.code, 0, r.err)
+        self.assertIn("Opted out: dana", r.text_for("issue", "comment", "31"))
+
+    def test_an_attempt_issue_deleted_after_it_was_listed_is_skipped(self) -> None:
+        # FakeGitHub still lists #7 as an attempt, but reading its comments
+        # answers 404.
+        gh = FakeGitHub()
+        join_ready(gh)
+        add_attempt(gh, 7)
+        gh.gone.add((REACH, 7))
+        r = run(gh, "run")
+        self.assertEqual(r.code, 0, r.err)
+
+    def test_a_deleted_post_thread_is_skipped(self) -> None:
+        gh = FakeGitHub()
+        join_ready(gh)
+        add_attempt(gh, 7)
+        gh.items[(REACH, 7)].body += (f"\n## Posts\n\n- https://github.com/{COMMUNITY}/issues/3#issuecomment-5 "
+                                      f"by reach-agent[bot]\n\n{NOT_A_QUESTION}\n")
+        gh.gone.add((COMMUNITY, 3))
+        r = run(gh, "run")
+        self.assertEqual(r.code, 0, r.err)
+
     def test_window_line_with_period_or_bold(self) -> None:
         for text in ("Window: 90 days.\n", "**Window:** 90 days\n", "Window: 90-day\n"):
             self.assertEqual(window_of(text), 90, text)
@@ -288,7 +329,6 @@ class Run4(unittest.TestCase):
     def test_empty_field_does_not_take_the_next_line(self) -> None:
         from reach_model import reward_of
         self.assertIsNone(reward_of("**Reward**:\n\n- the referrer earns a badge\n"))
-        self.assertEqual(window_of("Window:\n45 people\n"), 30)
 
     def test_one_reply_written_two_ways_is_one_harm(self) -> None:
         gh, post = self.harm_setup()

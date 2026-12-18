@@ -18,6 +18,14 @@ MALFORMED = {
     "a byte order mark before Reward": "\ufeffReward: a badge\n",
     "bytes that are not UTF-8": "Window: 45\n\udcff\n",
     "the lowest byte that is not UTF-8": "Window: 45\n\udc80\n",
+    "an empty Window line": "Window:\n45 days\n",
+    "an empty bold Window line": "**Window:**\n",
+    "a second Window line": "Window: 45\nWindow: 60\n",
+    "a unit in brackets after Window": "Window (days): 45\n",
+    "a unit in fullwidth brackets after Window": "Window\uff08days\uff09: 45\n",
+    "a NEL line break before Window": "# k\x85Window: 45\n",
+    "a U+2028 line break in the Window line": "Window:\u2028 45\n",
+    "a U+2029 line break before Reward": "# k\u2029Reward: a badge\n",
 }
 
 
@@ -53,6 +61,14 @@ class KindGate(unittest.TestCase):
         self.assertNotIn("hidden", str(e.exception))
         self.assertIn("on a line of its own", str(e.exception))
 
+    def test_a_field_line_in_brackets_is_refused(self) -> None:
+        # Found by bug-hunter: dropping bracketed text before the loose check
+        # dropped a whole `(Window: 45)` line, so the window fell back to 30
+        # and a bracketed reward was lost.
+        for text in ("(Window: 45)\n", "[Window: 45]\n", "(Reward: a badge)\n", "Window [days]: 45\n"):
+            with self.subTest(text=text), self.assertRaises(Refused):
+                kind_fields(text)
+
     def test_a_reward_of_an_emoji_shows_and_is_kept(self) -> None:
         # Found by bug-hunter: a reward of one emoji was refused as showing nothing.
         self.assertEqual(kind_fields("Reward: \U0001F3C5\n"), (30, "\U0001F3C5"))
@@ -60,6 +76,9 @@ class KindGate(unittest.TestCase):
     def test_well_formed_fields_still_read(self) -> None:
         self.assertEqual(kind_fields("# k\n\nWindow: 45 days\n**Reward:** a badge\n"), (45, "a badge"))
         self.assertEqual(kind_fields("# k\n\nThe window: wide.\nReward:\n"), (30, None))
+        # A line that starts with a field's name but has no colon after it is
+        # prose, not a field.
+        self.assertEqual(kind_fields("# k\n\nWindows close after the deadline.\nRewards come later\n"), (30, None))
 
     def test_kind_pr_refuses_a_file_that_is_not_utf8(self) -> None:
         gh = FakeGitHub()

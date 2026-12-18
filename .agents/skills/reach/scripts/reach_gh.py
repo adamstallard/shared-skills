@@ -79,7 +79,7 @@ class GitHub(Protocol):
     def labels(self, repository: str) -> set[str]: ...
     def issues(self, repository: str, label: str) -> list[Issue]: ...
     def issue(self, repository: str, number: int) -> Issue | None: ...
-    def comments(self, repository: str, number: int) -> list[Comment]: ...
+    def comments(self, repository: str, number: int) -> list[Comment] | None: ...
     def comment(self, repository: str, comment_id: int) -> Comment | None: ...
     def hidden(self, comment: Comment) -> str | None: ...
     def lock_reason(self, repository: str, number: int) -> str | None: ...
@@ -108,6 +108,11 @@ def _get(obj: Any, *keys: str) -> Any:
             return None
         obj = cast(dict[str, Any], obj).get(k)
     return obj
+
+
+def _flat(pages: Any) -> list[Any]:
+    """The items of gh's `--paginate --slurp` answer, a list of pages."""
+    return [item for page in cast(list[Any], pages or []) for item in cast(list[Any], page)]
 
 
 class GhGitHub:
@@ -141,8 +146,7 @@ class GhGitHub:
             raise ReadFailed(f"{what} (gh printed no JSON)") from None
 
     def _pages(self, path: str, what: str) -> list[Any]:
-        pages = self._api(path, what, "--paginate", "--slurp")
-        return [item for page in cast(list[Any], pages or []) for item in cast(list[Any], page)]
+        return _flat(self._api(path, what, "--paginate", "--slurp"))
 
     def access(self, repository: str) -> Access:
         if self.identity:
@@ -197,9 +201,12 @@ class GhGitHub:
         return Comment(int(_get(d, "id")), str(_get(d, "html_url") or ""), str(_get(d, "user", "login") or "ghost"),
                        str(_get(d, "body") or ""), str(_get(d, "created_at") or ""), str(_get(d, "node_id") or ""))
 
-    def comments(self, repository: str, number: int) -> list[Comment]:
-        return [self._comment(d) for d in self._pages(f"repos/{repository}/issues/{number}/comments?per_page=100",
-                                                       f"{repository}#{number}'s comments")]
+    def comments(self, repository: str, number: int) -> list[Comment] | None:
+        """The issue's comments, or None when GitHub answers 404 or 410, as
+        for an issue someone deleted."""
+        pages = self._api(f"repos/{repository}/issues/{number}/comments?per_page=100",
+                          f"{repository}#{number}'s comments", "--paginate", "--slurp", missing_ok=True)
+        return None if pages is None else [self._comment(d) for d in _flat(pages)]
 
     def comment(self, repository: str, comment_id: int) -> Comment | None:
         d = self._api(f"repos/{repository}/issues/comments/{comment_id}", f"the comment {comment_id}",
