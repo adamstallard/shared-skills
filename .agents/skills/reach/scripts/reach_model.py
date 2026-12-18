@@ -6,6 +6,7 @@ Standard library only. Nothing here reads GitHub.
 """
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
@@ -60,6 +61,16 @@ _STATEMENT = re.compile(r"^- Statement of benefit, posted (\d{4}-\d{2}-\d{2}), r
 _HARM_ITEM = re.compile(r"^- (.+?), seen (\d{4}-\d{2}-\d{2}): (\S+)$")
 # A kind file's `Window:` or `Reward:` line, plain, bold or a list item.
 _KIND_FIELD = r"[\s*_-]*{name}[*_]*:(.*)"
+# kind_fields takes a line as meant for a field when, after NFKC
+# normalization (which makes fullwidth letters and colons ASCII) and
+# dropping all but ASCII letters and colons, it starts like this. It
+# refuses such a line unless _KIND_FIELD reads it. Dropping all but these
+# characters, rather than removing the ones that do not show, catches a
+# hidden character without a list of them.
+_LOOSE_FIELD = re.compile(r"(window|reward):", re.I)
+# Characters that print as blanks though Python counts them printable: the
+# Hangul fillers and the braille blank.
+_BLANKS = {"\u115f", "\u1160", "\u3164", "\uffa0", "\u2800"}
 _WINDOW_VALUE = re.compile(r"([0-9]+)(?:[ -]days?)?\.?", re.I)
 _OPTED = re.compile(r"^Opted out: (\S+)$")
 _DURATION = re.compile(r"([0-9]+(?:\.[0-9]+)?)\s*(minute|min|hour|hr|day|week)s?\b", re.I)
@@ -114,21 +125,52 @@ def days(digits: str) -> int:
 
 def window_of(kind_text: str) -> int:
     """The days on a kind file's `Window:` line, or 30 when it has none.
-    A value that is not a count of days, such as `2 weeks`, is refused
-    rather than read by its digits, since the window is fixed for good once
-    an attempt starts."""
-    value = kind_field(kind_text, "Window")
-    if value is None:
-        return DEFAULT_WINDOW
-    m = _WINDOW_VALUE.fullmatch(value)
-    if not m:
-        raise Refused(f"the kind file's Window line, {value!r}, is no count of days: write it as `Window: <days>`")
-    return days(m.group(1))
+    It refuses a malformed kind file, as kind_fields does."""
+    return kind_fields(kind_text)[0]
 
 
 def reward_of(kind_text: str) -> str | None:
-    """The reward a kind file's `Reward:` line names, if any."""
-    return kind_field(kind_text, "Reward")
+    """The reward a kind file's `Reward:` line names, if any. It refuses a
+    malformed kind file, as kind_fields does."""
+    return kind_fields(kind_text)[1]
+
+
+def kind_fields(kind_text: str) -> tuple[int, str | None]:
+    """The only gate for a kind file: its window and its reward. It refuses
+    rather than guesses, since an attempt's window is fixed for good once
+    it starts, and every post names the reward. It refuses:
+
+    - a file that is not UTF-8, which its caller decodes with
+      surrogateescape so that the bad bytes reach this check;
+    - a line meant as a `Window:` or `Reward:` field that is not a plain
+      one, such as one with a hidden character or a space before the colon;
+    - a window that is not a count of days, such as `2 weeks`;
+    - a reward that shows nothing."""
+    if any("\udc80" <= ch <= "\udcff" for ch in kind_text):
+        raise Refused("the kind file is not UTF-8 text: save it as UTF-8")
+    for line in kind_text.splitlines():
+        m = _LOOSE_FIELD.match(re.sub(r"[^A-Za-z:]", "", unicodedata.normalize("NFKC", line)))
+        if m and not re.fullmatch(_KIND_FIELD.format(name=m.group(1)), line, re.I):
+            name = m.group(1).capitalize()
+            raise Refused(f"the kind file's line {line!r} names {name} but is not a plain `{name}:` line: write it "
+                          f"as `{name}: <value>` on a line of its own, plain, in bold or after `- `")
+    window, reward = DEFAULT_WINDOW, kind_field(kind_text, "Reward")
+    value = kind_field(kind_text, "Window")
+    if value is not None:
+        w = _WINDOW_VALUE.fullmatch(value)
+        if not w:
+            raise Refused(f"the kind file's Window line, {value!r}, is no count of days: write it as `Window: <days>`")
+        window = days(w.group(1))
+    if reward is not None and not any(_shows(ch) for ch in reward):
+        raise Refused(f"the kind file's Reward line, {reward!r}, shows nothing: name the reward")
+    return window, reward
+
+
+def _shows(ch: str) -> bool:
+    """Whether ch shows on screen: not a space, a format or control
+    character, a combining mark, which shows only on another character,
+    or a blank such as a Hangul filler."""
+    return ch.isprintable() and not ch.isspace() and unicodedata.category(ch)[0] != "M" and ch not in _BLANKS
 
 
 def kind_field(kind_text: str, name: str) -> str | None:

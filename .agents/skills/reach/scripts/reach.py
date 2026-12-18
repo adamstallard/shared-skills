@@ -27,7 +27,7 @@ import reach_gh  # noqa: E402
 from reach_gh import GITHUB_APP, Access, Comment, Git, GitHub, Issue, ReadFailed, RepoInfo, Web  # noqa: E402
 from reach_model import (DEFAULT_WINDOW, DISCLOSURE, JOIN_LABEL, LABEL, OPT_OUT_LABEL, PROPOSED_LABEL, SLUG,  # noqa: E402
                          THREAD_URL, Attempt, Proposal, Refused, attempt_body, attempt_title, close_reason,
-                         easiest_way, join_body, kind_path, lesson, lock_harm, hide_harm, missing_rules,
+                         easiest_way, join_body, kind_fields, kind_path, lesson, lock_harm, hide_harm, missing_rules,
                          opt_out_comment, opt_out_name, opt_outs_body, url_text, opted_out, parse_attempt, parse_day, parse_way,
                          post_text, proposed_body, proposed_title, repo_of, reply_text, reward_of, rules_wanted,
                          started, window_of, with_contribution, with_count, with_harm, with_lesson,
@@ -260,8 +260,9 @@ def cmd_kind_pr(ctx: Ctx, args: argparse.Namespace) -> Plan:
     branch = f"reach/kind-{a.kind}-{a.number}"
     if ctx.gh.pulls_from(ctx.repository, branch):
         raise Refused(f"a pull request from {branch} exists already")
-    text = Path(args.kind_file).read_text(encoding="utf-8")
-    window_of(text)  # refuses a Window line that is no count of days, before the pull request exists
+    # surrogateescape keeps bytes that are not UTF-8 for kind_fields to refuse.
+    text = Path(args.kind_file).read_text(encoding="utf-8", errors="surrogateescape")
+    kind_fields(text)  # refuses a malformed kind file before the pull request exists
     sha = ctx.git.commit_file(ctx.info.default_branch, kind_path(a.kind), lambda old: text,
                               f"Propose the reach kind {a.kind}", ctx.access.author)
     return Plan([

@@ -24,11 +24,15 @@ pointed to one.
 A kind is approved when a person merges the pull request that adds
 `reach/kinds/<kind>.md` to the default branch. A kind file may hold a
 `Window: <days>` line (30 without one) and a `Reward: <text>` line.
-reach refuses a window that is not a count of days, such as `2 weeks`,
-at `kind-pr` and `propose`, and a run leaves a waiting attempt of such a
-kind waiting. Every
-post for an attempt of that kind names the reward. Either line may be in
-bold or a list item.
+reach refuses a kind file that is not UTF-8, a window that is not a
+count of days, such as `2 weeks`, a `Window:` or `Reward:` line with a
+hidden character or a space before its colon, and a reward made only of
+blank or invisible characters. `kind-pr` and `propose` refuse such a
+kind file, `post` refuses to post for an attempt of its kind, and a run
+does not start a waiting attempt of its kind, even once its pull request
+is merged. Every
+post for an attempt of that kind names the reward. Either line may
+follow `- `, and its name, with or without the colon, may be in bold.
 
 An attempt's expectation is the assumption it tests, such as "people
 will use the tool if its output offers a way to share it". reach counts

@@ -121,7 +121,10 @@ class GhGitHub:
         cmd = (["python3", "-I", str(GITHUB_APP), "--identity", self.identity, "gh", *args]
                if self.identity else ["gh", *args])
         try:
-            done = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            # surrogateescape keeps output that is not UTF-8, such as a kind
+            # file's text, readable, for reach_model.kind_fields to refuse.
+            done = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="surrogateescape",
+                                  timeout=120)
         except (OSError, subprocess.SubprocessError) as e:
             return 127, "", str(e)
         return done.returncode, done.stdout, done.stderr
