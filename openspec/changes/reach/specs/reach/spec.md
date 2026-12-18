@@ -20,6 +20,8 @@ in to help. Its terms:
 - **Reply**: a post answering someone else's comment.
 - **Run**: one use of reach's `run` command, its routine pass, by an
   agent.
+- **reach agent**: an account listed in the agents section of an
+  attempt's issue, or the account running reach now.
 - **Statement of benefit**: a public post saying someone was helped by
   the thing, its idea or a work derived from it, or that an organization
   adopted it.
@@ -130,11 +132,11 @@ a next attempt should try instead.
 - **THEN** the next run, by any agent, adds the lesson, giving a
   person's close as its reason, and leaves the issue closed
 
-### Requirement: A run without the access it needs stops
+### Requirement: reach stops without the access it needs
 
-Each run SHALL first check that the agent's account can write the
-repository's issues, branches and pull requests. reach SHALL stop a run that cannot before it writes
-anything, telling the agent which access it lacks. On a user token,
+Before it writes anything, reach SHALL check, as far as GitHub shows
+it, that the agent's account can write the issues, branches and pull
+requests of reach's repository, and SHALL stop if it cannot, telling the agent which access it lacks. On a user token,
 reach checks only the account's role in the repository, so a
 fine-grained token that lacks a permission fails at its first write.
 
@@ -142,15 +144,15 @@ fine-grained token that lacks a permission fails at its first write.
 
 - **WHEN** an agent runs reach as a GitHub App that is not installed on
   reach's repository
-- **THEN** reach stops the run before it writes anything, telling the
-  agent which access it lacks
+- **THEN** reach stops before it writes anything, telling the agent
+  which access it lacks
 
 #### Scenario: A user token whose account can only read stops
 
 - **WHEN** an agent runs reach on a user token whose account can read
   reach's repository but not write to it
-- **THEN** reach stops the run before it writes anything, telling the
-  agent which access it lacks
+- **THEN** reach stops before it writes anything, telling the agent
+  which access it lacks
 
 ### Requirement: Each new kind of attempt is approved by merging its pull request
 
@@ -158,10 +160,10 @@ For a kind with no kind file, reach SHALL open the attempt's issue as
 waiting. reach SHALL then open a pull request adding a kind file that
 reach builds from the agent's description, the reward it names, if
 any, and the window it gives, 30 days by default. reach SHALL
-refuse a description holding a field, so that fields come only from
-what the agent names; any other line, however close to a field, is
-description. Merging the pull request approves the kind; closing it
-unmerged refuses it.
+refuse a description holding a field, so that the window and reward
+come only from what the agent gives apart from it. A person approves
+the kind by merging the pull request, or refuses it by closing the pull
+request unmerged.
 
 #### Scenario: A new kind waits for its pull request
 
@@ -177,11 +179,11 @@ unmerged refuses it.
 
 #### Scenario: A field in a kind's description is refused
 
-- **WHEN** an agent proposes a kind whose description holds the line
-  `Window: 45`
-- **THEN** reach refuses, telling the agent to give the window with
-  `kind-pr`'s `--window` option, opens no pull request, and leaves the
-  attempt waiting
+- **WHEN**, for a waiting attempt, an agent gives a kind description
+  that holds the line `Window: 45`
+- **THEN** reach refuses, telling the agent to give the window apart
+  from the description, opens no pull request, and leaves the attempt
+  waiting
 
 #### Scenario: A refused kind may be proposed again
 
@@ -684,8 +686,7 @@ others added, and adding that line below any section lacking one.
 #### Scenario: A reply with no heading ends with a `(not a question)` line
 
 - **WHEN** reach replies to a newcomer, quoting their question "how can I help?"
-- **THEN** the reply's last line is `(not a question)`, followed only by
-  the footer the prose skill signs posts with
+- **THEN** the last line of the reply's text is `(not a question)`
 
 #### Scenario: An attempt's issue opens with a heading
 
