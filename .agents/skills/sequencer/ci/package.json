@@ -1,0 +1,8 @@
+{
+  "name": "sequencer-openspec",
+  "private": true,
+  "description": "The OpenSpec CLI the sequencer workflow installs with npm ci.",
+  "dependencies": {
+    "@fission-ai/openspec": "2.0.0"
+  }
+}
