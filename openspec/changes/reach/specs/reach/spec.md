@@ -132,6 +132,21 @@ request closed unmerged, with no such file, SHALL close the issue.
   merges one's pull request and closes the other's as a duplicate
 - **THEN** the next run starts both attempts
 
+### Requirement: A malformed kind file is refused
+
+reach SHALL refuse a kind file that is not UTF-8 or holds a malformed
+`Window:` or `Reward:` line, such as one with a hidden character or a
+space before its colon, and SHALL start no attempt of its kind while the
+file stays so, since an attempt's window never changes once it starts,
+and every post names the reward.
+
+#### Scenario: A malformed window keeps an attempt waiting
+
+- **WHEN** a person merges a kind file whose window line reads
+  `Window : 45`, with a space before the colon
+- **THEN** the next run leaves the kind's waiting attempt waiting, and
+  refuses the file, quoting that line
+
 ### Requirement: reach never pushes to the default branch or merges
 
 reach SHALL change a kind file only by opening a pull request, and SHALL
@@ -285,7 +300,8 @@ and contributing guide, when it has them.
 ### Requirement: Every post says it comes from an agent
 
 Every post SHALL say that an AI agent wrote it, and name any reward that
-the post offers, or that someone, such as a referrer, earns by it.
+the post offers or that someone, such as a referrer, earns by it,
+including the reward on the `Reward:` line of the attempt's kind file.
 
 #### Scenario: A referral invitation discloses its reward
 
@@ -422,9 +438,9 @@ how to help. reach SHALL offer ways to help only to someone who joined.
 
 ### Requirement: A comment stays listed until reach's text links it
 
-Each reply reach posts SHALL link the comment it answers, and
-`dismiss` SHALL post a single comment on the join issue linking every
-comment the agent gives it as needing nothing. Each run's plan SHALL
+Each reply reach posts SHALL link the comment it answers. When an agent
+judges comments as needing nothing, reach SHALL dismiss them with one
+comment on the join issue that links all of them. Each run SHALL
 list for the agent to judge every comment that no reach agent wrote or
 links yet: in each place reach watches, and among the replies under each
 post that any attempt's issue links, the attempt open or closed. So
@@ -451,8 +467,8 @@ GitHub holds what reach has answered, and reach stores no state.
 #### Scenario: A comment that needs nothing is dismissed
 
 - **WHEN** someone replies "thanks" under an attempt's post, and the
-  agent, judging it needs nothing, runs `dismiss` with it
-- **THEN** reach plans one comment on the join issue linking the reply,
+  agent dismisses it as needing nothing
+- **THEN** reach comments once on the join issue, linking the reply,
   and the next run does not list the reply
 
 ### Requirement: A newcomer is pointed to the easiest way to help that fits
@@ -463,7 +479,7 @@ and skills it needs. To each person who
 joins, reach SHALL reply with the way to help, from an open attempt,
 that takes the least time among those that fit what they said about
 themselves in public posts, or among all when none fits, linking that
-attempt's issue.
+attempt's issue. With no way to help listed, reach SHALL say so.
 
 #### Scenario: A newcomer who writes docs is pointed to a docs task
 
@@ -472,6 +488,18 @@ attempt's issue.
   "build a plugin"
 - **THEN** reach points them to the getting-started page, linking its
   attempt's issue
+
+#### Scenario: A newcomer whom no way fits gets the quickest of all
+
+- **WHEN** a person joins saying they cook, and the open attempts list
+  only "write docs", taking 2 hours, and "build a plugin", taking 5
+  minutes
+- **THEN** reach points them to the plugin
+
+#### Scenario: A newcomer before any way to help is told so
+
+- **WHEN** a person joins while no open attempt lists a way to help
+- **THEN** reach's reply says no attempt lists one yet
 
 #### Scenario: An attempt lists its ways to help
 
@@ -506,7 +534,7 @@ does, once its kind is approved.
 A contribution may be of any kind. When a person points reach, in a
 place it watches, to something they did for an attempt, with a public
 link to it, reach SHALL list it in the attempt's issue body as their
-contribution, with their handle, the date of the linked work and that
+contribution, with their login, the date of the linked work and that
 link.
 
 #### Scenario: A contribution is credited
@@ -514,7 +542,7 @@ link.
 - **WHEN** a helper comments on an attempt's issue with a link to the
   getting-started page they wrote
 - **THEN** the issue's body lists that page as their contribution, with
-  their handle, its date and the link
+  their login, its date and the link
 
 ### Requirement: reach stores only what a person posted in public
 
@@ -563,10 +591,12 @@ There the text notifies no one, links nothing, and cannot be taken for a
 ### Requirement: A link into another repository's thread is inline code
 
 reach SHALL write each link that points to an issue, pull request or
-comment in another repository as inline code, since GitHub adds no
-reference to the linked thread from a code span. reach SHALL count such
-a link, when it finds which comments its text links, as it counts a bare
-one.
+comment in another repository as inline code, with any backtick in it
+percent-encoded, since GitHub adds no reference to the linked thread
+from a code span, so reach's records add nothing to others' threads.
+When reach finds which comments its text links, to stop listing them,
+it SHALL count an inline-code link as it counts a bare one, and SHALL
+count no link inside a code fence, where only others' text goes.
 
 #### Scenario: A listed post adds no reference to its thread
 
@@ -581,6 +611,13 @@ one.
 - **WHEN** reach records an opt-out whose link, as inline code, points
   to a reply in a community's issue
 - **THEN** the next run does not list that reply for the agent to judge
+
+#### Scenario: A link in a quote marks no comment handled
+
+- **WHEN** reach's reply quotes, in a code fence, a comment holding a
+  link to another person's comment
+- **THEN** the next run still lists that other comment for the agent to
+  judge
 
 ### Requirement: Every text reach writes passes the inquisitor's post hook
 
@@ -606,8 +643,9 @@ others added, and adding that line below any section lacking one.
 #### Scenario: An attempt's issue opens with a heading
 
 - **WHEN** reach opens an attempt's issue
-- **THEN** the body's first line is a heading, and each of its sections
-  ends with a `(not a question)` line outside its last list item
+- **THEN** the body's first line is a heading, no heading starts
+  "Decision", and each of its sections ends with a `(not a question)`
+  line of its own, after any list
 
 #### Scenario: A sequencer block survives an evidence update
 
