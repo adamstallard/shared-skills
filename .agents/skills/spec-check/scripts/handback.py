@@ -7,43 +7,38 @@ Whether it runs before or after the call comes from the payload's
 hook_event_name, or else from whether the payload holds the call's output.
 
 A review round ends at a hand-back to a person, and its consistency read must
-be recorded by then. The shared .agents/lib/gh-shell/handbacks.py decides
-what is a hand-back and which pull request it names.
+be recorded by then. The shared .agents/lib/gh-shell/handbacks.py finds the
+hand-backs in a call, which pull request each names, and whether the call
+is judged: whether the hook may take the one pull request the call printed
+as its hand-back's.
 
-The hook judges the pull request, never a directory: it asks GitHub for the
+The hook checks the pull request, never a directory: it asks GitHub for the
 pull request's head, fetches it into a cache, and finds the changes unread
 there with spec_check.unread_at, from the trailers on the pull request's own
 commits.
 
-- Before the call (pre), a hand-back that names its pull request by URL,
-  by `-R`/`GH_REPO` with a number or branch, or by the MCP's owner, repo
-  and number is judged, and blocked while a change is unread.
-- After the call (post), one GitHub MCP call that hands back is judged, and
-  so is a shell command on an allowlist:
-  - the shared command reader parses every word of the command;
-  - it holds exactly one gh call, and that call is a hand-back;
-  - no word in it expands, and no variable is assigned, except GH_REPO
-    before the gh;
-  - every other command in it is git, cd, echo, printf, true or sleep. When
-    the hand-back names no pull request by number or URL (a create, or a
-    ready or edit by branch), only git push, git add and git commit with
-    plain options, cd, true and sleep: gh may print nothing there, so echo
-    or printf could print the only pull request the hook would see.
-  The one pull request the call printed (its URL, gh's "Pull request
-  owner/repo#N is" line, or the MCP result's html_url) is then the
-  hand-back's. If a change is unread there, the pull request is made a draft
-  again, the reviewers the call requested are removed, and the agent is told
-  to read, sign and hand back again. A form off the allowlist is skipped,
-  never misread. When it holds a hand-back, the agent gets a note, never a
-  block, naming what broke the list and the plain form to use.
+- Before the call (pre), a hand-back in a call that is not judged is
+  blocked, with handbacks.py's reason, whether or not a change is unread:
+  after the call the hook could not tell which pull request to take back.
+  A judged hand-back is blocked while a change is unread in the pull
+  request it names, when it names one: by URL, by `-R` or `GH_REPO` with a
+  number or branch, or by the MCP's owner, repo and number.
+- After the call (post), the one pull request a judged call printed (its
+  URL, gh's "Pull request owner/repo#N is" line, or the MCP result's
+  html_url) is the hand-back's. If a change is unread there, the hand-back
+  is taken back: a pull request the call created or made ready is made a
+  draft again, the reviewers the call requested are removed, and the agent
+  is told to read, sign and hand back again.
 
-Anything else is not judged here: the GitHub workflow (ci/spec-check.yml) is
-the check that holds, where a repository has one. In Claude Code, exit 2
-with the reason on stderr blocks before the call and tells the agent after
-it. Cursor gets a JSON permission before, and additional_context after.
+A hand-back handbacks.py cannot find, such as one a script runs, is not
+judged here: the GitHub workflow (ci/spec-check.yml) is the check that
+holds, where a repository has one. In Claude Code, exit 2 with the reason on
+stderr blocks before the call and tells the agent after it. Cursor gets a
+JSON permission before, and additional_context after.
 
 Standard library only.
 """
+
 
 import hashlib
 import json
@@ -52,12 +47,16 @@ import pathlib
 import re
 import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
+from types import ModuleType
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import spec_check as sc  # noqa: E402
+import spec_check as _spec_check  # noqa: E402
 
 # The shared command reader, found as the commit-trailer library is: from this
 # file's real path in the clone.
@@ -66,19 +65,40 @@ READER = HERE.parent.parent.parent / "lib" / "gh-shell"
 # the reader; prose's posting hook imports it too. Without it, this hook
 # judges nothing.
 sys.path.insert(0, str(READER))
-try:
-    from handbacks import (  # noqa: E402
-        PR_URL,
-        call_of,
-        handbacks_in,
-        number_of,
-        on_unnamed_list,
-        plain_words,
-        where,
-    )
-    HANDBACKS_MISSING = False
-except ImportError:
-    HANDBACKS_MISSING = True
+# pyright reads the first branch; the hook runs the second.
+if TYPE_CHECKING:
+    from handbacks import PR_URL, Handback, Reader, call_of, handbacks_in, number_of, where
+    HANDBACKS_MISSING: bool
+else:
+    try:
+        from handbacks import PR_URL, call_of, handbacks_in, number_of, where
+        HANDBACKS_MISSING = False
+    except ImportError:
+        HANDBACKS_MISSING = True
+
+
+class SpecCheck(Protocol):
+    """What this hook uses of spec_check.py, which is untyped."""
+
+    GH: str
+    Fatal: type[Exception]
+    StackError: type[Exception]
+
+    def git(self, repo: str, *args: str, check: bool = True,
+            env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]: ...
+
+    def gh(self, repo: str, *args: str) -> str: ...
+
+    def remote_slug(self, url: str) -> str: ...
+
+    def openspec_links(self, where: str, treeish: str | None = None) -> list[str]: ...
+
+    def links_problem(self, links: list[str]) -> str: ...
+
+    def unread_at(self, repo: str, commit: str, base_ref: str) -> list[str]: ...
+
+
+sc = cast(SpecCheck, _spec_check)
 # What gh prints for a pull request it created, edited or marked ready: its
 # URL alone on a line, or "Pull request owner/repo#N is ...", after gh's
 # symbol (a check mark or `!`). Both start the line, as gh prints them, so an
@@ -96,21 +116,28 @@ SKILL_STEPS = ("Do the consistency read (spec-check's SKILL.md, section 2), comm
                "`spec_check.py sign --read subagent --report <change>=<file>`, push, and hand back "
                "again. "
                "A draft pull request is not a hand-back.")
+# What to do with a hand-back in a call that is not judged.
+PLAIN_FORM = ("Run the gh call alone, with every word literal: no $, backtick or backslash "
+              "outside single quotes, and no *, ?, [, { or ~ outside quotes. Pass a body by "
+              "--body-file with a path that has no ~. Only cd, true, sleep, and git push, add "
+              "or commit with plain options may stand beside it.")
+
+PullRequest = dict[str, Any]
 
 
-
-def load_reader():
+def load_reader() -> "Reader | None":
     """The shared command reader as a module, or None when it is missing."""
     sys.path.insert(0, str(READER))
     try:
         import gh_shell
     except ImportError:
         return None
-    return gh_shell
+    module: ModuleType = gh_shell
+    return cast("Reader", module)
 
 # -- judging a pull request ---------------------------------------------------
 
-def cache_dir():
+def cache_dir() -> pathlib.Path:
     """Where fetched pull requests are kept: one bare repository per
     repository URL."""
     root = os.environ.get("SPEC_CHECK_CACHE") or os.path.join(
@@ -118,7 +145,7 @@ def cache_dir():
     return pathlib.Path(root) / "pulls"
 
 
-def store_for(remote):
+def store_for(remote: str) -> pathlib.Path:
     """A bare repository fetching from remote, made the first time. It is a
     partial clone without file contents. The judgement reads one file's
     contents, the decision-records configuration, which git then fetches
@@ -142,28 +169,31 @@ def store_for(remote):
     return path
 
 
-def view(selector, repo, cwd):
+def view(selector: str, repo: str | None, cwd: str) -> PullRequest | None:
     """gh's view of a pull request, or None when gh cannot show it."""
     args = ["pr", "view", selector, "--json", "number,url,headRefOid,baseRefName,isDraft"]
     if repo:
         args += ["-R", repo]
     try:
-        pr = json.loads(sc.gh(cwd, *args))
+        pr: object = json.loads(sc.gh(cwd, *args))
     except (sc.StackError, ValueError):
         return None
-    if not isinstance(pr, dict) or not all(isinstance(pr.get(k), str)
-                                           for k in ("url", "headRefOid", "baseRefName")):
+    if not isinstance(pr, dict):
         return None
-    return pr if PR_URL.match(pr["url"]) else None
+    found = cast(PullRequest, pr)
+    if not all(isinstance(found.get(k), str) for k in ("url", "headRefOid", "baseRefName")):
+        return None
+    return found if PR_URL.match(found["url"]) else None
 
 
-def unread(pr):
+def unread(pr: PullRequest) -> str | None:
     """Why handing back a pull request would leave its head unread, judged
     from the pull request's own commits as fetched from GitHub: the changes
     unread there, or the symlinks under openspec/
     there, which spec-check does not support; "" when nothing is unread;
     None when its commits cannot be fetched."""
     m = PR_URL.match(pr["url"])
+    assert m is not None  # view only gives a pull request whose URL matches
     number = m.group("number")
     store = str(store_for(m.group("repo")))
     head_ref, base_ref = f"refs/spec-check/pull/{number}", f"refs/spec-check/base/{number}"
@@ -180,7 +210,7 @@ def unread(pr):
                       f"GIT_CONFIG_KEY_{n + 1}": "credential.helper",
                       f"GIT_CONFIG_VALUE_{n + 1}": f"!{shlex.quote(sc.GH)} auth git-credential"})
 
-    def fetch(*refspecs):
+    def fetch(*refspecs: str) -> bool:
         return sc.git(store, "fetch", "-q", "--no-tags", "--filter=blob:none", "origin",
                       *refspecs, check=False, env=git_env).returncode == 0
 
@@ -191,7 +221,7 @@ def unread(pr):
     if not fetch(f"+{pr['headRefOid']}:{head_ref}") \
             and not fetch(f"+refs/pull/{number}/head:{head_ref}"):
         return None
-    head = pr["headRefOid"]
+    head: str = pr["headRefOid"]
     if sc.git(store, "cat-file", "-e", f"{head}^{{commit}}", check=False).returncode != 0:
         # The viewed head could not be fetched by its id, as when the head moved
         # since gh looked: judge the pull request's ref, what is there now.
@@ -212,7 +242,7 @@ def unread(pr):
     return f"{', '.join(changes)} changed after its last consistency read" if changes else ""
 
 
-def judge(selector, repo, cwd):
+def judge(selector: str, repo: str | None, cwd: str) -> tuple[PullRequest, str] | None:
     """(pull request, why it is unread, or "") for a pull request, or None
     when it cannot be judged."""
     pr = view(selector, repo, cwd)
@@ -224,20 +254,28 @@ def judge(selector, repo, cwd):
 
 # -- before the call ----------------------------------------------------------
 
-def before(reader, payload, host):
-    """[message line] for each named hand-back that would leave a change
-    unread."""
-    lines = []
-    handbacks, _, _ = handbacks_in(reader, payload, host)
+def before(reader: "Reader | None", payload: dict[str, Any], host: str) -> str | None:
+    """The message that blocks the call, or None to let it run: for a
+    hand-back gh-shell does not judge, its reason; for each named hand-back
+    that would leave a change unread, a line saying so."""
+    handbacks, _, reason = handbacks_in(reader, payload, host)
+    if reason is not None:
+        return (f"spec-check: blocked this hand-back for review, because the hook could not "
+                f"tell afterwards which pull request it handed back: {reason}.\n"
+                f"{PLAIN_FORM}\n")
+    lines: list[str] = []
     for handback in handbacks:
-        if not handback.named():
+        if not handback.named() or handback.selector is None:
             continue
         judged = judge(handback.selector, handback.repo, where(payload))
         if judged and judged[1]:
             pr, why = judged
             lines.append(f"{handback.what}: in {pr['url']} (head {pr['headRefOid'][:12]}), "
                          f"{why}.")
-    return lines
+    if not lines:
+        return None
+    return ("spec-check: blocked this hand-back for review.\n"
+            + "".join(f"  - {line}\n" for line in lines) + SKILL_STEPS + "\n")
 
 
 # -- after the call -----------------------------------------------------------
@@ -249,67 +287,71 @@ AFTER_EVENTS = {"PostToolUse", "PostToolUseFailure", "postToolUse", "afterShellE
 OUTPUT_KEYS = ("tool_response", "tool_output", "output", "result_json", "error")
 
 
-def output_of(payload):
+def output_of(payload: dict[str, Any]) -> str:
     """The text a call printed, as the host reports it: a string, or an
     object, or a string holding a JSON object (Cursor's tool_output), with
     stdout, stderr or output."""
     for key in OUTPUT_KEYS:
-        value = payload.get(key)
+        value: object = payload.get(key)
         if isinstance(value, str):
             try:
-                parsed = json.loads(value)
+                parsed: object = json.loads(value)
             except ValueError:
                 return value
-            value = parsed if isinstance(parsed, dict) else value
+            value = cast(dict[str, object], parsed) if isinstance(parsed, dict) else value
             if isinstance(value, str):
                 return value
         if isinstance(value, dict):
-            return "\n".join(v for k, v in value.items()
+            items = cast(dict[str, object], value).items()
+            return "\n".join(v for k, v in items
                              if k in ("stdout", "stderr", "output") and isinstance(v, str))
     return ""
 
 
-def mcp_pull_requests(payload):
+def mcp_pull_requests(payload: dict[str, Any]) -> list[str]:
     """The URL of the pull request an MCP call reports: the html_url (or url)
     of the result, which may be a JSON object or text holding one."""
-    value = next((payload[k] for k in OUTPUT_KEYS if k in payload), None)
-    found = []
+    value: object = next((payload[k] for k in OUTPUT_KEYS if k in payload), None)
+    found: list[str] = []
 
-    def visit(item):
+    def visit(item: object) -> None:
         if isinstance(item, str):
             try:
-                item = json.loads(item)
+                parsed: object = json.loads(item)
             except ValueError:
                 return
-            visit(item)
+            visit(parsed)
         elif isinstance(item, dict):
+            fields = cast(dict[str, object], item)
             for key in ("html_url", "url"):
-                if isinstance(item.get(key), str) and PR_URL.match(item[key]):
-                    found.append(item[key])
+                url = fields.get(key)
+                if isinstance(url, str) and PR_URL.match(url):
+                    found.append(url)
                     return
             for key in ("content", "text", "result"):
-                if key in item:
-                    visit(item[key])
+                if key in fields:
+                    visit(fields[key])
         elif isinstance(item, list):
-            for x in item:
+            for x in cast(list[object], item):
                 visit(x)
     visit(value)
     return found
 
 
-def printed_pull_requests(text):
+def printed_pull_requests(text: str) -> list[tuple[str, str | None]]:
     """[(selector, repo)] for each pull request gh reports in its output,
     except one it names because it already exists for the branch."""
     text = EXISTING_PR.sub("", COLOUR.sub("", text))
-    found = [(url, None) for url in PR_URL_LINE.findall(text)]
+    found: list[tuple[str, str | None]] = [(url, None) for url in PR_URL_LINE.findall(text)]
     found += [(number, repo) for repo, number in PR_STATE_LINE.findall(text)]
     return list(dict.fromkeys(found))
 
 
-def undo(pr, handback, cwd):
+def undo(pr: PullRequest, handback: "Handback", cwd: str) -> list[str]:
     """Take a hand-back back: a draft again, and the reviewers the call
     requested removed. [what was done or failed]."""
-    done, url = [], pr["url"]
+    done: list[str] = []
+    url: str = pr["url"]
     if not pr.get("isDraft") and handback.kind in ("create", "ready"):
         try:
             sc.gh(cwd, "pr", "ready", url, "--undo")
@@ -327,35 +369,16 @@ def undo(pr, handback, cwd):
     return done
 
 
-def note_for(reason, narrow=False):
-    """The note an agent is given when the hook did not judge its hand-back;
-    narrow when it names no pull request and the narrower list applies."""
-    return (f"spec-check: did not check this hand-back, because {reason}. The hook "
-            "checks a hand-back after it runs only when the command holds that one "
-            "gh call and nothing beside it but git, cd, echo, printf, true or sleep, "
-            "with no $, backticks, globs, braces or leading ~ in any word, and no "
-            "variable assigned but GH_REPO before gh. "
-            + ("A hand-back that names no pull request by number or URL (a create, "
-               "or a ready or edit by branch) may have only git push, git add, git "
-               "commit, cd, true or sleep beside it. " if narrow else "")
-            + "To have it checked, run "
-            "`gh pr ...` on its own, or with only those programs beside it. Where the "
-            "repository has spec-check's GitHub workflow, it still checks the pull "
-            "request.")
-
-
-def after(reader, payload, host):
-    """[message line] for the pull request a call handed back with a change
-    unread, taken back; or a note for a hand-back the hook did not judge."""
-    _, handback, reason = handbacks_in(reader, payload, host)
+def after(reader: "Reader | None", payload: dict[str, Any], host: str) -> str | None:
+    """After a judged call, the message saying its hand-back was taken back
+    because a change is unread in its pull request; otherwise None."""
+    _, handback, _ = handbacks_in(reader, payload, host)
     if handback is None:
-        if reason:
-            raise Note(note_for(*reason))
-        return []
+        return None
     kind, _, _ = call_of(payload, host)
     if kind == "mcp":
-        printed = [(url, None) for url in mcp_pull_requests(payload)]
-        if not printed and handback.named():
+        printed: list[tuple[str, str | None]] = [(url, None) for url in mcp_pull_requests(payload)]
+        if not printed and handback.named() and handback.selector is not None:
             printed = [(handback.selector, handback.repo)]
     else:
         printed = printed_pull_requests(output_of(payload))
@@ -367,32 +390,29 @@ def after(reader, payload, host):
     named = number_of(handback.selector) if handback.selector else None
     if len(numbers) != 1 or (named and re.fullmatch(r"[0-9]+", named)
                              and numbers != {named}):
-        return []
+        return None
     cwd = where(payload)
     viewed = [view(s, r, cwd) for s, r in printed]
-    if None in viewed or len({pr["url"] for pr in viewed}) != 1:
-        return []
-    pr = viewed[0]
-    if handback.selector:
-        if handback.repo or PR_URL.match(handback.selector):
-            own = view(handback.selector, handback.repo, cwd)
-            if own is None or own["url"] != pr["url"]:
-                return []
+    found = [pr for pr in viewed if pr is not None]
+    if len(found) != len(viewed) or len({pr["url"] for pr in found}) != 1:
+        return None
+    pr = found[0]
+    if handback.selector and (handback.repo or PR_URL.match(handback.selector)):
+        own = view(handback.selector, handback.repo, cwd)
+        if own is None or own["url"] != pr["url"]:
+            return None
     why = unread(pr)
     if not why:
-        return []
+        return None
     if pr.get("isDraft") and not handback.reviewers:
-        return []  # a draft that requested nobody was not handed back
+        return None  # a draft that requested nobody was not handed back
     done = undo(pr, handback, cwd)
-    return [f"{pr['url']} (head {pr['headRefOid'][:12]}) was handed back, but {why}; "
-            + "; ".join(done or ["nothing could be undone"]) + "."]
+    line = (f"{pr['url']} (head {pr['headRefOid'][:12]}) was handed back, but {why}; "
+            + "; ".join(done or ["nothing could be undone"]) + ".")
+    return f"spec-check: took back a hand-back for review.\n  - {line}\n{SKILL_STEPS}\n"
 
 
-class Note(Exception):
-    """A hand-back the hook did not judge: told to the agent, never blocking."""
-
-
-def event_of(payload):
+def event_of(payload: dict[str, Any]) -> str:
     """"pre" or "post": when the hook runs, relative to the call."""
     name = payload.get("hook_event_name")
     if isinstance(name, str) and name:
@@ -400,38 +420,26 @@ def event_of(payload):
     return "post" if any(k in payload for k in OUTPUT_KEYS) else "pre"
 
 
-def hook(raw, host, reader=None):
+def hook(raw: str, host: str, reader: "Reader | None" = None) -> tuple[int, str, str]:
     """(exit code, stdout, stderr) for one hook call."""
     try:
-        payload = json.loads(raw)
+        parsed: object = json.loads(raw)
     except ValueError:
-        payload = None
-    event = event_of(payload) if isinstance(payload, dict) else "pre"
+        parsed = None
+    payload = cast(dict[str, Any], parsed) if isinstance(parsed, dict) else None
+    event = event_of(payload) if payload is not None else "pre"
     allow = (0, '{"permission":"allow"}\n' if host == "cursor" and event == "pre" else "", "")
-    if not isinstance(payload, dict):
-        return allow
-    if HANDBACKS_MISSING:
+    if payload is None or HANDBACKS_MISSING:
         return allow
     reader = reader or load_reader()
+    step: Callable[["Reader | None", dict[str, Any], str], str | None] = \
+        before if event == "pre" else after
     try:
-        lines = before(reader, payload, host) if event == "pre" else after(reader, payload, host)
+        message = step(reader, payload, host)
     except sc.Fatal:
         return allow
-    except Note as note:
-        if host == "cursor":
-            return 0, json.dumps({"additional_context": str(note)}) + "\n", ""
-        name = payload.get("hook_event_name")
-        return 0, json.dumps({"hookSpecificOutput": {
-            "hookEventName": name if isinstance(name, str) and name else "PostToolUse",
-            "additionalContext": str(note)}}) + "\n", ""
-    if not lines:
+    if not message:
         return allow
-    if event == "pre":
-        message = ("spec-check: blocked this hand-back for review.\n"
-                   + "".join(f"  - {line}\n" for line in lines) + SKILL_STEPS + "\n")
-    else:
-        message = ("spec-check: took back a hand-back for review.\n"
-                   + "".join(f"  - {line}\n" for line in lines) + SKILL_STEPS + "\n")
     if host == "cursor":
         flat = message.replace("\n", " ").strip()
         if event == "pre":
@@ -441,7 +449,7 @@ def hook(raw, host, reader=None):
     return 2, "", message
 
 
-def main(argv):
+def main(argv: list[str]) -> int:
     host = "claude"
     for i, arg in enumerate(argv):
         if arg == "--host" and i + 1 < len(argv):

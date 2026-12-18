@@ -1,21 +1,26 @@
 """What counts as handing a pull request back for review, read from a hook's
 tool call.
 
-Shared by two hooks, which import it from this directory of the
-shared-skills clone:
+A command holding a hand-back is judged when a hook can tell, from the
+command's output, which pull request it handed back; handbacks_in_command
+says which commands are.
+
+Two skills' hooks import it from this directory of the shared-skills clone:
 
 - spec-check's hand-back hook (.agents/skills/spec-check/scripts/
-  handback.py). While an OpenSpec change has had no consistency read since
-  its last edit, it blocks a hand-back before the call, and after a call
-  that went through, takes it back: the pull request is made a draft again
-  and the reviewers the call requested are removed.
-- prose's hooks (.agents/skills/prose/scripts/prose.py). The posting hook
-  cold-reads a pull request body only at a hand-back. After one, the
-  hand-back hook prints the current-state pass due: rewrite any doc the
-  pull request changes, or its title, that still describes work as
-  unfinished or to come. Its note also says whether a new body must be
-  written for a new reader: it must when the call requests a review from
-  someone other than the pull request's author.
+  handback.py). Before the call, it blocks a hand-back in a command that is
+  not judged, and one whose pull request has an OpenSpec change with no
+  consistency read since its last edit. After a judged call that went
+  through, if such a change is unread, it takes the hand-back back: a pull
+  request the call created or made ready is made a draft again, and the
+  reviewers the call requested are removed.
+- prose's hooks (.agents/skills/prose/scripts/prose.py). Its posting hook
+  cold-reads a pull request body only at a hand-back. After one, its
+  hand-back hook tells the agent to rewrite any doc the pull request
+  changes, or its title, that still describes work as unfinished or to
+  come. That note also says whether a new body must be written for a new
+  reader: it must when the call requests a review from someone other than
+  the pull request's author.
 
 The functions here take the gh_shell module, beside this file, as their
 `reader` argument, to split shell commands. Passed None, as a hook does
@@ -28,19 +33,35 @@ A hand-back is:
   requests no reviewer;
 - `gh pr ready`, unless it is `--undo`;
 - `gh pr edit --add-reviewer`;
-- the GitHub MCP server's `create_pull_request`, unless it is a draft, and its
+- the GitHub MCP server's `create_pull_request`, unless it is a draft that
+  requests no reviewer, and its
   `update_pull_request` with `draft: false` or with reviewers.
+
+gh-shell's spec (openspec/specs/gh-shell/spec.md) has the rules: where a
+hand-back is found, and when a command holding one is judged.
 
 Standard library only.
 """
 
+import itertools
 import json
 import os
 import re
-import shlex
+from dataclasses import dataclass, field
+from typing import Any, NamedTuple, Protocol, cast
 
-# A cheap first test: only a command this matches is split and read for a
-# hand-back.
+# A shell word as gh_shell gives it: (text after quote removal, the word as
+# written).
+Word = tuple[str, str]
+
+# A word that is not literal (by the gh-post spec's *A literal word is one
+# the shell does not expand*, openspec/specs/gh-post/spec.md) is read as
+# this text, which no shell word can hold: it
+# matches no `pr`, verb or flag name, and names no pull request, repository
+# or reviewer, but as a flag's value it still counts as given.
+UNKNOWN = "\x00"
+# A cheap first test, on the command with its quotes and backslashes taken
+# out: only a command this matches is split and read for a hand-back.
 HANDBACK_WORDS = re.compile(r"\bgh\b[\s\S]*\bpr\b[\s\S]*\b(?:create|new|ready|edit)\b")
 # A shell variable assignment before a command, such as GH_REPO=o/r.
 ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
@@ -48,41 +69,57 @@ ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 # page of it (/files).
 PR_URL = re.compile(r"^(?P<repo>.+?)/pull/(?P<number>\d+)(?:/\S*)?$")
 GITHUB_MCP = re.compile(r"^mcp__(?:(?!__).)*github(?:(?!__).)*__", re.I)
-# The programs that may stand beside a hand-back that names its pull request
-# by number or URL, for a hook to read the command's output after the call
-# and tell which pull request was handed back. A program not listed leaves
-# the command unread.
-ALONGSIDE = {"git", "cd", "echo", "printf", "true", "sleep"}
-# Beside a hand-back that names no pull request (a create, or a ready or edit
-# by branch), gh may print nothing and leave another command's output as the
-# only pull request printed. So only commands that never print one may stand
-# there: (program, its first argument), None meaning any.
-UNNAMED_ALONGSIDE = {("git", "push"), ("git", "add"), ("git", "commit"), ("cd", None),
-                     ("true", None), ("sleep", None)}
+# The programs, with any words, that may stand beside a hand-back in a
+# judged command; git push, add and commit may too, with the options in
+# GIT_OPTIONS. gh may print nothing, as when it fails, and then a pull
+# request another command printed would be taken for the one handed back,
+# so only commands that never print one may stand there.
+BESIDE = {"cd", "true", "sleep"}
 # The options those git commands may take there, as a tuple of four:
 # switches; options that take the next word as their value; the letters a
 # cluster of short switches such as -aq may hold; and the letters that may end
-# such a cluster and take a value, as -am does. Any other option may print a diff (`add -p`,
-# `commit -v`, `--dry-run`) or run a command (`push --exec`), so it is off.
-GIT_OPTIONS = {
-    "add": ({"-A", "--all", "-u", "--update", "--"}, set(), "Au", None),
+# such a cluster and take a value, as -am does. Nothing after `--` is
+# checked. Any other option may print a diff (`add -p`, `commit -v`,
+# `--dry-run`) or run a command (`push --exec`), so a git command using
+# one may not stand there.
+GIT_OPTIONS: dict[str, tuple[set[str], set[str], str, str]] = {
+    "add": ({"-A", "--all", "-u", "--update"}, set(), "Au", ""),
     "commit": ({"-a", "--all", "-q", "--quiet", "-s", "--signoff", "--amend",
                 "--no-edit", "--allow-empty", "-n", "--no-verify"},
                {"-m", "--message", "-F", "--file"}, "aqsn", "mF"),
     "push": ({"-u", "--set-upstream", "-q", "--quiet", "-f", "--force",
-              "--force-with-lease", "--tags", "--follow-tags", "--no-verify", "--"},
-             set(), "uqf", None),
+              "--force-with-lease", "--tags", "--follow-tags", "--no-verify"},
+             set(), "uqf", ""),
 }
-# Shells whose -c word is a command. A hand-back found inside one is only
-# named in the note the agent gets, never judged.
+# Shells whose -c word is a command line, read for hand-backs; a -c word
+# inside a -c word is read too, but no deeper.
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "fish"}
-# Text naming a pull request in a command's output (a URL, or gh's state
-# line), which is where a hook reads which pull request was handed back. An
-# echo or printf beside the hand-back that prints such text would be misread
-# as the hand-back's own pull request.
-NAMES_PR = re.compile(r"/pull/\d|Pull request [\w.-]+/[\w.-]+#\d")
+C_DEPTH = 2
+# A shell's option that makes its next word a command line: -c, alone or in
+# a cluster such as -lc. One `--` may stand between it and that word.
+C_OPTION = re.compile(r"-[A-Za-z]*c[A-Za-z]*")
 
 
+class Reader(Protocol):
+    """What this module uses of gh_shell, the shared command reader."""
+
+    RESERVED: set[str]
+    CLOSERS: set[str]
+    APP_SCRIPT: str
+    SHORT_VALUES: dict[str, dict[str, str]]
+    LONG_FLAGS: dict[str, dict[str, tuple[set[str], set[str]]]]
+    COMMON_LONG: tuple[set[str], set[str]]
+
+    def _commands(self, command: str) -> tuple[list[tuple[list[Word], bool]], bool] | None: ...
+
+    def _words(self, command: str) -> list[tuple[str, bool]] | None: ...
+
+    def app_assignments(self, words: list[Word], scripts: set[str]) -> bool: ...
+
+    def app_command(self, words: list[Word], scripts: set[str]) -> list[Word] | None: ...
+
+
+@dataclass(eq=False)
 class Handback:
     """One hand-back a tool call makes.
 
@@ -90,34 +127,50 @@ class Handback:
     selector: the pull request named (number, URL or branch), or None. repo:
     `-R` or GH_REPO's owner/repo. reviewers: the reviewers it requests."""
 
-    def __init__(self, what, kind, selector=None, repo=None, reviewers=()):
-        self.what, self.kind, self.selector, self.repo = what, kind, selector, repo
-        self.reviewers = list(reviewers)
+    what: str
+    kind: str
+    selector: str | None = None
+    repo: str | None = None
+    reviewers: list[str] = field(default_factory=list[str])
 
-    def named(self):
+    def named(self) -> bool:
         """Whether the pull request can be found before the call, without
         knowing which directory gh runs in."""
         return self.selector is not None and (
             bool(PR_URL.match(self.selector)) or bool(self.repo))
 
 
+def literal(source: str) -> bool:
+    """gh-post's literal word, from post_reader. The import is inside this
+    function because post_reader imports this module."""
+    from post_reader import literal as post_literal
+    return post_literal(source)
+
+
+def known(text: str | None) -> str | None:
+    """text, or None when it is UNKNOWN."""
+    return None if text == UNKNOWN else text
+
 
 # -- reading gh's flags ----------------------------------------------------
 
-def gh_flags(reader, verb, args):
+def gh_flags(reader: Reader, verb: str, args: list[str]) -> tuple[dict[str, list[str]], list[str]]:
     """({flag: [values]}, [positional]) for `gh pr <verb>` args after the verb.
 
     Long flags are keyed `--name` and short ones `-x`. Which flags take a value
     comes from the shared tables of gh's help (SHORT_VALUES, LONG_FLAGS and the
     body flags, plus COMMON_LONG), so the two hooks read gh's flags alike. A
-    flag none of these lists as taking a value is read as a switch: this
-    function does not refuse an unknown long flag, as prose's posting hook
-    does. pflag's forms are read: `--name value`, `--name=value`, `-x value`, `-xvalue` and a group such as `-dr x`, where
-    the first letter that takes a value swallows the rest of the group."""
-    long_values = reader.LONG_FLAGS["pr"].get(verb, (set(), set()))[0] | reader.COMMON_LONG[0] \
-        | {"body", "body-file"}
+    flag none of these lists as taking a value is read as a switch. Unlike
+    prose's posting hook, this function does not refuse an unknown long
+    flag. pflag's forms are read: `--name value`, `--name=value`, `-x value`, `-xvalue` and a group such as `-dr x`, where
+    the first letter that takes a value swallows the rest of the group. An
+    UNKNOWN word is positional, unless a flag takes it as its value."""
+    long_values = reader.LONG_FLAGS["pr"].get(verb, (set[str](), set[str]()))[0] \
+        | reader.COMMON_LONG[0] | {"body", "body-file"}
     short_values = reader.SHORT_VALUES["pr"].get(verb, "R") + "bF"
-    flags, positional, i = {}, [], 0
+    flags: dict[str, list[str]] = {}
+    positional: list[str] = []
+    i = 0
     while i < len(args):
         arg = args[i]
         if arg == "--":
@@ -143,7 +196,9 @@ def gh_flags(reader, verb, args):
                     else:
                         value = args[i + 1] if i + 1 < len(args) else ""
                         i += 1
-                    flags.setdefault("-" + letter, []).append(value)
+                    # -R and --repo are one flag to gh: the last one written counts.
+                    flags.setdefault("--repo" if letter == "R" else "-" + letter,
+                                     []).append(value)
                     break
                 flags.setdefault("-" + letter, []).append(
                     rest[1:] if rest.startswith("=") else "true")
@@ -155,30 +210,30 @@ def gh_flags(reader, verb, args):
     return flags, positional
 
 
-def switch(flags, *names):
+def switch(flags: dict[str, list[str]], *names: str) -> bool:
     """Whether a boolean flag is on: its last value, under any of its names."""
     values = [v for name in names for v in flags.get(name, [])]
     return bool(values) and values[-1].lower() not in ("false", "0", "f")
 
 
-def value(flags, *names):
+def value(flags: dict[str, list[str]], *names: str) -> str | None:
     """A flag's last value under any of its names, or None."""
     values = [v for name in names for v in flags.get(name, [])]
     return values[-1] if values else None
 
 
-def classify(reader, words):
-    """The Handback a `gh` command given as plain words makes, or None."""
-    args = [text for text, _ in words[1:]]
-    repo, args = strip_repo(args, None)
+def classify(reader: Reader, words: list[str]) -> Handback | None:
+    """The Handback a gh call makes, or None. words are the gh word and the
+    words after it, each UNKNOWN when not literal. Its selector and repo
+    may be UNKNOWN; the caller makes them None."""
+    repo, args = strip_repo(words[1:], None)
     if not args or args[0] != "pr":
         return None
     repo, rest = strip_repo(args[1:], repo)
-    if not rest:
+    if not rest or rest[0] not in ("create", "new", "ready", "edit"):
         return None
-    args = ["pr", *rest]
-    verb = args[1]
-    flags, positional = gh_flags(reader, verb, args[2:])
+    verb = rest[0]
+    flags, positional = gh_flags(reader, verb, rest[1:])
     repo = value(flags, "--repo", "-R") or repo
     selector = positional[0] if positional else None
     if verb in ("create", "new"):
@@ -196,13 +251,14 @@ def classify(reader, words):
     return None
 
 
-def names(flags, *keys):
-    """Every comma-separated value a repeatable flag was given."""
+def names(flags: dict[str, list[str]], *keys: str) -> list[str]:
+    """Every comma-separated value a repeatable flag was given, but no
+    UNKNOWN one."""
     return [n.strip() for key in keys for v in flags.get(key, []) for n in v.split(",")
-            if n.strip()]
+            if n.strip() and n != UNKNOWN]
 
 
-def strip_repo(args, repo):
+def strip_repo(args: list[str], repo: str | None) -> tuple[str | None, list[str]]:
     """(repo, args) with any -R/--repo flags at the front of args taken off:
     gh reads them before `pr` and between `pr` and its verb."""
     while args and (args[0] in ("-R", "--repo") or args[0].startswith(("--repo=", "-R"))):
@@ -213,127 +269,342 @@ def strip_repo(args, repo):
     return repo, args
 
 
+# -- finding gh calls ----------------------------------------------------------
+
+class GhCall(NamedTuple):
+    """One gh call: its hand-back or None, and whether it is the program of
+    a simple command of the line the hook read, not one inside a shell's
+    -c word."""
+    handback: Handback | None
+    program: bool
 
 
-# -- what a call hands back --------------------------------------------------
+class Simple(NamedTuple):
+    """One simple command, past its leading keywords.
 
-def handbacks_in_command(reader, command):
-    """([Handback], sole, reason) for a shell command.
+    lead: its leading assignments. body: its program and the words after it,
+    or for github-app's script the command the script runs. app: whether
+    the script runs it. calls: the gh calls in it, including those in a
+    shell's -c word."""
+    lead: list[Word]
+    body: list[Word]
+    app: bool
+    calls: list[GhCall]
 
-    - [Handback]: each gh command in it that hands back.
-    - sole: that hand-back, when it is the only one and a hook can read the
-      command's output after it runs to tell which pull request it handed
-      back; else None.
-    - reason: why sole is None, when a hand-back is in the command.
 
-    sole is set by an allowlist, not by guessing what may hide a gh: only
-    when the reader reads the whole command; the command runs exactly one gh,
-    a hand-back; every other command in it is one of ALONGSIDE, or of
-    UNNAMED_ALONGSIDE when the hand-back names no pull request by number or
-    URL; no word in it expands; and no variable is assigned, except
-    GH_REPO=<plain> before the gh.
-    Then whatever pull request the command printed is that hand-back's. Any
-    other form is skipped, never misread, since a misread takes back the
-    wrong pull request. reason names what broke the allowlist first, for the
-    note the agent is given; it is None when no hand-back is seen anywhere in
-    the command, even inside another program's words. reason is a pair:
-    that text, and whether UNNAMED_ALONGSIDE was the list broken. With no
-    shared reader, nothing is found and no reason is given."""
-    if not HANDBACK_WORDS.search(command) or reader is None:
-        return [], None, None
-    read = reader._commands(command)
-    if read is None:
-        try:
-            quoted = shlex.split(command, posix=False)
-        except ValueError:
-            quoted = command.split()
-        word = next((w for w in quoted if expands(w)), None)
-        reason = (f"the word `{word}` expands" if word
-                  else "the shell reader cannot read the command whole")
-        return [], None, ((reason, False)
-                          if handback_anywhere(reader, loose_words(command)) else None)
-    found, gh_calls, reasons, hidden, beside, scripts = [], 0, [], False, [], set()
-    for words, _ in read[0]:
+# An option's name at the start of a word, as in `--add-reviewer=` or `-r`:
+# when the rest of the word is not literal, the option is still given.
+OPTION_START = re.compile(r"--[A-Za-z][A-Za-z0-9-]*=|-[A-Za-z]+")
+
+
+def word_value(word: Word) -> str:
+    """A word's text, or UNKNOWN when it is not literal. A word that starts
+    with an option's name and whose rest is not literal, as in
+    `--add-reviewer="$WHO"`, is that name followed by UNKNOWN."""
+    if literal(word[1]):
+        return word[0]
+    start = OPTION_START.match(word[1])
+    return start.group() + UNKNOWN if start else UNKNOWN
+
+
+def shell_text(source: str) -> str:
+    """A -c word as the shell it is given to reads it: the word with its
+    quotes removed. A `$` or backtick is kept, so that a word holding one is
+    not literal on the inner line either."""
+    out: list[str] = []
+    quote: str | None = None
+    i = 0
+    while i < len(source):
+        char = source[i]
+        if quote == "'":
+            if char == "'":
+                quote = None
+            else:
+                out.append(char)
+        elif char == "\\" and i + 1 < len(source) \
+                and (quote is None or source[i + 1] in '$`"\\'):
+            out.append(source[i + 1])
+            i += 1
+        elif quote == '"':
+            if char == '"':
+                quote = None
+            else:
+                out.append(char)
+        elif char in "'\"":
+            quote = char
+        else:
+            out.append(char)
+        i += 1
+    return "".join(out)
+
+
+def plain_split(command: str) -> tuple[list[list[Word]], bool]:
+    """(simple commands, closed) for a line gh_shell's reader cannot split.
+
+    It splits into words at blanks, removing quotes, and into simple
+    commands at `;`, `&`, `|`, `(`, `)` and line breaks outside quotes,
+    dropping comments. closed is False when a quote does not close: the
+    whole line is then one simple command, its words split at blanks and
+    line breaks."""
+    commands: list[list[Word]] = [[]]
+    text: list[str] = []
+    source: list[str] = []
+    started = False
+    quote: str | None = None
+    i, n = 0, len(command)
+
+    def end_word() -> None:
+        nonlocal started
+        if started:
+            commands[-1].append(("".join(text), "".join(source)))
+        text.clear()
+        source.clear()
+        started = False
+
+    while i < n:
+        char = command[i]
+        if quote == "'":
+            source.append(char)
+            if char == "'":
+                quote = None
+            else:
+                text.append(char)
+        elif char == "\\" and i + 1 < n:
+            if command[i + 1] == "\n":
+                i += 2
+                continue
+            source.append(command[i:i + 2])
+            if quote == '"' and command[i + 1] not in '$`"\\':
+                text.append("\\")
+            text.append(command[i + 1])
+            started = True
+            i += 1
+        elif quote == '"':
+            source.append(char)
+            if char == '"':
+                quote = None
+            else:
+                text.append(char)
+        elif char in "'\"":
+            quote, started = char, True
+            source.append(char)
+        elif char in " \t":
+            end_word()
+        elif char in "\n;&|()":
+            end_word()
+            commands.append([])
+        elif char == "#" and not started:
+            end = command.find("\n", i)
+            i = n if end == -1 else end
+            continue
+        else:
+            text.append(char)
+            source.append(char)
+            started = True
+        i += 1
+    if quote is not None:
+        return [[(word.replace("'", "").replace('"', ""), word) for word in command.split()]], False
+    end_word()
+    return [words for words in commands if words], True
+
+
+def read_line(reader: Reader, command: str, depth: int) -> tuple[list[Simple], bool]:
+    """(simple commands, whole) for a command line: split by gh_shell's
+    reader, or plainly when it cannot (whole is then False)."""
+    read = reader._commands(command)  # pyright: ignore[reportPrivateUsage]
+    if read is not None:
+        return read_simple(reader, [words for words, _ in read[0]], depth, True), True
+    spans = substitutions(reader, command)
+    commands, closed = plain_split(masked(command, spans))
+    simple = read_simple(reader, commands, depth, closed)
+    for start, end in spans:
+        inner = read_line(reader, command[start:end], depth)[0]
+        for handback in (c.handback for s in inner for c in s.calls if not closed):
+            if handback:
+                handback.selector = handback.repo = None
+        simple += inner
+    return simple, False
+
+
+def substitutions(reader: Reader, command: str) -> list[tuple[int, int]]:
+    """Where each command line a plain split leaves inside a word starts and
+    ends: each backtick substitution, and each `$(…)` inside double quotes,
+    as in `url="$(gh pr create -t x)"`."""
+    found: list[tuple[int, int]] = []
+    quote: str | None = None
+    i, n = 0, len(command)
+    while i < n:
+        char = command[i]
+        if quote == "'":
+            quote = None if char == "'" else quote
+        elif char == "\\":
+            i += 1
+        elif char == "`":
+            end = command.find("`", i + 1)
+            if end == -1:
+                break
+            found.append((i + 1, end))
+            i = end
+        elif quote == '"' and command.startswith("$(", i):
+            end = substitution_end(reader, command, i + 2)
+            found.append((i + 2, end))
+            i = end
+        elif char == '"':
+            quote = None if quote == '"' else '"'
+        elif char == "'" and quote is None:
+            quote = "'"
+        i += 1
+    return found
+
+
+def substitution_end(reader: Reader, command: str, start: int) -> int:
+    """Where the `$(…)` whose body starts at command[start] ends: at the
+    first `)` at which the reader splits the body whole.
+
+    The `)` that balances the `(` ends it unless the body up to there opens
+    a heredoc the reader cannot split. A `)` in a heredoc's text, as in a
+    commit message, can unbalance the count, so next come up to 200 `)` that
+    start a line, as the one after a heredoc does, then the first 200 `)`.
+    With none, the balancing `)` ends it. The bounds keep a huge command from
+    being split over and over."""
+    depth, balanced = 1, start
+    while balanced < len(command):
+        depth += {"(": 1, ")": -1}.get(command[balanced], 0)
+        if depth == 0:
+            break
+        balanced += 1
+    if "<<" not in command[start:balanced] \
+            or reader._commands(command[start:balanced]) is not None:  # pyright: ignore[reportPrivateUsage]
+        return balanced
+    closers = [k for k in range(start, len(command)) if command[k] == ")"]
+    line_starts = [k for k in closers if not command[command.rfind("\n", 0, k) + 1:k].strip()]
+    return next((k for k in itertools.chain(line_starts[:200], closers[:200])
+                 if reader._commands(command[start:k]) is not None),  # pyright: ignore[reportPrivateUsage]
+                balanced)
+
+
+def masked(command: str, spans: list[tuple[int, int]]) -> str:
+    """command with each substitution's body taken out, so that a quote or
+    a gh in a heredoc's text there is not read by the plain split."""
+    for start, end in reversed(spans):
+        command = command[:start] + command[end:]
+    return command
+
+
+def read_simple(reader: Reader, commands: list[list[Word]], depth: int,
+                closed: bool) -> list[Simple]:
+    """Each simple command, with the gh calls in it. A hand-back found where
+    a quote does not close (closed False) names no pull request or
+    repository."""
+    read: list[Simple] = []
+    scripts: set[str] = set()
+    for words in commands:
         while words and words[0][1] in reader.RESERVED:
             words = words[1:]
-        hidden = hidden or handback_anywhere(reader, [text for text, _ in words])
+        if not words or (len(words) == 1 and words[0][1] in reader.CLOSERS):
+            continue
         if reader.app_assignments(words, scripts):
             continue
-        # A command run through github-app's script is read as the command
-        # it wraps. The script's own words, such as `$G`, are dropped first,
-        # so the expansion check below skips them: they cannot name a pull
-        # request.
         lead = next((k for k, (_, src) in enumerate(words) if not ASSIGNMENT.match(src)),
                     len(words))
         app = reader.app_command(words[lead:], scripts)
-        if app:
-            words = words[:lead] + app
-        else:
+        if not app:
             forget_scripts([text for text, _ in words], scripts)
-        reasons += [f"the word `{src}` expands" for _, src in words if expands(src)][:1]
-        repo = None
-        while words and ASSIGNMENT.match(words[0][1]):
-            name, _, assigned = words[0][0].partition("=")
-            if name == "GH_REPO" and assigned:
-                repo = assigned
-            else:
-                reasons.append(f"`{words[0][1]}` assigns a variable")
-            words = words[1:]
-        if not words:
-            reasons.append("a variable is assigned with no command after it")
-            continue
-        source = " ".join(src for _, src in words)
-        program = words[0][0]
-        if program == "printf" and len(words) > 1 and words[1][0].startswith("-v"):
-            reasons.append("`printf -v` assigns a variable, in which zsh runs commands")
-        elif program in ("echo", "printf") and NAMES_PR.search(" ".join(t for t, _ in words[1:])):
-            reasons.append(f"`{words[0][1]}` prints a pull request's URL or state, "
-                           "which would be read as the hand-back's")
-        if program != "gh":
-            beside.append(words)
-            if repo is not None:
-                reasons.append(f"`GH_REPO={repo}` comes before `{words[0][1]}`, not gh")
-            if words[0][0] not in ALONGSIDE:
-                reasons.append(f"`{words[0][1]}` is not one of the programs listed")
-            continue
-        gh_calls += 1
-        plain = reader._words(source) or plain_words(source)
-        if plain is None:
-            reasons.append(f"the gh call `{source}` cannot be read as plain words")
-            continue
-        handback = classify(reader, plain)
-        if handback:
-            handback.repo = handback.repo or repo
-            if app:
-                handback.what = f"{reader.APP_SCRIPT} {handback.what}"
-            found.append(handback)
-    if gh_calls > 1:
-        reasons.append(f"the command runs {gh_calls} gh calls")
-    narrow = False
-    if gh_calls == 1 and len(found) == 1 and not reasons and not names_its_pr(found[0]):
-        for words in beside:
-            if not on_unnamed_list([text for text, _ in words]):
-                reasons.append(f"`{' '.join(src for _, src in words)}` stands beside a "
-                               "hand-back that names no pull request")
-                narrow = True
-                break
-    sole = found[0] if gh_calls == 1 and len(found) == 1 and not reasons else None
-    reason = reasons[0] if sole is None and reasons and (found or hidden) else None
-    return found, sole, (reason and (reason, narrow))
+        body = app or words[lead:]
+        values = [word_value(w) for w in body]
+        gh_repo = next((known(word_value(w).partition("=")[2]) or None
+                        for w in reversed(words[:lead]) if w[0].startswith("GH_REPO=")), None)
+        calls: list[GhCall] = []
+        for i, text in enumerate(values):
+            if text == "gh" or text.endswith("/gh"):
+                handback = classify(reader, values[i:])
+                if handback:
+                    handback.selector = known(handback.selector) if closed else None
+                    handback.repo = known(handback.repo if handback.repo is not None
+                                          else gh_repo if i == 0 else None) if closed else None
+                    if app:
+                        handback.what = f"{reader.APP_SCRIPT} {handback.what}"
+                calls.append(GhCall(handback, i == 0))
+            option = i - 1 - (i > 1 and values[i - 1] == "--")
+            if depth and option > 0 and C_OPTION.fullmatch(values[option]) \
+                    and any(t.rsplit("/", 1)[-1] in SHELLS for t in values[:option]):
+                inner, _ = read_line(reader, shell_text(body[i][1]), depth - 1)
+                calls += [GhCall(call.handback, False) for s in inner for call in s.calls]
+        read.append(Simple(words[:lead], body, bool(app), calls))
+    return read
+
+
+# -- judging a command -------------------------------------------------------
+
+def handbacks_in_command(reader: Reader | None,
+                         command: str) -> tuple[list[Handback], Handback | None, str | None]:
+    """([Handback], sole, reason) for a shell command.
+
+    - [Handback]: each hand-back in it, in every gh call (gh-shell's *gh-shell
+      finds a hand-back in every gh call*).
+    - sole: that hand-back, when the command is judged (gh-shell's *A judged
+      command holds one gh call, which is a hand-back*): a hook may then
+      take the one pull request the command printed as its hand-back's.
+    - reason: why a command holding a hand-back is not judged, naming the
+      word or simple command that breaks the first condition broken; None
+      when it is judged or holds no hand-back.
+
+    With no shared reader, nothing is found and no reason is given."""
+    stripped = re.sub(r"\\\n|['\"\\]", "", command)
+    if reader is None or not HANDBACK_WORDS.search(stripped):
+        return [], None, None
+    simple, whole = read_line(reader, command, C_DEPTH)
+    calls = [call for s in simple for call in s.calls]
+    found = [call.handback for call in calls if call.handback]
+    if not found:
+        return [], None, None
+    reason = judge(simple, whole, calls)
+    return found, (found[0] if reason is None else None), reason
+
+
+def judge(simple: list[Simple], whole: bool, calls: list[GhCall]) -> str | None:
+    """None when a command holding a hand-back is judged, else the reason:
+    the first condition broken, in the order of gh-shell's *A judged command
+    holds one gh call, which is a hand-back*."""
+    if not whole:
+        return "the shell reader cannot read the command whole"
+    for s in simple:
+        word = next((src for _, src in s.lead + s.body if not literal(src)), None)
+        if word is not None:
+            return f"the word `{word}` is not literal"
+    if len(calls) > 1:
+        return f"the command runs {len(calls)} gh calls"
+    own = next(s for s in simple if s.calls)
+    if not calls[0].program:
+        return f"`{own.body[0][1]}` stands before the gh call"
+    for s in simple:
+        for text, src in s.lead:
+            if not s.body:
+                return f"`{src}` assigns a variable with no command after it"
+            if s is own and text.startswith("GH_REPO=") and text != "GH_REPO=":
+                continue
+            if text.startswith("GH_REPO="):
+                return f"`{src}` comes before `{s.body[0][1]}`, not gh"
+            return f"`{src}` assigns a variable"
+    for s in simple:
+        if s is not own and not on_list_beside([text for text, _ in s.body]):
+            return f"`{' '.join(src for _, src in s.body)}` may not stand beside a hand-back"
+    return None
 
 
 # Commands that may set any variable without gh_shell seeing which.
 SETS_ANY = {"source", ".", "eval"}
 
 
-def forget_scripts(texts, scripts):
-    """Take out of scripts each name a command may change other than by a
+def forget_scripts(texts: list[str], scripts: set[str]) -> None:
+    """Take out of scripts, the names of variables holding github-app's
+    script's path, each name a command may change other than by a
     plain assignment (`unset G`, `export G=x`, `G+=x`, `G[0]=x`, `read G`,
     `for G in`), and empty scripts when the command is source, `.` or eval.
 
     It may drop a name the command leaves alone, as in `echo G`. A later
-    `python3 $G gh …` is then not read as a gh call, so its hand-back is
-    missed, never misread."""
+    `python3 $G gh …` is then not read as the script's gh call, but its gh
+    word is still found."""
     if texts and texts[0] in SETS_ANY:
         scripts.clear()
     for name in list(scripts):
@@ -342,7 +613,7 @@ def forget_scripts(texts, scripts):
             scripts.discard(name)
 
 
-def gh_alone(reader, command):
+def gh_alone(reader: Reader | None, command: object) -> bool:
     """Whether a shell command runs one gh call and nothing else, so no other
     command, such as a cd, can move gh out of the directory in the hook's
     payload (see where). The gh call may be plain words with gh first, or
@@ -350,34 +621,35 @@ def gh_alone(reader, command):
     variable the command assigned it first (`G=<path>; python3 $G gh …`)."""
     if reader is None or not isinstance(command, str):
         return False
-    words = reader._words(command.strip())
+    words = reader._words(command.strip())  # pyright: ignore[reportPrivateUsage]
     if words:
         if words[0] == ("gh", False):
             return True
         app = reader.app_command([(text, text) for text, _ in words], set())
         return bool(app) and app[0][0] == "gh"
-    read = reader._commands(command)
+    read = reader._commands(command)  # pyright: ignore[reportPrivateUsage]
     if read is None:
         return False
-    scripts = set()
+    scripts: set[str] = set()
     rest = [words for words, _ in read[0] if not reader.app_assignments(words, scripts)]
     app = reader.app_command(rest[0], scripts) if len(rest) == 1 else None
-    return bool(app) and app[0][0] == "gh" and not any(expands(src) for _, src in app)
+    return bool(app) and app[0][0] == "gh" and all(literal(src) for _, src in app)
 
 
-def on_unnamed_list(texts):
-    """Whether a command may stand beside a hand-back that names no pull
-    request: one of UNNAMED_ALONGSIDE, and for git only GIT_OPTIONS."""
-    if (texts[0], None) in UNNAMED_ALONGSIDE:
+def on_list_beside(texts: list[str]) -> bool:
+    """Whether a simple command may stand beside a hand-back in a judged
+    command: one of BESIDE, or git push, add or commit with only
+    GIT_OPTIONS."""
+    if texts[0] in BESIDE:
         return True
-    if texts[0] != "git" or len(texts) < 2 or (texts[0], texts[1]) not in UNNAMED_ALONGSIDE:
+    if texts[0] != "git" or len(texts) < 2 or texts[1] not in GIT_OPTIONS:
         return False
     switches, valued, letters, ending = GIT_OPTIONS[texts[1]]
     args, i = texts[2:], 0
     while i < len(args):
         arg = args[i]
         if arg == "--":
-            return "--" in switches
+            return True
         if arg in valued:
             i += 2
             continue
@@ -390,7 +662,7 @@ def on_unnamed_list(texts):
                 return False
         elif arg.startswith("-") and len(arg) > 1:
             body = arg[1:]
-            cut = next((k for k, c in enumerate(body) if ending and c in ending), None)
+            cut = next((k for k, c in enumerate(body) if c in ending), None)
             if any(c not in letters for c in body[:cut]):
                 return False
             if cut is not None and cut == len(body) - 1:
@@ -399,105 +671,32 @@ def on_unnamed_list(texts):
     return True
 
 
-def names_its_pr(handback):
-    """Whether a hand-back names its pull request by number or URL."""
+def names_its_pr(handback: Handback) -> bool:
+    """Whether a hand-back names its pull request by number (`7` or `#7`)
+    or URL."""
     selector = handback.selector or ""
-    return bool(re.fullmatch(r"[0-9]+", selector) or PR_URL.match(selector))
+    return bool(re.fullmatch(r"#?[0-9]+", selector) or PR_URL.match(selector))
 
 
-def loose_words(command):
-    """The words of a command the shell reader refuses, split as plainly as
-    shlex can, or on blanks; only for spotting a hand-back to name in a
-    note, never for judging one."""
-    try:
-        return shlex.split(command)
-    except ValueError:
-        return command.split()
-
-
-def handback_anywhere(reader, texts, depth=2):
-    """Whether a `gh` word among texts starts a hand-back, or a word after a
-    `-c` holds one (`bash -c "gh pr create"`): what a note names, never what
-    is judged."""
-    for i, text in enumerate(texts):
-        if (text == "gh" or text.endswith("/gh")) \
-                and classify(reader, [(t, t) for t in texts[i:]]):
-            return True
-        if depth and i and texts[i - 1] == "-c" and "gh" in text \
-                and any(t.rsplit("/", 1)[-1] in SHELLS for t in texts[:i - 1]) \
-                and handback_anywhere(reader, loose_words(text), depth - 1):
-            return True
-    return False
-
-
-def plain_words(source):
-    """[(word, word)] for a command the shell reader refuses only for text
-    the shell leaves as written, such as a `~/`, a backslash in double quotes
-    or a letter outside ASCII; None when it holds an expansion: a variable, a
-    command, a brace or a glob."""
-    if expands(source):
-        return None
-    try:
-        return [(w, w) for w in shlex.split(source)]
-    except ValueError:
-        return None
-
-
-def expands(source):
-    """Whether the shell would read source otherwise than shlex: `$` or a
-    backtick outside single quotes, even after a backslash in double quotes,
-    where it is counted as expanding to stay on the safe side;
-    outside any quotes, a brace, a glob, zsh's leading `=`, a carriage return
-    (shlex splits on it, the shell keeps it in a word), or a `~` that begins a
-    word or follows `=` or `:` (as bash expands `x=~root` and `x=a:~root`). A `~/` is let through:
-    it only ever names a file, such as --body-file's, never a pull request,
-    a repository or a reviewer, so its expansion cannot change a judgement."""
-    quote, unquoted, i = None, [], 0
-    while i < len(source):
-        c = source[i]
-        if quote == "'":
-            quote = None if c == "'" else quote
-        elif c == "\\" and i + 1 < len(source):
-            if quote == '"' and source[i + 1] in "$`":
-                return True
-            i += 1
-            unquoted.append("x") if quote is None else None
-        elif quote is None and c == "\r":
-            return True
-        elif quote is None and c == "~" and (not unquoted or unquoted[-1].isspace()
-                                             or unquoted[-1] in "=:") \
-                and source[i + 1:i + 2] != "/":
-            return True
-        elif quote == '"':
-            if c in "$`":
-                return True
-            quote = None if c == '"' else quote
-        elif c in "'\"":
-            quote = c
-        else:
-            unquoted.append(c)
-        i += 1
-    return bool(re.search(r"[$`{}*?\[]|(?:^|\s)=", "".join(unquoted)))
-
-
-def number_of(selector):
-    """A pull request's number, as gh reads it, from a number (007 is 7) or a
-    URL; any other selector as given."""
+def number_of(selector: str) -> str:
+    """A pull request's number, as gh reads it, from a number (007 is 7,
+    and so is #7) or a URL; any other selector as given."""
     m = PR_URL.match(selector)
     number = m.group("number") if m else selector
+    if re.fullmatch(r"#[0-9]+", number):
+        number = number[1:]
     return str(int(number)) if re.fullmatch(r"[0-9]+", number) else number
 
 
-def handbacks_in_mcp(tool, tool_input):
+def handbacks_in_mcp(tool: str, tool_input: dict[str, Any]) -> list[Handback]:
     """[Handback] for a GitHub MCP tool call."""
-    if not isinstance(tool_input, dict):
-        return []
     repo = None
-    if isinstance(tool_input.get("owner"), str) and isinstance(tool_input.get("repo"), str):
-        repo = f"{tool_input['owner']}/{tool_input['repo']}"
-    reviewers = tool_input.get("reviewers")
-    reviewers = [r for r in reviewers if isinstance(r, str)] if isinstance(reviewers, list) \
-        else []
+    owner, name = tool_input.get("owner"), tool_input.get("repo")
+    if isinstance(owner, str) and isinstance(name, str):
+        repo = f"{owner}/{name}"
+    listed: object = tool_input.get("reviewers")
+    reviewers = [r for r in cast(list[object], listed) if isinstance(r, str)] \
+        if isinstance(listed, list) else []
     if tool == "create_pull_request":
         if tool_input.get("draft") is True and not reviewers:
             return []
@@ -511,7 +710,8 @@ def handbacks_in_mcp(tool, tool_input):
     return []
 
 
-def call_of(payload, host):
+def call_of(payload: dict[str, Any],
+            host: str) -> tuple[str | None, str | None, dict[str, Any] | None]:
     """(kind, tool, tool_input) of a hook payload: kind is "shell", "mcp" or
     None."""
     if host == "cursor" and "command" in payload and "tool_name" not in payload:
@@ -524,8 +724,10 @@ def call_of(payload, host):
             tool_input = {}
     if not isinstance(tool, str) or not isinstance(tool_input, dict):
         return None, None, None
-    if host == "cursor" and isinstance(payload.get("mcp_server_name"), str):
-        return ("mcp", tool, tool_input) if "github" in payload["mcp_server_name"].lower() \
+    tool_input = dict[str, Any](tool_input)  # pyright: ignore[reportUnknownArgumentType]
+    server = payload.get("mcp_server_name")
+    if host == "cursor" and isinstance(server, str):
+        return ("mcp", tool, tool_input) if "github" in server.lower() \
             else (None, None, None)
     if GITHUB_MCP.match(tool):
         return "mcp", GITHUB_MCP.sub("", tool), tool_input
@@ -534,24 +736,26 @@ def call_of(payload, host):
     return None, None, None
 
 
-def handbacks_in(reader, payload, host):
+def handbacks_in(reader: Reader | None, payload: dict[str, Any],
+                 host: str) -> tuple[list[Handback], Handback | None, str | None]:
     """([Handback], sole, reason) for one hook payload, as
     handbacks_in_command gives them; for an MCP call, its one hand-back."""
     kind, tool, tool_input = call_of(payload, host)
-    if kind == "mcp":
+    if kind == "mcp" and tool is not None and tool_input is not None:
         found = handbacks_in_mcp(tool, tool_input)
         return found, (found[0] if len(found) == 1 else None), None
-    if kind == "shell" and isinstance(tool_input.get("command"), str):
-        return handbacks_in_command(reader, tool_input["command"])
+    command = tool_input.get("command") if kind == "shell" and tool_input is not None else None
+    if isinstance(command, str):
+        return handbacks_in_command(reader, command)
     return [], None, None
 
 
-def where(payload):
+def where(payload: dict[str, Any]) -> str:
     """The directory the hook was called in. A hook that looks up a pull
     request runs `gh pr view` there."""
     cwd = payload.get("cwd")
     if not isinstance(cwd, str) or not cwd:
         roots = payload.get("workspace_roots")
-        cwd = roots[0] if isinstance(roots, list) and roots and isinstance(roots[0], str) \
-            else os.getcwd()
+        first = roots[0] if isinstance(roots, list) and roots else None  # pyright: ignore[reportUnknownVariableType]
+        cwd = first if isinstance(first, str) else os.getcwd()
     return cwd if os.path.isdir(cwd) else os.path.expanduser("~")
