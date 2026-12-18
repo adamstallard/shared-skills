@@ -8,7 +8,7 @@ from pathlib import Path
 
 from fake_reach import (COMMUNITY, REACH, TODAY, FakeGitHub, FakeWeb, add_attempt, hook_problems, run)
 from reach_model import opt_out_comment, parse_attempt, window_of
-from reach_text import NOT_A_QUESTION, add_to_section, check_no_at, close_sections, outside_fences
+from reach_text import NOT_A_QUESTION, add_to_section, section_lines, check_no_at, close_sections, outside_fences
 from test_reach import join_ready
 
 
@@ -252,6 +252,7 @@ class Iteration3(unittest.TestCase):
         self.assertEqual(reward_of("- **Reward**: a badge\n"), "a badge")
 
     def test_each_complaining_reply_is_harm(self) -> None:
+        # @scenario reach: A complaining reply is recorded as harm
         gh = FakeGitHub()
         gh.add_issue(COMMUNITY, 3, "a thread", author="maint")
         add_attempt(gh, 7)
@@ -332,6 +333,86 @@ class Run4(unittest.TestCase):
         c = gh.add_comment(REACH, 50, "dee", "This is broken, please fix the crash.")
         r = run(gh, "reply", "--comment", f"https://github.com/{REACH}/issues/1#issuecomment-{c.id}")
         self.assertEqual(r.code, 1, r.out)
+
+
+class WindowRun(unittest.TestCase):
+    """Regression tests that the bug-hunter skill wrote for reading and
+    writing an attempt's window, and for its lesson."""
+
+    def test_huge_window_does_not_stop_the_run(self) -> None:
+        gh = FakeGitHub()
+        gh.files[(REACH, "reach/kinds/share-line.md")] = "# Share line\n\nWindow: 3000000\n"
+        add_attempt(gh, 5, started=TODAY - timedelta(days=40))
+        gh.files[(REACH, "reach/kinds/share-line.md")] = "# Share line\n\nWindow: 30\n"
+        r = run(gh, "run")
+        self.assertEqual(r.code, 0, r.err)
+
+    def test_window_of_thousands_of_digits_does_not_stop_the_run(self) -> None:
+        gh = FakeGitHub()
+        add_attempt(gh, 5, started=TODAY - timedelta(days=40))
+        gh.items[(REACH, 5)].body = gh.items[(REACH, 5)].body.replace("Window: 30 days", f"Window: {'9' * 4301} days")
+        self.assertEqual(run(gh, "run").code, 0)
+        self.assertGreater(window_of("Window: " + "9" * 4301), 3_000_000)
+
+    def test_zero_padded_window_keeps_its_value(self) -> None:
+        self.assertEqual(window_of("Window: 0000000090 days\n"), 90)
+
+    def test_lesson_of_a_never_started_attempt_names_no_window(self) -> None:
+        gh = FakeGitHub()
+        add_attempt(gh, 5, started=None, waiting=TODAY - timedelta(days=3), is_open=False)
+        r = run(gh, "run")
+        lesson = "\n".join(section_lines(r.text_for("issue", "edit", " 5 "), "Lesson") or [])
+        self.assertIn("never tested", lesson)
+        self.assertNotIn("within 30 days", lesson)
+
+
+class WindowGaps(unittest.TestCase):
+    """Tests of behaviour, mostly about windows, that mutation testing
+    showed no other test checked."""
+
+    def test_started_attempt_links_its_approved_kind(self) -> None:
+        from reach_gh import Pull
+        gh = FakeGitHub()
+        add_attempt(gh, 9, waiting=TODAY - timedelta(days=3), kind="referral-badge")
+        gh.pulls[(REACH, "reach/kind-referral-badge-9")] = [Pull(12, f"https://github.com/{REACH}/pull/12", "closed", True)]
+        gh.files[(REACH, "reach/kinds/referral-badge.md")] = "# Referral badge\n"
+        kind = section_lines(run(gh, "run").text_for("issue", "edit", " 9 "), "Kind") or []
+        self.assertIn("Its kind was approved when a person merged its pull request.", kind)
+        self.assertFalse([line for line in kind if line.startswith("Its kind file waits")])
+        self.assertIn(f"File: https://github.com/{REACH}/blob/main/reach/kinds/referral-badge.md", kind)
+
+    def lesson(self, extra: str) -> str:
+        gh = FakeGitHub()
+        add_attempt(gh, 5, started=TODAY - timedelta(days=10), is_open=False, extra=extra)
+        return "\n".join(section_lines(run(gh, "run").text_for("issue", "edit", " 5 "), "Lesson") or [])
+
+    def test_lesson_says_whether_a_statement_appeared(self) -> None:
+        self.assertIn("A statement of benefit within 30 days: did not appear.", self.lesson(""))
+        extra = (f"\n## Evidence\n\n- Statement of benefit, posted {(TODAY - timedelta(days=5)).isoformat()}, "
+                 f"read {TODAY.isoformat()}: https://x.org/p\n\n{NOT_A_QUESTION}\n")
+        self.assertIn("A statement of benefit within 30 days: appeared.", self.lesson(extra))
+
+    def test_issue_without_a_window_falls_back_to_its_kind_file(self) -> None:
+        gh = FakeGitHub()
+        add_attempt(gh, 7, started=TODAY - timedelta(days=40))
+        gh.items[(REACH, 7)].body = gh.items[(REACH, 7)].body.replace("Window: 30 days\n", "")
+        gh.files[(REACH, "reach/kinds/share-line.md")] = "# Share line\n\nWindow: 90\n"
+        self.assertFalse([c for c in run(gh, "run").commands if c.startswith("gh issue close 7")])
+
+    def test_propose_writes_the_approved_kinds_window(self) -> None:
+        from fake_reach import proposal
+        gh = FakeGitHub()
+        gh.files[(REACH, "reach/kinds/share-line.md")] = "# Share line\n\nWindow: 90\n"
+        text = run(gh, *proposal()).text_for("issue", "create")
+        self.assertIn("Window: 90 days", section_lines(text, "Expectation") or [])
+
+    def test_padded_thing_is_still_a_duplicate(self) -> None:
+        from fake_reach import proposal
+        gh = FakeGitHub()
+        add_attempt(gh, 5)
+        r = run(gh, *proposal(thing=" shfmt-lite "))
+        self.assertEqual(r.code, 1)
+        self.assertIn("an open attempt already brings", r.err)
 
 class Run4Gaps(unittest.TestCase):
     """Tests of behaviour that, mutation testing showed, no other test

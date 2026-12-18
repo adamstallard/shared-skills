@@ -17,7 +17,7 @@ from unittest import mock
 
 import reach
 from reach_gh import Access, Comment, FileEdit, Issue, Pull, RepoInfo
-from reach_model import Proposal, attempt_body, attempt_title, kind_path, parse_way, rules_wanted
+from reach_model import Proposal, attempt_body, attempt_title, kind_path, parse_way, rules_wanted, window_of
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "inquisitor" / "scripts"))
@@ -208,12 +208,10 @@ SECTION = re.compile(r"^#{1,6} ")
 
 
 def proposal(thing: str = "shfmt-lite", kind: str = "share-line", community: str = COMMUNITY,
-             evidence: str = "statements of benefit within the attempt's window", **extra: str) -> list[str]:
+             **extra: str) -> list[str]:
     args = ["propose", "--thing", thing, "--why", "it formats shell scripts in one step", "--kind", kind,
             "--community", community, "--assumption",
             "people there will use the tool if its output offers a way to share it"]
-    if evidence:
-        args += ["--evidence", evidence]
     extra.setdefault("way", "try the tool on one script | 10 minutes | shell")
     for k, v in extra.items():
         args += [f"--{k.replace('_', '-')}", v]
@@ -228,9 +226,10 @@ def add_attempt(gh: FakeGitHub, n: int, started: date | None = TODAY, waiting: d
     kind file is also put on the default branch."""
     p = Proposal(thing, "it formats shell scripts in one step", kind, COMMUNITY,
                  "people there will use the tool if its output offers a way to share it",
-                 "statements of benefit within the attempt's window", tuple(parse_way(w) for w in ways), agent)
+                 tuple(parse_way(w) for w in ways), agent)
     if waiting is None:
         gh.files.setdefault((REACH, kind_path(kind)), f"# {kind}\n")
     rules = rules_wanted(gh.community_rules(COMMUNITY))
-    body = attempt_body(p, REACH, "main", waiting is None, waiting or started or TODAY, rules) + extra
+    window = window_of(gh.files.get((REACH, kind_path(kind)), ""))
+    body = attempt_body(p, REACH, "main", waiting is None, waiting or started or TODAY, rules, window) + extra
     return gh.add_issue(REACH, n, body, ("reach",), is_open, agent, attempt_title(p))

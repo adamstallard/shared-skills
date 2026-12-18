@@ -25,6 +25,10 @@ GITHUB_RULES = (
      "https://docs.github.com/en/site-policy/github-terms/github-community-guidelines"),
 )
 DISCLOSURE = "An AI agent wrote this."
+# The sentence in every attempt's Expectation section saying when its
+# assumption counts as holding (reach spec: *Each attempt tests a stated
+# expectation*).
+HOLDS = "It holds if a statement of benefit is posted within the window."
 # The reasons for hiding a comment or locking a thread that count as harm;
 # housekeeping ones, such as outdated, resolved or duplicate, do not
 # (reach spec: *Harm GitHub shows an agent's account is recorded*).
@@ -44,6 +48,7 @@ REPO_URL = re.compile(r"^https://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9._-]+?)/?$
 THREAD_URL = re.compile(r"^https://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9._-]+)/(issues|pull)/([0-9]+)"
                         r"(?:#issuecomment-([0-9]+))?$")
 DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_WINDOW_LINE = re.compile(r"^Window: ([0-9]+) days$")
 _STATUS = re.compile(r"^Status: (waiting|started) (?:since )?(\d{4}-\d{2}-\d{2})\.?$")
 _KIND_LINE = re.compile(r"^Kind: ([a-z0-9-]+)$")
 _PULL_LINE = re.compile(r"^Pull request: (https://github\.com/\S+/pull/([0-9]+))$")
@@ -96,11 +101,21 @@ def kind_path(slug: str) -> str:
     return f"{KINDS_DIR}/{slug}.md"
 
 
+def days(digits: str) -> int:
+    """A count of days written as digits. Leading zeros aside, a count of
+    more than 7 digits reads as 9999999, which already runs past the
+    calendar's last day, so `window_end` caps both alike. Without the cap,
+    int() would refuse a count of over 4300 digits, and since a run reads
+    every attempt, one such count would stop the whole run."""
+    digits = digits.lstrip("0")
+    return 9_999_999 if len(digits) > 7 else int(digits or "0")
+
+
 def window_of(kind_text: str) -> int:
     """The days on a kind file's `Window:` line, or 30 when it has none."""
     value = kind_field(kind_text, "Window")
     m = re.match(r"[0-9]+", value or "")
-    return int(m.group(0)) if m else DEFAULT_WINDOW
+    return days(m.group(0)) if m else DEFAULT_WINDOW
 
 
 def reward_of(kind_text: str) -> str | None:
@@ -203,7 +218,7 @@ class Attempt:
     ways: list[Way] = field(default_factory=lambda: [])
     rules: list[str] = field(default_factory=lambda: [])
     has_lesson: bool = False
-    evidence_text: str = ""
+    window: int | None = None
 
     def key(self) -> tuple[str, str, str]:
         return (self.thing.lower(), self.kind, self.community.lower())
@@ -247,8 +262,8 @@ def parse_attempt(number: int, is_open: bool, body: str) -> Attempt:
     a.rules = [line for line in section_lines(body, RULES) or []]
     a.has_lesson = section_lines(body, LESSON) is not None
     for line in section_lines(body, EXPECTATION) or []:
-        if line.startswith("Evidence that would show it held: "):
-            a.evidence_text = line.removeprefix("Evidence that would show it held: ").strip()
+        if m := _WINDOW_LINE.match(line):
+            a.window = days(m.group(1))
     return a
 
 
@@ -259,7 +274,6 @@ class Proposal:
     kind: str
     community: str
     assumption: str
-    evidence: str
     ways: tuple[Way, ...]
     agent: str
 
@@ -269,13 +283,13 @@ def attempt_title(p: Proposal) -> str:
 
 
 def attempt_body(p: Proposal, repository: str, default_branch: str, approved: bool, today: date,
-                 rules: list[tuple[str, str]]) -> str:
+                 rules: list[tuple[str, str]], window: int = DEFAULT_WINDOW) -> str:
     """A new attempt's issue body (reach spec: *Each attempt is a GitHub
     issue that states its current state*). It opens with a heading, and
     each section ends with a `(not a question)` line, so the inquisitor's
     post hook lets it through. A field holding an `@` is refused."""
     for what, text in (("the thing", p.thing), ("why it helps", p.why), ("the assumption", p.assumption),
-                       ("the evidence", p.evidence), *(("a way to help", w.task) for w in p.ways)):
+                       *(("a way to help", w.task) for w in p.ways)):
         check_no_at(text, what)
     if approved:
         kind = [f"Kind: {p.kind}",
@@ -291,8 +305,8 @@ def attempt_body(p: Proposal, repository: str, default_branch: str, approved: bo
              f"## {KIND}", "", *kind, "",
              f"## {COMMUNITY}", "", f"Repository: https://github.com/{p.community}", "",
              f"## {RULES}", "", *[f"- {name}: {url}" for name, url in rules], "",
-             f"## {EXPECTATION}", "", f"Assumption: {p.assumption}", "",
-             f"Evidence that would show it held: {p.evidence}", "",
+             f"## {EXPECTATION}", "", f"Assumption: {p.assumption}", "", HOLDS, "",
+             *([f"Window: {window} days", ""] if approved else []),
              f"## {STATE}", "", status, ""]
     if p.ways:
         lines += [f"## {HELP}", "", *[w.line() for w in p.ways], ""]
@@ -352,8 +366,9 @@ def with_pull(body: str, url: str) -> str:
     return add_to_section(body, KIND, [f"Pull request: {url}"])
 
 
-def started(body: str, repository: str, default_branch: str, kind: str, today: date) -> str:
+def started(body: str, repository: str, default_branch: str, kind: str, today: date, window: int) -> str:
     body = replace_in_section(body, STATE, _STATUS, f"Status: started {day(today)}")
+    body = add_to_section(body, EXPECTATION, [f"Window: {window} days"])
     body = replace_in_section(body, KIND, _WAITS, "Its kind was approved when a person merged its pull request.")
     return add_to_section(body, KIND, [
         f"File: https://github.com/{repository}/blob/{default_branch}/{kind_path(kind)}"])
@@ -366,10 +381,16 @@ def with_lesson(body: str, lesson: list[str]) -> str:
 # -- closing --------------------------------------------------------------------
 
 
+def window_end(since: date, window: int) -> date:
+    """The last day of a window; a window past the calendar's end ends
+    there, rather than stopping every run with an overflow."""
+    return since + timedelta(days=min(window, (date.max - since).days))
+
+
 def statements_in_window(a: Attempt, window: int) -> list[Statement]:
     if a.since is None:
         return []
-    end = a.since + timedelta(days=window)
+    end = window_end(a.since, window)
     return [s for s in a.statements if a.since <= s.posted <= end]
 
 
@@ -380,7 +401,7 @@ def close_reason(a: Attempt, window: int, today: date) -> str | None:
         return None
     if len(a.harm) > len(a.statements):
         return "harm"
-    if today > a.since + timedelta(days=window) and not statements_in_window(a, window):
+    if today > window_end(a.since, window) and not statements_in_window(a, window):
         return "window"
     return None
 
@@ -394,25 +415,25 @@ NEXT = {
 
 
 def lesson(a: Attempt, reason: str, window: int, pull_url: str = "") -> list[str]:
-    """A closed attempt's lesson: why it closed, whether its expected
-    evidence appeared, and what a next attempt should try differently."""
-    appeared = bool(statements_in_window(a, window))
-    evidence = a.evidence_text or "the evidence its expectation named"
+    """A closed attempt's lesson: why it closed; for one that started,
+    whether a statement of benefit appeared within its window, and for one
+    that never started, that its assumption was never tested; and what a
+    next attempt should try differently."""
+    appeared = "appeared" if statements_in_window(a, window) else "did not appear"
+    seen = f"A statement of benefit within {window} days: {appeared}."
     if reason == "harm":
         entries = "entry" if len(a.harm) == 1 else "entries"
         why = (f"Why it closed: it drew more harm ({len(a.harm)} {entries}) than statements of benefit "
                f"({len(a.statements)}).")
-        seen = f"Expected evidence ({evidence}): {'appeared' if appeared else 'did not appear'}."
     elif reason == "window":
-        why = (f"Why it closed: reach found no statement of benefit within its {window}-day window, so the "
-               f"attempt's expectation, statements of benefit within {window} days, did not hold.")
-        seen = f"Expected evidence ({evidence}): did not appear."
+        why = (f"Why it closed: reach found no statement of benefit within {window} days, so its assumption "
+               "did not hold.")
     elif reason == "refused":
         why = f"Why it closed: its kind was refused, since the pull request proposing it, {pull_url}, was closed unmerged."
-        seen = "Expected evidence: never tested, since the attempt never started."
     else:
         why = "Why it closed: a person closed its issue."
-        seen = f"Expected evidence ({evidence}): {'appeared' if appeared else 'did not appear'}."
+    if a.status != "started":
+        seen = "Its assumption was never tested, since the attempt never started."
     return [why, "", seen, "", f"Next time: {NEXT[reason]}."]
 
 

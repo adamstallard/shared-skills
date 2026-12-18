@@ -25,7 +25,7 @@ class Attempts(unittest.TestCase):
         # @scenario reach: A new attempt opens an issue
         gh = FakeGitHub()
         gh.files[(REACH, "reach/kinds/sharing-built-in.md")] = "# Sharing built into the thing\n"
-        r = run(gh, *proposal(kind="sharing-built-in", evidence="statements of benefit within the attempt's window"))
+        r = run(gh, *proposal(kind="sharing-built-in"))
         self.assertEqual(r.code, 0, r.err)
         cmd = r.command("issue", "create")
         self.assertIn("--label reach", cmd)
@@ -36,7 +36,7 @@ class Attempts(unittest.TestCase):
         self.assertIn(f"https://github.com/{REACH}/blob/main/reach/kinds/sharing-built-in.md", text)
         self.assertIn(f"Repository: https://github.com/{COMMUNITY}", text)
         self.assertIn("Assumption: people there will use the tool if its output offers a way to share it", text)
-        self.assertIn("statements of benefit within the attempt's window", text)
+        self.assertIn("Window: 30 days", section_lines(text, "Expectation") or [])
         self.assertEqual(section_lines(text, "State"), [f"Status: started {TODAY.isoformat()}"])
         self.assertIsNone(section_lines(text, "Evidence"))
         self.assertIsNone(section_lines(text, "Harm"))
@@ -50,13 +50,15 @@ class Attempts(unittest.TestCase):
         self.assertIn("must be public, so that anyone can read its attempts", r.err)
         self.assertEqual(r.commands, [])
 
-    def test_expectation_without_evidence_refused(self) -> None:
-        # @scenario reach: An expectation that names no evidence is refused
+    def test_new_window_leaves_started_attempt(self) -> None:
+        # @scenario reach: A kind's new window leaves a started attempt's window unchanged
         gh = FakeGitHub()
-        r = run(gh, *proposal(evidence=""))
-        self.assertEqual(r.code, 1)
-        self.assertIn("the expectation needs the evidence of benefit", r.err)
-        self.assertEqual(r.commands, [])
+        add_attempt(gh, 7, started=TODAY - timedelta(days=35))
+        self.assertIn("Window: 30 days", section_lines(body(gh, 7), "Expectation") or [])
+        gh.files[(REACH, "reach/kinds/share-line.md")] = "# Share line\n\nWindow: 90\n"
+        r = run(gh, "run")
+        self.assertIn("within 30 days", "\n".join(section_lines(r.text_for("issue", "edit", " 7 "), "Lesson") or []))
+        r.command("issue", "close", "7")
 
     def test_attempt_needs_ways_to_help(self) -> None:
         args = [a for a in proposal() if a != "--way" and "|" not in a]
@@ -138,6 +140,23 @@ class Kinds(unittest.TestCase):
         r = run(gh, "run")
         text = r.text_for("issue", "edit", " 9 ")
         self.assertEqual(section_lines(text, "State"), [f"Status: started {TODAY.isoformat()}"])
+        self.assertIn("Window: 30 days", section_lines(text, "Expectation") or [])
+        self.assertFalse([c for c in r.commands if " close " in f" {c} "])
+
+    def test_another_merge_starts_waiting_attempt(self) -> None:
+        # @scenario reach: Another attempt's merge starts a waiting attempt
+        # #9's pull request merges; #10's own, closed as a duplicate, does not
+        # close #10, since the kind file is on the default branch.
+        gh = FakeGitHub()
+        add_attempt(gh, 9, waiting=TODAY - timedelta(days=3), kind="referral-badge")
+        add_attempt(gh, 10, waiting=TODAY - timedelta(days=2), kind="referral-badge", thing="other-tool")
+        gh.pulls[(REACH, "reach/kind-referral-badge-9")] = [Pull(12, f"https://github.com/{REACH}/pull/12", "closed", True)]
+        gh.pulls[(REACH, "reach/kind-referral-badge-10")] = [Pull(13, f"https://github.com/{REACH}/pull/13", "closed", False)]
+        gh.files[(REACH, "reach/kinds/referral-badge.md")] = "# Referral badge\n"
+        r = run(gh, "run")
+        for n in (9, 10):
+            text = r.text_for("issue", "edit", f" {n} ")
+            self.assertEqual(section_lines(text, "State"), [f"Status: started {TODAY.isoformat()}"])
         self.assertFalse([c for c in r.commands if " close " in f" {c} "])
 
     def test_refused_kind(self) -> None:
@@ -314,7 +333,7 @@ class Closing(unittest.TestCase):
         r = run(self.gh, "run")
         lesson = "\n".join(section_lines(r.text_for("issue", "edit", " 7 "), "Lesson") or [])
         self.assertIn("reach found no statement of benefit", lesson)
-        self.assertIn("statements of benefit within 30 days, did not hold", lesson)
+        self.assertIn("within 30 days, so its assumption did not hold", lesson)
         r.command("issue", "close", "7")
 
     def test_more_harm_than_statements(self) -> None:

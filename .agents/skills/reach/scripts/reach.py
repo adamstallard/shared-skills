@@ -199,10 +199,6 @@ def cmd_propose(ctx: Ctx, args: argparse.Namespace) -> Plan:
     if not SLUG.match(args.kind):
         raise Refused(f"{args.kind!r}: name a kind in lowercase letters, digits and `-`, such as referral-badge")
     community = repo_of(args.community)
-    evidence = (args.evidence or "").strip()
-    if not evidence:
-        raise Refused("the expectation needs the evidence of benefit that would show, within the attempt's "
-                      "window, that its assumption held: pass it with --evidence")
     if not (args.assumption or "").strip():
         raise Refused("the expectation needs the assumption the attempt tests: pass it with --assumption")
     if not ctx.gh.repo(community).public:
@@ -211,14 +207,16 @@ def cmd_propose(ctx: Ctx, args: argparse.Namespace) -> Plan:
         raise Refused(f"{community} is on the opt-out list, so no reach agent posts there")
     if not args.way:
         raise Refused("list a few ways to help with --way `<task> | <time> | <skills>`, so newcomers find one")
-    p = Proposal(args.thing.strip(), args.why.strip(), args.kind, community, args.assumption.strip(), evidence,
+    p = Proposal(args.thing.strip(), args.why.strip(), args.kind, community, args.assumption.strip(),
                  tuple(parse_way(str(w)) for w in cast(list[str], args.way or [])), ctx.access.login)
     for a in ctx.attempts():
         if a.open and a.key() == (p.thing.lower(), p.kind, p.community.lower()):
             raise Refused(f"an open attempt already brings {p.thing} by {p.kind} to {p.community}: {ctx.url(a.number)}")
-    approved = ctx.gh.default_file(ctx.repository, kind_path(p.kind)) is not None
+    kind_text = ctx.gh.default_file(ctx.repository, kind_path(p.kind))
+    approved = kind_text is not None
     rules = rules_wanted(ctx.gh.community_rules(community))
-    body = attempt_body(p, ctx.repository, ctx.info.default_branch, approved, ctx.today, rules)
+    body = attempt_body(p, ctx.repository, ctx.info.default_branch, approved, ctx.today, rules,
+                        window_of(kind_text or ""))
     plan = Plan(ctx.label_steps(LABEL))
     plan.steps.append(Step("Open the attempt's issue.", [
         "gh", "issue", "create", "--repo", ctx.repository, "--title", attempt_title(p), "--label", LABEL,
@@ -321,13 +319,14 @@ def cmd_run(ctx: Ctx, args: argparse.Namespace) -> Plan:
             continue
         if not a.open:
             if not a.has_lesson:
-                change(a.number, with_lesson(bodies[a.number], lesson(a, "person", window_for(ctx, a.kind))),
+                change(a.number, with_lesson(bodies[a.number], lesson(a, "person", window_of_attempt(ctx, a))),
                        "add the lesson of an attempt a person closed")
             continue
         if a.status == "waiting" and not a.has_lesson:
-            if ctx.gh.default_file(ctx.repository, kind_path(a.kind)) is not None:
+            kind_text = ctx.gh.default_file(ctx.repository, kind_path(a.kind))
+            if kind_text is not None:
                 change(a.number, started(bodies[a.number], ctx.repository, ctx.info.default_branch, a.kind,
-                                         ctx.today), "mark the attempt started")
+                                         ctx.today, window_of(kind_text)), "mark the attempt started")
                 continue
             branch = f"reach/kind-{a.kind}-{a.number}"
             pulls = ctx.gh.pulls_from(ctx.repository, branch)
@@ -339,14 +338,14 @@ def cmd_run(ctx: Ctx, args: argparse.Namespace) -> Plan:
             if a.pull is None:
                 change(a.number, with_pull(bodies[a.number], pull.url), "link the kind's pull request")
             if pull.state == "closed" and not pull.merged:
-                change(a.number, with_lesson(bodies[a.number], lesson(a, "refused", window_for(ctx, a.kind),
+                change(a.number, with_lesson(bodies[a.number], lesson(a, "refused", window_of_attempt(ctx, a),
                                                                       pull.url)), "add the lesson of a refused kind")
                 closing.append(a.number)
             continue
         if a.has_lesson:
             closing.append(a.number)
             continue
-        window = window_for(ctx, a.kind)
+        window = window_of_attempt(ctx, a)
         reason = close_reason(a, window, ctx.today)
         if reason:
             change(a.number, with_lesson(bodies[a.number], lesson(a, reason, window)), "add the lesson")
@@ -360,9 +359,13 @@ def cmd_run(ctx: Ctx, args: argparse.Namespace) -> Plan:
     return plan
 
 
-def window_for(ctx: Ctx, kind: str) -> int:
-    text = ctx.gh.default_file(ctx.repository, kind_path(kind))
-    return window_of(text or "")
+def window_of_attempt(ctx: Ctx, a: Attempt) -> int:
+    """The window an attempt's issue states, written when it started. An
+    issue that states none, as for an attempt that never started or an
+    issue someone edited, gets its kind file's window as it is now."""
+    if a.window is not None:
+        return a.window
+    return window_of(ctx.gh.default_file(ctx.repository, kind_path(a.kind)) or "")
 
 
 def join_steps(ctx: Ctx, plan: Plan) -> None:
@@ -632,7 +635,6 @@ def parser() -> argparse.ArgumentParser:
     for name in ("--thing", "--why", "--kind", "--community"):
         s.add_argument(name, required=True)
     s.add_argument("--assumption", default="")
-    s.add_argument("--evidence", default="")
     s.add_argument("--way", action="append", help="`<task> | <time> | <skills>`")
     s = sub.add_parser("kind-pr")
     s.add_argument("--attempt", type=int, required=True)
