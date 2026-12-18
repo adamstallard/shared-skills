@@ -70,25 +70,15 @@ _THREAD_LINK = re.compile(r"^https://github\.com/[^/\s]+/[^/\s]+/(?:issues|pull)
 # in any case. url_text rewrites it to `https://github.com/` in a link to
 # an issue, pull request or comment, and in no other link.
 _GITHUB = re.compile(r"^https?://(?:www\.)?github\.com/", re.I)
-# A kind file's `Window:` or `Reward:` line, plain, bold or a list item.
-_KIND_FIELD = r"[\s*_-]*{name}[*_]*:(.*)"
-# kind_fields takes a line as meant for a field when, after NFKC
-# normalization (which makes fullwidth letters and colons ASCII) and
-# dropping all but ASCII letters and colons, it starts like this. It
-# refuses such a line unless _KIND_FIELD reads it. Dropping all but these
-# characters, rather than removing the ones that do not show, catches a
-# hidden character without a list of them.
-_LOOSE_FIELD = re.compile(r"(window|reward):", re.I)
-# Text in brackets. kind_fields runs the _LOOSE_FIELD check on each line
-# both as written and with this text dropped, so that `Window (days): 45`
-# is taken as meant for a field, and refused as not a plain one.
-_BRACKETED = re.compile(r"\([^)]*\)|\[[^\]]*\]")
+# A kind file's fields. A line is a field only when fullmatch matches it
+# whole against one of these; every other line is description text.
+_KIND_WINDOW = re.compile(r"Window: ([0-9]+)")
+_KIND_REWARD = re.compile(r"Reward: (.*)")
 # The line breaks Python's splitlines splits at besides CR and LF.
 _ODD_BREAK = re.compile(r"[\v\f\x1c-\x1e\x85\u2028\u2029]")
 # Characters that print as blanks though Python counts them printable: the
 # Hangul fillers and the braille blank.
 _BLANKS = {"\u115f", "\u1160", "\u3164", "\uffa0", "\u2800"}
-_WINDOW_VALUE = re.compile(r"([0-9]+)(?:[ -]days?)?\.?", re.I)
 _OPTED = re.compile(r"^Opted out: (\S+)$")
 _DURATION = re.compile(r"([0-9]+(?:\.[0-9]+)?)\s*(minute|min|hour|hr|day|week)s?\b", re.I)
 _MINUTES = {"minute": 1, "min": 1, "hour": 60, "hr": 60, "day": 60 * 24, "week": 60 * 24 * 7}
@@ -141,8 +131,8 @@ def days(digits: str) -> int:
 
 
 def window_of(kind_text: str) -> int:
-    """The days on a kind file's `Window:` line, or 30 when it has none.
-    It refuses a malformed kind file, as kind_fields does."""
+    """The days on a kind file's `Window:` line. It refuses a malformed
+    kind file, as kind_fields does."""
     return kind_fields(kind_text)[0]
 
 
@@ -152,56 +142,46 @@ def reward_of(kind_text: str) -> str | None:
     return kind_fields(kind_text)[1]
 
 
+def window_lines(kind_text: str) -> list[str]:
+    """A kind file's lines that are exactly `Window: <days>`."""
+    return [line for line in kind_text.splitlines() if _KIND_WINDOW.fullmatch(line)]
+
+
 def kind_fields(kind_text: str) -> tuple[int, str | None]:
     """A kind file's window and reward. This is the one place reach checks
-    a kind file. It refuses rather than guesses, since a wrong guess would
-    stay: an attempt's window is fixed once it starts, and a post keeps the
-    reward it named.
-    It refuses:
+    whether a kind file is well formed. A field is a line that is exactly `Window: <days>` or
+    `Reward: <text>`, and any other line is description text, so reach
+    never guesses which lines a person meant as fields. It refuses:
 
     - a file that is not UTF-8, which reach_gh reads with surrogateescape
       so that the bad bytes reach this check;
     - a line break other than CR or LF, such as U+2028, which Python
       splits lines at and GitHub does not, so reach could read a field
       line that a person sees inside another line;
-    - a line meant as a `Window:` or `Reward:` field that is not a plain
-      one, such as one with a hidden character, a space before the colon
-      or `(days)` after the name;
-    - a second `Window:` line, or one with no value;
-    - a window that is not a count of days, such as `2 weeks`;
-    - a `Reward:` value made only of characters that do not show. An
-      empty `Reward:` line means no reward."""
+    - a file without exactly one `Window:` line, or with more than one
+      `Reward:` line;
+    - a reward made only of characters that do not show."""
     if any("\udc80" <= ch <= "\udcff" for ch in kind_text):
         raise Refused("the kind file is not UTF-8 text: save it as UTF-8")
     odd = _ODD_BREAK.search(kind_text)
     if odd:
         raise Refused(f"the kind file breaks a line with {odd.group()!r}, which GitHub shows as no line break: "
                       "use only plain line breaks")
-    for line in kind_text.splitlines():
-        text = unicodedata.normalize("NFKC", line)
-        # Checking only the line with bracketed text dropped would miss a
-        # field line wholly in brackets, such as `(Window: 45)`.
-        m = next((m for t in (text, _BRACKETED.sub("", text))
-                  if (m := _LOOSE_FIELD.match(re.sub(r"[^A-Za-z:]", "", t)))), None)
-        if m and not re.fullmatch(_KIND_FIELD.format(name=m.group(1)), line, re.I):
-            name = m.group(1).capitalize()
-            raise Refused(f"the kind file's line {line!r} names {name} but is not a plain `{name}:` line: write it "
-                          f"as `{name}: <value>` on a line of its own, plain, in bold or after `- `")
-    window, reward = DEFAULT_WINDOW, kind_field(kind_text, "Reward")
-    lines = [line for line in kind_text.splitlines() if re.fullmatch(_KIND_FIELD.format(name="Window"), line, re.I)]
-    if len(lines) > 1:
-        raise Refused(f"the kind file has {len(lines)} Window lines, {lines!r}: keep one")
-    value = kind_field(kind_text, "Window")
-    if lines and value is None:
-        raise Refused(f"the kind file's Window line, {lines[0]!r}, has no value: write it as `Window: <days>`")
-    if value is not None:
-        w = _WINDOW_VALUE.fullmatch(value)
-        if not w:
-            raise Refused(f"the kind file's Window line, {value!r}, is no count of days: write it as `Window: <days>`")
-        window = days(w.group(1))
+    windows = window_lines(kind_text)
+    if not windows:
+        raise Refused("the kind file has no line that is exactly `Window: <days>`, such as `Window: 30`: add that "
+                      "line, or fix the one meant as it")
+    if len(windows) > 1:
+        raise Refused(f"the kind file has {len(windows)} Window lines, {windows!r}: keep one")
+    rewards = [m.group(1).strip() for line in kind_text.splitlines() if (m := _KIND_REWARD.fullmatch(line))]
+    if len(rewards) > 1:
+        raise Refused(f"the kind file has {len(rewards)} `Reward:` lines, {rewards!r}: keep one")
+    reward = rewards[0] if rewards else None
     if reward is not None and not any(_shows(ch) for ch in reward):
         raise Refused(f"the kind file's Reward line, {reward!r}, shows nothing: name the reward")
-    return window, reward
+    m = _KIND_WINDOW.fullmatch(windows[0])
+    assert m
+    return days(m.group(1)), reward
 
 
 def _shows(ch: str) -> bool:
@@ -209,18 +189,6 @@ def _shows(ch: str) -> bool:
     character, a combining mark, which shows only on another character,
     or a blank such as a Hangul filler."""
     return ch.isprintable() and not ch.isspace() and unicodedata.category(ch)[0] != "M" and ch not in _BLANKS
-
-
-def kind_field(kind_text: str, name: str) -> str | None:
-    """The value on a kind file's first `<name>:` line, or None."""
-    # Line by line, so a field whose line has nothing after the colon, as in
-    # `Reward:`, `**Reward**:` or `**Reward:**`, is empty rather than taking
-    # the next line's text.
-    for line in kind_text.splitlines():
-        m = re.fullmatch(_KIND_FIELD.format(name=name), line, re.I)
-        if m:
-            return re.sub(r"^[\s*_]+|[\s*_]+$", "", m.group(1)) or None
-    return None
 
 
 # -- ways to help ---------------------------------------------------------------

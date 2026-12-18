@@ -24,7 +24,7 @@ class Attempts(unittest.TestCase):
     def test_new_attempt_opens_issue(self) -> None:
         # @scenario reach: A new attempt opens an issue
         gh = FakeGitHub()
-        gh.files[(REACH, "reach/kinds/sharing-built-in.md")] = "# Sharing built into the thing\n"
+        gh.files[(REACH, "reach/kinds/sharing-built-in.md")] = "# Sharing built into the thing\n\nWindow: 30\n"
         r = run(gh, *proposal(kind="sharing-built-in"))
         self.assertEqual(r.code, 0, r.err)
         cmd = r.command("issue", "create")
@@ -129,13 +129,14 @@ class Kinds(unittest.TestCase):
         r = run(gh, "kind-pr", "--attempt", "9", "--kind-file", str(kind), git=git)
         self.assertEqual(r.code, 0, r.err)
         self.assertEqual(git.commits[0][1], "reach/kinds/referral-badge.md")
+        self.assertTrue(git.commits[0][2].endswith("\nWindow: 30\n"), git.commits[0][2])
         pr = r.text_for("pr", "create")
         self.assertIn("Part of #9", pr.split("\n"))
         self.assertNotIn("Closes", pr)
         self.assertIn("refs/heads/reach/kind-referral-badge-9", r.command("git", "push"))
         # A person merges; the first run, by any agent, marks it started.
         gh.pulls[(REACH, "reach/kind-referral-badge-9")] = [Pull(12, f"https://github.com/{REACH}/pull/12", "closed", True)]
-        gh.files[(REACH, "reach/kinds/referral-badge.md")] = "# Referral badge\n"
+        gh.files[(REACH, "reach/kinds/referral-badge.md")] = "# Referral badge\n\nWindow: 30\n"
         gh.who = Access("another-agent[bot]", ())
         r = run(gh, "run")
         text = r.text_for("issue", "edit", " 9 ")
@@ -152,7 +153,7 @@ class Kinds(unittest.TestCase):
         add_attempt(gh, 10, waiting=TODAY - timedelta(days=2), kind="referral-badge", thing="other-tool")
         gh.pulls[(REACH, "reach/kind-referral-badge-9")] = [Pull(12, f"https://github.com/{REACH}/pull/12", "closed", True)]
         gh.pulls[(REACH, "reach/kind-referral-badge-10")] = [Pull(13, f"https://github.com/{REACH}/pull/13", "closed", False)]
-        gh.files[(REACH, "reach/kinds/referral-badge.md")] = "# Referral badge\n"
+        gh.files[(REACH, "reach/kinds/referral-badge.md")] = "# Referral badge\n\nWindow: 30\n"
         r = run(gh, "run")
         for n in (9, 10):
             text = r.text_for("issue", "edit", f" {n} ")
@@ -385,7 +386,7 @@ class Posting(unittest.TestCase):
         # @scenario reach: A referral invitation discloses its reward
         gh = FakeGitHub()
         ready_to_post(gh)
-        gh.files[(REACH, "reach/kinds/share-line.md")] = "# Referral\n\nReward: the referrer earns a badge\n"
+        gh.files[(REACH, "reach/kinds/share-line.md")] = "# Referral\n\nWindow: 30\nReward: the referrer earns a badge\n"
         r = run(gh, "post", "--attempt", "7", "--to", f"https://github.com/{COMMUNITY}/issues/3", "--file",
                 self.draft("Invite a friend to shfmt-lite."))
         text = r.text_for("issue", "comment")
@@ -739,7 +740,7 @@ class HookRules(unittest.TestCase):
     def test_attempt_opens_with_heading(self) -> None:
         # @scenario reach: An attempt's issue opens with a heading
         gh = FakeGitHub()
-        gh.files[(REACH, "reach/kinds/share-line.md")] = "# x\n"
+        gh.files[(REACH, "reach/kinds/share-line.md")] = "# x\n\nWindow: 30\n"
         r = run(gh, *proposal(way="try it? | 5 minutes | shell"))
         cmd = r.command("issue", "create")
         text = r.text_for("issue", "create")

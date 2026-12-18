@@ -30,7 +30,7 @@ from reach_model import (DEFAULT_WINDOW, DISCLOSURE, JOIN_LABEL, LABEL, OPT_OUT_
                          dismiss_text, easiest_way, join_body, kind_fields, kind_path, lesson, lock_harm, hide_harm, missing_rules,
                          opt_out_comment, opt_out_name, opt_outs_body, url_text, opted_out, parse_attempt, parse_day, parse_way,
                          post_text, proposed_body, proposed_title, repo_of, reply_text, reward_of, rules_wanted,
-                         started, window_of, with_contribution, with_count, with_harm, with_lesson,
+                         started, window_lines, window_of, with_contribution, with_count, with_harm, with_lesson,
                          with_post, with_pull, with_rules, with_statement)
 from reach_text import TextRefused, check_no_at, close_sections, fence, outside_fences  # noqa: E402
 
@@ -238,7 +238,7 @@ def cmd_propose(ctx: Ctx, args: argparse.Namespace) -> Plan:
     approved = kind_text is not None
     rules = rules_wanted(ctx.gh.community_rules(community))
     body = attempt_body(p, ctx.repository, ctx.info.default_branch, approved, ctx.today, rules,
-                        window_of(kind_text or ""))
+                        window_of(kind_text) if kind_text is not None else DEFAULT_WINDOW)
     plan = Plan(ctx.label_steps(LABEL))
     plan.steps.append(Step("Open the attempt's issue.", [
         "gh", "issue", "create", "--repo", ctx.repository, "--title", attempt_title(p), "--label", LABEL,
@@ -268,7 +268,12 @@ def cmd_kind_pr(ctx: Ctx, args: argparse.Namespace) -> Plan:
     if ctx.gh.pulls_from(ctx.repository, branch):
         raise Refused(f"a pull request from {branch} exists already")
     # surrogateescape keeps bytes that are not UTF-8 for kind_fields to refuse.
-    text = Path(args.kind_file).read_text(encoding="utf-8", errors="surrogateescape")
+    given = Path(args.kind_file).read_text(encoding="utf-8", errors="surrogateescape")
+    if window_lines(given):
+        raise Refused("the kind file holds a `Window:` line: leave it out, and give the window with --window")
+    # Every kind file kind-pr proposes states its window, so no run falls
+    # back to a default.
+    text = given.rstrip("\r\n") + f"\n\nWindow: {args.window}\n"
     kind_fields(text)  # refuses a malformed kind file before the pull request exists
     sha = ctx.git.commit_file(ctx.info.default_branch, kind_path(a.kind), lambda old: text,
                               f"Propose the reach kind {a.kind}", ctx.access.author)
@@ -518,7 +523,8 @@ def cmd_post(ctx: Ctx, args: argparse.Namespace) -> Plan:
                       f"{', '.join(n for n, _ in missing)}. Run `link-rules --attempt {a.number}`")
     refuse_opted_out(ctx, repo, number,
                      {x.strip().lstrip("@").lower() for x in cast(list[str], args.to_account or [])})
-    rewards = [r for r in [reward_of(ctx.gh.default_file(ctx.repository, kind_path(a.kind)) or ""), args.reward] if r]
+    kind_text = ctx.gh.default_file(ctx.repository, kind_path(a.kind))
+    rewards = [r for r in [reward_of(kind_text) if kind_text is not None else None, args.reward] if r]
     text = post_text(Path(args.file).read_text(encoding="utf-8"), rewards)
     return Plan([comment_step(kind, repo, number, text, f"Post for #{a.number} in {repo}#{number}.", "post")],
                 notes=[f"then run `record-post --attempt {a.number} --url <the URL gh printed>`, so the issue "
@@ -701,6 +707,7 @@ def parser() -> argparse.ArgumentParser:
     s = sub.add_parser("kind-pr")
     s.add_argument("--attempt", type=int, required=True)
     s.add_argument("--kind-file", required=True)
+    s.add_argument("--window", type=int, default=DEFAULT_WINDOW, help="the kind's window in days; 30 by default")
     s = sub.add_parser("post")
     s.add_argument("--attempt", type=int, required=True)
     s.add_argument("--to", required=True)

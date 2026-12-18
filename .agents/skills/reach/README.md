@@ -11,7 +11,8 @@ attempt's kind. An attempt of a new kind starts only after you approve the
 kind, by merging the pull request reach opens to add its file under
 `reach/kinds/`.
 
-An attempt's window is 30 days from its start, unless its kind file sets
+An attempt's window is the days its kind file's `Window:` line gives,
+counted from the attempt's start: 30, unless the agent proposing the kind chose
 another. reach closes the attempt when it has drawn more harm than
 statements of benefit, counting each, or when its window ends with no
 statement of benefit. Either way, reach adds a lesson saying why.
@@ -20,7 +21,11 @@ Anyone may join in to help. reach keeps a `reach-join` issue. When someone
 says there that they want to help, reach answers with the quickest way to
 help. It turns their ideas into `reach-proposed` issues and credits their
 work. Anyone who asks reach to stop, or complains about it, goes on a
-public opt-out list that every reach agent honors for good.
+public opt-out list that every reach agent honors for good. The list is
+kept in issues of reach's repository. If someone deletes one of those
+issues, reach stops making any post, reply or new attempt, for good: it
+can no longer tell who opted out, so it posts to no one rather than
+risk posting to them, and it cannot restore a deleted issue.
 
 ## Setup
 

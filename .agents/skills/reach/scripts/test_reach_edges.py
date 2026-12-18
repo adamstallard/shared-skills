@@ -89,10 +89,6 @@ class Regressions(unittest.TestCase):
         r = run(gh, "run")
         self.assertEqual(r.code, 0, r.err)
 
-    def test_window_line_with_period_or_bold(self) -> None:
-        for text in ("Window: 90 days.\n", "**Window:** 90 days\n", "Window: 90-day\n"):
-            self.assertEqual(window_of(text), 90, text)
-
     def test_crlf_body_still_an_attempt(self) -> None:
         gh = FakeGitHub()
         join_ready(gh)
@@ -219,7 +215,7 @@ class Iteration2(unittest.TestCase):
     def test_no_at_from_way_or_count_value(self) -> None:
         from fake_reach import proposal
         gh = FakeGitHub()
-        gh.files[(REACH, "reach/kinds/share-line.md")] = "# x\n"
+        gh.files[(REACH, "reach/kinds/share-line.md")] = "# x\n\nWindow: 30\n"
         r = run(gh, *proposal(way="fix the typings | 1 hour | TypeScript, @types/node"))
         self.assertEqual(r.code, 1)
         self.assertIn("`@`", r.err)
@@ -236,19 +232,10 @@ class Iteration2(unittest.TestCase):
         add_attempt(gh, 7, waiting=TODAY, kind="referral-badge")
         add_attempt(gh, 8, waiting=TODAY, kind="referral-badge", thing="other")
         gh.pulls[(REACH, "reach/kind-referral-badge-7")] = [Pull(12, f"https://github.com/{REACH}/pull/12", "closed", True)]
-        gh.files[(REACH, "reach/kinds/referral-badge.md")] = "# x\n"
+        gh.files[(REACH, "reach/kinds/referral-badge.md")] = "# x\n\nWindow: 30\n"
         r = run(gh, "run")
         for n in (7, 8):
             self.assertIn(f"Status: started {TODAY.isoformat()}", r.text_for("issue", "edit", f" {n} "))
-
-    def test_window_in_weeks_and_list_items(self) -> None:
-        self.assertEqual(window_of("- Window: 90 days\n"), 90)
-        self.assertEqual(window_of("- **Window:** 90 days\n"), 90)
-
-    def test_reward_bold_or_list_item(self) -> None:
-        from reach_model import reward_of
-        self.assertEqual(reward_of("**Reward:** the referrer earns a badge\n"), "the referrer earns a badge")
-        self.assertEqual(reward_of("- Reward: a badge\n"), "a badge")
 
     def test_way_with_parentheses_refused_or_kept(self) -> None:
         from reach_model import Refused, parse_way
@@ -283,11 +270,6 @@ class Iteration2(unittest.TestCase):
 
 
 class Iteration3(unittest.TestCase):
-    def test_bold_label_with_colon_outside(self) -> None:
-        from reach_model import reward_of
-        self.assertEqual(window_of("**Window**: 90 days\n"), 90)
-        self.assertEqual(reward_of("- **Reward**: a badge\n"), "a badge")
-
     def test_each_complaining_reply_is_harm(self) -> None:
         # @scenario reach: A complaining reply is recorded as harm
         gh = FakeGitHub()
@@ -326,10 +308,6 @@ class Run4(unittest.TestCase):
         gh.items[(REACH, 7)].body += f"\n## Posts\n\n- {post.url} by reach-agent[bot]\n\n{NOT_A_QUESTION}\n"
         return gh, post.url
 
-    def test_empty_field_does_not_take_the_next_line(self) -> None:
-        from reach_model import reward_of
-        self.assertIsNone(reward_of("**Reward**:\n\n- the referrer earns a badge\n"))
-
     def test_one_reply_written_two_ways_is_one_harm(self) -> None:
         gh, post = self.harm_setup()
         reply = gh.add_comment(COMMUNITY, 3, "a", "this is spam")
@@ -346,20 +324,12 @@ class Run4(unittest.TestCase):
         self.assertEqual(r.code, 1, r.out)
 
 
-    def test_empty_bold_field_with_the_colon_inside(self) -> None:
-        from reach_model import reward_of
-        self.assertIsNone(reward_of("**Reward:**\n\n- the referrer earns a badge\n"))
-        self.assertIsNone(reward_of("__Reward:__\n"))
-
     def test_reply_from_another_thread_is_refused(self) -> None:
         gh, post = self.harm_setup()
         gh.add_issue(COMMUNITY, 4, "another thread", author="maint")
         other = gh.add_comment(COMMUNITY, 4, "x", "unrelated, this tool is great")
         r = run(gh, "harm", "--post", post, "--reply", f"https://github.com/{COMMUNITY}/issues/3#issuecomment-{other.id}")
         self.assertEqual(r.code, 1, r.out)
-
-    def test_no_break_space_after_the_window_colon(self) -> None:
-        self.assertEqual(window_of("**Window:**\u00a090 days\n"), 90)
 
     def test_reply_to_a_comment_from_an_unwatched_issue_is_refused(self) -> None:
         gh = FakeGitHub()
@@ -391,7 +361,7 @@ class WindowRun(unittest.TestCase):
         self.assertGreater(window_of("Window: " + "9" * 4301), 3_000_000)
 
     def test_zero_padded_window_keeps_its_value(self) -> None:
-        self.assertEqual(window_of("Window: 0000000090 days\n"), 90)
+        self.assertEqual(window_of("Window: 0000000090\n"), 90)
 
     def test_lesson_of_a_never_started_attempt_names_no_window(self) -> None:
         gh = FakeGitHub()
@@ -411,7 +381,7 @@ class WindowGaps(unittest.TestCase):
         gh = FakeGitHub()
         add_attempt(gh, 9, waiting=TODAY - timedelta(days=3), kind="referral-badge")
         gh.pulls[(REACH, "reach/kind-referral-badge-9")] = [Pull(12, f"https://github.com/{REACH}/pull/12", "closed", True)]
-        gh.files[(REACH, "reach/kinds/referral-badge.md")] = "# Referral badge\n"
+        gh.files[(REACH, "reach/kinds/referral-badge.md")] = "# Referral badge\n\nWindow: 30\n"
         kind = section_lines(run(gh, "run").text_for("issue", "edit", " 9 "), "Kind") or []
         self.assertIn("Its kind was approved when a person merged its pull request.", kind)
         self.assertFalse([line for line in kind if line.startswith("Its kind file waits")])

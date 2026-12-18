@@ -233,8 +233,8 @@ def add_attempt(gh: FakeGitHub, n: int, started: date | None = TODAY, waiting: d
                  "people there will use the tool if its output offers a way to share it",
                  tuple(parse_way(w) for w in ways), agent)
     if waiting is None:
-        gh.files.setdefault((REACH, kind_path(kind)), f"# {kind}\n")
+        gh.files.setdefault((REACH, kind_path(kind)), f"# {kind}\n\nWindow: 30\n")
     rules = rules_wanted(gh.community_rules(COMMUNITY))
-    window = window_of(gh.files.get((REACH, kind_path(kind)), ""))
+    window = window_of(gh.files[(REACH, kind_path(kind))]) if waiting is None else 30
     body = attempt_body(p, REACH, "main", waiting is None, waiting or started or TODAY, rules, window) + extra
     return gh.add_issue(REACH, n, body, ("reach",), is_open, agent, attempt_title(p))

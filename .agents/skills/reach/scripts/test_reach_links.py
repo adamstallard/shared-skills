@@ -247,17 +247,6 @@ class Windows(unittest.TestCase):
         self.assertEqual(r.code, 1, r.out)
         self.assertIn("Window", r.err)
 
-    def test_kind_pr_refuses_an_unreadable_window(self) -> None:
-        from datetime import date
-        from pathlib import Path
-        gh = FakeGitHub()
-        add_attempt(gh, 9, started=None, waiting=date(2026, 12, 1))
-        f = Path(run(FakeGitHub(), "check").dir / "kind.md")
-        f.write_text("# Share line\n\nWindow: 2 weeks\n")
-        r = run(gh, "kind-pr", "--attempt", "9", "--kind-file", str(f))
-        self.assertEqual(r.code, 1, r.out)
-        self.assertIn("Window", r.err)
-
     def test_a_waiting_attempt_with_an_unreadable_window_keeps_waiting(self) -> None:
         from datetime import date
         gh = FakeGitHub()
