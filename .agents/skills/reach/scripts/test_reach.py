@@ -563,6 +563,28 @@ class Joining(unittest.TestCase):
         self.assertIn(f"https://github.com/{REACH}/issues/7", text)
         self.assertNotIn("plugin", text)
 
+    def test_a_newcomer_whom_no_way_fits_gets_the_quickest_of_all(self) -> None:
+        # @scenario reach: A newcomer whom no way fits gets the quickest of all
+        # No listed way fits "cooking", so the reply offers the way that takes
+        # the least time among every open attempt's ways.
+        gh = FakeGitHub()
+        join_ready(gh)
+        add_attempt(gh, 7, ways=("write docs | 2 hours | writing",))
+        add_attempt(gh, 8, thing="other", ways=("build a plugin | 5 minutes | Python",))
+        c = gh.add_comment(REACH, 1, "ana", "I cook, and I would like to help.")
+        text = run(gh, "reply", "--comment", c.url, "--fits", "cooking").text_for("issue", "comment")
+        self.assertIn("build a plugin", text)
+        self.assertNotIn("write docs", text)
+
+    def test_a_newcomer_before_any_way_to_help_is_told_so(self) -> None:
+        # @scenario reach: A newcomer before any way to help is told so
+        # No attempt lists a way to help yet, and the reply says so.
+        gh = FakeGitHub()
+        join_ready(gh)
+        c = gh.add_comment(REACH, 1, "ana", "I would like to help.")
+        text = run(gh, "reply", "--comment", c.url).text_for("issue", "comment")
+        self.assertIn("No attempt lists a way to help yet", text)
+
     def test_private_message_answered_in_public(self) -> None:
         # @scenario reach: A newcomer who asks for a private message is answered in public
         gh = self.setUpJoin()

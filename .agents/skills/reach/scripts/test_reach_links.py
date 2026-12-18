@@ -169,6 +169,9 @@ class Links(unittest.TestCase):
         self.assertIn(c.url, run(gh, "run").out)
 
     def test_a_link_inside_a_quote_answers_nothing(self) -> None:
+        # @scenario reach: A link in a quote marks no comment handled
+        # The reply to ben quotes his comment, so ana's link sits only inside
+        # its fence: ana stays listed, and the reply's own link handles ben.
         gh = FakeGitHub()
         joined(gh)
         add_attempt(gh, 7, ways=("try it | 5 minutes | shell",))

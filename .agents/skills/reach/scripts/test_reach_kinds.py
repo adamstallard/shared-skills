@@ -70,6 +70,20 @@ class KindGate(unittest.TestCase):
         self.assertEqual(r.code, 1)
         self.assertIn("not UTF-8", r.err)
 
+    def test_a_malformed_window_keeps_an_attempt_waiting(self) -> None:
+        # @scenario reach: A malformed window keeps an attempt waiting
+        # The kind file's `Window:` line has a space before its colon: the run
+        # starts nothing and quotes the line.
+        gh = FakeGitHub()
+        join_ready(gh)
+        add_attempt(gh, 7, waiting=TODAY, kind="referral-badge")
+        gh.files[(REACH, "reach/kinds/referral-badge.md")] = "# referral-badge\n\nWindow : 45\n"
+        r = run(gh, "run")
+        self.assertEqual(r.code, 0, r.err)
+        self.assertIn("#7 keeps waiting", r.out)
+        self.assertIn("'Window : 45'", r.out)
+        self.assertNotIn("Status: started", "".join(r.texts))
+
     def test_run_keeps_waiting_on_a_malformed_kind_file(self) -> None:
         gh = FakeGitHub()
         join_ready(gh)
