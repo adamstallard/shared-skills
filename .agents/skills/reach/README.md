@@ -1,0 +1,41 @@
+# reach
+
+Runs experiments that bring a valuable thing, such as a tool, a project or
+an idea, to the people it can help, and records in public what benefit and
+harm each one draws, so that what works can be learned from evidence.
+
+Each experiment, an attempt, is an issue labelled `reach` in a public
+repository you set up for reach. An attempt brings one thing to one
+community, another public GitHub repository, by one approach, the
+attempt's kind. An attempt of a new kind starts only after you approve the
+kind, by merging the pull request reach opens to add its file under
+`reach/kinds/`.
+
+An attempt's window is 30 days from its start, unless its kind file sets
+another. reach closes the attempt when it has drawn more harm than
+statements of benefit, counting each, or when its window ends with no
+statement of benefit. Either way, reach adds a lesson saying why.
+
+Anyone may join in to help. reach keeps a `reach-join` issue. When someone
+says there that they want to help, reach answers with the quickest way to
+help. It turns their ideas into `reach-proposed` issues and credits their
+work. Anyone who asks reach to stop, or complains about it, goes on a
+public opt-out list that every reach agent honors for good.
+
+## Setup
+
+1. Create a public repository for reach's attempts, and clone it.
+2. Install the prose, inquisitor and github-app skills beside reach,
+   through the manage-skills skill: reach needs them.
+3. Give the agent an account of its own on GitHub, best a GitHub App
+   through the github-app skill, installed on that repository with issues,
+   contents and pull requests at write.
+4. Ask the agent to run reach in the clone. Its first run opens the join
+   issue. The second opens a pull request that links the join issue from
+   the repository's README, for you to merge.
+
+reach posts only in GitHub issues and pull requests, and pushes only the
+branches of its own pull requests. The agent signs
+every text through the prose skill, and the inquisitor's post hook checks
+each one before it is posted. reach never merges a pull request or pushes
+to your default branch.

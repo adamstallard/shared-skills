@@ -270,8 +270,8 @@ reach SHALL accept only a GitHub repository as an attempt's community,
 and SHALL post
 only in GitHub issues and pull requests, through the github-app skill
 or a user token of an account set up for the agent, even when asked to
-write elsewhere. It SHALL read only what anyone could read
-with no credentials, and SHALL
+write elsewhere. Apart from checking its own account's access, it
+SHALL read only what anyone could read with no credentials, and SHALL
 post only through commands the post reader of the prose and inquisitor
 skills can read, so their hooks check each post.
 
