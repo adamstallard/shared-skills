@@ -794,32 +794,31 @@ it on an empty commit, signed with nothing staged, as below.
 
 **The hand-back checks.** A hand-back is `gh pr create` (not a draft, unless
 it requests a review), `gh pr ready`, `gh pr edit --add-reviewer`, or the
-GitHub MCP's equivalents. Each is judged at the pull request's head on
-GitHub, so push the read before you hand back:
-- Before the call, the hook blocks a hand-back that names its pull
+GitHub MCP's equivalents. The hook checks it for a change unread at the
+pull request's head on GitHub, so push the read before you hand back:
+- Before a shell command holding a hand-back runs, the hook blocks it,
+  with the reason, unless the command is in the plain form, the only one
+  after which it can tell which pull request was handed back. That form
+  is exactly one gh call, the hand-back, not run by another program such
+  as `bash -c`, with every word literal: no `$`, backtick or backslash
+  outside single quotes, and no `*`, `?`, `[`, `{` or `~` outside quotes.
+  Pass a long body with `--body-file`, with a path that has no `~`. The
+  command may set no variable (`NAME=value`) except `GH_REPO`, as in
+  `GH_REPO=o/r gh pr ready 7`. Beside the hand-back may stand only `cd`,
+  `true`, `sleep`, and `git push`, `git add` or `git commit` with no
+  option that prints a diff or runs a command, since gh may print no pull
+  request and a URL another command printed could be taken for it. An
+  MCP call is always in the plain form.
+- Before the call, the hook also blocks a hand-back that names its pull
   request with its repository (its URL, or `gh pr ready 7 -R o/r`) while
-  a change in that pull request, at its head on GitHub, was edited after
-  its last consistency read.
-- After the call, the hook judges only a command holding exactly one gh
-  call, the hand-back. No word may hold a `$` or backtick outside single
-  quotes, or a brace, `*`, `?` or `[` outside any quotes, and the command
-  may set no variable (`NAME=value`) except `GH_REPO`, as in `GH_REPO=o/r
-  gh pr ready 7`. A `~` at a word's start, or after `=` or `:`, must have
-  a `/` right after it, as in `--body-file ~/pr.md`: `~/` only names a
-  path under your home folder, never a pull request, repository or
-  reviewer. Beside a hand-back
-  that names its pull request by number (`gh pr ready 12`, or its URL),
-  only `git`, `cd`, `echo`, `printf`, `true` or `sleep` may stand. Beside
-  one that names none by number (`gh pr create`, or `gh pr ready` by
-  branch), gh may print no pull request, and another command's could be
-  taken for it, so only `git push`, `git add` and `git commit` with no
-  option that prints a diff or runs a command, `cd`, `true` or `sleep`
-  may stand. If a change
-  is unread, the hook makes the pull request a draft again, withdraws the
-  review requests the call made, and tells you. Any other form gets a
-  note saying why it was not checked, without blocking; to have it checked, run `gh pr ...` alone or with only those programs beside it.
-- Where the repository has spec-check's GitHub workflow, it does the same
-  for every hand-back, however it was made.
+  a change there is unread.
+- After the call, if a change is unread in the one pull request the
+  command printed, the hook makes it a draft again, withdraws the review
+  requests the call made, and tells you. If the command printed no pull
+  request, nothing is checked.
+- Where the repository has spec-check's GitHub workflow, it takes back
+  every hand-back with a change unread, however it was made: its check
+  fails, and the pull request is a draft again.
 
 Either way: do the read, commit with `--read subagent`, push, and hand back
 again. Neither sees a hand-back in conversation, so before telling a person the
