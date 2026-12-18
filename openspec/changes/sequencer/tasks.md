@@ -1,6 +1,5 @@
-Section 0's measurements need no approval and can run first. The rest is
-the implementation, built on this branch once the spec is approved. Every test tags the scenario it checks with `@scenario <capability>:
-<Scenario name>`, where `<capability>` is `sequencer` (spec-trace).
+In every task below, each test tags the scenario it checks with
+`@scenario sequencer: <Scenario name>`, as the spec-trace skill requires.
 
 ## 0. Measure before building
 
@@ -140,10 +139,9 @@ it.
 ## 5. The CI workflow
 
 - [x] 5.1 `.agents/skills/sequencer/ci/sequencer.yml`: every trigger
-      *The workflow recomputes the order on GitHub events and once a day*
-      names, one concurrency group, `pull_request_target` reading pull
-      requests as data, the sequencer script fetched from the shared-skills commit `setup-ci`
-      writes into the template, and OpenSpec's CLI installed with
+      that *The workflow recomputes the order on GitHub events and once a day*
+      names, one concurrency group, pull requests read as data, the sequencer script fetched from the shared-skills commit `setup-ci`
+      fills into the workflow it writes from the template, and OpenSpec's CLI installed with
       `npm ci` from a lockfile the skill holds beside the script, which
       pins a CLI version of 1.16.1 or later. The workflow also takes a
       `workflow_dispatch` run, with an edges file as its input or none, as *The workflow
@@ -190,6 +188,7 @@ it.
       The expected gaps:
       - *A cancelled dispatch is sent again*
       - *A long edges file goes in several dispatches*
+      - *A Sequencer Igor's dispatch names the default branch*
 - [ ] 7.2 Once igor provides the Sequencer Igor, write a tagged test for
       each expected gap and remove it from task 7.1's list. Archiving
       this change waits for these tests, because it moves the scenarios
@@ -203,3 +202,38 @@ it.
       the order of the code's reads and writes: a commit that changes
       one of those requirements, or the order of those reads and writes,
       changes the model too
+
+## 9. Triggering on no pull request event
+
+- [x] 9.1 `.agents/skills/sequencer/ci/sequencer.yml`: drop the
+      `pull_request_target` and `pull_request_review` triggers, add no
+      other pull request event, and reword the comment at the top of
+      `sequencer.yml` to match
+- [x] 9.2 Tests: in `test_setup_ci.py`, make `test_triggers` assert the
+      workflow's exact triggers, and move its `@scenario` tag from *Pull
+      request events trigger through pull_request_target* to *The workflow
+      declares no pull_request trigger*; in the same file, remove the
+      `@scenario` tags of the four scenarios no longer in the spec (*A
+      commit to the default branch starts a run*, *A review request starts
+      a run*, *An issue event starts a run*, *A day without events still
+      gets a run*), and keep their tests; move the tag *A fork's pull
+      request cannot run code with the token* to *A pull request cannot
+      run code with the workflow's write token*; in `test_model_api.py`,
+      move the tag *A comment's run checks the pair a cancelled push run
+      left* to *A comment's run checks the pair a push revised*; adjust
+      each retagged test to its scenario
+- [x] 9.3 Make SKILL.md's *When to run it* and
+      `.agents/skills/sequencer/README.md` say that the workflow runs on
+      issue events, comments, pushes to the default branch, dispatches and
+      once a day, and that a push or other update to a pull request reaches
+      the order at the next run
+- [x] 9.4 Once 9.1 is on main, regenerate
+      `.github/workflows/sequencer.yml` with `setup-ci --force`, and land
+      it in a pull request of its own. Run it from a checkout of main:
+      `setup-ci` writes the template from its checkout and pins the
+      newest commit on main that changes the sequencer, so the two
+      match. Run it under the owner's gh login, since
+      `setup-ci` refuses a login without write access to the repository
+- [x] 9.5 A tagged test in `test_ghrepo.py` checks *A session's
+      dispatch names the default branch*; *A Sequencer Igor's dispatch
+      names the default branch* is an expected gap of task 7.1

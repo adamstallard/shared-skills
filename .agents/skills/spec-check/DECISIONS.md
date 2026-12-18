@@ -849,23 +849,6 @@ measure.
 
 ---
 
-## Findings go into the spec, not into comments
-
-**Decision.** A finding is fixed by amending the spec. A question only a
-person can decide goes into design.md's *Open Questions*. A conflict with another change or pull request is reported, not
-edited.
-
-**Why.** The spec is what `openspec validate` checks, what an implementer
-builds from, and what a reviewer approves. `gh pr view` shows the body
-without the comments, so a decision left in a comment is invisible to the
-default read, and the change looks reviewable when it is not.
-
-**Rejected:** editing another change to resolve a conflict. That change has
-its own author and reviewer, and an edit from outside lands in a review
-nobody is doing.
-
----
-
 ## Decisions live in design.md
 
 **Decision.** A change states each decision once, as it stands now, in

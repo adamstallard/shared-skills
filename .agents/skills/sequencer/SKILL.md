@@ -35,8 +35,12 @@ Run it with `python3 -I`, from inside a clone of the repository; it needs
   as of its last run.
 - **After opening or changing an issue or pull request**, where the
   repository has no workflow: run `publish`, so the order's issue and the
-  blocks stay current. Where the workflow exists it reruns on every event,
-  and once a day.
+  blocks stay current. Where the default branch holds the workflow, you
+  need not run it: the workflow runs on its own on issue events, on
+  comments on issues and pull requests, on pushes to the default branch,
+  and once a day. Anything else a pull request does, such as a push to its
+  branch or a review, reaches the order at the workflow's next run, or
+  sooner if you run `publish`, which dispatches the workflow.
 
 ## Commands
 

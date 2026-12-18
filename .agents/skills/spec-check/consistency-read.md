@@ -234,8 +234,10 @@ Write each finding as follows, with no blank line inside it:
                     or "none" for a finding about the change alone
     Why: <why they cannot both hold, what is missing, or why no reader
          would miss it, in one or two sentences>
-    Who decides: author | a person (a question for design.md's Open Questions) |
-                 another change or PR (report it; do not edit it)
+    Who decides: author | a person (a question for the inquisitor's filters,
+                 which may settle it; design.md's Open Questions only if they
+                 leave it open) | another change or PR (report it; do not
+                 edit it)
 
 Last, group your checklist findings by mechanism: a set of requirements, under any
 titles, that serve one purpose, such as a retry policy spread over
@@ -266,8 +268,8 @@ only when a line starts `Finding <n> [<checklist number>]` or
 
 A mechanism kept by a Constraint entry in one of the listed records (an
 entry whose *Holds while* is `no read finds a new kind of finding in it`)
-gets no mechanism finding, unless at least one of its 3 or
-more findings is of a kind the entry does not name, judged by what the
+gets no mechanism finding, unless at least one of the 3 or more
+findings you group under it is of a kind the entry does not name, judged by what the
 findings are about, not by their checklist items. Then report it, adding
 a last part, indented like the others, for what is new:
 
