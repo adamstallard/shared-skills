@@ -82,7 +82,7 @@ issue comment, sent through `gh` or a GitHub MCP tool, and its questions
 are those in its body. A bot account's Linear or Discord message holds
 open-questions sections and items as a post does (*An agent's post
 declares its questions in three regions*). *A question tags* a
-person when its list item, its tag line (*A tag line names the person a
+person when its list item, its tag line (*A tag line names whom a
 posted question tags*) included, mentions them, a team they are in or a
 Discord role they hold, by the `answer-service` spec's mention rules,
 starting at *A mention is read one way by the post hook and the answer
@@ -1165,16 +1165,15 @@ patterns.
   string shaped like a GitHub access token
 - **THEN** the hook blocks the call
 
-### Requirement: A tag line names the person a posted question tags
+### Requirement: A tag line names whom a posted question tags
 
-Once the second call vets a question `ask`, the agent SHALL add its
-**tag lines** last, below any related-decision, person-required and
-concerns lines (*A question in a post or message names what it concerns
-on a line of its own*): in a GitHub post, each line the inquisitor
-script prints when asked whom to tag, `@` and a login or the untagged
-tag line; on Discord or Linear, one
-mention per line, for each person that *An agent picks whom a Linear or
-Discord question tags* says to tag.
+Once the inquisitor's second vetting call records `ask` for a question,
+the agent SHALL add the question's **tag line** last, below any
+related-decision line, the person-required line of a question another
+skill requires, and the concerns line: in a GitHub post, the `@` and
+login, or the untagged tag line, that the inquisitor script prints when
+asked whom to tag; on Discord or Linear, the mention *A Linear or
+Discord question tags the decider the agent knows there* sets, if any.
 
 #### Scenario: Adding the tag line keeps the vetted hash
 
@@ -1184,17 +1183,9 @@ Discord question tags* says to tag.
 - **THEN** the agent adds the line `@alice` after the related-decision
   line, and the post hook finds the item's text and hash unchanged, and
   lets it through without the two calls running again
-- **AND** so it does when the fixed line of *A question no candidate can
-  decide turns to the session's login* takes the place of `@alice`
-
-#### Scenario: Each person a requiring skill names gets a tag line
-
-- **WHEN** the reach skill requires a question, so its item carries
-  reach's person-required line, and the inquisitor script, given
-  `--person alice --person zed`, prints `@alice` and `@zed`
-- **THEN** the agent adds both lines, in that order, below the
-  person-required line, and the post hook finds the item's text and hash
-  unchanged
+- **AND** the post hook does the same when the fixed line of *A question
+  no candidate can decide turns to the session's login* takes the place
+  of `@alice`
 
 #### Scenario: A question in a Discord or Linear message tags with a mention there
 
@@ -1205,11 +1196,9 @@ Discord question tags* says to tag.
 - **AND** in a Linear comment the line is `@` and the user's Linear
   display name, or their Linear profile link
 
-### Requirement: An agent picks whom a Linear or Discord question tags
+### Requirement: A Linear or Discord question tags the decider the agent knows there
 
-An agent's Linear or Discord question whose requiring skill names
-people SHALL tag each of them whose account there the agent knows, and
-no one else. Any other such question SHALL tag whom *A question in a
+An agent's Linear or Discord question SHALL tag whom *A question in a
 post tags one person who can decide, if there is one* finds, if the
 agent knows their account; else someone the thread shows answering
 such questions. Picking no one, the agent SHALL add no tag line. Tags
@@ -1228,16 +1217,6 @@ link on Linear.
 - **AND** a question for which the agent can pick no one carries no tag
   line, not even the fixed line, and reaches whom a bot's untagged message
   reaches
-
-#### Scenario: A Discord question tags each person its requiring skill names
-
-- **WHEN** an agent asks the reach skill's approval question in a
-  Discord message, and reach names `alice` and `zed` and gives their
-  Discord user ids, `222` and `444`
-- **THEN** the question's tag lines are `<@222>` and `<@444>`, and no
-  one the inquisitor script finds is tagged
-- **AND** when reach gives only `zed`'s id, the only tag line is
-  `<@444>`
 
 ### Requirement: A team or role tag line tags its members
 
@@ -2194,13 +2173,14 @@ text is refused*).
 
 ### Requirement: A question in a post tags one person who can decide, if there is one
 
-Unless its requiring skill names whom it tags, a question asked in a
-GitHub post SHALL tag the first of these with write access to what it concerns: the
-approver of the pull request adding the question's related earlier
-decision; the first login with write access in the
-`.inquisitor/reviewers` file (one login per line) of the repository it
-concerns, or, for a question about a collective, of its team's lore repository; and,
-for a question about files, the author of the last commit to them.
+A question asked in a GitHub post SHALL tag the first of these
+candidates who has write access to what it concerns:
+1. the approver of the pull request that added the question's related
+   earlier decision;
+2. the first login with write access in the `.inquisitor/reviewers`
+   file (one login per line) of the repository the question concerns,
+   or, for a collective's question, of the team's lore repository;
+3. for a question about files, the author of the last commit to them.
 
 #### Scenario: The approver of the earlier decision is tagged
 
@@ -2230,14 +2210,13 @@ for a question about files, the author of the last commit to them.
 
 ### Requirement: A question no candidate can decide turns to the session's login
 
-Unless its requiring skill names whom it tags, when no candidate has
-write access, the script SHALL tag the login the inquisitor's
-configuration names if gh is logged in as that login, which has write
-access, and the post goes out as an App.
-Otherwise the question SHALL tag no one, and the agent SHALL ask it
-through the picker when a person is in the session, unless gh, logged in
-as that login, confirms it lacks write access. In every other case the
-question SHALL carry the untagged tag line.
+When no candidate has write access, the script SHALL tag the configured
+login only when gh is logged in as that login, the login has write
+access, and the post goes out as an App (*A post goes out as a GitHub
+App only through github-app's commands*). Failing that, with a person
+in the session, the agent SHALL ask through the picker, unless gh
+confirms the configured login lacks write access. In every other case
+the question SHALL tag no one and carry the untagged tag line.
 
 #### Scenario: The configured login is tagged when no candidate can decide
 
@@ -4366,85 +4345,3 @@ confirmed* allows; one for a person, to their agent memory or `CLAUDE.md`.
   whether to run the full test suite, which they always want run
 - **THEN** the agent writes that lesson to the person's agent memory or
   user-level `CLAUDE.md`, and opens no pull request
-
-### Requirement: A skill that requires a question may name whom it tags
-
-A skill that requires a question MAY name the people it tags, with or
-without write access. When the agent passes each named login to the inquisitor
-script's `tag` command as `--person`, the script SHALL print a tag line
-`@<login>` for each but the post's own login, in order, and no
-other tag line. It SHALL
-refuse `--person` when the question's `ask` verdict names no requiring
-skill (*A question another skill requires skips filters 2 and 4*), or a
-login breaks GitHub's login syntax.
-
-#### Scenario: Each person a requiring skill names is tagged
-
-- **WHEN** an agent asks the script whom to tag the approval question
-  the reach skill requires, whose `ask` names reach, with `--person alice --person zed`,
-  `zed` has no write access to the repository, and the post goes out as
-  a GitHub App
-- **THEN** the script prints the tag lines `@alice` and `@zed`, in that
-  order, checks no one's write access, and does not fall back to the
-  configured login of *A question no candidate can decide turns to the
-  session's login*
-- **AND** the agent posts the question with both tag lines, and uses no
-  picker
-
-#### Scenario: A person is named only for a question a skill requires
-
-- **WHEN** an agent asks the script whom to tag with `--person zed` for a
-  question whose `ask` names no requiring skill, or with `--person ../x`
-  for reach's question
-- **THEN** the script refuses, prints no tag line, and records nothing
-
-#### Scenario: A tagged person's answer without write access stays input
-
-- **WHEN** reach's question tags `zed`, who has no write access to the
-  repository, and an agent logs `zed`'s own comment answering it
-- **THEN** the log file names `zed` as `answered_by`, with
-  `authority: input`, and filter 1, the check for an answer already
-  recorded, counts it as answering no question, this one included
-
-### Requirement: The post's own login is asked, not tagged
-
-A post's own login is the one it goes out as (*A post goes out as a
-GitHub App only through github-app's commands*). When a login given as
-`--person` is the post's own, the script SHALL print no tag line for it,
-and the agent SHALL not post the question if no tag line is left. With a
-person in the session, the agent SHALL also ask them the question
-through the picker; with no person in the session, the agent SHALL ask
-no one in that login's place.
-
-#### Scenario: The post's own login is asked, not tagged
-
-- **WHEN**, with a person in the session, an agent asks the script whom
-  to tag reach's question with `--person alice --person zed`, and the
-  post would go out as `alice`
-- **THEN** the script prints only `@zed`, and the agent posts the
-  question with that tag line and also asks the question through the
-  picker
-- **AND** with `--person alice` alone, the script prints no tag line, and
-  the agent asks only through the picker, or, with no person in the
-  session, asks no one
-
-### Requirement: A plain post never tags a login that may be its own
-
-When `gh api user` fails, the script cannot read gh's login, so any
-login given as `--person` may be the post's own. The script SHALL then
-refuse `--person` for a post that is not an App's. For an App's post, it
-SHALL record the identity whenever a tag line names gh's login or that
-login cannot be read, so the post hook blocks the question posted with plain
-`gh`, as *A tag made for an App's post goes out only through github-app*
-says.
-
-#### Scenario: A plain post never tags a login that may be its own
-
-- **WHEN** an agent asks the script whom to tag reach's question with
-  `--person alice --person zed`, and `gh api user` fails
-- **THEN** the script refuses, prints no tag line, and records nothing
-- **AND** when the agent also passes the identity `bot`, the script
-  prints `@alice` and `@zed`, and the post hook blocks the question
-  posted with a plain `gh pr comment`
-- **AND** with the identity `bot`, the post hook also blocks the plain
-  post when `gh api user` reads `alice`, but not when it reads `carol`
