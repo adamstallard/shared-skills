@@ -6,8 +6,10 @@ experiment is an attempt, tracked in a public GitHub issue: one approach
 to bringing one thing to one community. The approach is the attempt's
 kind, such as a referral badge. The community is a GitHub repository,
 and reach writes and talks with people only in GitHub issues and pull
-requests. The issue records the evidence of benefit and harm the
-attempt draws. A run is one use of reach by an agent. Anyone may join in
+requests. A post is a comment reach makes for an attempt in the
+attempt's community. The attempt's issue records the evidence of benefit
+that the attempt draws, and the harm. A statement of benefit is public writing that says the thing helped
+someone. A run is one use of reach by an agent. Anyone may join in
 to help with reach's attempts: reach points each newcomer to an easy way
 to help, turns their ideas into proposed attempts, and credits what they
 do.
@@ -27,7 +29,7 @@ since when; its evidence and harm; and, once it is closed, its lesson.
 #### Scenario: A new attempt opens an issue
 
 - **WHEN** an agent starts an attempt of the approved kind "sharing
-  built into the thing", whose kind file sets no window, bringing a command-line tool to a
+  built into the thing", whose kind file sets a 30-day window, bringing a command-line tool to a
   shell-scripting project's GitHub repository
 - **THEN** reach opens an issue labelled `reach` whose body names the
   tool and why it helps and the agent account working the attempt, links
@@ -46,9 +48,9 @@ since when; its evidence and harm; and, once it is closed, its lesson.
 
 An attempt's expectation SHALL be the assumption it tests, which counts
 as held once a statement of benefit is posted within its window. The
-window runs from the attempt's start for the days on its kind file's
-`Window:` line then, or 30 without one. reach SHALL write the window in
-the issue then, and never change it or the assumption. reach SHALL add
+window runs from the attempt's start for the days its kind file's
+`Window:` line gives at that start. reach SHALL write the window in the
+issue at that start, and never change it or the assumption. reach SHALL add
 a lesson to every closed attempt's issue: why it closed, whether a
 statement of benefit appeared, and what a next attempt should try
 differently.
@@ -99,8 +101,8 @@ fine-grained token that lacks a permission fails at its first write.
 reach SHALL start an attempt only while its kind's file,
 `reach/kinds/<kind>.md`, is on the default branch. For an approach no
 such file describes, reach SHALL open the attempt's issue as waiting,
-and open a pull request that adds a kind file and links the issue as
-`Part of #<number>`. The first run to find the kind's file on the
+and open a pull request that adds a kind file, with a `Window:` line of
+30 days unless the agent asks for another. The first run to find the kind's file on the
 default branch SHALL start the attempt; the first to find its pull
 request closed unmerged, with no such file, SHALL close the issue.
 
@@ -109,10 +111,12 @@ request closed unmerged, with no such file, SHALL close the issue.
 - **WHEN** an agent proposes the first attempt that offers a badge to
   people who invite a friend
 - **THEN** reach opens the attempt's issue as waiting, and a pull request
-  that adds `reach/kinds/referral-badge.md` and says `Part of` the issue
-  rather than `Closes`, so a person's merge leaves the issue open, and the first
-  run, by any agent, that finds the pull request merged marks the
-  attempt started
+  that adds `reach/kinds/referral-badge.md`, a file holding the line
+  `Window: 30`
+- **AND** the pull request says `Part of` the issue rather than
+  `Closes`, so a person's merge leaves the issue open
+- **AND** the first run, by any agent, that finds the kind file on the
+  default branch marks the attempt started
 
 #### Scenario: A refused kind may be proposed again
 
@@ -132,20 +136,21 @@ request closed unmerged, with no such file, SHALL close the issue.
 
 ### Requirement: A malformed kind file is refused
 
-reach SHALL refuse a kind file that is not UTF-8, that breaks a line with
-anything but a newline or carriage return (such as U+2028), that holds
-an empty or second `Window:` line, or that holds a malformed `Window:` or
-`Reward:` line, such as one with a space before its colon or a character
-that does not show, like a zero-width space. It SHALL start no attempt
-of its kind while the file stays so, since an attempt's window never
-changes once it starts, and a post keeps the reward it named.
+A kind file's fields SHALL be its lines that are exactly `Window: <days>`,
+with the days in digits, or `Reward: <text>`, the reward its posts name;
+other lines are description. reach SHALL refuse a kind file that is not
+UTF-8, breaks a line with a character other than LF or CR, holds no
+`Window:` field or more than one, holds more than one `Reward:` field,
+or names a reward made only of characters that do not show, and start no
+attempt of its kind while the file stays so.
 
 #### Scenario: A malformed window keeps an attempt waiting
 
 - **WHEN** a person merges a kind file whose window line reads
   `Window : 45`, with a space before the colon
 - **THEN** the next run leaves the kind's waiting attempt waiting, and
-  refuses the file, quoting that line
+  tells the agent running it to add or fix the file's `Window: <days>`
+  line
 
 ### Requirement: reach never pushes to the default branch or merges
 
@@ -351,12 +356,13 @@ skills can read, so their hooks check each post.
 ### Requirement: Every opt-out is listed and honored for good
 
 A person or agent, or a community through its maintainers, opts out by
-asking reach to stop contacting them or by complaining about reach,
-which shows reach is unwelcome. reach SHALL record each opt-out it sees
+asking reach to stop posting to them, or by complaining about reach,
+since a complaint shows reach is unwelcome. reach SHALL record each opt-out it sees
 as a comment on the opt-out list, naming the account or community and
 linking the opt-out, and holding
 nothing else about them. No
-reach agent SHALL contact anyone listed, or post in a listed community.
+reach agent SHALL address a post or a reply to anyone listed, or post in
+a listed community.
 
 #### Scenario: A public stop applies to every attempt
 
@@ -383,13 +389,13 @@ reach agent SHALL contact anyone listed, or post in a listed community.
 
 ### Requirement: The opt-out list is found by its label's events
 
-reach's opt-out list SHALL be every issue that the repository's feed of
-issue events shows was ever labelled `reach-opt-outs`, open or closed.
-reach SHALL add each opt-out to the newest open issue of the list, and
-open one when none is open. While GitHub answers 404 or 410 for an
-issue of the list, as for a deleted one, reach SHALL refuse every post
-for an attempt, every reply and every new attempt, while still recording
-new opt-outs, since it cannot read who opted out in that issue.
+reach's opt-out list SHALL be every issue that reach's repository's issue
+events show was ever labelled `reach-opt-outs`, open or closed. reach
+SHALL add each opt-out to the newest open issue of the list, opening one
+when none is open. While GitHub answers 404 or 410 for an issue of the
+list, reach cannot read who opted out in it, so SHALL refuse posts,
+replies and new attempts, still recording opt-outs. A deleted issue
+stays gone, so deleting one stops those for good.
 
 #### Scenario: The first opt-out opens the list
 
@@ -413,8 +419,10 @@ new opt-outs, since it cannot read who opted out in that issue.
 
 ### Requirement: Anyone may join where reach watches
 
-reach SHALL keep an issue labelled `reach-join`, and open a pull request
-that links it from the README. reach SHALL watch for newcomers only in
+reach SHALL open an issue labelled `reach-join` when none is open. For
+each join issue, unless the README links it already, reach SHALL open
+one pull request linking it from the README, and never a second, even
+once the first is closed unmerged. reach SHALL watch for newcomers only in
 the join issue and in every attempt's issue. Anyone joins by
 saying in one of those issues that they want to help, or by asking there
 how to help. reach SHALL offer ways to help only to someone who joined.

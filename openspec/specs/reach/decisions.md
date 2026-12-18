@@ -29,6 +29,10 @@
   An attempt's assumption is written when its issue opens, and its window when it starts, and neither changes, because an assumption or a window chosen after the evidence is read is fitted to that evidence and so tests nothing.
   Evidence: the Center for Open Science, on preregistering research, says the same data cannot be used both to generate and to test a hypothesis, https://www.cos.io/initiatives/prereg
 
+- **Rationale: A malformed kind file is refused.**
+  An earlier design guessed which of a kind file's lines a person meant as a `Window:` or `Reward:` field, such as one in bold, in a list or with a unit after its name. Each bug-hunter round on that code found another way of writing a field that it missed; with no `Window:` field found, the window fell back to 30 days, and a missed `Reward:` field was dropped. `kind-pr`, the command that opens a kind's pull request, writes the `Window:` line itself, and reach reads only exact field lines, so a field written any other way in a file edited by hand is refused rather than guessed at.
+  Evidence: bug-hunter's finds of missed field forms, such as a fullwidth colon, a blank character in the name, a field in brackets and `Window (days):`, recorded in the tests and `Bug-hunter:` trailers of [5d947b77](https://github.com/adamstallard/shared-skills/commit/5d947b77) and [6877403c](https://github.com/adamstallard/shared-skills/commit/6877403c)
+
 - **Rationale: Evidence of benefit is public and dated.**
   Evidence must be something anyone can recheck, since attempts are judged and learned from in public. GitHub's repository traffic counts can be read only by people with write access, and only for the last 14 days, so no outsider can recheck them and they vanish within weeks.
   Evidence: GitHub's traffic endpoints return clones and views for the last 14 days, for repositories the caller has write access to, https://docs.github.com/en/rest/metrics/traffic
