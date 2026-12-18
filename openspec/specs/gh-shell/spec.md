@@ -245,19 +245,21 @@ SHALL also read the `-c` word of `sh`, `bash`, `zsh`, `dash`, `ksh` or
 ### Requirement: A word that is not literal is unknown
 
 gh-shell SHALL read a word that is not literal (gh-post's *A literal word
-is one the shell does not expand*) as **unknown**: it names no pull
+is one the shell does not expand*) as **unknown**, naming no pull
 request, repository or reviewer. An unknown verb after `pr` makes the gh
-call a hand-back, and so does an unknown word after `create`, `new`,
-`ready` or `edit` that no flag takes as its value, since it may be a flag
-such as `--reviewer` or `--undo=false`. An unknown flag value is given
-and not empty, and turns no switch on: `--draft="$D"` may be off.
+call a hand-back. So does an unknown word after `create`, `new`, `ready`
+or `edit` that no flag takes as its value, since it may hold a flag, and
+one the shell may drop, since the next word would take its place. A
+flag's unknown value counts as given but leaves a switch off.
 
 #### Scenario: A word that expands is unknown, not empty
 
 - **WHEN** a hook reads `gh pr edit 7 -R o/r --add-reviewer "$WHO"`, `gh
-  pr ready "$N" -R o/r`, `gh pr "$V" 7`, `gh pr create --draft $R`, whose `$R`
-  follows a switch and may hold `--reviewer x`, and `gh pr create --draft="$D"`
-- **THEN** gh-shell finds a hand-back in each, and judges none
+  pr ready "$N" -R o/r`, `gh pr "$V" 7`, `gh pr create --draft="$D"`,
+  `gh pr create --draft $R` and `gh pr create -t $T --draft`
+- **THEN** gh-shell finds a hand-back in each, and judges none: `"$D"`
+  may be `false`, `$R` may hold `--reviewer x`, and an empty `$T` would
+  leave `--draft` as the title
 - **AND** the first names pull request 7 in `o/r` and no reviewer, and the
   second names `o/r` but no pull request
 
