@@ -6,10 +6,11 @@ experiment is an attempt, tracked in a public GitHub issue: one approach
 to bringing one thing to one community. The approach is the attempt's
 kind, such as a referral badge. The community is a GitHub repository,
 and reach writes and talks with people only in GitHub issues and pull
-requests. A post is a comment reach makes for an attempt in the
-attempt's community. The attempt's issue records the evidence of benefit
-that the attempt draws, and the harm. A statement of benefit is public writing that says the thing helped
-someone. A run is one use of reach by an agent. Anyone may join in
+requests. A post is any comment, issue or pull request reach writes,
+wherever it writes it. The attempt's issue records the evidence of
+benefit that the attempt draws, such as statements of benefit (see
+*Evidence of benefit is public and dated*), and the harm it draws. A run
+is one use of reach's `run` command, its routine pass, by an agent. Anyone may join in
 to help with reach's attempts: reach points each newcomer to an easy way
 to help, turns their ideas into proposed attempts, and credits what they
 do.
@@ -98,13 +99,20 @@ fine-grained token that lacks a permission fails at its first write.
 
 ### Requirement: Each new kind of attempt is approved by merging its pull request
 
-reach SHALL start an attempt only while its kind's file,
-`reach/kinds/<kind>.md`, is on the default branch. For an approach no
-such file describes, reach SHALL open the attempt's issue as waiting,
-and open a pull request that adds a kind file, with a `Window:` line of
-30 days unless the agent asks for another. The first run to find the kind's file on the
-default branch SHALL start the attempt; the first to find its pull
-request closed unmerged, with no such file, SHALL close the issue.
+For an approach no kind file describes, reach SHALL open the attempt's
+issue as waiting, and a pull request adding `reach/kinds/<kind>.md` with
+a `Window:` line of 30 days unless the agent asks for another. The first
+run to find that file well formed on the default branch SHALL start the
+attempt that day. Until an attempt starts, reach SHALL post nothing in
+its community. The first
+run to find the pull request closed unmerged, with no such file, SHALL
+close the issue.
+
+#### Scenario: A waiting attempt posts nothing
+
+- **WHEN** an agent tries to post for an attempt still waiting for its
+  kind's pull request to merge
+- **THEN** reach refuses the post, saying the attempt has not started
 
 #### Scenario: A new kind waits for its pull request
 
@@ -414,7 +422,8 @@ stays gone, so deleting one stops those for good.
 #### Scenario: A deleted opt-out issue stops posts, replies and new attempts
 
 - **WHEN** a person deletes an issue that was labelled `reach-opt-outs`,
-  and an agent then plans a post or proposes a new attempt
+  and an agent then tries to post, a reply included, or to propose a new
+  attempt
 - **THEN** reach refuses it, telling the agent that the issue is gone
 
 ### Requirement: Anyone may join where reach watches
@@ -433,6 +442,12 @@ how to help. reach SHALL offer ways to help only to someone who joined.
   `reach-join`
 - **THEN** reach opens one, and opens a pull request linking it from the
   README
+
+#### Scenario: A closed README pull request is not opened again
+
+- **WHEN** a person closes unmerged the pull request linking the join
+  issue from the README
+- **THEN** later runs open no other pull request for that join issue
 
 #### Scenario: A newcomer who comments is answered
 

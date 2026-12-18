@@ -368,6 +368,15 @@ class Posting(unittest.TestCase):
         p.write_text(text)
         return str(p)
 
+    def test_waiting_attempt_posts_nothing(self) -> None:
+        # @scenario reach: A waiting attempt posts nothing
+        gh = FakeGitHub()
+        add_attempt(gh, 7, waiting=TODAY)
+        gh.add_issue(COMMUNITY, 3, "a thread", author="maint")
+        r = run(gh, "post", "--attempt", "7", "--to", f"https://github.com/{COMMUNITY}/issues/3", "--file", self.draft())
+        self.assertEqual(r.code, 1, r.out)
+        self.assertIn("has not started", r.err)
+
     def test_post_before_rules_linked(self) -> None:
         # @scenario reach: A post before the community's rules are linked is refused
         gh = FakeGitHub()
@@ -534,6 +543,17 @@ class Joining(unittest.TestCase):
         self.assertIn(f"https://github.com/{REACH}/issues/1", git.commits[0][2])
         self.assertIn("refs/heads/reach/join-link-1", r.command("git", "push"))
         self.assertIn("Part of #1", r.text_for("pr", "create").split("\n"))
+
+    def test_closed_readme_pull_request_is_not_opened_again(self) -> None:
+        # @scenario reach: A closed README pull request is not opened again
+        gh = FakeGitHub()
+        gh.add_issue(REACH, 1, "# Join reach\n", ("reach-join",))
+        gh.pulls[(REACH, "reach/join-link-1")] = [Pull(5, f"https://github.com/{REACH}/pull/5", "closed", False)]
+        git = FakeGit(old={"README.md": "# octo/reach\n"})
+        r = run(gh, "run", git=git)
+        self.assertEqual(r.code, 0, r.err)
+        self.assertFalse(git.commits)
+        self.assertFalse([c for c in r.commands if "pr create" in c])
 
     def setUpJoin(self) -> FakeGitHub:
         gh = FakeGitHub()
