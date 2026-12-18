@@ -55,7 +55,8 @@ tool's server name tells GitHub's tools from Linear's* defines one (the
 server's part of its name holds `github`, ignoring case), even when that
 part also holds `linear`. On Cursor, which names a tool's
 server apart from the tool, it SHALL read a tool as one when that
-server's name holds `github`, ignoring case.
+server's name holds `github`, ignoring case. gh-shell SHALL judge every
+hand-back of a GitHub MCP tool, since an MCP call holds no shell command.
 
 #### Scenario: A tool of a server named for GitHub is a GitHub MCP tool
 
@@ -137,13 +138,13 @@ right before gh, when no `-R` or `--repo` is given; or from the MCP call's
 
 ### Requirement: A judged command holds one gh call, which is a hand-back
 
-gh-shell SHALL **judge** a shell command, trusting its output to name
-the pull request it handed back, exactly when: gh-post's reader splits
-it whole; every word is literal; it holds one gh call, a hand-back,
-which is its simple command's program or is run by github-app's script;
-it meets *A judged command sets no variable but GH_REPO*; and each other
-simple command meets *Beside a hand-back stand only cd, true, sleep and
-git push, add or commit*. It SHALL judge every MCP hand-back.
+gh-shell SHALL **judge** a shell command exactly when: gh-post's shell
+reader splits it, refusing no part; every word is literal; it holds one
+gh call, a hand-back, whose gh is its simple command's program or is run
+by github-app's script; it meets *A judged command sets no variable but
+GH_REPO* and *A judged command hides no output*; and each other simple
+command meets *Beside a hand-back stand only cd, true, sleep and git
+push, add or commit*.
 
 #### Scenario: A second gh call leaves a command unjudged
 
@@ -169,6 +170,21 @@ each leave the command unjudged.
 
 - **WHEN** a hook reads `FOO=1 gh pr ready 7`, `GH_REPO=o/r cd x && gh pr
   ready 7`, `X=1; gh pr ready 7` and `GH_REPO=o/r gh pr ready 7`
+- **THEN** gh-shell judges only the last
+
+### Requirement: A judged command hides no output
+
+gh-shell SHALL not judge a command with a redirection that sends
+standard output or standard error away from the hook, as `> f`,
+`2>/dev/null` and `>&-` do, because spec-check's hook finds the pull
+request handed back in what the call printed, and gh may print it on
+either. `2>&1` and `>&2` only join the two, so a command holding them may
+still be judged.
+
+#### Scenario: Output sent elsewhere leaves a command unjudged
+
+- **WHEN** a hook reads `gh pr create -t x > out`, `gh pr ready 7
+  2>/dev/null` and `gh pr ready 7 2>&1`
 - **THEN** gh-shell judges only the last
 
 ### Requirement: gh-shell gives the reason it does not judge a hand-back
@@ -229,21 +245,21 @@ SHALL also read the `-c` word of `sh`, `bash`, `zsh`, `dash`, `ksh` or
 ### Requirement: A word that is not literal is unknown
 
 gh-shell SHALL read a word that is not literal (gh-post's *A literal word
-is one the shell does not expand*) as **unknown**: it matches no `pr`,
-verb or flag name, and names no pull request, repository or reviewer. A
-flag whose value is unknown still counts as given, with a value that is
-not empty, even when the value is in the flag's own word, as in
-`--add-reviewer="$WHO"`.
+is one the shell does not expand*) as **unknown**: it names no pull
+request, repository or reviewer. An unknown verb after `pr` makes the gh
+call a hand-back, and so does an unknown word after `create`, `new`,
+`ready` or `edit` that no flag takes as its value, since it may be a flag
+such as `--reviewer` or `--undo=false`. An unknown flag value is given
+and not empty, and turns no switch on: `--draft="$D"` may be off.
 
 #### Scenario: A word that expands is unknown, not empty
 
 - **WHEN** a hook reads `gh pr edit 7 -R o/r --add-reviewer "$WHO"`, `gh
-  pr edit 7 --add-reviewer="$WHO"`, `gh pr ready "$N" -R o/r` and `gh pr
-  "$V" 7`
-- **THEN** gh-shell finds a `--add-reviewer` or `ready` hand-back in the
-  first three, and none in the last, whose verb is unknown
+  pr ready "$N" -R o/r`, `gh pr "$V" 7`, `gh pr create --draft $R`, whose `$R`
+  follows a switch and may hold `--reviewer x`, and `gh pr create --draft="$D"`
+- **THEN** gh-shell finds a hand-back in each, and judges none
 - **AND** the first names pull request 7 in `o/r` and no reviewer, and the
-  third names `o/r` but no pull request
+  second names `o/r` but no pull request
 
 ### Requirement: gh-shell splits plainly a line its reader cannot split
 
