@@ -21,33 +21,36 @@ gh-shell SHALL read a word that is not literal (gh-post's *A literal word
 is one the shell does not expand*) as **unknown**: it matches no `pr`,
 verb or flag name, and names no pull request, repository or reviewer. A
 flag whose value is unknown still counts as given, with a value that is
-not empty.
+not empty, even when the value shares the flag's word, as in
+`--add-reviewer="$WHO"`.
 
 #### Scenario: A word that expands is unknown, not empty
 
 - **WHEN** a hook reads `gh pr edit 7 -R o/r --add-reviewer "$WHO"`, `gh
-  pr ready "$N" -R o/r` and `gh pr "$V" 7`
-- **THEN** gh-shell finds a hand-back in the first two, and none in the
-  third
+  pr edit 7 --add-reviewer="$WHO"`, `gh pr ready "$N" -R o/r` and `gh pr
+  "$V" 7`
+- **THEN** gh-shell finds a `--add-reviewer` or `ready` hand-back in the
+  first three, and none in the last, whose verb is unknown
 - **AND** the first names pull request 7 in `o/r` and no reviewer, and the
-  second names no pull request
+  third names `o/r` but no pull request
 
 ### Requirement: gh-shell splits plainly a line its reader cannot split
 
-When the reader gh-shell shares with gh-post cannot split a line
-(*The reader splits a command line into simple commands*), gh-shell
-SHALL split it plainly: into words at blanks, removing quotes, and into
-simple commands at `;`, `&`, `|`, `(`, `)` and line breaks outside
-quotes, dropping comments.
-Where a quote does not close, it SHALL split at blanks and line breaks
-only, and a hand-back found there SHALL name no pull request or
-repository, since an open quote may have moved any word's bounds.
+When gh-post's reader cannot split a line, gh-shell SHALL split it
+plainly: into words at blanks, removing quotes, into simple commands at
+`;`, `&`, `|`, `(`, `)` and line breaks outside quotes, dropping
+comments; and read each backtick substitution, and each `$(…)` that
+double quotes keep whole, as a line. If a quote never closes, it SHALL
+split at blanks and line breaks only, and a hand-back found in that line
+SHALL name no pull request or repository, since an open quote moves word
+bounds.
 
 #### Scenario: A line the reader cannot split is split plainly
 
 - **WHEN** a hook reads `gh pr ready 7 -R o/r # it's done`, whose comment
-  holds a quote, and `gh pr ready 7 -R o/r && echo "$(date)"`, whose
-  `$(…)` sits inside double quotes
+  holds a quote, `gh pr ready 7 -R o/r && echo "$(date)"`, whose `$(…)`
+  inside double quotes gh-post's reader refuses, and `echo` followed by
+  `gh pr ready 7 -R o/r` inside backticks
 - **THEN** gh-shell finds in each a hand-back of pull request 7 in `o/r`
 
 #### Scenario: A hand-back beside a quote that does not close names nothing
