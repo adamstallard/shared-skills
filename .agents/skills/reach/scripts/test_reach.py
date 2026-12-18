@@ -285,7 +285,7 @@ class Harm(unittest.TestCase):
         r = run(self.gh, "run")
         for n in (7, 8):
             harm = section_lines(r.text_for("issue", "edit", f" {n} "), "Harm")
-            self.assertEqual(harm, [f"- Deleted comment, seen 2026-12-17: {self.url}"])
+            self.assertEqual(harm, [f"- Deleted comment, seen 2026-12-17: `{self.url}`"])
         self.assertFalse([c for c in r.commands if " 9 " in c])
 
     def test_hidden_as_spam(self) -> None:
@@ -294,7 +294,7 @@ class Harm(unittest.TestCase):
         r = run(self.gh, "run")
         for n in (7, 8):
             self.assertEqual(section_lines(r.text_for("issue", "edit", f" {n} "), "Harm"),
-                             [f"- Hidden comment (spam), seen 2026-12-17: {self.url}"])
+                             [f"- Hidden comment (spam), seen 2026-12-17: `{self.url}`"])
 
     def test_hidden_as_outdated(self) -> None:
         # @scenario reach: A comment hidden as outdated is not harm
@@ -308,7 +308,7 @@ class Harm(unittest.TestCase):
         r = run(self.gh, "run")
         for n in (7, 8):
             self.assertEqual(section_lines(r.text_for("issue", "edit", f" {n} "), "Harm"),
-                             [f"- Locked issue (too heated), seen 2026-12-17: https://github.com/{COMMUNITY}/issues/3"])
+                             [f"- Locked issue (too heated), seen 2026-12-17: `https://github.com/{COMMUNITY}/issues/3`"])
 
     def test_harm_not_recorded_twice(self) -> None:
         self.gh.deleted.add(int(self.url.rsplit("-", 1)[1]))
@@ -675,7 +675,7 @@ class Credit(unittest.TestCase):
         r = run(gh, "credit", "--attempt", "7", "--comment", c.url, "--link", page, "--date", "2026-12-15",
                 web=FakeWeb({page: (200, "Getting started")}))
         self.assertEqual(section_lines(r.text_for("issue", "edit"), "Contributions"),
-                         [f"- ana, 2026-12-15: {page}, from {c.url}"])
+                         [f"- ana, 2026-12-15: {page}, from `{c.url}`"])
 
 
 class HookRules(unittest.TestCase):

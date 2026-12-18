@@ -551,7 +551,7 @@ def cmd_evidence(ctx: Ctx, args: argparse.Namespace) -> Plan:
     else:
         if not args.posted:
             raise Refused("a statement of benefit needs --posted, the post's own date")
-        if any(s.url in (args.statement, url_text(args.statement)) for s in a.statements):
+        if any(s.url in (args.statement, url_text(args.statement).strip("`")) for s in a.statements):
             raise Refused(f"#{a.number} lists {args.statement} already: a statement counts once")
         public(ctx, args.statement, "evidence")
         body = with_statement(a.body, args.statement, parse_day(args.posted), ctx.today)
@@ -573,7 +573,7 @@ def cmd_harm(ctx: Ctx, args: argparse.Namespace) -> Plan:
     # by the URL GitHub gives for it. A reply already listed is matched by its
     # comment id, since one reply's URL can differ in case or in /issues/
     # against /pull/.
-    reply = url_text(c.url)
+    reply = c.url
     for a in ctx.attempts():
         if a.open and account.lower() in {x.lower() for x in a.agents}:
             if not any(h[0] == "Complaining reply" and h[2].endswith(f"#issuecomment-{c.id}") for h in a.harm):

@@ -28,7 +28,7 @@ class Links(unittest.TestCase):
         add_attempt(gh, 7)
         url = f"https://github.com/{COMMUNITY}/issues/3#issuecomment-55"
         r = run(gh, "record-post", "--attempt", "7", "--url", url)
-        self.assertEqual(section_lines(r.text_for("issue", "edit", " 7 "), "Posts"), [f"- {url} by {AGENT}"])
+        self.assertEqual(section_lines(r.text_for("issue", "edit", " 7 "), "Posts"), [f"- `{url}` by {AGENT}"])
 
     def test_opt_out_comment_marks_a_reply_answered(self) -> None:
         gh = FakeGitHub()
@@ -40,6 +40,51 @@ class Links(unittest.TestCase):
         gh.add_issue(REACH, 30, "# reach opt-outs\n", ("reach-opt-outs",))
         r = run(gh, "opt-out", "--who", "dee", "--link", reply.url)
         gh.add_comment(REACH, 30, AGENT, r.text_for("issue", "comment"))
+        self.assertNotIn(reply.url, run(gh, "run").out)
+
+    def test_a_post_listed_as_inline_code_still_has_its_replies_listed(self) -> None:
+        # @scenario reach: A listed post adds no reference to its thread
+        # The post, in the community's issue 3, is listed in inline code, the
+        # form GitHub adds no reference from, and its replies are still read.
+        gh = FakeGitHub()
+        joined(gh)
+        add_attempt(gh, 7)
+        gh.add_issue(COMMUNITY, 3, "a thread", author="maint")
+        post = gh.add_comment(COMMUNITY, 3, AGENT, "hi").url
+        r = run(gh, "record-post", "--attempt", "7", "--url", post)
+        gh.items[(REACH, 7)].body = r.text_for("issue", "edit", " 7 ")
+        self.assertIn(f"- `{post}` by {AGENT}", gh.items[(REACH, 7)].body)
+        reply = gh.add_comment(COMMUNITY, 3, "dee", "nice tool")
+        self.assertIn(reply.url, run(gh, "run").out)
+
+    def test_a_pull_request_post_is_inline_code_too(self) -> None:
+        gh = FakeGitHub()
+        add_attempt(gh, 7)
+        url = f"https://github.com/{COMMUNITY}/pull/4#issuecomment-56"
+        r = run(gh, "record-post", "--attempt", "7", "--url", url)
+        self.assertEqual(section_lines(r.text_for("issue", "edit", " 7 "), "Posts"), [f"- `{url}` by {AGENT}"])
+
+    def test_a_statement_url_holding_a_backtick_is_read_back(self) -> None:
+        gh = FakeGitHub()
+        add_attempt(gh, 7)
+        url = "https://example.org/a`b"
+        r = run(gh, "evidence", "--attempt", "7", "--statement", url, "--posted", "2026-12-16",
+                web=FakeWeb({url: (200, "it helped")}))
+        body = r.text_for("issue", "edit", " 7 ")
+        self.assertEqual([s.url for s in parse_attempt(7, True, body).statements], ["https://example.org/a%60b"])
+
+    def test_an_opt_outs_inline_link_answers_the_reply(self) -> None:
+        # @scenario reach: An opt-out's inline link answers the reply
+        # The link marks the reply handled, so the next run no longer lists it.
+        gh = FakeGitHub()
+        joined(gh)
+        add_attempt(gh, 7)
+        posted(gh, 7)
+        reply = gh.add_comment(COMMUNITY, 3, "dee", "stop posting to me")
+        gh.add_issue(REACH, 30, "# reach opt-outs\n", ("reach-opt-outs",))
+        text = run(gh, "opt-out", "--who", "dee", "--link", reply.url).text_for("issue", "comment")
+        self.assertIn(f"Link: `{reply.url}`", text)
+        gh.add_comment(REACH, 30, AGENT, text)
         self.assertNotIn(reply.url, run(gh, "run").out)
 
     def test_harm_entry_marks_a_reply_answered(self) -> None:

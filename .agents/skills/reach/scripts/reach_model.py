@@ -56,9 +56,16 @@ _WAITS = re.compile(r"^Its kind file waits")
 _THING_LINE = re.compile(r"^Thing: (.+)$")
 _COMMUNITY_LINE = re.compile(r"^Repository: https://github\.com/(\S+)$")
 _ITEM = re.compile(r"^- (.+)$")
-_POST = re.compile(r"^- (https://github\.com/\S+) by (\S+)$")
-_STATEMENT = re.compile(r"^- Statement of benefit, posted (\d{4}-\d{2}-\d{2}), read (\d{4}-\d{2}-\d{2}): (\S+)$")
-_HARM_ITEM = re.compile(r"^- (.+?), seen (\d{4}-\d{2}-\d{2}): (\S+)$")
+# _POST, _STATEMENT and _HARM_ITEM read a URL bare or in backticks: url_text
+# writes a link to an issue or pull request, or to a comment in one, in
+# backticks, and any other link bare, as bodies older than that hold every
+# link.
+_POST = re.compile(r"^- `?(https://github\.com/[^\s`]+)`? by (\S+)$")
+_STATEMENT = re.compile(r"^- Statement of benefit, posted (\d{4}-\d{2}-\d{2}), read (\d{4}-\d{2}-\d{2}): `?([^\s`]+)`?$")
+_HARM_ITEM = re.compile(r"^- (.+?), seen (\d{4}-\d{2}-\d{2}): `?([^\s`]+)`?$")
+# A URL that starts as a link to an issue or pull request, in any
+# repository and in any case, so it also matches a link to a comment in one.
+_THREAD_LINK = re.compile(r"^https://github\.com/[^/\s]+/[^/\s]+/(?:issues|pull)/[0-9]+", re.I)
 # A kind file's `Window:` or `Reward:` line, plain, bold or a list item.
 _KIND_FIELD = r"[\s*_-]*{name}[*_]*:(.*)"
 # kind_fields takes a line as meant for a field when, after NFKC
@@ -393,9 +400,16 @@ def with_rules(body: str, rules: list[tuple[str, str]]) -> str:
 
 
 def url_text(url: str) -> str:
-    """A URL as reach writes it: each `@` percent-encoded, which leaves the
-    link working and writes no `@` outside a fence."""
-    return url.replace("@", "%40")
+    """A URL as reach writes it. Each `@` and backtick is percent-encoded,
+    which leaves the link working: a bare `@` could mention someone, and a
+    backtick would end the code span. A link to an issue or pull request,
+    or to a comment in one, is inline code, so GitHub adds no reference
+    back to reach's text in the linked thread. The spec asks this only of
+    links into other repositories (reach spec: *A link into another
+    repository's thread is inline code*); a link in reach's own repository
+    is inline code too, which is simpler than telling the two apart."""
+    text = url.replace("@", "%40").replace("`", "%60")
+    return f"`{text}`" if _THREAD_LINK.match(url) else text
 
 
 def with_count(body: str, value: str, what: str, url: str, today: date) -> str:
@@ -409,11 +423,11 @@ def with_statement(body: str, url: str, posted: date, today: date) -> str:
 
 
 def with_harm(body: str, what: str, url: str, today: date) -> str:
-    return add_to_section(body, HARM, [f"- {what}, seen {day(today)}: {url}"])
+    return add_to_section(body, HARM, [f"- {what}, seen {day(today)}: {url_text(url)}"])
 
 
 def with_post(body: str, url: str, agent: str) -> str:
-    body = add_to_section(body, POSTS, [f"- {url} by {agent}"])
+    body = add_to_section(body, POSTS, [f"- {url_text(url)} by {agent}"])
     if agent not in _items(body, AGENTS):
         body = add_to_section(body, AGENTS, [f"- {agent}"])
     return body
