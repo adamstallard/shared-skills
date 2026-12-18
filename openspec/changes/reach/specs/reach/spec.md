@@ -195,10 +195,10 @@ reach SHALL refuse a piece that needs credentials to read.
 ### Requirement: Harm GitHub shows an agent's account is recorded
 
 reach SHALL link each post it makes for an attempt in its issue. A
-linked post draws harm when a reply complains about it, as the agent
-judges; when someone else deletes it; when it is hidden as abuse, spam,
-off-topic or low-quality; or when its issue or pull request is later
-locked as too heated, off-topic or spam. As GitHub penalizes accounts,
+linked post draws harm when the running agent judges a reply a complaint
+about it, or when it can no longer be read. Hiding it as abuse, spam,
+off-topic or low-quality is harm, and so is locking its issue or pull
+request as too heated, off-topic or spam. As GitHub penalizes accounts,
 reach SHALL record each harm, with its reason, the day reach saw it and
 a link, naming no one, in every open attempt listing the post's account.
 
@@ -210,8 +210,8 @@ a link, naming no one, in every open attempt listing the post's account.
 
 #### Scenario: A removed post is recorded as harm
 
-- **WHEN** someone other than reach deletes a comment an agent posted
-  for an attempt
+- **WHEN** a comment an agent posted for an attempt can no longer be
+  read, because a maintainer deleted it
 - **THEN** the issue of every open attempt that lists that agent's
   account lists one deleted comment, with the date reach saw it, and
   names no one
@@ -555,10 +555,10 @@ There the text notifies no one, links nothing, and cannot be taken for a
 ### Requirement: Every text reach writes passes the inquisitor's post hook
 
 Each title, post, comment and body reach writes SHALL pass the
-inquisitor's post hook: no `?` in a title, and a `(not a question)`
-line, outside any list, ending each section, and ending any text that
-has no heading. Each issue body SHALL open with a heading, none starting
-"Decision", so the inquisitor reads no decision there. reach SHALL edit a body by rereading it first, changing nothing
+inquisitor's post hook. To pass it, reach SHALL end each section, and
+each text with no heading, with a `(not a question)` line after any
+list. Each issue body SHALL open with a heading, and no heading in it
+SHALL start "Decision", so the inquisitor reads no decision there. reach SHALL edit a body by rereading it first, changing nothing
 others added, and adding that line below any section lacking one.
 
 #### Scenario: An idea phrased as a question gets a title with no `?`

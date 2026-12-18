@@ -38,7 +38,7 @@
   Evidence: GitHub may respond to a breach of its rules with account suspension, account termination or removal of content, https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies
   Evidence: GitHub does not notify a user who is blocked, https://docs.github.com/en/communities/maintaining-your-safety-on-github/blocking-a-user-from-your-personal-account
   Evidence: a measurement on 2026-12-14: GitHub's GraphQL schema, read by introspection, gives each hidden comment a `minimizedReason`, one of `abuse`, `off-topic`, `outdated`, `resolved`, `duplicate`, `spam` and `low-quality`, https://docs.github.com/en/graphql/reference/issues
-  Evidence: GitHub's REST API gives each issue `locked` and `active_lock_reason`, one of `off-topic`, `too heated`, `resolved` and `spam`, https://docs.github.com/en/rest/issues/issues
+  Evidence: GitHub's REST API gives each issue `locked` and `active_lock_reason`, and its endpoint that locks an issue takes a `lock_reason` of `off-topic`, `too heated`, `resolved` or `spam`; the same API treats every pull request as an issue, https://docs.github.com/en/rest/issues/issues
 
 - **Rationale: Every post says it comes from an agent.**
   People must be told when they are dealing with an AI system, and a recommendation made for a reward must say so, since the reward changes how much readers should trust it.
