@@ -265,7 +265,7 @@ def posted(gh: FakeGitHub, n: int, author: str = AGENT, thread: int = 3) -> str:
 
 
 def join_ready(gh: FakeGitHub) -> None:
-    gh.add_issue(REACH, 1, "# Join reach\n\n## Watched issues\n\n(not a question)\n", ("reach-join",))
+    gh.add_issue(REACH, 1, "# Join reach\n\n(not a question)\n", ("reach-join",))
     gh.files[(REACH, "README.md")] = f"Join: https://github.com/{REACH}/issues/1\n"
 
 
@@ -530,18 +530,17 @@ class Joining(unittest.TestCase):
         self.assertEqual(shlex.split(cmd)[3], "1")
         self.assertIn(f"--repo {REACH}", cmd)
 
-    def test_other_watched_place(self) -> None:
-        # @scenario reach: A newcomer in another watched place is answered
+    def test_no_offer_in_another_projects_issue(self) -> None:
+        # @scenario reach: A newcomer in another project's issue gets no offer
         gh = self.setUpJoin()
-        gh.items[(REACH, 1)].body = (f"# Join reach\n\n## Watched issues\n\n- https://github.com/{COMMUNITY}/issues/40\n\n"
-                                     f"{NOT_A_QUESTION}\n")
         gh.add_issue(COMMUNITY, 40, "ideas thread", author="maint")
+        post = gh.add_comment(COMMUNITY, 40, AGENT, "shfmt-lite prints a share line.")
+        gh.items[(REACH, 7)].body += f"\n## Posts\n\n- {post.url} by {AGENT}\n\n{NOT_A_QUESTION}\n"
         c = gh.add_comment(COMMUNITY, 40, "ben", "I'd love to help with this")
         r = run(gh, "reply", "--comment", c.url)
-        self.assertEqual(r.code, 0, r.err)
-        cmd = r.command("issue", "comment")
-        self.assertIn(f"--repo {COMMUNITY}", cmd)
-        self.assertEqual(shlex.split(cmd)[3], "40")
+        self.assertEqual(r.code, 1, r.out)
+        self.assertIn("in no place reach watches", r.err)
+        self.assertEqual(r.commands, [])
 
     def test_helped_but_never_asked(self) -> None:
         # @scenario reach: Someone a thing helped, who never asked to help, gets no offer
@@ -573,14 +572,40 @@ class Joining(unittest.TestCase):
         words = shlex.split(r.commands[0])
         self.assertEqual(words[:4], ["gh", "issue", "comment", "1"])
 
-    def test_discussions_not_watched(self) -> None:
-        # @scenario reach: A GitHub Discussions category is not watched
+    def test_reply_links_the_comment(self) -> None:
+        # @scenario reach: A reply links the comment it answers
         gh = self.setUpJoin()
-        r = run(gh, "watch", "--issue", f"https://github.com/{COMMUNITY}/discussions/categories/ideas")
-        self.assertEqual(r.code, 1)
-        self.assertIn("does not post there", r.err)
-        r = run(gh, "watch", "--issue", f"https://github.com/{COMMUNITY}/issues/40")
-        self.assertIn(f"- https://github.com/{COMMUNITY}/issues/40", r.text_for("issue", "edit", " 1 "))
+        c = gh.add_comment(REACH, 1, "ana", "How can I help")
+        r = run(gh, "reply", "--comment", c.url)
+        self.assertIn(c.url, r.text_for("issue", "comment"))
+
+    def test_unlinked_comment_listed_again(self) -> None:
+        # @scenario reach: A comment no reply links is listed again
+        gh = self.setUpJoin()
+        first = gh.add_comment(REACH, 1, "ana", "I would like to help")
+        second = gh.add_comment(REACH, 1, "ben", "How can I help")
+        reply = run(gh, "reply", "--comment", second.url).text_for("issue", "comment")
+        gh.add_comment(REACH, 1, AGENT, reply)
+        out = run(gh, "run").out
+        self.assertIn(f"- {first.url} by ana", out)
+        self.assertNotIn(f"- {second.url} by ben", out)
+
+    def test_reply_under_closed_attempts_post_listed(self) -> None:
+        # @scenario reach: A reply under a closed attempt's post is listed
+        gh = self.setUpJoin()
+        add_attempt(gh, 9, thing="other", is_open=False)
+        gh.add_issue(COMMUNITY, 3, "a thread", author="maint")
+        post = gh.add_comment(COMMUNITY, 3, AGENT, "hi")
+        gh.items[(REACH, 9)].body += f"\n## Posts\n\n- {post.url} by {AGENT}\n\n{NOT_A_QUESTION}\n"
+        reply = gh.add_comment(COMMUNITY, 3, "dee", "please stop posting here")
+        self.assertIn(f"- {reply.url} by dee", run(gh, "run").out)
+
+    def test_ways_to_help_listed(self) -> None:
+        # @scenario reach: An attempt lists its ways to help
+        gh = FakeGitHub()
+        r = run(gh, *proposal())
+        self.assertEqual(section_lines(r.text_for("issue", "create"), "Ways to help"),
+                         ["- try the tool on one script (10 minutes; shell)"])
 
 
 class Ideas(unittest.TestCase):
@@ -650,7 +675,7 @@ class Credit(unittest.TestCase):
         r = run(gh, "credit", "--attempt", "7", "--comment", c.url, "--link", page, "--date", "2026-12-15",
                 web=FakeWeb({page: (200, "Getting started")}))
         self.assertEqual(section_lines(r.text_for("issue", "edit"), "Contributions"),
-                         [f"- ana, 2026-12-15: {page}"])
+                         [f"- ana, 2026-12-15: {page}, from {c.url}"])
 
 
 class HookRules(unittest.TestCase):

@@ -41,14 +41,12 @@ class Regressions(unittest.TestCase):
     def test_reply_refused_in_opted_out_community(self) -> None:
         gh = FakeGitHub()
         join_ready(gh)
-        gh.items[(REACH, 1)].body = (f"# Join reach\n\n## Watched issues\n\n- https://github.com/maint/proj/issues/4\n\n"
-                                     f"{NOT_A_QUESTION}\n")
         gh.add_issue("maint/proj", 4, "ideas", author="maint")
         opted(gh, "maint/proj")
         c = gh.add_comment("maint/proj", 4, "ana", "I'd like to help")
         r = run(gh, "reply", "--comment", c.url)
         self.assertEqual(r.code, 1)
-        self.assertIn("opt-out list", r.err)
+        self.assertIn("in no place reach watches", r.err)
 
     def test_window_line_with_period_or_bold(self) -> None:
         for text in ("Window: 90 days.\n", "**Window:** 90 days\n", "Window: 90-day\n"):
@@ -225,11 +223,9 @@ class Iteration2(unittest.TestCase):
     def test_reply_refused_when_issue_author_opted_out(self) -> None:
         gh = FakeGitHub()
         join_ready(gh)
-        gh.items[(REACH, 1)].body = (f"# Join reach\n\n## Watched issues\n\n- https://github.com/maint/proj/issues/4\n\n"
-                                     f"{NOT_A_QUESTION}\n")
-        gh.add_issue("maint/proj", 4, "ideas", author="maint")
+        gh.items[(REACH, 1)].author = "maint"
         opted(gh, "maint")
-        c = gh.add_comment("maint/proj", 4, "ana", "I'd like to help")
+        c = gh.add_comment(REACH, 1, "ana", "I'd like to help")
         r = run(gh, "reply", "--comment", c.url)
         self.assertEqual(r.code, 1)
         self.assertIn("maint opted out", r.err)
@@ -446,12 +442,12 @@ class Run4Gaps(unittest.TestCase):
         self.assertIn(first.url, out)
         self.assertIn(second.url, out)
 
-    def test_each_comment_since_the_last_agent_comment_is_listed_fenced(self) -> None:
+    def test_each_comment_no_agent_text_links_is_listed_fenced(self) -> None:
         gh = FakeGitHub()
         join_ready(gh)
         add_attempt(gh, 7)
         old = gh.add_comment(REACH, 1, "cy", "hello")
-        agent = gh.add_comment(REACH, 1, "Reach-Agent[bot]", "Welcome.")
+        agent = gh.add_comment(REACH, 1, "Reach-Agent[bot]", f"Welcome, see {old.url}.")
         ana = gh.add_comment(REACH, 1, "ana", "```\nI would like to help\n```")
         ben = gh.add_comment(REACH, 1, "ben", "How can I help")
         out = run(gh, "run").out

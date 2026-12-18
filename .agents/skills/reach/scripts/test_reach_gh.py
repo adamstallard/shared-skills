@@ -60,5 +60,28 @@ class Reads(unittest.TestCase):
         self.assertEqual((a.login, a.lacking), ("r[bot]", ()))
 
 
+class UserToken(unittest.TestCase):
+    def test_read_only_account_stops(self) -> None:
+        # @scenario reach: A user token whose account can only read stops
+        import io
+        from contextlib import redirect_stderr
+
+        import reach
+        gh = Canned({"api user": (0, json.dumps({"login": "reach-machine"}), ""),
+                     "repos/o/r": (0, json.dumps({"full_name": "o/r", "private": False, "visibility": "public",
+                                                  "permissions": {"pull": True, "push": False}}), "")})
+        err = io.StringIO()
+        with redirect_stderr(err):
+            code = reach.main(["--repo", "o/r", "run"], gh=gh)
+        self.assertEqual(code, 1)
+        self.assertIn("reach stops before writing anything: reach-machine lacks write access", err.getvalue())
+        self.assertFalse([c for c in gh.calls if "issues" in " ".join(c)])
+
+    def test_writer_account_passes_on_its_role(self) -> None:
+        gh = Canned({"api user": (0, json.dumps({"login": "reach-machine"}), ""),
+                     "repos/o/r": (0, json.dumps({"permissions": {"push": True}}), "")})
+        self.assertEqual(gh.access("o/r").lacking, ())
+
+
 if __name__ == "__main__":
     unittest.main()

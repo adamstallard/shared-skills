@@ -1,0 +1,236 @@
+"""Tests that a comment leaves the run's *To judge* list only once reach's
+own text links it, and tests of edits, dates, windows and titles in
+reach's issues."""
+
+import unittest
+
+from fake_reach import AGENT, COMMUNITY, REACH, FakeGitHub, FakeWeb, add_attempt, hook_problems, run
+from reach_model import parse_attempt
+from reach_text import NOT_A_QUESTION, section_lines
+
+
+def joined(gh: FakeGitHub) -> None:
+    gh.add_issue(REACH, 1, "# Join reach\n\n(not a question)\n", ("reach-join",))
+    gh.files[(REACH, "README.md")] = f"Join: https://github.com/{REACH}/issues/1\n"
+
+
+def posted(gh: FakeGitHub, n: int) -> str:
+    gh.add_issue(COMMUNITY, 3, "a thread", author="maint")
+    post = gh.add_comment(COMMUNITY, 3, AGENT, "hi").url
+    gh.items[(REACH, n)].body += f"\n## Posts\n\n- {post} by {AGENT}\n\n{NOT_A_QUESTION}\n"
+    return post
+
+
+class Links(unittest.TestCase):
+    def test_post_linked_in_its_attempt(self) -> None:
+        # @scenario reach: A post is linked in its attempt's issue
+        gh = FakeGitHub()
+        add_attempt(gh, 7)
+        url = f"https://github.com/{COMMUNITY}/issues/3#issuecomment-55"
+        r = run(gh, "record-post", "--attempt", "7", "--url", url)
+        self.assertEqual(section_lines(r.text_for("issue", "edit", " 7 "), "Posts"), [f"- {url} by {AGENT}"])
+
+    def test_opt_out_comment_marks_a_reply_answered(self) -> None:
+        gh = FakeGitHub()
+        joined(gh)
+        add_attempt(gh, 7)
+        posted(gh, 7)
+        reply = gh.add_comment(COMMUNITY, 3, "dee", "stop posting to me")
+        self.assertIn(reply.url, run(gh, "run").out)
+        gh.add_issue(REACH, 30, "# reach opt-outs\n", ("reach-opt-outs",))
+        r = run(gh, "opt-out", "--who", "dee", "--link", reply.url)
+        gh.add_comment(REACH, 30, AGENT, r.text_for("issue", "comment"))
+        self.assertNotIn(reply.url, run(gh, "run").out)
+
+    def test_harm_entry_marks_a_reply_answered(self) -> None:
+        gh = FakeGitHub()
+        joined(gh)
+        add_attempt(gh, 7)
+        post = posted(gh, 7)
+        reply = gh.add_comment(COMMUNITY, 3, "dee", "this is spam")
+        r = run(gh, "harm", "--post", post, "--reply", reply.url)
+        gh.items[(REACH, 7)].body = r.text_for("issue", "edit", " 7 ")
+        self.assertNotIn(reply.url, run(gh, "run").out)
+
+    def test_idea_and_credit_mark_their_comments_answered(self) -> None:
+        gh = FakeGitHub()
+        joined(gh)
+        add_attempt(gh, 7)
+        idea = gh.add_comment(REACH, 1, "ana", "a weekly tips post would spread it")
+        r = run(gh, "idea", "--comment", idea.url, "--title", "weekly tips post")
+        gh.add_issue(REACH, 40, r.text_for("issue", "create"), ("reach-proposed",), author=AGENT)
+        page = "https://example.org/page"
+        work = gh.add_comment(REACH, 7, "ben", f"I wrote {page}")
+        r = run(gh, "credit", "--attempt", "7", "--comment", work.url, "--link", page, "--date", "2026-12-15",
+                web=FakeWeb({page: (200, "x")}))
+        gh.items[(REACH, 7)].body = r.text_for("issue", "edit", " 7 ")
+        out = run(gh, "run").out
+        self.assertNotIn(idea.url, out)
+        self.assertNotIn(work.url, out)
+
+    def test_a_longer_id_is_not_a_link_to_a_shorter_one(self) -> None:
+        gh = FakeGitHub()
+        joined(gh)
+        c = gh.add_comment(REACH, 1, "ana", "How can I help")
+        gh.add_comment(REACH, 1, AGENT, f"see https://github.com/{REACH}/issues/1#issuecomment-{c.id}0")
+        self.assertIn(c.url, run(gh, "run").out)
+
+    def test_a_link_inside_a_quote_answers_nothing(self) -> None:
+        gh = FakeGitHub()
+        joined(gh)
+        add_attempt(gh, 7, ways=("try it | 5 minutes | shell",))
+        ana = gh.add_comment(REACH, 1, "ana", "How can I help")
+        ben = gh.add_comment(REACH, 1, "ben", f"Me too, same as {ana.url}")
+        reply = run(gh, "reply", "--comment", ben.url).text_for("issue", "comment")
+        gh.add_comment(REACH, 1, AGENT, reply)
+        out = run(gh, "run").out
+        self.assertIn(f"- {ana.url} by ana", out)
+        self.assertNotIn(f"- {ben.url} by ben", out)
+
+    def test_a_strangers_comment_on_the_opt_out_list_answers_nothing(self) -> None:
+        gh = FakeGitHub()
+        joined(gh)
+        add_attempt(gh, 7)
+        posted(gh, 7)
+        reply = gh.add_comment(COMMUNITY, 3, "dee", "this bot is spam, stop")
+        gh.add_issue(REACH, 30, "# reach opt-outs\n", ("reach-opt-outs",))
+        gh.add_comment(REACH, 30, "eve", f"look at {reply.url}")
+        self.assertIn(reply.url, run(gh, "run").out)
+
+
+    def test_a_reply_after_two_posts_in_one_thread_is_listed_once(self) -> None:
+        gh = FakeGitHub()
+        joined(gh)
+        add_attempt(gh, 7)
+        first = posted(gh, 7)
+        second = gh.add_comment(COMMUNITY, 3, AGENT, "again").url
+        gh.items[(REACH, 7)].body = gh.items[(REACH, 7)].body.replace(
+            f"- {first} by {AGENT}", f"- {first} by {AGENT}\n- {second} by {AGENT}")
+        reply = gh.add_comment(COMMUNITY, 3, "dee", "please stop")
+        self.assertEqual(run(gh, "run").out.count(f"- {reply.url} by dee"), 1)
+
+    def test_a_hand_edited_post_line_that_is_no_thread_is_skipped(self) -> None:
+        gh = FakeGitHub()
+        joined(gh)
+        add_attempt(gh, 7)
+        gh.items[(REACH, 7)].body += f"\n## Posts\n\n- https://github.com/foo by {AGENT}\n\n{NOT_A_QUESTION}\n"
+        r = run(gh, "run")
+        self.assertEqual(r.code, 0, r.err)
+
+
+class Dates(unittest.TestCase):
+    def test_an_impossible_date_argument_is_refused(self) -> None:
+        gh = FakeGitHub()
+        joined(gh)
+        add_attempt(gh, 7)
+        page = "https://example.org/page"
+        c = gh.add_comment(REACH, 7, "ben", f"I wrote {page}")
+        r = run(gh, "credit", "--attempt", "7", "--comment", c.url, "--link", page, "--date", "2026-02-30",
+                web=FakeWeb({page: (200, "x")}))
+        self.assertEqual(r.code, 1)
+        self.assertIn("no date written YYYY-MM-DD", r.err)
+
+
+class Windows(unittest.TestCase):
+    def test_a_window_in_weeks_is_refused_not_read_as_days(self) -> None:
+        gh = FakeGitHub()
+        gh.files[(REACH, "reach/kinds/share-line.md")] = "# Share line\n\nWindow: 2 weeks\n"
+        r = run(gh, *__import__("fake_reach").proposal())
+        self.assertEqual(r.code, 1, r.out)
+        self.assertIn("Window", r.err)
+
+    def test_kind_pr_refuses_an_unreadable_window(self) -> None:
+        from datetime import date
+        from pathlib import Path
+        gh = FakeGitHub()
+        add_attempt(gh, 9, started=None, waiting=date(2026, 12, 1))
+        f = Path(run(FakeGitHub(), "check").dir / "kind.md")
+        f.write_text("# Share line\n\nWindow: 2 weeks\n")
+        r = run(gh, "kind-pr", "--attempt", "9", "--kind-file", str(f))
+        self.assertEqual(r.code, 1, r.out)
+        self.assertIn("Window", r.err)
+
+    def test_a_waiting_attempt_with_an_unreadable_window_keeps_waiting(self) -> None:
+        from datetime import date
+        gh = FakeGitHub()
+        joined(gh)
+        add_attempt(gh, 7, started=None, waiting=date(2026, 12, 1))
+        gh.files[(REACH, "reach/kinds/share-line.md")] = "# Share line\n\nWindow: 6 months\n"
+        r = run(gh, "run")
+        self.assertEqual(r.code, 0, r.err)
+        self.assertFalse([c for c in r.commands if c.startswith("gh issue edit 7 ")], r.commands)
+        self.assertIn("#7", r.out)
+        self.assertIn("Window", r.out)
+
+
+class Bodies(unittest.TestCase):
+    def test_edit_keeps_an_at_others_wrote(self) -> None:
+        # @scenario reach: An edit keeps an `@` others wrote
+        gh = FakeGitHub()
+        add_attempt(gh, 7)
+        line = "Thanks to @someone for the idea."
+        gh.items[(REACH, 7)].body = gh.items[(REACH, 7)].body.replace("## Thing", f"{line}\n\n## Thing")
+        url = f"https://github.com/{COMMUNITY}/issues/3#issuecomment-55"
+        r = run(gh, "record-post", "--attempt", "7", "--url", url)
+        self.assertEqual(r.code, 0, r.err)
+        text = r.text_for("issue", "edit", " 7 ")
+        self.assertIn(line, text.split("\n"))
+        self.assertEqual(text.count("@"), 1)
+
+    def test_edit_refuses_an_at_reach_adds(self) -> None:
+        gh = FakeGitHub()
+        add_attempt(gh, 7)
+        r = run(gh, "evidence", "--attempt", "7", "--count", "5", "--what", "stars from @fans",
+                "--url", "https://x.org/c", web=FakeWeb({"https://x.org/c": (200, "")}))
+        self.assertEqual(r.code, 1)
+        self.assertIn("`@`", r.err)
+
+    def test_impossible_dates_do_not_stop_the_run(self) -> None:
+        gh = FakeGitHub()
+        joined(gh)
+        add_attempt(gh, 7)
+        gh.items[(REACH, 7)].body = gh.items[(REACH, 7)].body.replace("Status: started 2026-12-17",
+                                                                       "Status: started 2026-13-45")
+        gh.items[(REACH, 7)].body += ("\n## Harm\n\n- Deleted comment, seen 2026-02-30: https://x\n\n"
+                                      "## Evidence\n\n- Statement of benefit, posted 2026-02-31, read 2026-12-01: https://y\n"
+                                      "- Statement of benefit, posted 2026-12-02, read 2026-13-45: https://z\n")
+        r = run(gh, "run")
+        self.assertEqual(r.code, 0, r.err)
+        a = parse_attempt(7, True, gh.items[(REACH, 7)].body)
+        self.assertEqual((a.status, a.harm, a.statements), ("", [], []))
+
+    def test_seven_digit_window_keeps_its_value(self) -> None:
+        from reach_model import days
+        self.assertEqual((days("1000000"), days("10000000")), (1000000, 9999999))
+
+
+class Emails(unittest.TestCase):
+    def test_reply_and_idea_leave_out_an_email_address(self) -> None:
+        gh = FakeGitHub()
+        joined(gh)
+        gh.label_names[REACH].add("reach-proposed")
+        add_attempt(gh, 7, ways=("try it | 5 minutes | shell",))
+        c = gh.add_comment(REACH, 1, "ana", "I want to help, mail me at ana.b@example.com")
+        self.assertNotIn("ana.b@example.com", run(gh, "reply", "--comment", c.url).text_for("issue", "comment"))
+        r = run(gh, "idea", "--comment", c.url, "--title", "mail list")
+        self.assertNotIn("ana.b@example.com", r.text_for("issue", "create"))
+
+
+class Titles(unittest.TestCase):
+    def test_shell_characters_in_a_title_reach_the_hook_intact(self) -> None:
+        for identity in (None, "reach"):
+            for title in ("costs $5", "use `x`", "back\\slash", "it's good"):
+                gh = FakeGitHub()
+                joined(gh)
+                gh.label_names[REACH].add("reach-proposed")
+                c = gh.add_comment(REACH, 1, "ana", "an idea")
+                r = run(gh, "idea", "--comment", c.url, "--title", title, identity=identity)
+                cmd = r.command("issue", "create")
+                self.assertEqual(hook_problems(r, cmd), [], (identity, title))
+                import shlex
+                words = shlex.split(cmd)
+                self.assertEqual(words[words.index("--title") + 1], f"Proposed: {title}")
+
+
+if __name__ == "__main__":
+    unittest.main()

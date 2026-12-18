@@ -35,11 +35,10 @@ HOLDS = "It holds if a statement of benefit is posted within the window."
 HIDE_HARM = {"abuse", "spam", "off-topic", "low-quality"}
 LOCK_HARM = {"too heated", "off-topic", "spam"}
 
-# Section names of an attempt's issue body; WATCHED is the join issue's.
+# Section names of an attempt's issue body.
 THING, AGENTS, KIND, COMMUNITY, RULES = "Thing", "Agents", "Kind", "Community", "Rules"
 EXPECTATION, STATE, HELP, EVIDENCE = "Expectation", "State", "Ways to help", "Evidence"
 HARM, POSTS, CONTRIBUTIONS, LESSON = "Harm", "Posts", "Contributions", "Lesson"
-WATCHED = "Watched issues"
 
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 REPO = re.compile(r"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$")
@@ -61,6 +60,7 @@ _STATEMENT = re.compile(r"^- Statement of benefit, posted (\d{4}-\d{2}-\d{2}), r
 _HARM_ITEM = re.compile(r"^- (.+?), seen (\d{4}-\d{2}-\d{2}): (\S+)$")
 # A kind file's `Window:` or `Reward:` line, plain, bold or a list item.
 _KIND_FIELD = r"[\s*_-]*{name}[*_]*:(.*)"
+_WINDOW_VALUE = re.compile(r"([0-9]+)(?:[ -]days?)?\.?", re.I)
 _OPTED = re.compile(r"^Opted out: (\S+)$")
 _DURATION = re.compile(r"([0-9]+(?:\.[0-9]+)?)\s*(minute|min|hour|hr|day|week)s?\b", re.I)
 _MINUTES = {"minute": 1, "min": 1, "hour": 60, "hr": 60, "day": 60 * 24, "week": 60 * 24 * 7}
@@ -89,9 +89,10 @@ def day(d: date) -> str:
 
 
 def parse_day(text: str) -> date:
-    if not DAY.match(text):
+    when = _date(text) if DAY.match(text) else None
+    if when is None:
         raise Refused(f"{text!r} is no date written YYYY-MM-DD")
-    return date.fromisoformat(text)
+    return when
 
 
 # -- kinds --------------------------------------------------------------------
@@ -112,10 +113,17 @@ def days(digits: str) -> int:
 
 
 def window_of(kind_text: str) -> int:
-    """The days on a kind file's `Window:` line, or 30 when it has none."""
+    """The days on a kind file's `Window:` line, or 30 when it has none.
+    A value that is not a count of days, such as `2 weeks`, is refused
+    rather than read by its digits, since the window is fixed for good once
+    an attempt starts."""
     value = kind_field(kind_text, "Window")
-    m = re.match(r"[0-9]+", value or "")
-    return days(m.group(0)) if m else DEFAULT_WINDOW
+    if value is None:
+        return DEFAULT_WINDOW
+    m = _WINDOW_VALUE.fullmatch(value)
+    if not m:
+        raise Refused(f"the kind file's Window line, {value!r}, is no count of days: write it as `Window: <days>`")
+    return days(m.group(1))
 
 
 def reward_of(kind_text: str) -> str | None:
@@ -228,7 +236,19 @@ def _items(body: str, name: str) -> list[str]:
     return [m.group(1) for line in section_lines(body, name) or [] if (m := _ITEM.match(line))]
 
 
+def _date(text: str) -> date | None:
+    """A date written YYYY-MM-DD, or None for one no calendar holds, such
+    as 2026-13-45: anyone may edit an issue's body, and a date that stopped
+    parse_attempt would stop every run."""
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        return None
+
+
 def parse_attempt(number: int, is_open: bool, body: str) -> Attempt:
+    """An attempt as its body states it. A line that fails to parse, such as
+    one holding an impossible date, counts as absent."""
     a = Attempt(number, is_open, body)
     for line in section_lines(body, THING) or []:
         if m := _THING_LINE.match(line):
@@ -242,19 +262,18 @@ def parse_attempt(number: int, is_open: bool, body: str) -> Attempt:
         if m := _COMMUNITY_LINE.match(line):
             a.community = m.group(1).rstrip("/")
     for line in section_lines(body, STATE) or []:
-        if m := _STATUS.match(line):
-            a.status, a.since = m.group(1), date.fromisoformat(m.group(2))
+        if (m := _STATUS.match(line)) and (since := _date(m.group(2))):
+            a.status, a.since = m.group(1), since
     a.agents = [i.strip() for i in _items(body, AGENTS)]
     for line in section_lines(body, POSTS) or []:
         if m := _POST.match(line):
             a.posts.append((m.group(1), m.group(2)))
     for line in section_lines(body, EVIDENCE) or []:
-        if m := _STATEMENT.match(line):
-            a.statements.append(Statement(date.fromisoformat(m.group(1)), date.fromisoformat(m.group(2)),
-                                          m.group(3)))
+        if (m := _STATEMENT.match(line)) and (posted := _date(m.group(1))) and (read := _date(m.group(2))):
+            a.statements.append(Statement(posted, read, m.group(3)))
     for line in section_lines(body, HARM) or []:
-        if m := _HARM_ITEM.match(line):
-            a.harm.append((m.group(1), date.fromisoformat(m.group(2)), m.group(3)))
+        if (m := _HARM_ITEM.match(line)) and (seen := _date(m.group(2))):
+            a.harm.append((m.group(1), seen, m.group(3)))
     for line in section_lines(body, HELP) or []:
         if m := _WAY.match(line):
             a.ways.append(Way(m.group(1), m.group(2).strip(),
@@ -358,8 +377,12 @@ def with_post(body: str, url: str, agent: str) -> str:
     return body
 
 
-def with_contribution(body: str, handle: str, when: date, link: str) -> str:
-    return add_to_section(body, CONTRIBUTIONS, [f"- {handle}, {day(when)}: {url_text(link)}"])
+def with_contribution(body: str, handle: str, when: date, link: str, comment: str) -> str:
+    """A contribution's line: the handle, the work's date and link, and a
+    link to the comment that pointed to the work, which marks that comment
+    as answered."""
+    return add_to_section(body, CONTRIBUTIONS,
+                          [f"- {handle}, {day(when)}: {url_text(link)}, from {url_text(comment)}"])
 
 
 def with_pull(body: str, url: str) -> str:
@@ -459,17 +482,7 @@ def join_body() -> str:
         "# Join reach", "",
         "reach runs public experiments that bring valuable things to the people they can help. "
         "Anyone may help. Say here that you would like to help, or ask how you can, and an agent "
-        "will reply with an easy way to start.", "", DISCLOSURE, "",
-        f"## {WATCHED}", "",
-        "reach also watches the issues listed here for people who want to help.", ""]))
-
-
-def watched(body: str) -> list[str]:
-    return [i for i in _items(body, WATCHED) if THREAD_URL.match(i)]
-
-
-def with_watched(body: str, url: str) -> str:
-    return add_to_section(body, WATCHED, [f"- {url}"])
+        "will reply with an easy way to start.", "", DISCLOSURE, ""]))
 
 
 def opt_outs_body() -> str:
@@ -524,10 +537,12 @@ def proposed_body(title: str, login: str, link: str, quote: str) -> str:
         "like any other attempt.", "", DISCLOSURE, ""]))
 
 
-def reply_text(quote: str, way: Way | None, attempt_url: str, rest: str = "") -> str:
-    """A reply to a person who joined: what they said, fenced, and the way
-    to help reach points them to, with no heading."""
-    lines = ["Thank you for offering to help. You wrote:", "", fence(redact_emails(quote)), ""]
+def reply_text(quote: str, link: str, way: Way | None, attempt_url: str, rest: str = "") -> str:
+    """A reply to a person who joined, with no heading: a link to their
+    comment, which marks it as answered; what they said, fenced; and the
+    quickest way to help that fits, or, when no attempt lists one, a line
+    saying so."""
+    lines = [f"Thank you for offering to help. You wrote, in {url_text(link)}:", "", fence(redact_emails(quote)), ""]
     if way is not None:
         lines += [f"The quickest way to help that fits: {way.task}, which takes about {way.time}. "
                   f"Its attempt is {attempt_url}.", ""]

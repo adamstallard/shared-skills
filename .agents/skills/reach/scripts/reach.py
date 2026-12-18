@@ -14,6 +14,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -24,16 +25,20 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import reach_gh  # noqa: E402
 from reach_gh import GITHUB_APP, Access, Comment, Git, GitHub, Issue, ReadFailed, RepoInfo, Web  # noqa: E402
-from reach_model import (DISCLOSURE, JOIN_LABEL, LABEL, OPT_OUT_LABEL, PROPOSED_LABEL, SLUG,  # noqa: E402
+from reach_model import (DEFAULT_WINDOW, DISCLOSURE, JOIN_LABEL, LABEL, OPT_OUT_LABEL, PROPOSED_LABEL, SLUG,  # noqa: E402
                          THREAD_URL, Attempt, Proposal, Refused, attempt_body, attempt_title, close_reason,
                          easiest_way, join_body, kind_path, lesson, lock_harm, hide_harm, missing_rules,
                          opt_out_comment, opt_out_name, opt_outs_body, url_text, opted_out, parse_attempt, parse_day, parse_way,
                          post_text, proposed_body, proposed_title, repo_of, reply_text, reward_of, rules_wanted,
-                         started, watched, window_of, with_contribution, with_count, with_harm, with_lesson,
-                         with_post, with_pull, with_rules, with_statement, with_watched)
-from reach_text import TextRefused, check_no_at, close_sections, fence  # noqa: E402
+                         started, window_of, with_contribution, with_count, with_harm, with_lesson,
+                         with_post, with_pull, with_rules, with_statement)
+from reach_text import TextRefused, check_no_at, close_sections, fence, outside_fences  # noqa: E402
 
 BODY = "{signed}"
+# A link to a comment. The digits after `#issuecomment-` are the comment's
+# id, which is unique across GitHub, so the id alone, with no repository,
+# names the comment. judge applies this only to text reach agents wrote.
+LINKED = re.compile(r"#issuecomment-([0-9]+)(?![0-9])")
 
 
 @dataclass
@@ -47,6 +52,10 @@ class Step:
     draft: str | None = None
     name: str = "text"
     git: bool = False
+    # True when the step's text was already checked for `@`, so render skips
+    # its whole-text check. Ctx.edit sets it: an edit reposts text others
+    # wrote, so it checks only the lines reach adds.
+    checked: bool = False
 
 
 @dataclass
@@ -57,7 +66,7 @@ class Plan:
 
     def render(self, out: Path, identity: str | None) -> str:
         for s in self.steps:
-            if s.draft is not None:
+            if s.draft is not None and not s.checked:
                 check_no_at(s.draft, f"the text of the step {s.what!r}")
         lines: list[str] = []
         for i, s in enumerate(self.steps, 1):
@@ -138,24 +147,31 @@ class Ctx:
         return [Step(f"Create the label {lb}.", ["gh", "label", "create", lb, "--repo", self.repository])
                 for lb in labels if lb not in have]
 
-    def edit(self, number: int, body: str, what: str) -> Step:
+    def edit(self, number: int, before: str, body: str, what: str) -> Step:
+        """A step replacing an issue's body, which read as `before`, with body. Only
+        the lines reach adds are checked for an `@`: the rest were there
+        already, written by reach or by others, and go back as they were."""
+        text = close_sections(body)
+        kept = Counter(close_sections(before).split("\n"))
+        added: list[str] = []
+        for line in text.split("\n"):
+            if kept[line] > 0:
+                kept[line] -= 1
+            else:
+                added.append(line)
+        check_no_at("\n".join(added), what)
         return Step(what, ["gh", "issue", "edit", str(number), "--repo", self.repository, "--body-file", BODY],
-                    close_sections(body), f"issue-{number}")
+                    text, f"issue-{number}", checked=True)
 
     def join_issues(self) -> list[Issue]:
         return sorted((i for i in self.gh.issues(self.repository, JOIN_LABEL) if i.open), key=lambda i: i.number)
 
     def watched_places(self) -> set[tuple[str, int]]:
-        """The issues where reach watches for newcomers: each open join issue
-        and the issues it lists, and every attempt's issue, open or closed."""
-        places = {(self.repository.lower(), a.number) for a in self.attempts()}
-        for j in self.join_issues():
-            places.add((self.repository.lower(), j.number))
-            for url in watched(j.body):
-                m = THREAD_URL.match(url)
-                if m:
-                    places.add((m.group(1).lower(), int(m.group(3))))
-        return places
+        """The issues where reach watches for newcomers, all in its own
+        repository: each open join issue, and every attempt's issue, open or
+        closed."""
+        numbers = {a.number for a in self.attempts()} | {j.number for j in self.join_issues()}
+        return {(self.repository.lower(), n) for n in numbers}
 
 
 def comment_at(ctx: Ctx, url: str) -> tuple[str, int, Comment]:
@@ -165,8 +181,7 @@ def comment_at(ctx: Ctx, url: str) -> tuple[str, int, Comment]:
         raise Refused(f"{url} is no comment on a GitHub issue or pull request")
     repo, number = m.group(1), int(m.group(3))
     if (repo.lower(), number) not in ctx.watched_places():
-        raise Refused(f"{url} is in no place reach watches: the join issue, an attempt's issue, "
-                      "or an issue the join issue lists")
+        raise Refused(f"{url} is in no place reach watches: the join issue or an attempt's issue")
     return repo, number, comment_in(ctx, repo, number, int(m.group(4)), url)
 
 
@@ -246,6 +261,7 @@ def cmd_kind_pr(ctx: Ctx, args: argparse.Namespace) -> Plan:
     if ctx.gh.pulls_from(ctx.repository, branch):
         raise Refused(f"a pull request from {branch} exists already")
     text = Path(args.kind_file).read_text(encoding="utf-8")
+    window_of(text)  # refuses a Window line that is no count of days, before the pull request exists
     sha = ctx.git.commit_file(ctx.info.default_branch, kind_path(a.kind), lambda old: text,
                               f"Propose the reach kind {a.kind}", ctx.access.author)
     return Plan([
@@ -296,7 +312,8 @@ def harm_found(ctx: Ctx) -> list[tuple[str, str, str]]:
 
 def cmd_run(ctx: Ctx, args: argparse.Namespace) -> Plan:
     plan = Plan()
-    bodies: dict[int, str] = {a.number: a.body for a in ctx.attempts()}
+    originals: dict[int, str] = {a.number: a.body for a in ctx.attempts()}
+    bodies = dict(originals)
     whats: dict[int, list[str]] = {}
 
     def change(n: int, body: str, what: str) -> None:
@@ -325,8 +342,13 @@ def cmd_run(ctx: Ctx, args: argparse.Namespace) -> Plan:
         if a.status == "waiting" and not a.has_lesson:
             kind_text = ctx.gh.default_file(ctx.repository, kind_path(a.kind))
             if kind_text is not None:
+                try:
+                    window = window_of(kind_text)
+                except Refused as e:
+                    plan.notes.append(f"#{a.number} keeps waiting: {e}")
+                    continue
                 change(a.number, started(bodies[a.number], ctx.repository, ctx.info.default_branch, a.kind,
-                                         ctx.today, window_of(kind_text)), "mark the attempt started")
+                                         ctx.today, window), "mark the attempt started")
                 continue
             branch = f"reach/kind-{a.kind}-{a.number}"
             pulls = ctx.gh.pulls_from(ctx.repository, branch)
@@ -351,7 +373,7 @@ def cmd_run(ctx: Ctx, args: argparse.Namespace) -> Plan:
             change(a.number, with_lesson(bodies[a.number], lesson(a, reason, window)), "add the lesson")
             closing.append(a.number)
     for n, what in whats.items():
-        plan.steps.append(ctx.edit(n, bodies[n], f"Edit #{n}: {'; '.join(what)}."))
+        plan.steps.append(ctx.edit(n, originals[n], bodies[n], f"Edit #{n}: {'; '.join(what)}."))
     for n in closing:
         plan.steps.append(Step(f"Close #{n}.", ["gh", "issue", "close", str(n), "--repo", ctx.repository]))
     join_steps(ctx, plan)
@@ -365,7 +387,10 @@ def window_of_attempt(ctx: Ctx, a: Attempt) -> int:
     issue someone edited, gets its kind file's window as it is now."""
     if a.window is not None:
         return a.window
-    return window_of(ctx.gh.default_file(ctx.repository, kind_path(a.kind)) or "")
+    try:
+        return window_of(ctx.gh.default_file(ctx.repository, kind_path(a.kind)) or "")
+    except Refused:
+        return DEFAULT_WINDOW
 
 
 def join_steps(ctx: Ctx, plan: Plan) -> None:
@@ -406,20 +431,20 @@ def _show(c: Comment, hint: str = "") -> str:
 
 def judge(ctx: Ctx, plan: Plan) -> None:
     """List, for the agent to judge, every comment by someone other than a
-    reach agent: in each watched place, those after the last reach agent's
-    comment in that place; and in the thread of each post an open attempt
-    lists, those after the post. The agent decides what each means: an
-    offer to help, a complaint, an opt-out, or nothing."""
+    reach agent, in each watched place and in the thread after each post
+    that any attempt, open or closed, lists, unless reach's text links it.
+    That text is the attempts' bodies, the reach-proposed issues, the
+    agents' comments on the opt-out list and their comments in the threads
+    read here; a reply, opt-out, harm entry, idea or credit each puts a link
+    there, so GitHub holds what has been answered. The agent decides what
+    each comment means: an offer to help, a complaint, an opt-out, or
+    nothing."""
     agents = ctx.agents()
+    threads: list[tuple[list[Comment], str]] = []
     for repo, number in sorted(ctx.watched_places()):
-        comments = ctx.gh.comments(repo, number)
-        last = max((i for i, c in enumerate(comments) if c.author.lower() in agents), default=-1)
-        for c in comments[last + 1:]:
-            plan.judge.append(_show(c))
+        threads.append((ctx.gh.comments(repo, number), ""))
     seen: set[str] = set()
     for a in ctx.attempts():
-        if not a.open:
-            continue
         for url, _ in a.posts:
             m = THREAD_URL.match(url)
             if not m or url in seen:
@@ -427,9 +452,26 @@ def judge(ctx: Ctx, plan: Plan) -> None:
             seen.add(url)
             comments = ctx.gh.comments(m.group(1), int(m.group(3)))
             at = next((i for i, c in enumerate(comments) if m.group(4) and str(c.id) == m.group(4)), -1)
-            for c in comments[at + 1:]:
-                if c.author.lower() not in agents:
-                    plan.judge.append(_show(c, f" (a reply to {url}: a complaint is harm and an opt-out)"))
+            threads.append((comments[at + 1:], f" (a reply to {url}: a complaint is harm and an opt-out)"))
+    texts = [a.body for a in ctx.attempts()]
+    texts += [i.body for i in ctx.gh.issues(ctx.repository, PROPOSED_LABEL)]
+    for n in ctx.gh.labelled_ever(ctx.repository, OPT_OUT_LABEL):
+        texts += [c.body for c in ctx.gh.comments(ctx.repository, n) if c.author.lower() in agents]
+    texts += [c.body for comments, _ in threads for c in comments if c.author.lower() in agents]
+    linked = {int(x) for text in texts for x in LINKED.findall(unfenced(text))}
+    listed: set[int] = set()
+    for comments, hint in threads:
+        for c in comments:
+            if c.author.lower() not in agents and c.id not in linked and c.id not in listed:
+                listed.add(c.id)
+                plan.judge.append(_show(c, hint))
+
+
+def unfenced(text: str) -> str:
+    """text without its fenced lines. reach puts every quote in a fence, so
+    a link inside one is others' text and answers nothing."""
+    lines = text.split("\n")
+    return "\n".join(line for line, outside in zip(lines, outside_fences(lines)) if outside)
 
 
 def refuse_opted_out(ctx: Ctx, repo: str, number: int, accounts: set[str]) -> None:
@@ -477,7 +519,8 @@ def cmd_record_post(ctx: Ctx, args: argparse.Namespace) -> Plan:
         raise Refused(f"{args.url} is no GitHub issue, pull request or comment")
     if any(u == args.url for u, _ in a.posts):
         return Plan(notes=[f"#{a.number} lists {args.url} already."])
-    return Plan([ctx.edit(a.number, with_post(a.body, args.url, ctx.access.login), f"Link the post in #{a.number}.")])
+    return Plan([ctx.edit(a.number, a.body, with_post(a.body, args.url, ctx.access.login),
+                          f"Link the post in #{a.number}.")])
 
 
 def cmd_link_rules(ctx: Ctx, args: argparse.Namespace) -> Plan:
@@ -485,7 +528,7 @@ def cmd_link_rules(ctx: Ctx, args: argparse.Namespace) -> Plan:
     missing = missing_rules(a, rules_wanted(ctx.gh.community_rules(a.community)))
     if not missing:
         return Plan(notes=[f"#{a.number} links every rule of {a.community} already."])
-    return Plan([ctx.edit(a.number, with_rules(a.body, missing), f"Link {a.community}'s rules in #{a.number}.")])
+    return Plan([ctx.edit(a.number, a.body, with_rules(a.body, missing), f"Link {a.community}'s rules in #{a.number}.")])
 
 
 def public(ctx: Ctx, url: str, what: str) -> None:
@@ -511,7 +554,7 @@ def cmd_evidence(ctx: Ctx, args: argparse.Namespace) -> Plan:
             raise Refused(f"#{a.number} lists {args.statement} already: a statement counts once")
         public(ctx, args.statement, "evidence")
         body = with_statement(a.body, args.statement, parse_day(args.posted), ctx.today)
-    return Plan([ctx.edit(a.number, body, f"Add evidence to #{a.number}.")])
+    return Plan([ctx.edit(a.number, a.body, body, f"Add evidence to #{a.number}.")])
 
 
 def cmd_harm(ctx: Ctx, args: argparse.Namespace) -> Plan:
@@ -533,7 +576,7 @@ def cmd_harm(ctx: Ctx, args: argparse.Namespace) -> Plan:
     for a in ctx.attempts():
         if a.open and account.lower() in {x.lower() for x in a.agents}:
             if not any(h[0] == "Complaining reply" and h[2].endswith(f"#issuecomment-{c.id}") for h in a.harm):
-                plan.steps.append(ctx.edit(a.number, with_harm(a.body, "Complaining reply", reply, ctx.today),
+                plan.steps.append(ctx.edit(a.number, a.body, with_harm(a.body, "Complaining reply", reply, ctx.today),
                                            f"Record harm in #{a.number}."))
     plan.notes.append("a complaint is an opt-out too: run `opt-out` for its writer.")
     return plan
@@ -565,7 +608,7 @@ def cmd_reply(ctx: Ctx, args: argparse.Namespace) -> Plan:
     open_attempts = [a for a in ctx.attempts() if a.open]
     way = easiest_way([w for a in open_attempts for w in a.ways], args.fits or [])
     rest = Path(args.note_file).read_text(encoding="utf-8") if args.note_file else ""
-    text = reply_text(c.body, way, ctx.url(way.attempt) if way else "", rest)
+    text = reply_text(c.body, c.url, way, ctx.url(way.attempt) if way else "", rest)
     thread = THREAD_URL.match(c.url)
     kind = thread.group(2) if thread else "issues"
     return Plan([comment_step(kind, repo, number, text, f"Reply to {c.author} where they asked.", "reply")])
@@ -586,25 +629,8 @@ def cmd_credit(ctx: Ctx, args: argparse.Namespace) -> Plan:
     if args.link not in c.body:
         raise Refused(f"{args.comment} does not link {args.link}: credit only what a person pointed to themselves")
     public(ctx, args.link, "a contribution")
-    body = with_contribution(a.body, c.author, parse_day(args.date), args.link)
-    return Plan([ctx.edit(a.number, body, f"Credit {c.author} in #{a.number}.")])
-
-
-def cmd_watch(ctx: Ctx, args: argparse.Namespace) -> Plan:
-    if "/discussions" in args.issue:
-        raise Refused("reach does not watch GitHub Discussions, since it does not post there")
-    m = THREAD_URL.match(args.issue)
-    if not m or m.group(2) != "issues" or m.group(4):
-        raise Refused(f"{args.issue}: reach watches only GitHub issues; give one's URL")
-    if not ctx.gh.repo(m.group(1)).public:
-        raise Refused(f"{m.group(1)} is not public")
-    joins_open = ctx.join_issues()
-    if not joins_open:
-        raise Refused("no join issue is open: run `run` first, which opens one")
-    j = joins_open[0]
-    if args.issue in watched(j.body):
-        return Plan(notes=[f"the join issue lists {args.issue} already."])
-    return Plan([ctx.edit(j.number, with_watched(j.body, args.issue), f"Add {args.issue} to the join issue's list.")])
+    body = with_contribution(a.body, c.author, parse_day(args.date), args.link, c.url)
+    return Plan([ctx.edit(a.number, a.body, body, f"Credit {c.author} in #{a.number}.")])
 
 
 def cmd_fetch(ctx: Ctx, args: argparse.Namespace) -> Plan:
@@ -618,8 +644,7 @@ def cmd_fetch(ctx: Ctx, args: argparse.Namespace) -> Plan:
 COMMANDS = {
     "check": cmd_check, "run": cmd_run, "propose": cmd_propose, "kind-pr": cmd_kind_pr, "post": cmd_post,
     "record-post": cmd_record_post, "link-rules": cmd_link_rules, "evidence": cmd_evidence, "harm": cmd_harm,
-    "opt-out": cmd_opt_out, "reply": cmd_reply, "idea": cmd_idea, "credit": cmd_credit, "watch": cmd_watch,
-    "fetch": cmd_fetch,
+    "opt-out": cmd_opt_out, "reply": cmd_reply, "idea": cmd_idea, "credit": cmd_credit, "fetch": cmd_fetch,
 }
 
 
@@ -671,8 +696,6 @@ def parser() -> argparse.ArgumentParser:
     for name in ("--comment", "--link", "--date"):
         s.add_argument(name, required=True)
     s.add_argument("--attempt", type=int, required=True)
-    s = sub.add_parser("watch")
-    s.add_argument("--issue", required=True)
     s = sub.add_parser("fetch")
     s.add_argument("url")
     return p
