@@ -96,19 +96,35 @@ class Call(unittest.TestCase):
         api_publish(r, api)
         self.assertEqual(api.bodies, [])
 
-    def test_comment_run_checks_pair_left(self) -> None:
-        # @scenario sequencer: A comment's run checks the pair a cancelled push run left
+    def test_comment_run_checks_pair_push_revised(self) -> None:
+        # @scenario sequencer: A comment's run checks the pair a push revised
+        # The push revises #90's change, one of the pair.
         r = two_changes()
         api_publish(r, FakeApi((200, edges_reply(r, []))))
+        # A push to #90's branch revises its change and starts no run. The
+        # next api_publish stands for the run that a later comment starts.
         r.heads["head90"]["openspec/changes/b/tasks.md"] = "- [ ] revised\n"
-        # The push's run, cancelled, never happens here; the next publish
-        # stands for the comment's run.
         api = FakeApi((200, edges_reply(r, [])))
         api_publish(r, api)
         self.assertEqual(len(api.bodies), 1)
         prompt = api.bodies[0]["messages"][0]["content"]
         self.assertIn(f"- {REPO} a and {REPO} b", prompt)
         self.assertNotIn("were not checked", r.issues[40].body)
+
+    def test_revised_pair_unchecked_after_failed_call(self) -> None:
+        # @scenario sequencer: A code edge goes when a change is revised
+        # api_publish runs the API-key model step; head90 is #90's branch,
+        # holding its change b.
+        r = two_changes()
+        api_publish(r, FakeApi((200, edges_reply(r, [("b", "a", "calls claim_item()")]))))
+        self.assertNotIn("were not checked", r.issues[40].body)
+        self.assertIn("model step found", r.issues[40].body)
+        # A push to head90 revises change b.
+        r.heads["head90"]["openspec/changes/b/tasks.md"] = "- [ ] revised\n"
+        err = {"type": "error", "error": {"type": "api_error", "message": "Internal server error"}}
+        api_publish(r, FakeApi((500, err)))
+        self.assertIn("Build dependencies between changes' code were not checked.", r.issues[40].body)
+        self.assertNotIn("model step found", r.issues[40].body)
 
     def test_prose_reply_checks_nothing(self) -> None:
         # @scenario sequencer: A reply that does not parse checks nothing

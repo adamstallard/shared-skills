@@ -424,14 +424,14 @@ class KeptMechanismTests(unittest.TestCase):
         self.brief = " ".join((here / "consistency-read.md").read_text().split())
 
     # @scenario spec-check: A kept mechanism is recorded
-    # @scenario spec-check: The agent asks a person before keeping a mechanism
     def test_a_kept_mechanism_is_recorded(self):
-        for words in ("ask a person whether to keep the mechanism, through the inquisitor skill, "
-                      "naming spec-check in the question's `requires` field",
-                      "add a Constraint entry to the record of each capability whose spec, or "
-                      "whose delta spec in the change, holds one of the mechanism's requirements",
+        for words in ("keep the mechanism with a Constraint entry when evidence supports it",
+                      "keep it without asking anyone: add one Constraint entry to the decision "
+                      "record of every capability whose spec, or whose delta spec in the change, "
+                      "holds one of the mechanism's requirements",
                       "the title names the mechanism, its requirements, and the kinds of finding "
                       "it draws", "*Because* says why it stays",
+                      "*Evidence* holds that evidence, never the person's answer",
                       "*Holds while* is `no read finds a new kind of finding in it`",
                       "a rule the code or the specs must keep"):
             self.assertIn(words, self.skill)
@@ -439,21 +439,53 @@ class KeptMechanismTests(unittest.TestCase):
         self.assertEqual(findings(record(constraints=(KEPT_MECHANISM,), rejected=()),
                                   names=("openspec/specs/cap/spec.md",)), [])
 
-    # @scenario spec-check: A keep with only the person's answer is not recorded
-    def test_a_keep_with_only_the_persons_answer_is_not_recorded(self):
-        for words in ("*Evidence* holds that evidence, never the person's answer",
-                      "With nothing but the answer behind the reason, add no entry and tell the "
-                      "person why: the next read reports the mechanism again"):
+    # An agent files and reuses `spec-mechanism` issues by following SKILL.md,
+    # so these scenarios are checked through the instructions' wording.
+    # @scenario spec-check: Merging past an open mechanism files an issue
+    # @scenario spec-check: An open issue for the mechanism is reused
+    def test_merging_past_an_open_mechanism_tracks_it_in_an_issue(self):
+        for words in ("Anyone may merge the pull request with the finding still open; an agent that "
+                      "does tracks the mechanism in an issue",
+                      "it tracks the mechanism in a GitHub issue labelled `spec-mechanism`",
+                      "The agent's final report names the mechanism and the issue",
+                      "gh issue list --label spec-mechanism --state all",
+                      "An open match: reuse it. When the last read found a kind of finding the "
+                      "issue does not name, add the kind to the issue's body, not in a comment",
+                      "No open match: file an issue titled `<capabilities>: <mechanism name>`",
+                      "It names no requirement of a referenced store",
+                      "puts a `Closes #<n>` line in its body, so the merge closes the issue",
+                      "Link a closed match from the new issue"):
             self.assertIn(words, self.skill)
+
+    # A recorded answer is what the inquisitor's first filter finds, so sending the
+    # finding through all four filters is what lets a recorded answer settle it.
+    # @scenario spec-check: A recorded answer settles a finding for a person
+    # @scenario spec-check: A finding the filters leave open reaches a person
+    def test_a_finding_for_a_person_goes_through_the_filters(self):
+        for words in ("A finding whose *Who decides* is a person** goes to the inquisitor skill "
+                      "as a question, through all four of its filters",
+                      "Only a question the filters leave open goes to a person and into "
+                      "design.md's *Open Questions*",
+                      "the questions about findings that the inquisitor's filters leave for a "
+                      "person"):
+            self.assertIn(words, self.skill)
+        # A skill named in a question's `requires` field makes the inquisitor skip
+        # filters 2 and 4. The Fixing section never mentions the field, so it never
+        # tells the agent to name one.
+        self.assertNotIn("`requires` field", self.skill.split("## 3. Fixing")[1].split("## ")[0])
+        self.assertIn("a person (a question for the inquisitor's filters, which may settle it; "
+                      "design.md's Open Questions only if they leave it open)", self.brief)
 
     # @scenario spec-check: A kept mechanism is reported again only for what is new
     def test_a_kept_mechanism_is_reported_again_only_for_what_is_new(self):
         for words in ("A mechanism kept by a Constraint entry in one of the listed records (an "
                       "entry whose *Holds while* is `no read finds a new kind of finding in it`) "
-                      "gets no mechanism finding, unless at least one of its 3 or "
-                      "more findings is of a kind the entry does not name",
+                      "gets no mechanism finding, unless at least one of the 3 or more "
+                      "findings you group under it is of a kind the entry does not name",
                       "New: <the kind of finding the entry does not name>"):
             self.assertIn(words, self.brief)
+        self.assertNotIn("spec-mechanism", self.brief)
+        self.assertIn("filing it does not stop later reads from reporting the mechanism", self.skill)
 
 
 class OnTheBaseBranchTests(unittest.TestCase):

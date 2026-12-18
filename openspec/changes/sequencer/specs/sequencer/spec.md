@@ -1165,10 +1165,10 @@ spaces.
 
 ### Requirement: A checked pair is kept while both its changes are unchanged
 
-Each run SHALL give a new change a new key, give a revised change its
-new hash and drop its code edges, counting every pair of a new or revised
-change as unchecked, and remove a change that is in no pair any more,
-with its code edges. `publish` SHALL then take each pair of an edges file whose
+Each run SHALL give a new change a key in the record's legend, give a
+revised change its new hash, drop every code edge it is in and count its
+pairs as unchecked, and remove a change in no pair, as a merged one is,
+with its edges. `publish` SHALL then take each pair of an edges file whose
 two hashes match the legend, counting it as checked: its code edges
 SHALL become the file's, none if it gives none. `publish` then writes
 `unchecked:` from the pairs still unchecked.
@@ -1183,9 +1183,14 @@ SHALL become the file's, none if it gives none. `publish` then writes
 
 #### Scenario: A code edge goes when a change is revised
 
-- **WHEN** a push revises #90's `tasks.md`
-- **THEN** the next run drops the code edge between #82 and #90, and counts
-  that pair as unchecked
+- **WHEN** the repository holds only #82's and #90's changes, so theirs
+  is the only pair, a run counted it checked with a code edge, and a push
+  then revises #90's `tasks.md`, one of the files its hash covers
+- **AND** the next run, of any kind, makes no check of the pair, as when
+  its API call fails
+- **THEN** that run drops the code edge between #82 and #90, counts the
+  pair as unchecked, and its order says `Build dependencies between
+  changes' code were not checked.`
 
 #### Scenario: A pair checked with no edge stays checked
 
@@ -1267,11 +1272,9 @@ SHALL call no model and remove the label `sequencer: check code`, and the script
 The order's issue SHALL say `Build dependencies between changes' code were
 not checked.` when some pair of changes exists and none counts as
 checked. When only some count as checked, it SHALL say `Build
-dependencies between these changes' code were not checked:`, then one
-line per row of `unchecked:`, written as the scenario shows, pull
-requests joined by `, ` and ` and `. It SHALL never present an
-unchecked pair as checked, except in a last order kept unchanged under
-the out-of-date line.
+dependencies between these changes' code were not checked:`, then a
+line per `unchecked:` row in the record of checked pairs, as the
+scenario *A partly checked order names the unchecked pairs* shows.
 
 #### Scenario: A partly checked order names the unchecked pairs
 
@@ -1704,8 +1707,7 @@ update, and SHALL say that the order's issue could not be edited.
 
 #### Scenario: A read-only token publishes nothing
 
-- **WHEN** a `pull_request_review` run for a fork's pull request gets a
-  token that cannot edit the order's issue
+- **WHEN** a run's token cannot edit the order's issue
 - **THEN** the run edits no body, and says the order's issue could not be
   edited
 
@@ -1945,48 +1947,19 @@ it with the newer template when given `--force`.
 
 ### Requirement: The workflow recomputes the order on GitHub events and once a day
 
-The workflow SHALL run the script when an issue is opened, edited, labelled,
-closed, reopened or commented on, a comment on a pull request included; when a
-pull request is opened, edited, marked
-ready for review, converted to draft, reviewed, given or relieved of a
-review request, reopened, closed without merging, or merged; when a push reaches the default branch or an open
-pull request's branch; when a Sequencer Igor or a session's `publish`
-dispatches it; and once a day.
+`setup-ci` SHALL write a workflow whose only triggers are `issues`
+(opened, edited, labeled, closed or reopened), `issue_comment`
+(created), a `push` to the default branch, a daily `schedule` and
+`workflow_dispatch`, so that no `pull_request*` event starts a run.
 
-#### Scenario: Pull request events trigger through pull_request_target
+#### Scenario: The workflow declares no pull_request trigger
 
 - **WHEN** `setup-ci` writes the workflow
-- **THEN** its pull request events other than reviews trigger through
-  `pull_request_target`, reviews through `pull_request_review`, and none
-  through `pull_request`
-
-#### Scenario: A commit to the default branch starts a run
-
-- **WHEN** a commit straight to the default branch adds `li` to the
-  `reviewers` list in `.github/sequencer.json`
-- **THEN** a run starts, and the order's issue names `li`'s next review
-
-#### Scenario: A review request starts a run
-
-- **WHEN** `.github/sequencer.json` lists no reviewers, so GitHub's
-  requests decide them, `maya` requests
-  `li`'s review on #97, which is not a draft, and `li` awaits no other
-  pull request
-- **THEN** a run starts, and the order's issue names #97 as `li`'s next
-  review
-
-#### Scenario: An issue event starts a run
-
-- **WHEN** a writer opens issue #12 with the line `Depends on #9`
-- **THEN** a run starts, and the order holds #12 and #9
-- **AND** a run also starts when anyone edits, labels, closes, reopens or
-  comments on an issue
-
-#### Scenario: A day without events still gets a run
-
-- **WHEN** no event reaches the repository for a day
-- **THEN** the workflow's daily schedule starts a run, which recomputes
-  the order
+- **THEN** the workflow's triggers are exactly `issues` (opened, edited,
+  labeled, closed, reopened), `issue_comment` (created), `push` to the
+  default branch, `schedule` and `workflow_dispatch`, and
+  none of them is `pull_request`, `pull_request_target`,
+  `pull_request_review` or `pull_request_review_comment`
 
 ### Requirement: The workflow's runs share one concurrency group
 
@@ -2025,21 +1998,21 @@ the repository holds as the secret `ANTHROPIC_API_KEY`; or by an Igor.
 ### Requirement: With an API key, every run checks the pairs still unchecked
 
 Where the repository chose its API key, each run that can publish an
-order SHALL make the model step's one call over the pairs of changes
-still unchecked, but for those waiting after a failed call (next
-requirement), whatever event started it, because a cancelled run may
-have skipped them. A run cannot publish an order when its order's issue is
-full, as *A full order's issue keeps the last order, marked out of date*
-says, or when it cannot edit that issue.
+order, whatever event started that run, SHALL make the model step's one
+call over the pairs of changes still unchecked, except those waiting
+after a failed call (next requirement), because a push to a pull
+request's branch starts no run, and GitHub may cancel a run waiting in
+the concurrency group. A run cannot publish an order when its order's issue is
+full or it cannot edit that issue.
 
-#### Scenario: A comment's run checks the pair a cancelled push run left
+#### Scenario: A comment's run checks the pair a push revised
 
-- **WHEN** the repository chose its API key, and a writer's push revises
-  #90's change, so the pair of #82's and #90's changes is unchecked
-- **AND** another run is in progress, so the push's run waits, and GitHub
-  cancels it when someone's comment on an issue starts a newer run
-- **THEN** the comment's run makes the model step's one API call, which
-  covers the pair of #82's and #90's changes
+- **WHEN** the repository chose its API key, and a writer's push to #90's
+  branch revises its change, so the pair of #82's and #90's changes is
+  unchecked, and the push starts no run
+- **AND** someone's comment on an issue then starts a run
+- **THEN** that run makes the model step's one API call, which covers the
+  pair of #82's and #90's changes
 
 ### Requirement: With an API key, a pair whose call failed waits for a revision or the next day
 
@@ -2085,7 +2058,8 @@ type and message of the API's error when the call itself failed.
 
 #### Scenario: No unchecked pair makes no call
 
-- **WHEN** a writer's push triggers a run, and every pair of changes is
+- **WHEN** a writer's push to the default branch triggers a run, and
+  every pair of changes is
   checked
 - **THEN** the script makes no API call
 
@@ -2192,6 +2166,25 @@ and say so. Without the workflow, `publish` SHALL edit bodies itself.
 - **THEN** the script edits no body and says that GitHub refused the
   dispatch
 
+### Requirement: A dispatch names the default branch
+
+Each dispatch of the workflow, a session's or a Sequencer Igor's, SHALL
+name the default branch as its ref, because a run uses the workflow file
+on the branch its dispatch names, and only the default branch's file is
+the one a writer merged.
+
+#### Scenario: A session's dispatch names the default branch
+
+- **WHEN** a repository's default branch is `trunk`, and a session's
+  `publish` dispatches the workflow
+- **THEN** the dispatch names `trunk` as its ref
+
+#### Scenario: A Sequencer Igor's dispatch names the default branch
+
+- **WHEN** a repository's default branch is `trunk`, and a Sequencer Igor,
+  which runs the model step outside this script, dispatches the workflow
+- **THEN** the dispatch names `trunk` as its ref
+
 ### Requirement: A Sequencer Igor dispatches again when GitHub cancels its run
 
 A Sequencer Igor SHALL check whether GitHub cancelled the run that each
@@ -2228,20 +2221,19 @@ run that the previous dispatch started has finished.
 
 ### Requirement: The workflow runs no code from a pull request
 
-The workflow SHALL run no program from a pull request, nor check out a
-pull request's head in a run that holds a write token or a secret. It
-SHALL read pull requests' files, as data fetched without a checkout,
-only through two programs: the script, from the shared-skills commit
-that `setup-ci` writes into the workflow file, and the OpenSpec CLI. It
-SHALL hand event fields and dispatch inputs to the script only through
-environment variables or files, never inside a command line.
+Whichever workflow file a run uses, a writer's dispatch against another
+branch included, the script SHALL read pull requests
+only as data, through GitHub's API and the OpenSpec CLI, and run no
+program a pull request holds. The workflow `setup-ci` writes SHALL check
+out no pull request's head, fetch the script at the shared-skills commit
+`setup-ci` pins, and pass event fields and dispatch inputs to the script
+only as environment variables or files.
 
-#### Scenario: A fork's pull request cannot run code with the token
+#### Scenario: A pull request cannot run code with the workflow's write token
 
-- **WHEN** a pull request from a fork changes `.github/workflows/` and adds
-  a script
-- **THEN** each run that holds a write token or a secret reads the pull
-  request's change files as data and runs none of its code
+- **WHEN** a pull request changes `.github/workflows/` and adds a script
+- **THEN** each run of the workflow that `setup-ci` wrote reads the pull
+  request's OpenSpec change files as data and runs none of its code
 
 #### Scenario: The workflow runs the script from the commit setup-ci wrote
 

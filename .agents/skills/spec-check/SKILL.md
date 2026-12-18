@@ -354,17 +354,19 @@ no mechanism findings.
 - **Cut before adding.** A gap may be closed by removing the rule that
   creates it. Remove a cut candidate (item 12 of consistency-read.md's
   checklist) when its finding's *Who decides* line names the author.
-- **A question only a person can decide** goes into design.md's *Open
+- **A finding whose *Who decides* is a person** goes to the inquisitor
+  skill as a question, through all four of its filters. Only a question
+  the filters leave open goes to a person and into design.md's *Open
   Questions*.
 - **A mechanism finding** names requirements, under any titles, that
   serve one purpose, and the findings those requirements cause. Amending those
   findings leaves it open: `sign` counts it as open until a later read
   no longer reports it. Close it by building the finding's simpler
-  structure, or ask a person whether to keep the mechanism, through the
-  inquisitor skill, naming spec-check in the question's `requires` field,
-  which tells the inquisitor that only a person may decide it.
-  When the person keeps it, see
-  [Keeping a mechanism](#keeping-a-mechanism).
+  structure, or keep the mechanism with a Constraint entry when evidence
+  supports it (see [Keeping a mechanism](#keeping-a-mechanism)); neither
+  needs a question. Anyone may merge the pull request with the finding
+  still open; an agent that does tracks the mechanism in an issue (see
+  [Merging past an open mechanism](#merging-past-an-open-mechanism)).
 - **A conflict with another change or pull request** is reported, not edited:
   name it, quote both sides, and leave the other change alone.
 - **A fact about the platform nobody has measured** is measured while you
@@ -392,11 +394,12 @@ Run the mechanical checks again after amending.
 
 ### Keeping a mechanism
 
-A person may keep a mechanism, leaving it in place rather than
-simplifying it. When evidence supports their reason (a failure, a
-measurement or an outside fact, as in [Decision records](#decision-records)),
-add a Constraint entry to the record of each capability whose spec, or
-whose delta spec in the change, holds one of the mechanism's requirements:
+Keeping a mechanism leaves it in place rather than simplifying it. When
+evidence supports keeping it (a failure, a measurement or an outside
+fact, as in [Decision records](#decision-records)), keep it without
+asking anyone: add one Constraint entry to the decision record of every
+capability whose spec, or whose delta spec in the change, holds one of
+the mechanism's requirements:
 
 - the title names the mechanism, its requirements, and the kinds of
   finding it draws, by what the findings are about;
@@ -408,9 +411,34 @@ whose delta spec in the change, holds one of the mechanism's requirements:
 - *Paths* names each such capability's `openspec/specs/<capability>/spec.md`.
 
 Later reads skip the mechanism unless it draws a kind of finding the
-entry does not name. With nothing but the answer behind the reason, add
-no entry and tell the person why: the next read reports the mechanism
-again.
+entry does not name. Without such evidence, add no entry: the next read
+reports the mechanism again.
+
+### Merging past an open mechanism
+
+After an agent merges a pull request whose last consistency read left
+a mechanism finding open, it tracks the mechanism in a GitHub issue
+labelled `spec-mechanism` (creating the label if the repository lacks
+it). The agent's final report names the mechanism and the issue. The
+issue is a note for people: filing it does not stop later reads from
+reporting the mechanism.
+
+1. Search once for each capability holding one of the mechanism's
+   requirements: `gh issue list --label spec-mechanism --state all
+   --search "<capability>" --json number,title,state,body`. An issue
+   matches when it names the same requirements; you judge the match.
+2. An open match: reuse it. When the last read found a kind of finding
+   the issue does not name, add the kind to the issue's body, not in a
+   comment.
+3. No open match: file an issue titled `<capabilities>: <mechanism
+   name>`. Its body names the requirements, the kinds of finding they
+   cause, and the pull request just merged. It names no requirement
+   of a referenced store (another repository's specs, which may be
+   private), since the issue may be public. Link a closed match from the new
+   issue: a closed one means the mechanism was fixed once.
+
+An agent writing a pull request that restructures a tracked mechanism
+puts a `Closes #<n>` line in its body, so the merge closes the issue.
 
 ## Decision records
 
@@ -641,8 +669,8 @@ Write a decision as a testable requirement and scenario. Failing that,
 write it as a [decision record](#decision-records) entry when evidence
 supports it. Otherwise it is not written down (see *Decision records*).
 
-**design.md holds only open questions:** the questions an agent must not
-decide, and the facts waiting on a measurement task (see *Fixing*). Create it,
+**design.md holds only open questions:** the questions about findings
+that the inquisitor's filters leave for a person, and the facts waiting on a measurement task (see *Fixing*). Create it,
 with OpenSpec's *Open Questions* section, when the first one arises, and
 delete it when the last is answered, writing each answer as a requirement, a record entry or nothing. A need
 this change has of another open change, such as an interface the other
@@ -968,5 +996,6 @@ Say, in this order: the mechanical result (errors fixed, checks judged, the
 read and which changes it covered, or that it is deferred to the round's
 end, the findings and what each became (amended, open question, reported to
 another change), each mechanism finding and whether the change simplified
-the mechanism or a person kept it, and
+the mechanism, kept it on evidence, or left it open (naming the issue
+for one you merged past), and
 anything not checked.
