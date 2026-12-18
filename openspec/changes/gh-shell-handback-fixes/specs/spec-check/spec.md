@@ -2,13 +2,14 @@
 
 ### Requirement: The session hook blocks a named hand-back of a pull request with an unread change
 
-The hook SHALL block a call, before the call runs, when it holds a hand-back gh-shell finds
-(gh-shell's *gh-shell finds a hand-back in every gh call*)
-that names its pull request, by number, branch or URL, together with its
-repository (gh-shell's *A hand-back names its repository by its URL, -R, GH_REPO or its MCP owner*), judged
-or not, while a change is due (see *A change is due when it differs from
-its last read*) at that pull request's head on GitHub, whatever is
-checked out locally.
+The hook SHALL block a call before it runs when the call holds a
+hand-back gh-shell finds (gh-shell's *gh-shell finds a hand-back in
+every gh call*) that names both a pull request, by number, branch or
+URL, and that pull request's repository (gh-shell's *A hand-back names
+its repository by its URL, -R, GH_REPO or its MCP owner*), and an
+OpenSpec change is due at the pull request's head on GitHub (see *A
+change is due when it differs from its last read*), whatever is checked
+out locally.
 
 #### Scenario: A named hand-back is checked on GitHub
 
@@ -16,34 +17,30 @@ checked out locally.
   `cache` is due at pull request 12's head
 - **THEN** the hook blocks the call
 
-#### Scenario: A named hand-back another program runs is blocked
-
-- **WHEN** an agent runs `timeout 60 gh pr ready 12 -R o/r` while `cache`
-  is due at pull request 12's head
-- **THEN** the hook blocks the call
-
-## MODIFIED Requirements
-
-### Requirement: A hand-back outside a judged command gets a note, never a take-back
+### Requirement: The session hook blocks a hand-back gh-shell does not judge
 
 When gh-shell gives a reason it does not judge a command's hand-back
 (gh-shell's *gh-shell gives the reason it does not judge a hand-back*),
-the hook SHALL take nothing back after the call (make no pull request a
-draft and withdraw no review request), whether or not a change is due, and SHALL tell the agent that reason and to run the gh call
-alone. Its block before the call still applies.
-When gh-shell gives no
-reason, the hook SHALL add no note.
+the hook SHALL block the call before it runs, whether or not a change is
+due, and tell the agent that reason and to run the gh call alone with
+every word literal, because after the call it could not trust the
+output to name the pull request to make a draft again. This requirement
+blocks no call in which gh-shell finds no hand-back.
 
-#### Scenario: A wrapped hand-back gets a note
+#### Scenario: A hand-back gh-shell does not judge is blocked
 
-- **WHEN** an agent runs `timeout 60 gh pr ready 12`
-- **THEN** the call goes through, and the note names `timeout` and says
-  to run `gh pr ...` alone
+- **WHEN** an agent runs `timeout 60 gh pr ready 12` and `echo done && gh
+  pr ready 7`, with no change due
+- **THEN** the hook blocks each, naming `timeout` and `echo done`, and
+  tells the agent to run the gh call alone with every word literal
 
-#### Scenario: An ordinary command gets no note
+#### Scenario: A call in which gh-shell finds no hand-back goes through
 
-- **WHEN** an agent runs `timeout 60 gh pr view 12`
-- **THEN** the hook adds nothing
+- **WHEN** an agent runs `timeout 60 gh pr view 12`, and `bash ship.sh`,
+  whose script runs `gh pr ready 12`
+- **THEN** the hook blocks neither and gives the agent no message
+
+## MODIFIED Requirements
 
 ### Requirement: The hook takes back only the one pull request the hand-back's command printed
 
@@ -75,3 +72,10 @@ as already existing.
 blocks a named hand-back of a pull request with an unread change*.
 
 **Migration**: Cite the new title.
+
+### Requirement: A hand-back outside a judged command gets a note, never a take-back
+
+**Reason**: The session hook blocks such a hand-back before the call.
+
+**Migration**: Cite *The session hook blocks a hand-back gh-shell does
+not judge*.

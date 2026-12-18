@@ -5,24 +5,14 @@
 A **gh call** SHALL be a word `gh`, or a path ending in `/gh`, with the
 words after it in its simple command, or the gh call that github-app's
 script runs. gh-shell SHALL find a hand-back in every gh call, whatever
-stands before it, even one only passed as an argument, because the hook
-blocks it only while its pull request has an unread change, which would
-block its real hand-back too. It SHALL also read a shell's `-c` word as
+stands before it, even one only passed as an argument, because a
+program before gh, such as `timeout`, may run it, and gh-shell does not
+tell which programs do. It SHALL also read a shell's `-c` word as
 a command line, and a `-c` word inside that one, but no deeper.
-
-#### Scenario: A gh call another program runs is found
-
-- **WHEN** a hook reads `timeout 60 gh pr ready 7 -R o/r`
-- **THEN** gh-shell finds a hand-back of pull request 7 in `o/r`
 
 #### Scenario: A gh call only passed as an argument is found
 
 - **WHEN** a hook reads `echo gh pr ready 7 -R o/r`
-- **THEN** gh-shell finds a hand-back of pull request 7 in `o/r`
-
-#### Scenario: A gh call inside a shell's -c word is found
-
-- **WHEN** a hook reads `bash -c "sh -c 'gh pr ready 7 -R o/r'"`
 - **THEN** gh-shell finds a hand-back of pull request 7 in `o/r`
 
 ### Requirement: A word that is not literal is unknown
@@ -71,10 +61,8 @@ repository, since an open quote may have moved any word's bounds.
 gh-shell SHALL judge a command holding a hand-back only when each other
 simple command in it is `cd`, `true`, `sleep`, or `git push`, `git add`
 or `git commit` with only the options the next two requirements list,
-because gh may print no pull request, as when it fails. spec-check's
-hook would then take a pull request another command printed for the
-hand-back's, even one with the hand-back's number, which may be another
-repository's.
+because when gh prints no pull request, as when it fails, spec-check's
+hook would take one another command printed for the hand-back's.
 
 #### Scenario: Only the short list stands beside a hand-back
 
@@ -195,9 +183,9 @@ it SHALL give none.
 
 #### Scenario: A gh call another program runs gets a reason
 
-- **WHEN** a hook reads `timeout 60 gh pr ready 12`
-- **THEN** gh-shell finds a hand-back of pull request 12, does not judge
-  the command, and its reason names `timeout`
+- **WHEN** a hook reads `timeout 60 gh pr ready 12 -R o/r`
+- **THEN** gh-shell finds a hand-back of pull request 12 in `o/r`, does
+  not judge the command, and gh-shell's reason names `timeout`
 - **AND** it gives no reason for `timeout 60 gh pr view 12`
 
 #### Scenario: A gh call inside a shell's -c word gets a reason

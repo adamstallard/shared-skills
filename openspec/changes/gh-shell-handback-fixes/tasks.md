@@ -1,3 +1,13 @@
+## 0. Measurements
+
+- [x] 0.1 What git prints beside a hand-back, run with git 2.56.0 on
+      2026-12-17 against a local bare remote whose `pre-receive` hook
+      echoes a pull request URL: `git add` prints nothing; `git commit`
+      prints `[main 9c19aa9] https://github.com/o/r/pull/7 ...`, its
+      summary starting with `[`, even when its message is two URLs; and
+      `git push` prints the hook's lines as `remote:
+      https://github.com/o/r/pull/7`.
+
 ## 1. gh-shell
 
 - [ ] 1.1 In `.agents/lib/gh-shell/handbacks.py`, find hand-backs with one
@@ -18,14 +28,18 @@
 
 ## 2. Hooks and docs
 
-- [ ] 2.1 Update spec-check's `handback.py`: its docstring and `note_for`,
-      which name the programs allowed beside a hand-back.
+- [ ] 2.1 In spec-check's `handback.py`, block before the call each
+      hand-back gh-shell gives a reason for not judging, telling the agent
+      that reason, and drop the note after the call (`Note` and
+      `note_for`). Update the module's docstring to match.
 - [ ] 2.2 Check that prose's hooks (`prose.py`, through `handbacks_in` and
       `gh_alone`) still behave as its tests expect now that more
       hand-backs are found.
-- [ ] 2.3 Rewrite the hand-back checks in spec-check's `SKILL.md` to match,
-      dropping `echo`, `printf`, the second list and the rule that let a word
-      starting `~/` stay judged.
+- [ ] 2.3 Rewrite the hand-back checks in spec-check's `SKILL.md` and
+      `README.md` to match this change's specs: drop `echo`, `printf`,
+      the second list and the rule that let a word starting `~/` stay
+      judged, and say that the hook blocks a hand-back gh-shell does not
+      judge.
 
 ## 3. Tests
 
@@ -36,13 +50,16 @@
       leaves a command judged*, *An escaped dollar and a ~user path
       expand, an escaped glob does not*, *An echo printing a pull request
       URL leaves the command unjudged*, *A printf that builds a URL from
-      its arguments is judged* and *A hand-back with no pull request
-      number allows only the short list beside it*, and retag spec-check's
-      *A named hand-back is judged on GitHub* as *A named hand-back is
-      checked on GitHub*.
+      its arguments is judged*, *A hand-back with no pull request
+      number allows only the short list beside it*, and spec-check's *A
+      wrapped hand-back gets a note* and *An ordinary command gets no
+      note*. Retag spec-check's *A named hand-back is judged on GitHub* as
+      *A named hand-back is checked on GitHub*.
 - [ ] 3.2 Update the tests of each scenario this change rewrites, and tag
       a test for every scenario of the change, until spec-trace's
       `report --include-changes` shows none untagged.
 - [ ] 3.3 Run strict pyright on each Python file edited, as `AGENTS.md`
       says.
-- [ ] 3.4 Archive the change, and run spec-trace's `check`.
+- [ ] 3.4 Archive the change, point the link to this file in
+      `openspec/specs/gh-shell/decisions.md` at its archived path, and run
+      spec-trace's `check`.
