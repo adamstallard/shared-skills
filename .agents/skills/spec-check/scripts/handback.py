@@ -119,8 +119,9 @@ SKILL_STEPS = ("Do the consistency read (spec-check's SKILL.md, section 2), comm
 # What to do with a hand-back in a call that is not judged.
 PLAIN_FORM = ("Run the gh call alone, with every word literal: no $, backtick or backslash "
               "outside single quotes, and no *, ?, [, { or ~ outside quotes. Pass a body by "
-              "--body-file with a path that has no ~. Only cd, true, sleep, and git push, add "
-              "or commit with plain options may stand beside it.")
+              "--body-file with a path that has no ~. Send no output to a file or /dev/null. "
+              "Only cd, true, sleep, and git push, add or commit with plain options may stand "
+              "beside it.")
 
 PullRequest = dict[str, Any]
 

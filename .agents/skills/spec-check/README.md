@@ -250,8 +250,10 @@ Actions.
   the same; a draft created without a review request is not one. Before
   a shell command holding a hand-back runs, the hook blocks it unless the
   command is in the plain form: one gh call, every word literal (no
-  variable, substitution or glob), and nothing beside it but `git push`,
-  `git add`, `git commit`, `cd`, `true` or `sleep`. Only then can it tell
+  variable, substitution or glob), no output redirected to a file or
+  `/dev/null` (`2>&1` is fine), and in the same command line nothing but
+  `cd`, `true`, `sleep`, or `git push`, `git add` or `git commit` with
+  options that print no diff. Only then can it tell
   afterwards which pull request was handed back. The block names the
   reason and the plain form. An MCP call is always in the plain form.
   The hook then checks the pull request at its head on GitHub for a

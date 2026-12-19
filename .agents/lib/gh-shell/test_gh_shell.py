@@ -255,7 +255,42 @@ class HandbackScenarioTests(unittest.TestCase):
         self.assertEqual([(h.selector, h.repo, h.reviewers) for h in found], [("7", "o/r", [])])
         self.assertEqual(self.named('gh pr edit 7 --add-reviewer="$WHO"'), [("7", None)])
         self.assertEqual(self.named('gh pr ready "$N" -R o/r'), [(None, "o/r")])
-        self.assertEqual(self.read('gh pr "$V" 7')[0], [])
+        for command in ('gh pr "$V" 7', "gh pr create --draft $R", 'gh pr create --draft="$D"',
+                        "gh pr ready 7 --undo $U", "gh pr create --dry-run $X",
+                        'gh pr edit 7 --body x "$X"'):
+            with self.subTest(command=command):
+                found, sole, reason = self.read(command)
+                self.assertEqual(len(found), 1)
+                self.assertIsNone(sole)
+                self.assertIsNotNone(reason)
+
+    def test_an_unknown_value_a_flag_takes_makes_no_hand_back(self):
+        for command in ('gh pr create --draft -t "$T"', 'gh pr edit 7 --body "$B"',
+                        'gh pr view "$N"', 'grep gh "$F"'):
+            with self.subTest(command=command):
+                self.assertEqual(self.read(command), ([], None, None))
+
+    # A judged command is one whose output spec-check's hook trusts.
+    # @scenario gh-shell: Output sent elsewhere leaves a command unjudged
+    def test_output_sent_elsewhere_leaves_a_command_unjudged(self):
+        self.assertTrue(self.judged("gh pr ready 7 2>&1"))
+        for command in ("gh pr create -t x > out", "gh pr ready 7 2>/dev/null"):
+            with self.subTest(command=command):
+                self.assertFalse(self.judged(command))
+
+    def test_only_joining_outputs_or_reading_input_keeps_a_command_judged(self):
+        for command in ("gh pr ready 7 >&2", "gh pr ready 7 1>&2", "gh pr create -t x <<<y",
+                        "gh pr create -F - <<EOF\nbody\nEOF"):
+            with self.subTest(command=command):
+                self.assertTrue(self.judged(command))
+        for command in ("gh pr ready 7 >&-", "gh pr ready 7 &>log", "gh pr ready 7 >>log",
+                        "gh pr ready 7 2>&1 >log", "gh pr ready 7 1<f", "gh pr ready 7 >&3",
+                        "git push 2>/dev/null && gh pr ready 7"):
+            with self.subTest(command=command):
+                found, sole, reason = self.read(command)
+                self.assertEqual(len(found), 1)
+                self.assertIsNone(sole)
+                self.assertIn("sends output where the hook cannot read it", reason or "")
 
     # @scenario gh-shell: A line the reader cannot split is split plainly
     def test_a_line_the_reader_cannot_split_is_split_plainly(self):
@@ -443,6 +478,94 @@ class FoundByBugHunterHandbackRun8Tests(unittest.TestCase):
     def test_each_backtick_substitution_is_read_once(self):
         found = self.read("echo `true` gh pr ready 7 `true` # it's")[0]
         self.assertEqual([h.selector for h in found], ["7"])
+
+
+class FoundByBugHunterHandbackRun9Tests(unittest.TestCase):
+    """Bug-hunter's run over unknown words, hidden output, substitution_end
+    and masked."""
+
+    def read(self, command: str) -> tuple[list[handbacks.Handback], handbacks.Handback | None,
+                                          str | None]:
+        payload = {"tool_name": "Bash", "tool_input": {"command": command}}
+        return handbacks.handbacks_in(READER, payload, "claude")
+
+    def test_an_unquoted_flag_value_that_may_vanish_makes_a_hand_back(self):
+        for command in ("gh pr create --title $TITLE --body-file b --draft",
+                        "gh pr create -t $T --draft --body-file b",
+                        "gh pr create -t$T --draft --body-file b",
+                        "gh pr create -t `cat t` --draft --body-file b",
+                        "gh pr create --body $B --dry-run -t x"):
+            with self.subTest(command=command):
+                found, sole, reason = self.read(command)
+                self.assertEqual([h.kind for h in found], ["create"])
+                self.assertIsNone(sole)
+                self.assertIsNotNone(reason)
+
+    def test_a_quoted_flag_value_cannot_vanish(self):
+        self.assertEqual(self.read('gh pr create -t "$T" --draft --body-file b'),
+                         ([], None, None))
+
+    def test_a_quoted_parenthesis_does_not_end_a_substitution_late(self):
+        self.assertEqual(self.read("git commit -m \"$(echo 'Teach gh pr ready (draft')\""),
+                         ([], None, None))
+        found = self.read("git commit -m \"$(echo 'fix (x')\" && gh pr ready 7 -R o/r")[0]
+        self.assertEqual([(h.selector, h.repo) for h in found], [("7", "o/r")])
+
+    def test_a_repeated_switch_takes_its_last_value(self):
+        self.assertEqual(self.read("gh pr create --draft=false --draft -t x"), ([], None, None))
+        self.assertEqual([h.kind for h in self.read("gh pr create --draft --draft=false -t x")[0]],
+                         ["create"])
+
+    def test_a_switch_set_to_f_is_off(self):
+        self.assertEqual([h.kind for h in self.read("gh pr create --draft=f -t x")[0]], ["create"])
+
+    def test_an_unknown_rest_of_a_short_cluster_may_be_a_flag(self):
+        found, sole, reason = self.read('gh pr create -d"$X" -t x')
+        self.assertEqual([h.kind for h in found], ["create"])
+        self.assertIsNone(sole)
+        self.assertIsNotNone(reason)
+
+    def test_a_read_write_redirection_of_input_hides_no_output(self):
+        self.assertIsNotNone(self.read("gh pr ready 7 <>f")[1])
+
+    def test_a_descriptor_belongs_to_its_own_redirection_only(self):
+        self.assertIsNotNone(self.read("gh pr ready 7 2>&1 <f")[1])
+        self.assertIsNone(self.read("gh pr ready 7 2<f")[1])
+
+    def test_an_apostrophe_in_a_heredoc_does_not_hide_its_substitution_s_end(self):
+        message = "git commit -m \"$(cat <<'EOF'\ndon't (x) teach gh pr ready\nEOF\n)\""
+        self.assertEqual(self.read(message), ([], None, None))
+        found = self.read(message + " && gh pr ready 7 -R o/r")[0]
+        self.assertEqual([(h.selector, h.repo) for h in found], [("7", "o/r")])
+
+    def test_a_backslash_escapes_only_outside_single_quotes_when_a_word_may_split(self):
+        for command in ("gh pr create -t 'a\\'$T --draft", 'gh pr create -t "\\""$T --draft'):
+            with self.subTest(command=command):
+                self.assertEqual([h.kind for h in self.read(command)[0]], ["create"])
+        self.assertEqual(self.read("gh pr create --draft -t \\$x"), ([], None, None))
+
+    def test_an_escaped_or_quoted_parenthesis_does_not_end_a_substitution(self):
+        for command in ('X="$(echo \\); gh pr ready 7)"',
+                        'X="$(echo "$(echo "x)")"; gh pr ready 7)"'):
+            with self.subTest(command=command):
+                self.assertEqual([h.selector for h in self.read(command)[0]], ["7"])
+
+    def test_a_switch_given_by_both_its_names_may_be_off(self):
+        found = self.read("gh pr create -d --draft=false -t x")[0]
+        self.assertEqual([h.kind for h in found], ["create"])
+
+    def test_an_empty_reviewer_keeps_the_reviewers_given_before_it(self):
+        for command in ('gh pr create --draft --reviewer a --reviewer ""',
+                        'gh pr create --draft --reviewer a -r ""',
+                        'gh pr edit 7 --add-reviewer a --add-reviewer ""'):
+            with self.subTest(command=command):
+                self.assertEqual([h.reviewers for h in self.read(command)[0]], [["a"]])
+
+    def test_an_apostrophe_in_a_comment_does_not_end_a_substitution_early(self):
+        for command in ("X=\"$(\n# it's\necho ')'; gh pr ready 7\n)\"",
+                        "X=\"$(# it's\n$(echo ')'); gh pr ready 7)\""):
+            with self.subTest(command=command):
+                self.assertEqual([h.selector for h in self.read(command)[0]], ["7"])
 
 
 if __name__ == "__main__":

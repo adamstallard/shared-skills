@@ -56,13 +56,24 @@ Word = tuple[str, str]
 
 # A word that is not literal (by the gh-post spec's *A literal word is one
 # the shell does not expand*, openspec/specs/gh-post/spec.md) is read as
-# this text, which no shell word can hold: it
-# matches no `pr`, verb or flag name, and names no pull request, repository
-# or reviewer, but as a flag's value it still counts as given.
+# this text, which no shell word can hold. It names no pull request,
+# repository or reviewer. As a verb, or as a word after the verb that no
+# flag takes as its value, the word the shell gives may be a hand-back's
+# verb or flag, so classify counts the call as a hand-back. As a flag's
+# value it counts as given, and turns no switch on.
 UNKNOWN = "\x00"
+# Follows UNKNOWN in a word written with a `$`, backtick or glob character
+# outside quotes, which the shell may turn into no word or several. When a
+# flag takes such a word as its value and the word vanishes, the flag takes
+# the next word instead, so that word is not the flag it looks like; classify
+# then counts the call as a hand-back.
+SPLITS = "\x01"
 # A cheap first test, on the command with its quotes and backslashes taken
-# out: only a command this matches is split and read for a hand-back.
-HANDBACK_WORDS = re.compile(r"\bgh\b[\s\S]*\bpr\b[\s\S]*\b(?:create|new|ready|edit)\b")
+# out: only a command this matches is split and read for a hand-back. It
+# needs gh, then pr, then anywhere later a hand-back's verb, or a character
+# that can make a word not literal, since that word may be the verb.
+HANDBACK_WORDS = re.compile(
+    r"\bgh\b[\s\S]*\bpr\b[\s\S]*(?:\b(?:create|new|ready|edit)\b|[$`*?\[{~])")
 # A shell variable assignment before a command, such as GH_REPO=o/r.
 ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 # A pull request's URL: the repository's URL, then /pull/<number>, and any
@@ -110,7 +121,8 @@ class Reader(Protocol):
     LONG_FLAGS: dict[str, dict[str, tuple[set[str], set[str]]]]
     COMMON_LONG: tuple[set[str], set[str]]
 
-    def _commands(self, command: str) -> tuple[list[tuple[list[Word], bool]], bool] | None: ...
+    def _commands(self, command: str, redirects: list[tuple[str, str, str]] | None = None
+                  ) -> tuple[list[tuple[list[Word], bool]], bool] | None: ...
 
     def _words(self, command: str) -> list[tuple[str, bool]] | None: ...
 
@@ -123,7 +135,9 @@ class Reader(Protocol):
 class Handback:
     """One hand-back a tool call makes.
 
-    what: how it is named in messages. kind: create, ready or review.
+    what: how it is named in messages. kind: create (gh pr create or new),
+    ready (gh pr ready), review (gh pr edit --add-reviewer), or unknown for
+    an unknown verb.
     selector: the pull request named (number, URL or branch), or None. repo:
     `-R` or GH_REPO's owner/repo. reviewers: the reviewers it requests."""
 
@@ -149,7 +163,7 @@ def literal(source: str) -> bool:
 
 def known(text: str | None) -> str | None:
     """text, or None when it is UNKNOWN."""
-    return None if text == UNKNOWN else text
+    return None if text is not None and UNKNOWN in text else text
 
 
 # -- reading gh's flags ----------------------------------------------------
@@ -211,9 +225,16 @@ def gh_flags(reader: Reader, verb: str, args: list[str]) -> tuple[dict[str, list
 
 
 def switch(flags: dict[str, list[str]], *names: str) -> bool:
-    """Whether a boolean flag is on: its last value, under any of its names."""
+    """Whether a boolean flag is on: its last value, under any of its names.
+    An UNKNOWN value is off: each switch read here (--dry-run, --draft,
+    --undo) stops a call being a hand-back, so off keeps it counted."""
     values = [v for name in names for v in flags.get(name, [])]
-    return bool(values) and values[-1].lower() not in ("false", "0", "f")
+    if sum(name in flags for name in names) > 1:
+        # Given under two names, as in -d --draft=false: the order they
+        # were written in is lost, so the switch may be off.
+        return False
+    return bool(values) and values[-1].lower() not in ("false", "0", "f") \
+        and UNKNOWN not in values[-1]
 
 
 def value(flags: dict[str, list[str]], *names: str) -> str | None:
@@ -230,22 +251,33 @@ def classify(reader: Reader, words: list[str]) -> Handback | None:
     if not args or args[0] != "pr":
         return None
     repo, rest = strip_repo(args[1:], repo)
+    if rest and UNKNOWN in rest[0]:
+        return Handback("gh pr with an unknown verb", "unknown", None, repo)
     if not rest or rest[0] not in ("create", "new", "ready", "edit"):
         return None
     verb = rest[0]
     flags, positional = gh_flags(reader, verb, rest[1:])
     repo = value(flags, "--repo", "-R") or repo
     selector = positional[0] if positional else None
+    # An unknown word no flag takes as its value may itself be a flag, such
+    # as --reviewer=x or --undo=false. A flag's value the shell may drop, as
+    # an empty unquoted $T is dropped, makes the flags after it unsure too:
+    # the next word becomes the value.
+    maybe_flag = any(UNKNOWN in word for word in [*positional, *flags]) \
+        or any(SPLITS in v for given in flags.values() for v in given)
     if verb in ("create", "new"):
-        reviewer = value(flags, "--reviewer", "-r")
-        if switch(flags, "--dry-run") or (switch(flags, "--draft", "-d") and not reviewer):
+        reviewer = any(flags.get("--reviewer", []) + flags.get("-r", []))
+        if not maybe_flag and (switch(flags, "--dry-run")
+                               or (switch(flags, "--draft", "-d") and not reviewer)):
             return None
         return Handback(f"gh pr {verb}", "create", None, repo,
                         names(flags, "--reviewer", "-r"))
     if verb == "ready":
-        return None if switch(flags, "--undo") else Handback("gh pr ready", "ready", selector,
-                                                             repo)
-    if verb == "edit" and value(flags, "--add-reviewer"):
+        return None if switch(flags, "--undo") and not maybe_flag \
+            else Handback("gh pr ready", "ready", selector, repo)
+    # gh adds each value of a reviewer flag to its list, so a later empty
+    # value, as in --add-reviewer a --add-reviewer "", leaves a requested.
+    if verb == "edit" and (any(flags.get("--add-reviewer", [])) or maybe_flag):
         return Handback("gh pr edit --add-reviewer", "review", selector, repo,
                         names(flags, "--add-reviewer"))
     return None
@@ -255,7 +287,7 @@ def names(flags: dict[str, list[str]], *keys: str) -> list[str]:
     """Every comma-separated value a repeatable flag was given, but no
     UNKNOWN one."""
     return [n.strip() for key in keys for v in flags.get(key, []) for n in v.split(",")
-            if n.strip() and n != UNKNOWN]
+            if n.strip() and UNKNOWN not in n]
 
 
 def strip_repo(args: list[str], repo: str | None) -> tuple[str | None, list[str]]:
@@ -298,13 +330,39 @@ OPTION_START = re.compile(r"--[A-Za-z][A-Za-z0-9-]*=|-[A-Za-z]+")
 
 
 def word_value(word: Word) -> str:
-    """A word's text, or UNKNOWN when it is not literal. A word that starts
-    with an option's name and whose rest is not literal, as in
-    `--add-reviewer="$WHO"`, is that name followed by UNKNOWN."""
+    """A word's text, or UNKNOWN when it is not literal, followed by SPLITS
+    when the shell may split it. A word that starts with an option's name
+    and whose rest is not literal, as in `--add-reviewer="$WHO"`, is that
+    name followed by UNKNOWN."""
     if literal(word[1]):
         return word[0]
     start = OPTION_START.match(word[1])
-    return start.group() + UNKNOWN if start else UNKNOWN
+    rest = word[1][start.end():] if start else word[1]
+    return (start.group() if start else "") + UNKNOWN + (SPLITS if may_split(rest) else "")
+
+
+def may_split(source: str) -> bool:
+    """Whether a word as written holds a `$`, backtick or glob character
+    outside quotes, so the shell may turn it into no word or several. A
+    quoted "$@" or "${a[@]}" may also be no word, but this returns False
+    for it, since no agent writes either as a flag's value."""
+    quote: str | None = None
+    i = 0
+    while i < len(source):
+        char = source[i]
+        if char == "\\" and quote != "'":
+            i += 2
+            continue
+        if quote == "'":
+            quote = None if char == "'" else quote
+        elif quote == '"':
+            quote = None if char == '"' else quote
+        elif char in "'\"":
+            quote = char
+        elif char in "$`*?[{":
+            return True
+        i += 1
+    return False
 
 
 def shell_text(source: str) -> str:
@@ -408,10 +466,13 @@ def plain_split(command: str) -> tuple[list[list[Word]], bool]:
     return [words for words in commands if words], True
 
 
-def read_line(reader: Reader, command: str, depth: int) -> tuple[list[Simple], bool]:
-    """(simple commands, whole) for a command line: split by gh_shell's
-    reader, or plainly when it cannot (whole is then False)."""
-    read = reader._commands(command)  # pyright: ignore[reportPrivateUsage]
+def read_line(reader: Reader, command: str, depth: int,
+              redirects: list[tuple[str, str, str]] | None = None) -> tuple[list[Simple], bool]:
+    """(simple commands, whole) for a command line: whole is True when
+    gh_shell's reader split it, and False when it was split plainly. Given a
+    list as redirects, the reader appends the line's redirections to it;
+    only when whole is True does the list hold all of them."""
+    read = reader._commands(command, redirects)  # pyright: ignore[reportPrivateUsage]
     if read is not None:
         return read_simple(reader, [words for words, _ in read[0]], depth, True), True
     spans = substitutions(reader, command)
@@ -467,12 +528,16 @@ def substitution_end(reader: Reader, command: str, start: int) -> int:
     start a line, as the one after a heredoc does, then the first 200 `)`.
     With none, the balancing `)` ends it. The bounds keep a huge command from
     being split over and over."""
-    depth, balanced = 1, start
-    while balanced < len(command):
-        depth += {"(": 1, ")": -1}.get(command[balanced], 0)
-        if depth == 0:
-            break
-        balanced += 1
+    balanced = balancing_paren(command, start)
+    if balanced is None:
+        # A quote never closes, as when a heredoc's text holds an
+        # apostrophe: count every parenthesis.
+        depth, balanced = 1, start
+        while balanced < len(command):
+            depth += {"(": 1, ")": -1}.get(command[balanced], 0)
+            if depth == 0:
+                break
+            balanced += 1
     if "<<" not in command[start:balanced] \
             or reader._commands(command[start:balanced]) is not None:  # pyright: ignore[reportPrivateUsage]
         return balanced
@@ -481,6 +546,46 @@ def substitution_end(reader: Reader, command: str, start: int) -> int:
     return next((k for k in itertools.chain(line_starts[:200], closers[:200])
                  if reader._commands(command[start:k]) is not None),  # pyright: ignore[reportPrivateUsage]
                 balanced)
+
+
+def balancing_paren(command: str, start: int) -> int | None:
+    """The index of the `)` that closes a `$(` whose body starts at
+    command[start], or None when a quote or parenthesis never closes.
+    Parentheses inside quotes or comments are not counted, except those of
+    a `$(…)` inside double quotes."""
+    closes = [")"]
+    i = start
+    while i < len(command):
+        char = command[i]
+        if char == "\\":
+            i += 2
+            continue
+        if closes[-1] == '"':
+            if char == '"':
+                closes.pop()
+            elif command.startswith("$(", i):
+                closes.append(")")
+                i += 1
+        elif char == "#" and (i == start or command[i - 1] in " \t\n;&|("):
+            end = command.find("\n", i)
+            if end == -1:
+                return None
+            i = end
+        elif char == "'":
+            end = command.find("'", i + 1)
+            if end == -1:
+                return None
+            i = end
+        elif char == '"':
+            closes.append('"')
+        elif char == "(":
+            closes.append(")")
+        elif char == ")":
+            closes.pop()
+            if not closes:
+                return i
+        i += 1
+    return None
 
 
 def masked(command: str, spans: list[tuple[int, int]]) -> str:
@@ -554,16 +659,18 @@ def handbacks_in_command(reader: Reader | None,
     stripped = re.sub(r"\\\n|['\"\\]", "", command)
     if reader is None or not HANDBACK_WORDS.search(stripped):
         return [], None, None
-    simple, whole = read_line(reader, command, C_DEPTH)
+    redirects: list[tuple[str, str, str]] = []
+    simple, whole = read_line(reader, command, C_DEPTH, redirects)
     calls = [call for s in simple for call in s.calls]
     found = [call.handback for call in calls if call.handback]
     if not found:
         return [], None, None
-    reason = judge(simple, whole, calls)
+    reason = judge(simple, whole, calls, redirects)
     return found, (found[0] if reason is None else None), reason
 
 
-def judge(simple: list[Simple], whole: bool, calls: list[GhCall]) -> str | None:
+def judge(simple: list[Simple], whole: bool, calls: list[GhCall],
+          redirects: list[tuple[str, str, str]]) -> str | None:
     """None when a command holding a hand-back is judged, else the reason:
     the first condition broken, in the order of gh-shell's *A judged command
     holds one gh call, which is a hand-back*."""
@@ -587,10 +694,23 @@ def judge(simple: list[Simple], whole: bool, calls: list[GhCall]) -> str | None:
             if text.startswith("GH_REPO="):
                 return f"`{src}` comes before `{s.body[0][1]}`, not gh"
             return f"`{src}` assigns a variable"
+    hidden = next((r for r in redirects if hides_output(*r)), None)
+    if hidden is not None:
+        return f"`{''.join(hidden)}` sends output where the hook cannot read it"
     for s in simple:
         if s is not own and not on_list_beside([text for text, _ in s.body]):
             return f"`{' '.join(src for _, src in s.body)}` may not stand beside a hand-back"
     return None
+
+
+def hides_output(descriptor: str, op: str, target: str) -> bool:
+    """Whether a redirection sends output anywhere but standard output or
+    standard error (gh-shell's *A judged command hides no output*). Only
+    reading standard input, and joining the two outputs (2>&1, >&2), do
+    not."""
+    if op in ("<", "<<", "<<-", "<<<", "<&", "<>"):
+        return descriptor not in ("", "0")
+    return not (op == ">&" and target in ("1", "2"))
 
 
 # Commands that may set any variable without gh_shell seeing which.

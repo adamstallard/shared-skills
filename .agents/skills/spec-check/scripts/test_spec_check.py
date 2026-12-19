@@ -7065,6 +7065,18 @@ class HandbackAllowlistTests(HandbackBase):
             with self.subTest(command=command):
                 self.unjudged(self.hook(command), f"the word `{word}` is not literal")
 
+    def test_an_unknown_verb_or_flag_is_blocked_as_a_hand_back(self):
+        for command, word in (('gh pr "$V" 7', '"$V"'), ("gh pr create --draft $R", "$R")):
+            with self.subTest(command=command):
+                self.unjudged(self.hook(command), f"the word `{word}` is not literal")
+
+    def test_a_hand_back_that_hides_its_output_is_blocked(self):
+        for command, redirect in (("gh pr create -t x > out", ">out"),
+                                  ("gh pr ready 7 2>/dev/null", "2>/dev/null")):
+            with self.subTest(command=command):
+                self.unjudged(self.hook(command),
+                              f"`{redirect}` sends output where the hook cannot read it")
+
     def test_an_assignment_or_a_second_gh_call_is_named_in_the_block(self):
         for command, reason in (("GH_REPO=o/r git push && gh pr create -t x",
                                  "`GH_REPO=o/r` comes before `git`, not gh"),

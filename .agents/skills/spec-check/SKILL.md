@@ -804,7 +804,10 @@ pull request's head on GitHub, so push the read before you hand back:
   outside single quotes, and no `*`, `?`, `[`, `{` or `~` outside quotes.
   Pass a long body with `--body-file`, with a path that has no `~`. The
   command may set no variable (`NAME=value`) except `GH_REPO`, as in
-  `GH_REPO=o/r gh pr ready 7`. Beside the hand-back may stand only `cd`,
+  `GH_REPO=o/r gh pr ready 7`, and may redirect neither standard output
+  nor standard error to a file, `/dev/null` or a closed descriptor: gh
+  prints the pull request on one or the other, and the hook reads both.
+  `2>&1` and `>&2` are fine. Beside the hand-back may stand only `cd`,
   `true`, `sleep`, and `git push`, `git add` or `git commit` with no
   option that prints a diff or runs a command, since gh may print no pull
   request and a URL another command printed could be taken for it. An
