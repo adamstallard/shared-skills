@@ -560,3 +560,34 @@ script and `api` would hide an `api` post from the post hooks.
   POST --inp c.json`
 - **THEN** each exits non-zero naming the option it does not know, prints
   no token and sends no request
+
+### Requirement: github-app records each identity's bot in its state folder
+
+github-app SHALL keep `<identity>.bot.json` in its state folder,
+`${XDG_STATE_HOME:-$HOME/.local/state}/github-app`, holding the
+identity's App ID as `appId`, its bot's login `<slug>[bot]` as `name`,
+and its commit email as `email`, because other skills read the
+login from that file. `check` SHALL write the file on each run.
+`run`, `env` and `wire` SHALL take the bot's name and email from the
+file while its `appId` is the identity's App ID, and otherwise ask
+GitHub for them and write the file.
+
+#### Scenario: check records the identity's bot
+
+- **WHEN** `check` runs for `default`, whose App ID is `123` and whose
+  App's slug is `acme-agent`, while `default.bot.json` already holds App
+  ID `123` with the name `old[bot]`
+- **THEN** `check` replaces the file, although its App ID matched, with
+  `appId` `123`, `name` `acme-agent[bot]` and `email`
+  `41+acme-agent[bot]@users.noreply.github.com`, the noreply address
+  of the bot user, whose GitHub ID is `41`
+
+#### Scenario: The bot file is reused only for the same App
+
+- **WHEN** `default.bot.json` holds `default`'s App ID, and `env` runs
+  for `default`
+- **THEN** `env` takes the bot's name and email from the file, asking
+  GitHub nothing
+- **AND** once `default`'s stored credentials hold another App ID, or
+  the file is missing, `env` asks GitHub and writes the file with that
+  App ID and its bot's name and email

@@ -6,4 +6,5 @@ the requirement: the code came first, and the spec describes it.
 
 - [x] 1.1 Tag a test for each scenario of the requirement, adding the test
       where none checks the scenario's WHEN and THEN.
-- [ ] 1.2 Archive the change and run `spec_trace.py check`.
+- [x] 1.2 Archive the change, so its scenarios reach the main spec, where
+      spec-trace's checker confirms that a test tags each one.

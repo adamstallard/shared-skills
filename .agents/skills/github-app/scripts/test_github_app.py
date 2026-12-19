@@ -1018,6 +1018,10 @@ class BotFile(Env):
         self.assertIn("acme-agent[bot]", lines)
         with open(self.bot_file()) as f:
             self.assertEqual(json.load(f)["appId"], "456")
+        os.remove(self.bot_file())
+        self.assertIn("acme-agent[bot]", env(self.config))
+        with open(self.bot_file()) as f:
+            self.assertEqual(json.load(f)["name"], "acme-agent[bot]")
 
 
 class Regressions(Env):
