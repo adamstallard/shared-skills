@@ -989,6 +989,37 @@ class StoreAndForget(Env):
         self.assertIn("still set in the environment", " ".join(result["warnings"]))
 
 
+class BotFile(Env):
+    def bot_file(self):
+        return os.path.join(os.environ["XDG_STATE_HOME"], "github-app", "default.bot.json")
+
+    # @scenario github-app: check records the identity's bot
+    def test_check_records_the_identitys_bot(self):
+        os.makedirs(os.path.dirname(self.bot_file()))
+        with open(self.bot_file(), "w") as f:
+            json.dump({"appId": "123", "name": "old[bot]", "email": "1+old[bot]@x"}, f)
+        ga.cmd_check(types.SimpleNamespace(identity="default"), self.config, opener=self.github, signer=fake_signer)
+        with open(self.bot_file()) as f:
+            self.assertEqual(json.load(f), {"appId": "123", "name": "acme-agent[bot]",
+                                            "email": "41+acme-agent[bot]@users.noreply.github.com"})
+
+    # @scenario github-app: The bot file is reused only for the same App
+    def test_the_bot_file_is_reused_only_for_the_same_app(self):
+        def env(config):
+            return ga.cmd_env(types.SimpleNamespace(identity="default", offset=None), config,
+                              opener=self.github, signer=fake_signer)
+        os.makedirs(os.path.dirname(self.bot_file()))
+        with open(self.bot_file(), "w") as f:
+            json.dump({"appId": "123", "name": "kept[bot]", "email": "1+kept[bot]@x"}, f)
+        self.assertIn("kept[bot]", env(self.config))
+        self.assertEqual(self.github.calls, [])
+        self.config["appId"] = "456"
+        lines = env(self.config)
+        self.assertIn("acme-agent[bot]", lines)
+        with open(self.bot_file()) as f:
+            self.assertEqual(json.load(f)["appId"], "456")
+
+
 class Regressions(Env):
     """Bugs found by bug-hunter; each test failed before its fix."""
 
