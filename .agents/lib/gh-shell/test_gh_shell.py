@@ -300,6 +300,7 @@ class HandbackScenarioTests(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIsNone(READER._commands(command))  # pyright: ignore[reportPrivateUsage]
                 self.assertEqual(self.named(command), [("7", "o/r")])
+                self.assertIsNone(self.read(command)[1])
 
     # @scenario gh-shell: A hand-back beside a quote that does not close names nothing
     def test_a_hand_back_beside_a_quote_that_does_not_close_names_nothing(self):

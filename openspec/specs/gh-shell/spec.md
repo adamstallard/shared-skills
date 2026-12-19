@@ -247,10 +247,10 @@ SHALL also read the `-c` word of `sh`, `bash`, `zsh`, `dash`, `ksh` or
 gh-shell SHALL read a word that is not literal (gh-post's *A literal word
 is one the shell does not expand*) as **unknown**, naming no pull
 request, repository or reviewer. An unknown verb after `pr` makes the gh
-call a hand-back. So does an unknown word after `create`, `new`, `ready`
-or `edit` that no flag takes as its value, since it may hold a flag, and
-one the shell may drop, since the next word would take its place. A
-flag's unknown value counts as given but leaves a switch off.
+call a hand-back, and so does an unknown word after `create`, `new`,
+`ready` or `edit` that no flag takes, or that holds an unquoted `$`,
+backtick or glob, since such a word may stand for a flag. An unknown
+value counts as given, but makes an on-off flag such as `--draft` off.
 
 #### Scenario: A word that expands is unknown, not empty
 
@@ -267,19 +267,20 @@ flag's unknown value counts as given but leaves a switch off.
 
 gh-shell SHALL split plainly a line gh-post's reader cannot split: into
 words at blanks, removing quotes, and into simple commands at `;`, `&`,
-`|`, `(`, `)` and line breaks outside quotes, dropping comments. It
-SHALL read each backtick substitution, and each `$(…)` inside double
-quotes, as its own line by these rules. If a quote never closes, the
-line SHALL be one simple command split at blanks and line breaks, and a
-hand-back in it SHALL name nothing, as its word bounds are unsure.
+`|`, `(`, `)` and line breaks outside quotes, dropping comments. Each
+backtick substitution, and each `$(…)` inside double quotes, SHALL be
+read as a line of its own, by gh-post's reader when it can. A line with
+a quote that never closes SHALL be one simple command split at blanks
+and line breaks, and a hand-back in it SHALL name nothing.
 
 #### Scenario: A line the reader cannot split is split plainly
 
-- **WHEN** a hook reads `gh pr ready 7 -R o/r # it's done`, whose comment
-  holds a quote, `gh pr ready 7 -R o/r && echo "$(date)"`, whose `$(…)`
-  inside double quotes gh-post's reader refuses, and `echo` followed by
-  `gh pr ready 7 -R o/r` inside backticks
-- **THEN** gh-shell finds in each a hand-back of pull request 7 in `o/r`
+- **WHEN** a hook reads three lines gh-post's reader refuses: `gh pr
+  ready 7 -R o/r # it's done` (a quote in a comment), `gh pr ready 7 -R
+  o/r && echo "$(date)"` (a `$(…)` inside double quotes), and `echo`
+  followed by `gh pr ready 7 -R o/r` inside backticks
+- **THEN** gh-shell finds in each a hand-back of pull request 7 in `o/r`,
+  and judges none, since the reader does not split them
 
 #### Scenario: A heredoc's text in a commit message holds no hand-back
 

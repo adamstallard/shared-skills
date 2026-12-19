@@ -792,17 +792,17 @@ out locally.
 When gh-shell gives a reason it does not judge a command's hand-back
 (gh-shell's *gh-shell gives the reason it does not judge a hand-back*),
 the hook SHALL block the call before it runs, whether or not a change is
-due, and tell the agent that reason and to run the gh call alone with
-every word literal, because after the call the hook could not trust
-the output to name the pull request to take back. This requirement
-blocks no call in which gh-shell finds no hand-back.
+due, and tell the agent that reason and the form gh-shell judges (its
+*A judged command holds one gh call, which is a hand-back*), because
+after such a call the hook could not tell which pull request to make a
+draft again.
 
 #### Scenario: A hand-back gh-shell does not judge is blocked
 
 - **WHEN** an agent runs `timeout 60 gh pr ready 12` and `echo done && gh
   pr ready 7`, with no change due
 - **THEN** the hook blocks each, naming `timeout` and `echo done`, and
-  tells the agent to run the gh call alone with every word literal
+  tells the agent the form gh-shell judges, such as `gh pr ready 7` alone
 
 #### Scenario: A call in which gh-shell finds no hand-back goes through
 
