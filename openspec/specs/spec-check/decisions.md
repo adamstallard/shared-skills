@@ -4,7 +4,7 @@
 
 - **Constraint: When a store's Rejected or Constraint entry rules out a change, the author changes the approach, or narrows or deletes that entry in a pull request on the store and waits for it to merge.**
   Because: the store is a separate OpenSpec root, so a pull request on the referencing repository cannot edit its files.
-  Evidence: OpenSpec 2.0.0 tells an author to change a store with `openspec new change <change-id> --store <id>`, https://unpkg.com/@fission-ai/openspec@2.0.0/dist/commands/store.js
+  Evidence: after `openspec store register`, OpenSpec 2.4.1 tells an author to make the store's changes in the store itself, with `openspec new change <change-id> --store <id>`, https://unpkg.com/@fission-ai/openspec@2.4.1/dist/commands/store.js
   Holds while: a store is an OpenSpec root outside the referencing repository.
   Paths: .agents/skills/spec-check/SKILL.md, .agents/skills/spec-check/openspec-rules.yaml, .agents/skills/spec-check/consistency-read.md, openspec/config.yaml
 
@@ -18,7 +18,7 @@
 
 - **Rejected: keeping a private store's text out of a public repository's consistency read.**
   Facing: the risk that the consistency reader's findings quote store text, and an author may copy a finding into a public spec or comment.
-  Lost because: OpenSpec already gives the agent writing the change each referenced store's spec names, their Purpose lines and the `openspec show --store` command that prints them, so the agent can print a store's whole spec and copy it into a public file anyway, and hiding it from the read lowers no risk, https://unpkg.com/@fission-ai/openspec@2.0.0/dist/core/references.js
+  Lost because: OpenSpec already gives the agent writing the change each referenced store's spec names, their Purpose lines and the `openspec show --store` command that prints a whole spec, so the agent can copy a store's spec into a public file anyway, and hiding store text from the read lowers no risk, https://unpkg.com/@fission-ai/openspec@2.4.1/dist/core/references.js
   Instead: the read quotes a store's text whatever the visibility of either repository, and spec-check posts none of the read's findings.
   Paths: .agents/skills/spec-check/consistency-read.md, .agents/skills/spec-check/scripts/spec_check.py
 
@@ -41,19 +41,19 @@
 - **Rationale: spec-check reads each store the repository references.**
   OpenSpec keeps a registry of store roots on each machine, which `openspec store register` fills, and never fetches a store, so the store's root that OpenSpec reports is the only copy spec-check can read without fetching one itself. A CI machine has no store registered unless its workflow registers one, so by default spec-check reads none there. That costs little. spec-check's workflow template runs `ci`, which reads no specs, and `evidence`, which reads only the repository's own records. A repository whose CI runs `check`, as this one does, gets a `check` finding for each store, and the run still passes.
   Evidence: `openspec doctor --json` reports each reference's root, or a `reference_unresolved` warning for a reference whose store is not registered, measured in OpenSpec 2.4.1 on 2026-12-13 with a scratch store and repository, recorded in task 0.1 of the spec-check-mechanisms change, [tasks.md](../../changes/archive/2026-12-13-spec-check-mechanisms/tasks.md)
-  Evidence: OpenSpec's store code says "Nothing here clones, pulls, pushes, or syncs", https://unpkg.com/@fission-ai/openspec@2.0.0/dist/core/store/git.js
+  Evidence: the comment that opens OpenSpec's store git module says "Nothing here clones, pulls, pushes, or syncs", https://unpkg.com/@fission-ai/openspec@2.4.1/dist/core/store/git.js
   Evidence: the workflow's spec-check steps run `spec_check.py ci`, which checks only that each change has had its consistency read since it last changed, and `spec_check.py evidence --publish` weekly, which reads only the records of the repository it runs in, [ci/spec-check.yml](../../../.agents/skills/spec-check/ci/spec-check.yml)
   Evidence: shared-skills' own CI runs `spec_check.py check`, [checks.yml](../../../.github/workflows/checks.yml)
 
 - **Rationale: The consistency read covers each referenced store.**
   Nothing in OpenSpec names which referenced capability a change relies on, so spec-check cannot pick the store's specs mechanically and lists them all, as the reader already reads every spec on the base branch. OpenSpec's own validation never reads a store's specs, so without this no check sees a contradiction with one.
-  Evidence: OpenSpec 2.0.0 parses a `references:` entry as an id, with an optional remote, and nothing else, https://unpkg.com/@fission-ai/openspec@2.0.0/dist/core/project-config.js
-  Evidence: `openspec validate --strict` passed a change that modifies a store's capability, with one INFO line, measured on 2026-11-18, https://github.com/adamstallard/shared-skills/issues/71
+  Evidence: OpenSpec 2.4.1 parses a `references:` entry as an id, with an optional remote, and nothing else, so no entry names a capability, https://unpkg.com/@fission-ai/openspec@2.4.1/dist/core/project-config.js
+  Evidence: on 2026-12-19, in OpenSpec 2.4.1, `openspec validate --strict` exited 0 on a change with a MODIFIED delta for a capability that only a registered, referenced store held. Its only output about the delta was one INFO line, `Archive would refuse this delta: billing: target spec does not exist`, which validation raises from the repository's own specs, https://unpkg.com/@fission-ai/openspec@2.4.1/dist/core/validation/validator.js. The scratch store and repository were set up as fact 2 of issue #71 describes, https://github.com/adamstallard/shared-skills/issues/71
 
 - **Rationale: A delta for a capability only a referenced store holds is reported.**
   A change in the referencing repository never applies to the store's spec. `openspec archive` refuses a MODIFIED or RENAMED delta for a spec the repository lacks, skips a REMOVED one with a warning, and turns an ADDED one into a second spec of the same name, with no tie to the store's, which an author may still mean. No other spec-check finding names the store.
   Evidence: a scratch store and repository were checked with spec_check.py as it was before it learned to read stores. A change modifying a requirement of the store's capability got only an `archive` error, which does not name the store: `openspec archive`, which `check` runs on a copy of the repository's specs, refused it. A change removing that requirement got 0 errors and 0 checks, so nothing caught it. Measured in OpenSpec 2.4.1 on 2026-12-13, recorded in task 0.2 of the spec-check-mechanisms change, [tasks.md](../../changes/archive/2026-12-13-spec-check-mechanisms/tasks.md)
-  Evidence: `openspec archive` warns "REMOVED requirement(s) ignored for new spec" and builds a new spec, https://unpkg.com/@fission-ai/openspec@2.0.0/dist/core/specs-apply.js
+  Evidence: for a delta whose spec the repository lacks, `openspec archive` builds a new spec, and for a REMOVED delta warns "REMOVED requirement(s) ignored for new spec", https://unpkg.com/@fission-ai/openspec@2.4.1/dist/core/specs-apply.js
 
 - **Rationale: The consistency read of a change ends with mechanism findings.**
   Amending findings one at a time leaves their common cause in place, so the next round finds more of the same class. That cause is a mechanism: requirements that serve one purpose. Removing it cuts those requirements and their findings together. The consistency reader does the grouping, since one mechanism's requirements can have unrelated titles, so grouping findings by title would miss it.
