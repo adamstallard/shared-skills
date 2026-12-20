@@ -801,19 +801,17 @@ SKILL.md, *Committing*, which covers an amend.
 The mechanics the script wraps, and what the binding does and does not attest
 to: [reference.md](reference.md#committing).
 
-**When prose is installed**, the same commit carries its `Prose:` trailer. The
-commit library that `commit-with-trailer.sh` calls is shared with other
-skills, and it puts every installed skill's trailer on one commit, not one
-commit per skill.
-So you pass prose's value to `commit-with-trailer.sh`, which hands it on.
+**When prose is installed**, the same commit carries its `Prose:` trailer. You
+pass prose's value to `commit-with-trailer.sh`, which hands it to the commit
+library it shares with other skills; the library puts every value passed to
+it on one commit, not one commit per skill.
 Below, `$S` is prose's scripts directory: `scripts/` in prose's base
 directory, which Claude Code names on the "Base directory for this skill:"
 line when the prose skill loads; if prose is not loaded yet, invoke the prose
 skill to see that line. The commands below set `S` with
 `S="<prose's scripts directory>"`: replace that placeholder with the path
 written out in full, as with `<base directory>`, and leave each `$S` as it is.
-Keep the `S=` in the same tool call as the command that uses it: a variable
-set in an earlier tool call is gone by the next one.
+Keep the `S=` in the same tool call as the command that uses it.
 
 When prose is installed, every commit, a skip included, goes through prose's
 two calls. With the commit staged and `msg.txt` written, as above:
@@ -839,13 +837,12 @@ two calls. With the commit staged and `msg.txt` written, as above:
    after `Prose: ` that the second call printed. Keep the value quoted: it holds
    a space, and unquoted it would split into two arguments. After `--` come the
    same arguments as without prose: `-F msg.txt`, the `Bug-hunter:` value, and
-   the optional `Co-Authored-By` value. Pass `-F` the `msg.txt` as it stood at
-   the last run of the second call, the run that printed the value: the `Prose:`
-   value is tied to that exact text, so any edit after that call makes the
-   commit refuse. Set `BH` and `S` in the same tool call that runs the command,
-   as the block below does: a variable set in an earlier tool call is gone by
-   now. The `Prose` value below is a sample: pass the one your second call
-   printed. For a skip, pass the skip value, such as
+   the optional `Co-Authored-By` value. Pass `-F` the `msg.txt` as it stood when
+   you last ran the second call, the run that printed the value: the `Prose:`
+   value is tied to that exact text, so after any edit to it the script refuses
+   to commit. Set `BH` and `S` in the same tool call that runs the command,
+   as the block below does. The `Prose` value below is a sample: pass the one
+   your second call printed. For a skip, pass the skip value, such as
    `skipped at triage (docs only)`, in place of `1 iteration, 1 bug fixed`.
 
 ```bash
@@ -856,16 +853,17 @@ S="<prose's scripts directory>"
 ```
 
 **If prose asks for a cold read** (the second call exits 5), it prints a
-cold-read brief. Follow prose's SKILL.md, *The cold read*, which gives the
-form of the report file and the dispositions file. In order: you start a fresh
-subagent and give it the brief; it writes a report file; you answer the report
-in a dispositions file; then you run the second call again with
+cold-read brief and saves it to the file its `Brief file:` line names. Follow
+prose's SKILL.md, *The cold read*, which gives the form of the report file and
+the dispositions file. In order: you start a fresh subagent and give it only
+the brief file's path; it writes a report file; you answer the report in a
+dispositions file; then you run the second call again with
 `--cold-read <report file>` and `--dispositions <dispositions file>`. If you
 cannot start a subagent, prose's reference.md, *Cold read: counts, refusals,
 reuse and hand-back*, says what to do: hand the cold read back to whoever
 reads your result, or, when nothing does, read the brief yourself. The cold
-reader's report holds findings, each a place it stopped, and one understood
-line per item, saying what it took the item to mean. The
+reader's report holds findings, each a place it stopped, reread, guessed or
+could not tell why, and one understood line per item, saying what it took the item to mean. The
 dispositions file answers each finding with `fixed` or `kept`, and each
 understood line with `matches`, `fixed` or `kept`. When the rerun succeeds,
 run the commit command shown in step 4, putting in the `Prose` value the rerun
