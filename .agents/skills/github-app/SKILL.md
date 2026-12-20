@@ -47,12 +47,13 @@ echo "$GIT_AUTHOR_NAME"     # <app-slug>[bot] when this process acts as the App
 ```
 
 **In a Claude Code project wired with `wire --project`**, every command you run
-already has that environment, so use plain `git`. Run `gh` through the script,
-because `gh` needs a token and a token lasts only an hour:
+already has that environment, so use plain `git`. Run every `gh` command
+through the script, as in these two examples, because `gh` needs a token and a
+token lasts only an hour:
 
 ```bash
 G="<base directory>/scripts/github_app.py"; python3 "$G" gh pr create --draft --title "..." --body-file body.md
-G="<base directory>/scripts/github_app.py"; python3 "$G" gh pr view 12 --comments
+G="<base directory>/scripts/github_app.py"; python3 "$G" gh pr view 12 --json title,body,comments
 ```
 
 **Anywhere else**, run each command through `run`, which sets the environment
