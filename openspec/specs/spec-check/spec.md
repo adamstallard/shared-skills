@@ -806,3 +806,44 @@ issue for them.
   before the merge found a kind of finding the issue does not name
 - **THEN** the agent adds that kind to the issue's body, adds no comment,
   and files no issue
+
+### Requirement: check marks a requirement past 400 characters
+
+`check` and `sign` SHALL report a `long-requirement` finding for each ADDED or MODIFIED requirement in a change when the requirement's text passes 400 characters, counted in UTF-16 code units exactly as `openspec validate` counts it toward its 500 limit, without scenarios or fenced blocks. Its severity is the non-blocking one named `check`, and its message asks for a split.
+
+#### Scenario: A requirement past 400 characters gets a check
+
+- **WHEN** a change adds or modifies a requirement whose text has 401 characters, or 400 code points of which one lies outside the Basic Multilingual Plane, which OpenSpec counts as 401
+- **THEN** `check` and `sign` report a `long-requirement` finding naming the requirement and its count
+- **AND** `sign` still signs
+- **AND** a requirement whose text has exactly 400 characters gets no such check
+
+#### Scenario: Scenarios do not count toward a requirement's length
+
+- **WHEN** a requirement's text has 380 characters, and its scenarios and a fenced block under it hold several hundred more
+- **THEN** it gets no `long-requirement` check
+
+### Requirement: check marks a new title past 60 characters
+
+`check` and `sign` SHALL report a `long-title` finding, at the same severity, for each title past 60 characters, counted the same way, that a change's ADDED section adds, or that its RENAMED section gives a requirement as its new name. A MODIFIED requirement, whose citations already use its title, gets none. Each requirement that cites a title spends its own 500 characters on it.
+
+#### Scenario: A new title past 60 characters gets a check
+
+- **WHEN** a change adds a requirement whose title has 61 characters, or renames a requirement to such a title
+- **THEN** `check` and `sign` report a `long-title` check naming the title and its count
+- **AND** an added title of exactly 60 characters gets no such check
+
+#### Scenario: A modified requirement's title gets no check
+
+- **WHEN** a change modifies a requirement whose title has more than 60 characters
+- **THEN** no `long-title` check is reported for it
+
+### Requirement: Length checks cover only the changes a branch edits
+
+When `check` runs with no change named, it SHALL report `long-requirement` and `long-title` findings only for changes whose files the current branch has changed since its merge base with the `--base` branch, or for every change when there is no merge base. A change this branch does not edit gains nothing from them. `sign`, and a `check` naming changes, SHALL report them for each change given.
+
+#### Scenario: A change the branch does not edit gets no length check
+
+- **WHEN** `check` runs with no change named, and the base branch holds a change with a requirement of 450 characters that the branch does not edit
+- **THEN** it reports no length check for that change
+- **AND** it still reports one for a long requirement in a change the branch edits

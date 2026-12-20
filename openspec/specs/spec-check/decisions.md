@@ -83,8 +83,9 @@
   Evidence: OpenSpec compares that text's JavaScript `length` with the limit, https://unpkg.com/@fission-ai/openspec@2.4.1/dist/core/validation/validator.js, and a JavaScript string's length is its number of UTF-16 code units, https://tc39.es/ecma262/#sec-properties-of-string-instances-length
 
 - **Rationale: check marks a new title past 60 characters.**
-  Other requirements cite a requirement by its title, and OpenSpec counts a citation's characters in the citing requirement's text, so each character of a title takes room from every requirement that cites it. A title a change adds or renames to is still being chosen, while a MODIFIED requirement keeps the title its citations already use.
+  Other requirements cite a requirement by its title, and OpenSpec counts a citation's characters in the citing requirement's text, so each character of a title takes room from every requirement that cites it. At 60 characters, a title takes at most an eighth of a citing requirement's 500. A title a change adds or renames to is still being chosen, while a MODIFIED requirement keeps the title its citations already use.
   Evidence: OpenSpec checks the length of a requirement's whole text, citations included, against its 500-character limit, https://unpkg.com/@fission-ai/openspec@2.4.1/dist/core/validation/validator.js
+  Evidence: on 2026-12-20, 44 requirements in this repository's specs cited another requirement by its title, which these specs write in italics, 49 citations in all, counted with a script over `openspec/specs/*/spec.md` at [455f0925](https://github.com/adamstallard/shared-skills/commit/455f0925950809bd73c282e700e1ac730bdd7c33)
 
 - **Rationale: Length checks cover only the changes a branch edits.**
   `check` with no change named reads every open change, and an open change written before these checks existed can hold dozens of long requirements and titles, which would bury the checks on the change being written.
