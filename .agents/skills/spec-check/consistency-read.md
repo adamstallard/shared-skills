@@ -70,8 +70,9 @@ Then go through the checklist below. For a finding that sets the change
 against something else (items 1, 2, 3, 7, 9, 11, 14, 16), quote both sides:
 the change's words with file:line, and the words it conflicts with, with
 file:line, PR number or issue number. Such a finding with one quote is a
-guess. A finding about the change alone (items 4, 5, 6, 8, 10, 12, 13, 15, 17)
-quotes the change and says what is missing.
+guess. A finding about the change alone (items 4, 5, 6, 8, 10, 12, 13, 15, 17, 18)
+quotes the change, or for item 17 the record entry, and says what is
+missing.
 
 1. Contradiction inside the change: two of its rules that cannot both hold
    (a rule that the log keeps no file contents, beside a rule that keeps shell
@@ -173,6 +174,11 @@ quotes the change and says what is missing.
     ask the person who decided for the evidence and write it, move a
     rejection a requirement guards against into that requirement's
     Rationale, reopen the decision, or strike the entry.
+18. A requirement compressed to fit OpenSpec's 500-character limit:
+    dropped subjects or articles, a short phrase standing for a rule stated
+    nowhere, or an exception or edge case packed into its sentence. The fix
+    is to split it into requirements that each state one behaviour, or to
+    move the edge case into a scenario; never a shorter wording.
 
 Then check the evidence of each decision record of this repository listed
 above. This step skips a store's records; the checklist above still
@@ -298,7 +304,7 @@ Read the record whole, its diff against the base (`git diff
 <base>...<ref> -- <record>`, or `git diff <base> -- <record>` from the
 working tree), and its capability's spec on the base branch, `git show
 <base>:openspec/specs/<capability>/spec.md`, whole. Skip three things
-above: the reading list, items 1 to 13, and the mechanism findings. Do the evidence step above for the record, then
+above: the reading list, checklist items 1 to 13 and 18, and the mechanism findings. Do the evidence step above for the record, then
 go through items 14 to 17 with the spec in place of the change:
 
 - [14] a requirement of the spec that brings back an approach an entry

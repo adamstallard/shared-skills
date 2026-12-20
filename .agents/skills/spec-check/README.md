@@ -33,6 +33,11 @@ When an agent works on anything under `openspec/`, it:
      runs `check` on the change sees the line as kept, not as an error;
    - a requirement holding more than its SHALL statement and one *because*
      sentence (a check, never a failure);
+   - a requirement whose text passes 400 of the 500 characters OpenSpec
+     allows, or a new requirement title past 60 characters (checks, so the
+     agent splits the requirement or shortens the title before the limit
+     forces it to cut words). With no change named, `check` reports these
+     only for the changes the branch edits;
    - a decision record (below) that departs from its form, names a path
      that does not exist, or gives a Rationale entry for a requirement
      neither in force nor added by an open change, or for one an open

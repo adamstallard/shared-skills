@@ -7774,5 +7774,218 @@ class TlcSnippetTests(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
+def sized(n, tail="a"):
+    """A requirement's text of exactly n characters as OpenSpec counts
+    them, ending in tail."""
+    head = "The store SHALL keep "
+    return head + "x" * (n - len(head) - spec_check.openspec_length(tail)) + tail
+
+
+def requirement(title, text, section="ADDED", scenario="- **WHEN** w\n- **THEN** t\n"):
+    return (f"## {section} Requirements\n\n### Requirement: {title}\n\n{text}\n\n"
+            f"#### Scenario: s\n\n{scenario}")
+
+
+@unittest.skipUnless(HAS_OPENSPEC, "needs OpenSpec 1.16.1 or later")
+class LengthTests(unittest.TestCase):
+    """The long-requirement and long-title checks, at the counts OpenSpec
+    uses for its 500-character limit."""
+
+    def setUp(self):
+        self.repo = Repo(self)
+
+    def lengths(self, delta):
+        self.repo.change("x", delta=delta)
+        r = self.repo.check("x")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return [k for k in kinds(r) if k.startswith("long-")], r.stdout
+
+    # @scenario spec-check: A requirement past 400 characters gets a check
+    def test_401_characters_get_a_check_and_400_none(self):
+        found, out = self.lengths(requirement("Records expire", sized(401)))
+        self.assertEqual(found, ["long-requirement"])
+        self.assertIn('requirement "Records expire" has 401 characters of text', out)
+        self.assertEqual(self.lengths(requirement("Records expire", sized(400)))[0], [])
+
+    # @scenario spec-check: A requirement past 400 characters gets a check
+    def test_a_modified_requirement_is_measured_too(self):
+        found, _ = self.lengths(requirement("Records are kept", sized(401), section="MODIFIED")
+                                + "\n#### Scenario: A record survives\n\n- **WHEN** a record is written\n"
+                                  "- **THEN** it can be read for thirty days\n")
+        self.assertEqual(found, ["long-requirement"])
+
+    # @scenario spec-check: A requirement past 400 characters gets a check
+    def test_a_character_outside_the_bmp_counts_two(self):
+        text = sized(401, tail="\U0001F600")
+        self.assertEqual(len(text), 400)
+        self.assertEqual(self.lengths(requirement("Records expire", text))[0], ["long-requirement"])
+
+    def test_the_count_is_openspecs(self):
+        """Two texts that each end in a character outside the BMP, which the
+        check counts as 500 and 501: OpenSpec's own validate passes the first
+        and fails the second."""
+        for n, too_long in ((500, False), (501, True)):
+            self.repo.change("x", delta=requirement("Records expire", sized(n, tail="\U0001F600")))
+            r = self.repo.run("check", "--base", "main", "x")
+            self.assertIn(f"has {n} characters of text", r.stdout)
+            self.assertEqual("Requirement text is very long" in r.stdout, too_long, r.stdout)
+
+    # @scenario spec-check: Scenarios do not count toward a requirement's length
+    def test_scenarios_and_fenced_lines_do_not_count(self):
+        long_steps = "".join(f"- **WHEN** step {i} {'w' * 60}\n" for i in range(10)) + "- **THEN** t\n"
+        fence = "```text\n" + "f" * 300 + "\n```\n"
+        found, _ = self.lengths(requirement("Records expire", sized(380) + "\n\n" + fence,
+                                            scenario=long_steps))
+        self.assertEqual(found, [])
+
+    # @scenario spec-check: A new title past 60 characters gets a check
+    def test_an_added_title_of_61_characters_gets_a_check_and_60_none(self):
+        found, out = self.lengths(requirement("T" * 61, "The store SHALL keep it."))
+        self.assertEqual(found, ["long-title"])
+        self.assertIn("has 61 characters, past 60", out)
+        self.assertEqual(self.lengths(requirement("T" * 60, "The store SHALL keep it."))[0], [])
+
+    # @scenario spec-check: A modified requirement's title gets no check
+    def test_a_modified_title_gets_no_check(self):
+        title = "Records are kept for thirty days after the last read of each record"
+        self.assertGreater(len(title), 60)
+        self.repo.write("openspec/specs/cap/spec.md", MAIN_SPEC.replace("Records are kept", title))
+        found, _ = self.lengths(requirement(title, "The store SHALL keep a record for a month.",
+                                            section="MODIFIED",
+                                            scenario="- **WHEN** a record is written\n"
+                                                     "- **THEN** it can be read for thirty days\n")
+                                .replace("#### Scenario: s", "#### Scenario: A record survives"))
+        self.assertEqual(found, [])
+
+    # @scenario spec-check: A requirement past 400 characters gets a check
+    # @scenario spec-check: A new title past 60 characters gets a check
+    def test_sign_reports_the_checks_and_still_signs(self):
+        self.repo.change("x", delta=requirement("T" * 61, sized(450)))
+        self.repo.git("add", "-A")
+        r = self.repo.run("sign", "--read", "deferred", "--base", "main", "--no-validate")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("check [long-requirement]", r.stdout)
+        self.assertIn("check [long-title]", r.stdout)
+        self.assertIn("Spec-check: ✓ ", r.stdout)
+
+    # @scenario spec-check: A new title past 60 characters gets a check
+    def test_a_rename_to_a_long_title_gets_a_check(self):
+        title = "R" * 61
+        found, out = self.lengths("## RENAMED Requirements\n\n- FROM: `### Requirement: Records are kept`\n"
+                                  f"- TO: `### Requirement: {title}`\n")
+        self.assertEqual(found, ["long-title"])
+        self.assertIn(f'requirement title "{title}" has 61 characters', out)
+
+    # @scenario spec-check: A requirement past 400 characters gets a check
+    def test_an_indented_header_first_in_the_body_does_not_hide_the_text(self):
+        """`openspec show` trims a body before reading it, so an indented
+        header on the body's first line ends the body there, and show gives
+        the title as the requirement's text. `openspec validate` counts that
+        header line as text, and everything after it."""
+        found, out = self.lengths(requirement("Records expire", "  ### Retention\n\n" + sized(450)))
+        self.assertEqual(found, ["long-requirement"])
+        self.assertIn(f"has {len('### Retention') + 1 + 450} characters of text", out)
+
+    # @scenario spec-check: A requirement past 400 characters gets a check
+    def test_a_heading_in_an_openspec_fence_does_not_end_the_text(self):
+        """A fence opened inside a list item stays open, for OpenSpec, until
+        its closing line, even past a heading at column 0 that ends the list
+        item in CommonMark, so the text runs on past that heading."""
+        body = ("The store SHALL keep records in this layout:\n\n- a file:\n  ```markdown\n"
+                "## Records\n  ```\n\n" + sized(380))
+        found, _ = self.lengths(requirement("Records expire", body))
+        self.assertEqual(found, ["long-requirement"])
+
+    # @scenario spec-check: A requirement past 400 characters gets a check
+    def test_a_metadata_line_beside_text_is_not_counted(self):
+        found, out = self.lengths(requirement("Records expire", "**ID**: R1\n\n" + sized(401)))
+        self.assertEqual(found, ["long-requirement"])
+        self.assertIn("has 401 characters of text", out)
+
+    # @scenario spec-check: A requirement past 400 characters gets a check
+    def test_an_example_header_in_an_openspec_fence_is_not_the_requirement(self):
+        """An earlier requirement shows a later one's header as an example,
+        inside a fence that OpenSpec keeps open and CommonMark closes. The
+        check measures the later requirement at its own header."""
+        example = ("The store SHALL accept deltas written like this:\n\n- example:\n  ```markdown\n"
+                   "### Requirement: Records expire\n  ```")
+        delta = (requirement("Deltas name requirements", example)
+                 + "\n### Requirement: Records expire\n\n" + sized(450)
+                 + "\n\n#### Scenario: t\n\n- **WHEN** w\n- **THEN** t\n")
+        found, out = self.lengths(delta)
+        self.assertEqual(found, ["long-requirement"])
+        self.assertIn("spec.md:17: check [long-requirement]", out)
+        self.assertIn("has 450 characters of text", out)
+
+    # @scenario spec-check: A requirement past 400 characters gets a check
+    def test_a_fence_closed_by_an_indented_line_does_not_hide_the_next_header(self):
+        """OpenSpec closes a fence at an indented closing line that CommonMark
+        leaves open, so OpenSpec reads the next requirement's header as a
+        header, and the check must too."""
+        first = "The store SHALL log this:\n\n```text\nlog line\n    ```"
+        delta = (requirement("Records are logged", first)
+                 + "\n### Requirement: Records expire\n\n  ### Retention\n\n" + sized(450)
+                 + "\n\n#### Scenario: t\n\n- **WHEN** w\n- **THEN** t\n")
+        found, out = self.lengths(delta)
+        self.assertEqual(found, ["long-requirement"])
+        self.assertIn(f"has {len('### Retention') + 1 + 450} characters of text", out)
+
+    def test_a_header_with_no_space_ends_the_text(self):
+        """OpenSpec ends a requirement's block at `###Requirement:` too."""
+        delta = ("## ADDED Requirements\n\n### Requirement: Records expire\n\n"
+                 "The store SHALL expire records.\n\n###Requirement: Records vanish\n\n"
+                 + sized(380) + "\n\n#### Scenario: s\n\n- **WHEN** w\n- **THEN** t\n")
+        self.repo.change("x", delta=delta)
+        r = self.repo.check("x")
+        self.assertNotIn("[long-requirement]", r.stdout)
+
+    # @scenario spec-check: A requirement past 400 characters gets a check
+    def test_text_right_under_the_header_counts(self):
+        delta = requirement("Records expire", sized(401)).replace("Records expire\n\n", "Records expire\n", 1)
+        found, out = self.lengths(delta)
+        self.assertEqual(found, ["long-requirement"])
+        self.assertIn("has 401 characters of text", out)
+
+    # A level-six heading ends the text as a scenario's heading does.
+    # @scenario spec-check: Scenarios do not count toward a requirement's length
+    def test_a_level_six_heading_ends_the_text(self):
+        self.repo.change("x", delta=requirement("Records expire",
+                                                 sized(380) + "\n\n###### Note\n\n" + "y" * 100))
+        self.assertNotIn("long-requirement", kinds(self.repo.check("x")))
+
+    # @scenario spec-check: A requirement past 400 characters gets a check
+    def test_a_modified_header_after_an_indented_fence_close_is_found(self):
+        first = "The store SHALL log this:\n\n```text\nlog line\n    ```"
+        delta = (requirement("Records are logged", first)
+                 + "\n## MODIFIED Requirements\n\n### Requirement: Records are kept\n\n  ### Retention\n\n"
+                 + sized(450) + "\n\n#### Scenario: A record survives\n\n"
+                 "- **WHEN** a record is written\n- **THEN** it can be read for thirty days\n")
+        found, out = self.lengths(delta)
+        self.assertEqual(found, ["long-requirement"])
+        self.assertIn(f"has {len('### Retention') + 1 + 450} characters of text", out)
+
+    # @scenario spec-check: A requirement past 400 characters gets a check
+    def test_a_delta_starting_with_a_bom_is_read_as_openspec_reads_it(self):
+        first = "The store SHALL log this:\n\n```text\nlog line\n    ```"
+        delta = ("\ufeff" + requirement("Records are logged", first)
+                 + "\n### Requirement: Records expire\n\n  ### Retention\n\n" + sized(450)
+                 + "\n\n#### Scenario: t\n\n- **WHEN** w\n- **THEN** t\n")
+        found, out = self.lengths(delta)
+        self.assertEqual(found, ["long-requirement"])
+        self.assertIn(f"has {len('### Retention') + 1 + 450} characters of text", out)
+
+    # @scenario spec-check: A change the branch does not edit gets no length check
+    def test_check_of_every_change_skips_one_the_branch_does_not_edit(self):
+        self.repo.change("old", delta=requirement("Records expire", sized(450)))
+        self.repo.git("add", "-A")
+        self.repo.git("commit", "-q", "-m", "old")
+        self.repo.change("x", delta=requirement("Records vanish", sized(450, tail="b")))
+        r = self.repo.check()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual([l.split(":")[0] for l in r.stdout.splitlines() if "[long-" in l],
+                         ["openspec/changes/x/specs/cap/spec.md"])
+        self.assertIn("check [long-requirement]", self.repo.check("old").stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

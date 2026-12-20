@@ -126,6 +126,8 @@ the `renamed-block` scan still run.
 | `drift` | error, or check | A stacked change disagrees with what its dependencies now say. See [Stacked changes](#stacked-changes) |
 | `evolution` | error | A line in the change's files, or a line the branch changes in a decision record, records history, not what holds now (see [Decisions and open questions](#decisions-and-open-questions)). It quotes the line. Text in a code fence, backticks or double quotes is skipped |
 | `kept` | error, or check | An entry in a `.spec-check-kept` file is malformed, unasked or stale, or the file cannot be read, as [Keeping a line the evolution check flags](#keeping-a-line-the-evolution-check-flags) describes |
+| `long-requirement` | check | An ADDED or MODIFIED requirement's text, without its scenarios, passes 400 characters, counted as `openspec validate --strict` counts toward its 500-character limit. Split it (see [Splitting a long requirement](#splitting-a-long-requirement)). With no change named, `check` gives this and `long-title` only for the changes the branch edits |
+| `long-title` | check | A title a change adds, or renames a requirement to, passes 60 characters. Other requirements cite a requirement by its title, and each citing requirement spends its own characters on it, so shorten it. A MODIFIED requirement's title gets no `long-title` check |
 | `rationale` | check | A requirement in a change holds more than its SHALL statement and one *because* sentence. Move reasoning with evidence to a Rationale entry in the capability's decision record, and cut the rest (see [Decision records](#decision-records)) |
 | `record` | error, or check | Error: a decision record departs from its form, such as a Rationale entry with no *Evidence*, or one whose title names no requirement in force or in an open change, or names one an open change removes or renames away (reported at the record and at the change's delta line); or a change holds its own `decisions.md`. A *Paths* entry the tree lacks is an error, or a check while an open change touches the capability, since its implementation may add it. Check: *Because* or *Lost because* runs past one sentence, or *Evidence* or *Lost because* links nothing |
 | `config` | error | `openspec/spec-check.yaml`, which sets where decision records live, holds a line that is not `key: value`, a key other than `decision-records`, a second `decision-records` line (the first stays in force), or a record path that breaks the rules in *Decision records*. The rest of the file is still read; with no usable `decision-records` line, records are at the default `openspec/specs/<capability>/decisions.md` |
@@ -703,11 +705,41 @@ wrongly, don't reword it to get past the check: ask a person whether to fix
 or keep it, as described in [Keeping a line the evolution check
 flags](#keeping-a-line-the-evolution-check-flags).
 
+## Splitting a long requirement
+
+`openspec validate --strict` fails a requirement whose text, scenarios
+aside, passes 500 characters. **Split a requirement that grows near the
+limit; never cut words to fit.** A requirement kept under the limit by
+cutting words stays at the limit, so each later fix to it must cut again
+and leaves more for its reader to guess.
+
+- **Split early:** once a requirement passes about 400 characters, while
+  you write it. `check` and `sign` report a `long-requirement` check
+  then. Each requirement split off states one behaviour and takes the
+  scenarios that test it.
+- **Edge cases go in scenarios.** A clause starting "save where",
+  "unless" or "except" often belongs in one. Scenarios don't count
+  toward the limit, and each one gets a test of its own, since a test
+  names the scenario it checks.
+- **An exception is its own requirement,** naming the rule it excepts
+  ("an exception to *X*").
+- **A list has one owner.** When several requirements would each repeat
+  one list, such as the values a field accepts, one requirement holds
+  the list and the others cite it.
+- **Titles stay short,** about 60 characters at most (the `long-title`
+  check): each requirement citing a title spends its own characters on it.
+- **Combinations of states go in a model.** When a behaviour has several
+  states, or several paths through it, a TLA+ model checked by TLC
+  carries the combinations, and each requirement states one path
+  through the behaviour (see [below](#when-to-write-a-tla-model)).
+
 ## When to write a TLA+ model
 
 Write one when a requirement is about concurrency, ordering, a crash between
-two writes, or a protocol between processes. Other requirements do not get
-one. This skill does not write models for you.
+two writes, or a protocol between processes, or when its states or paths
+would crowd it past the length limit (see [Splitting a long
+requirement](#splitting-a-long-requirement)). Other requirements do not
+get one. This skill does not write models for you.
 
 - **Where:** next to the spec, as
   `openspec/specs/<capability>/model/<Name>.tla` with `<Name>.cfg` for TLC.
