@@ -5113,10 +5113,11 @@ def cmd_verify_commit(args):
 
 # -- current-state passes ------------------------------------------------
 
-# The start of every line a hook prints when an event may leave docs
-# describing an earlier state. The line asks for a current-state pass, which
-# brings those docs up to date; the agent does it without asking (SKILL.md,
-# *Current-state passes*).
+# The start of every line that asks for a current-state pass, which brings
+# docs that may describe an earlier state up to date. spec-check's commit
+# hook and CI workflow print it, and prose's hand-back hook prints lines
+# that start with the same text. The agent does the pass without asking
+# first; current-state.md names the one case to ask.
 PASS_DUE = "current-state pass due for:"
 # A path under a src/ directory, at the top or deeper, as in packages/x/src/.
 SRC_PATH = re.compile(r"(?:^|/)src/")

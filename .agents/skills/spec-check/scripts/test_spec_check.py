@@ -7396,7 +7396,7 @@ class PassDueTests(unittest.TestCase):
     """The commit hook prints `current-state pass due for: ...` for a commit
     that adds a src/ file on a branch that adds or edits an open change
     (that change's phase two), and for one that archives a change
-    (SKILL.md, *Current-state passes*)."""
+    (current-state.md)."""
 
     def setUp(self):
         self.repo = Repo(self)

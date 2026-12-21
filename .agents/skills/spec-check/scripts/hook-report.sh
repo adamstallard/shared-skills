@@ -19,10 +19,11 @@ commit_trailer_verify() {
 python3 "${SPEC_CHECK_SCRIPTS:-.}/spec_check.py" verify-commit "$1" "$2"
 }
 
-# Called by the commit-trailer library (top of this file) for each new
+# Called by the commit-trailer library (check-commit-trailer.sh, which
+# sources this file) for each new
 # commit, whatever its trailer: prints `current-state pass due for: ...`,
 # which asks the agent to update docs that describe an earlier state
-# (SKILL.md, *Current-state passes*). It prints it when the commit archives
+# (current-state.md). It prints it when the commit archives
 # a change, or adds a file under a src/ directory while the branch adds or
 # edits an open change, which puts that change in phase two, its
 # implementation (SKILL.md, *The two-phase workflow*). On the base branch,

@@ -247,9 +247,9 @@ Actions.
   that change `openspec/` and reports any without a valid `Spec-check:`
   trailer. A commit that changes nothing under `openspec/` is never
   reported. Only `openspec/` at the repository root counts. It also prints
-  `current-state pass due for: ...` for a commit that adds a file under
-  `src/` on a branch with an open change, or that archives a change (see
-  SKILL.md, *Current-state passes*). It never blocks.
+  `current-state pass due for: ...` for a commit that archives a change,
+  or that adds a file under a `src/` directory, at any depth, on a branch
+  that adds or edits an open change (see current-state.md). It never blocks.
 - **The hand-back hook.** It judges `gh pr create`, `gh pr ready`,
   `gh pr edit --add-reviewer`, and the GitHub MCP server's calls that do
   the same, at the pull request's head on GitHub. A call that names its

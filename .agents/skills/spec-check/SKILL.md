@@ -938,41 +938,8 @@ kept, fixes the other lines and deletes their entries, and signs again.
 
 ## Current-state passes
 
-When docs, or a pull request's title, may still describe an earlier state,
-a hook prints `current-state pass due for: ...`, naming what to rewrite.
-Rewrite each to the state as it now is without asking first. If a rewrite
-would drop a conclusion, ask a person before dropping it; that is the only
-question to ask.
-
-- **The implementation lands on a spec branch:** the commit hook prints it
-  when a commit adds a file under a `src/` directory while the branch adds
-  or edits an open change (on the base branch itself, every open change
-  counts). Update the pull request's title in the same turn as the push
-  wherever it says "specification only", or "will" for what is now built.
-- **A change is archived:** the commit hook prints it for a commit that
-  moves a change under `openspec/changes/archive/`. If the change's
-  design.md holds anything but open questions, move what has Evidence into
-  the record of each capability it concerns, under the rules in *Decision
-  records*: reasoning about one requirement as a Rationale entry, a rule
-  the code must keep that no test can check as a Constraint entry, and an
-  alternative no requirement guards against as a Rejected entry.
-  - A principle behind several requirements is a Constraint, since each
-    requirement's test checks only that requirement, never the principle:
-    one entry, not a Rationale under each requirement. Without evidence of
-    its own, it may be added as reasoning to the Rationale entry of each
-    requirement that guards against what it rules out, beside that entry's
-    Evidence, or else left out.
-  - A limit or trade-off the design accepts is a Rejected entry for the fix
-    not taken (for example "Rejected: preventing duplicate asks across
-    machines", with "Instead: duplicates are accepted").
-
-  Everything else stays in the archived design.md, including anything too
-  slight for a later reader to act on. Then run `prose check` on each file
-  you changed, and run `prose compact` on any it reports as due.
-- **A pull request is handed back for review:** prose's hook prints it
-  after the agent's hand-back, and the GitHub workflow as a notice when a
-  hand-back leaves no change unread. Fix each doc the pull request changes,
-  and its title, wherever it still describes work as unfinished or to come.
+When a hook prints `current-state pass due for: ...`, read
+[current-state.md](current-state.md) and follow it.
 
 ## Report
 
