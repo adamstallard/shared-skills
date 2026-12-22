@@ -953,7 +953,7 @@ class Cycles(unittest.TestCase):
             self.assertEqual(fewest_broken(members, after, not_cited), list(want))
 
     def test_writer_override(self) -> None:
-        # @scenario sequencer: A writer's comment overrides the order by age
+        # @scenario sequencer: A writer's comment moves the member it names to the front
         r = make_repo()
         order_issue(r, 40)
         for n in (82, 85, 88):

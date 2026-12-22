@@ -1102,7 +1102,7 @@ one of the cycle's members; of several such comments, the latest counts.
 The reason of the member it names SHALL end `chosen at <link to the
 comment>`.
 
-#### Scenario: A writer's comment overrides the order by age
+#### Scenario: A writer's comment moves the member it names to the front
 
 - **WHEN** the changes of #82, #85 and #88, opened in that order, each cite
   a requirement of the other two, so that every order breaks three pairs,
