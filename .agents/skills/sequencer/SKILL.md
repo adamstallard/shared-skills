@@ -77,9 +77,11 @@ workflow trusts. For the first two links, a writer must have opened B too.
 
 The script cannot see a dependency stated any other way, such as by a term, a
 capability's name or a description in prose. The model step, below, adds only
-code calls between changes. So when A's change relies on B's, put a
-`Builds on:` line in A's `proposal.md`, as the spec-check skill's *Stacked
-changes* section says.
+code calls between changes. So state each dependency in one of the forms
+above. When A's change relies on a requirement B's change adds, use the second
+form: name the requirement's full title, on one line. When A's deltas modify,
+remove or rename B's requirement, the script already reads that link, but add
+a `Builds on:` line too: the spec-check skill needs it to check those deltas.
 
 ## The model step in a session
 
