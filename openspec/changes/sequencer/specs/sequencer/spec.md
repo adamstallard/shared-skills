@@ -454,8 +454,9 @@ requirement SHALL come after that change.
 ### Requirement: A change that names another change's requirement comes after it
 
 A change SHALL come after another open change when the first change's
-files, outside its own deltas' requirement headers, hold the full title of
-one of the other's requirements. The title and the files SHALL be compared
+files, outside its own deltas' requirement headers and renames' FROM and TO
+lines, hold the full title of one of the other's requirements, in the sense
+*A change's requirement* has above. The title and the files SHALL be compared
 character for character, except that each run of whitespace, line breaks
 included, counts as one space, because long titles are often split over
 two lines.
@@ -487,6 +488,14 @@ two lines.
 
 - **WHEN** #82's change adds *Retries back off*, and the only place #91's
   change holds that title is the header of a requirement #91 adds
+- **THEN** #91 gets no edge after #82 from that title
+
+#### Scenario: A rename's own lines are no citation
+
+- **WHEN** #82's change adds *Retries back off*, and #91's change holds
+  those words only in a rename in its deltas: either as the new title, on
+  the TO line, or inside the old title *Retries back off twice*, on the
+  FROM line
 - **THEN** #91 gets no edge after #82 from that title
 
 #### Scenario: A requirement already in force orders nothing

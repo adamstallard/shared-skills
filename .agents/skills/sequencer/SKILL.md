@@ -59,11 +59,13 @@ after B when A has one of these links to B:
 
 - **A delta:** A's OpenSpec change modifies, removes or renames a requirement
   that B's change adds and no spec on the default branch holds.
-- **A requirement's full title:** A's change names such a requirement of B's,
-  anywhere in its files except its own deltas' `### Requirement:` headers.
-  It must match the title in B's change character for character, except that
-  each run of whitespace, line breaks included, counts as one space. So a title
-  wrapped over several lines is read.
+- **A requirement's full title:** A's change holds the title of a requirement
+  that B's change adds and no spec on the default branch holds. The title counts
+  anywhere in the files of A's change except two places in its deltas: the
+  `### Requirement:` headers, and the `FROM:` and `TO:` lines of renames. The
+  two titles must match character for character, except that each run of
+  whitespace, line breaks included, counts as one space. So a title wrapped over
+  several lines is read.
 - **`Builds on: <change> (<owner>/<repo>#<number>)`**, starting a line of the
   `proposal.md` in A's change. Only the reference in parentheses is read, and
   B must be a pull request in this repository, not an issue.

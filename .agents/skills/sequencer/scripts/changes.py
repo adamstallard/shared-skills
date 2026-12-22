@@ -344,6 +344,9 @@ def _said(data: Any, tail: str, code: int) -> str:
 
 # IGNORECASE, because the OpenSpec CLI reads `### requirement:` as a header too.
 _HEADER = re.compile(r"^\s*#{3,}\s*Requirement:", re.IGNORECASE)
+# A rename's FROM or TO line, in every form the CLI reads as one. In such a
+# line, the CLI reads `FROM`, `TO` and `Requirement` in this letter case only.
+_RENAME = re.compile(r"^\s*[-*+]?\s*(?:FROM|TO):\s*`?###\s*Requirement:")
 
 
 def read_requirements(cli: OpenSpec, changes: list[Change], spec_files: dict[str, str],
@@ -375,21 +378,22 @@ def one_spaced(text: str) -> str:
 
 
 def cite_text(change: Change) -> str:
-    """The change's files as one text, in which the caller looks for other
-    changes' requirement titles, each passed through one_spaced first. The
-    change's own deltas' requirement header lines are left out, so a change
-    that adds a requirement with the same title as another change's does not
-    cite it (spec: *A change that names another change's requirement comes
-    after it*).
+    """The change's files as one text, each run of whitespace made one space.
+    The caller looks in it for other changes' requirement titles, and must
+    pass each title through one_spaced first. The change's own deltas'
+    requirement header lines, and their renames' FROM and TO lines, are left
+    out, because giving a requirement the same title as another change's is
+    no citation (spec: *A change that names another change's requirement
+    comes after it*).
 
     The text's only line breaks are at each file's end and in place of each
-    header left out. A title passed through one_spaced holds no line break,
-    so words that a header or a file's end separates never match a title."""
+    header, FROM or TO line left out. A title passed through one_spaced holds
+    no line break, so it never matches words on both sides of one."""
     parts: list[str] = []
     for path in sorted(change.files):
         block: list[str] = []
         for line in change.files[path].splitlines():
-            if path.startswith("specs/") and _HEADER.match(line):
+            if path.startswith("specs/") and (_HEADER.match(line) or _RENAME.match(line)):
                 parts.append(one_spaced("\n".join(block)))
                 block = []
             else:

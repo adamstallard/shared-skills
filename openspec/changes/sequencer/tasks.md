@@ -274,6 +274,11 @@ it.
 - [x] 11.3 SKILL.md's *A person's choice in a cycle* and
       `.agents/skills/sequencer/README.md`, where they say what a citation
       is, say that a title wrapped over several lines counts
-- [ ] 11.4 Once 11.1 is on main, regenerate
-      `.github/workflows/sequencer.yml` as task 9.4 says, so that the
-      workflow runs the script as 11.1 leaves it
+- [x] 11.4 `changes.py`: leave out the FROM and TO lines of the change's own
+      renames along with its header lines, with tagged tests in
+      `test_order.py` for *A rename's own lines are no citation*. SKILL.md's
+      *The links the script reads* names those lines among the ones left out
+- [ ] 11.5 Once 11.1 and 11.4 are on main, regenerate
+      `.github/workflows/sequencer.yml` as task 9.4 says. The workflow runs
+      the script at a pinned commit, so it gets 11.1 and 11.4 only when the
+      file is regenerated

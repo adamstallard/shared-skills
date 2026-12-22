@@ -488,6 +488,43 @@ class Requirements(unittest.TestCase):
         o, _ = order_of(r)
         self.assertNotIn("#82", text_of(o, 91))
 
+    def renaming(self, from_line: str, to_line: str, below: str = "") -> str:
+        """The order's text for #91, where #82's change adds *Retries back off*.
+        The only delta in #91's change is a rename made of from_line and
+        to_line, and the text of `below` follows it."""
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", added=("Retries back off",)))
+        files = change_files("b")
+        files["openspec/changes/b/specs/cap/spec.md"] = (
+            f"## RENAMED Requirements\n\n{from_line}\n{to_line}\n{below}")
+        r.add_pull(91, files=files)
+        o, _ = order_of(r)
+        return text_of(o, 91)
+
+    def test_rename_to_another_changes_title_is_no_citation(self) -> None:
+        # @scenario sequencer: A rename's own lines are no citation
+        # The OpenSpec CLI reads each of these as a rename's TO line.
+        for line in ("- TO: `### Requirement: Retries back off`", "TO: ### Requirement: Retries back off",
+                     "  * TO:###Requirement: Retries back off", "+ TO: `### Requirement: Retries back off`"):
+            with self.subTest(line=line):
+                self.assertNotIn("#82", self.renaming("- FROM: `### Requirement: Retries wait`", line))
+
+    def test_from_line_holding_another_changes_title_is_no_citation(self) -> None:
+        # @scenario sequencer: A rename's own lines are no citation
+        self.assertNotIn("#82", self.renaming("- FROM: `### Requirement: Retries back off twice`",
+                                              "- TO: `### Requirement: Retries wait`"))
+
+    def test_title_below_a_rename_is_cited(self) -> None:
+        self.assertIn("after #82: cites its `Retries back off`",
+                      self.renaming("- FROM: `### Requirement: Retries wait`",
+                                    "- TO: `### Requirement: Retries pause`", "\nSee Retries\nback off.\n"))
+
+    def test_title_on_a_lower_case_to_line_is_cited(self) -> None:
+        # The OpenSpec CLI reads no rename from these two lines.
+        self.assertIn("after #82: cites its `Retries back off`",
+                      self.renaming("- from: `### Requirement: Retries wait`",
+                                    "- to: `### Requirement: Retries back off`"))
+
     def test_title_beside_the_changes_own_header_is_cited(self) -> None:
         header = "### Requirement: B\n\n"
         wrapped = T.replace("running service", "running\nservice")
