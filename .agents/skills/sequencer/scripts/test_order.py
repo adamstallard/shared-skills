@@ -4,17 +4,20 @@ memory."""
 
 import json
 import os
+import random
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
+from itertools import combinations, permutations
 from unittest import mock
 
 import changes
 import sequencer
 from data import Blocker, Comment
 from fake_github import FakeRepo, FileValue, REPO, FakeCli, Symlink, at, bot, change_files, person
-from order import compute
+from order import Order, compute, fewest_broken, join_and
 from seq_test_support import (holds, index, line, make_repo, order_issue, order_of, publish, text_of,
                               with_workflow)
 
@@ -761,6 +764,20 @@ class OpenedOrder(unittest.TestCase):
         self.assertEqual(line(o, 42).place, 2)
 
 
+def citing(n: int, cites: tuple[int, ...], builds: int | None = None) -> dict[str, FileValue]:
+    """The files of change `c<n>`, which adds the requirement `Rule <n> holds`.
+    It cites `Rule <m> holds` for each m in cites, and builds on change
+    `c<builds>` if builds is given."""
+    proposal = "" if builds is None else (
+        f"# c{n}\nBuilds on: c{builds} ({REPO}#{builds})\n\n## Why\n\nx\n\n## What Changes\n\n- y\n")
+    return change_files(f"c{n}", added=(f"Rule {n} holds",), proposal=proposal,
+                        tasks="- [ ] 1.1 " + " ".join(f"`Rule {c} holds`" for c in cites) + "\n")
+
+
+def numbers(o: Order) -> list[int]:
+    return [ln.number for ln in o.lines]
+
+
 class Cycles(unittest.TestCase):
     def test_citing_each_other(self) -> None:
         # @scenario sequencer: Two changes that cite each other are ordered by when they were opened
@@ -771,11 +788,12 @@ class Cycles(unittest.TestCase):
         o, _ = order_of(r, now="2026-11-24 10:00")
         self.assertEqual(line(o, 82).place, line(o, 85).place)
         self.assertLess(index(o, 82), index(o, 85))
-        self.assertIn("in a cycle with #85, ordered by age since 2026-11-24 10:00 UTC", text_of(o, 82))
-        self.assertIn("before #85 by age, though it cites #85's `Retries back off`", text_of(o, 82))
+        self.assertIn("in a cycle with #85, ordered by fewest broken rules since 2026-11-24 10:00 UTC", text_of(o, 82))
+        self.assertIn("before #85, though it cites #85's `Retries back off`", text_of(o, 82))
         self.assertGreater(line(o, 91).place, line(o, 85).place)
 
     def cycle_repo(self, members: tuple[int, ...]) -> FakeRepo:
+        """Pull requests that each depend on the next, and the last on the first."""
         r = make_repo()
         order_issue(r, 40)
         for i, n in enumerate(members):
@@ -783,26 +801,95 @@ class Cycles(unittest.TestCase):
             r.add_pull(n, f"Depends on #{nxt}")
         return r
 
-    def listed(self, r: FakeRepo, members: tuple[int, ...], since: str) -> None:
+    def listed(self, r: FakeRepo, members: tuple[int, ...], since: str, how: str = "fewest broken rules") -> None:
         first = members[0]
-        others = " and ".join(f"#{m}" for m in members[1:])
+        others = join_and([f"#{m}" for m in members[1:]])
         r.issues[40].body = (
             f"<!-- sequencer:begin -->\n# Order\n\n- 1\\. #{first} — in a cycle with {others}, "
-            f"ordered by age since {since} UTC\n<!-- sequencer:end -->\n")
+            f"ordered by {how} since {since} UTC\n<!-- sequencer:end -->\n")
 
     def test_new_member_new_time(self) -> None:
         # @scenario sequencer: A cycle that gains a member gets a new time
         r = self.cycle_repo((82, 85, 88))
         self.listed(r, (82, 85), "2026-11-24 09:00")
         o, _ = order_of(r, now="2026-11-24 10:00")
-        self.assertIn("ordered by age since 2026-11-24 10:00 UTC", text_of(o, 82))
+        for n in (82, 85, 88):
+            self.assertIn("ordered by fewest broken rules since 2026-11-24 10:00 UTC", text_of(o, n))
+
+    def test_changed_edges_keep_time(self) -> None:
+        # @scenario sequencer: A cycle whose edges change keeps its time
+        r = self.cycle_repo((82, 85, 88))
+
+        def published(hour: int) -> str:
+            now = sequencer.datetime(2026, 11, 24, hour, 0, tzinfo=sequencer.timezone.utc)
+            with mock.patch.object(sequencer, "utc_now", lambda: now):
+                self.assertEqual(publish(r)[0], 0)
+            return r.issues[40].body
+        mark = "ordered by fewest broken rules since 2026-11-24 09:00 UTC"
+        body = published(9)
+        self.assertEqual(re.findall(r"^- 1\\\. #([0-9]+)", body, re.M), ["82", "88", "85"])
+        self.assertEqual(body.count(mark), 3)
+        r.pulls[88].body = "Depends on #82\nDepends on #85"
+        body = published(10)
+        self.assertEqual(re.findall(r"^- 1\\\. #([0-9]+)", body, re.M), ["85", "82", "88"])
+        self.assertEqual(body.count(mark), 3)
+
+    def test_each_mark_keeps_time(self) -> None:
+        # A cycle keeps its since time whichever mark it was published with, `age`
+        # included, which older versions of the script wrote.
+        for how in ("fewest broken rules", "rules except citations, then age", "override", "age"):
+            r = self.cycle_repo((82, 85))
+            self.listed(r, (82, 85), "2026-11-24 09:00", how)
+            o, _ = order_of(r, now="2026-11-24 10:00")
+            self.assertIn("ordered by fewest broken rules since 2026-11-24 09:00 UTC", text_of(o, 82), how)
 
     def test_unpublished_cycle(self) -> None:
         # @scenario sequencer: A cycle not yet published has no time
         r = self.cycle_repo((82, 85))
         o, _ = order_of(r)
-        self.assertIn("in a cycle with #85, ordered by age", text_of(o, 82))
+        self.assertIn("in a cycle with #85, ordered by fewest broken rules", text_of(o, 82))
         self.assertNotIn("since", text_of(o, 82))
+
+    def test_reason_names_broken_edge(self) -> None:
+        # @scenario sequencer: A reason names the edge the order breaks
+        o, _ = order_of(self.cycle_repo((82, 85)))
+        self.assertEqual(numbers(o)[:2], [82, 85])
+        self.assertIn("before #85, though it depends on #85", line(o, 82).segments)
+
+    def test_reason_names_each_broken_edge(self) -> None:
+        r = make_repo()
+        r.add_pull(82, "Depends on #85", files=citing(82, (85,)))
+        r.add_pull(85, "Depends on #82", files=citing(85, ()))
+        o, _ = order_of(r)
+        self.assertIn("before #85, though it cites #85's `Rule 85 holds`; it depends on #85", line(o, 82).segments)
+
+    def test_loop_of_citations(self) -> None:
+        # @scenario sequencer: A loop of three citations breaks one pair
+        r = make_repo()
+        for n, cited in ((82, 85), (85, 88), (88, 82)):
+            r.add_pull(n, files=citing(n, (cited,)))
+        o, text = order_of(r)
+        self.assertEqual(numbers(o), [82, 88, 85])
+        self.assertEqual(text.count(", though "), 1)
+
+    def test_citations_yield_to_builds_on(self) -> None:
+        # @scenario sequencer: Two citations are broken to keep one explicit link
+        r = make_repo()
+        r.add_pull(82, files=citing(82, (), builds=88))
+        r.add_pull(85, files=citing(85, (82,)))
+        r.add_pull(88, files=citing(88, (82, 85)))
+        o, text = order_of(r)
+        self.assertEqual(numbers(o), [85, 88, 82])
+        self.assertEqual(re.findall(r"though it (\w+)", text), ["cites", "cites"])
+
+    def test_several_citations_one_pair(self) -> None:
+        # @scenario sequencer: Several citations of one change break one pair
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", added=("Claims expire",), tasks="- Alpha\n- Beta\n- Gamma\n"))
+        r.add_pull(85, files=change_files("b", added=("Alpha", "Beta", "Gamma"), tasks="- Claims expire\n"))
+        o, _ = order_of(r)
+        self.assertEqual(len([e for e in o.edges if e.after == 82]), 3)
+        self.assertEqual(numbers(o), [82, 85])
 
     def comment(self, r: FakeRepo, n: int, body: str, minute: int, author: str = "maya", typename: str = "User",
                 association: str = "NONE") -> None:
@@ -812,14 +899,70 @@ class Cycles(unittest.TestCase):
 
     SINCE = "2026-11-01 01:00"   # at(60)
 
+    def test_rest_of_overridden_cycle(self) -> None:
+        # @scenario sequencer: The rest of an overridden cycle breaks the fewest pairs
+        r = self.cycle_repo((82, 85, 88))
+        self.listed(r, (82, 85, 88), self.SINCE)
+        self.comment(r, 40, "#88 first", 61)
+        o, _ = order_of(r)
+        self.assertEqual(numbers(o)[:3], [88, 85, 82])
+
+    def test_limit_of_search(self) -> None:
+        # @scenario sequencer: More than 20 members that depend on each other go by age
+        members = tuple(range(101, 122))
+        for ms, want, how in (
+                (members, list(members), "rules except citations, then age"),
+                (members[:-1], [101, *range(120, 101, -1)], "fewest broken rules")):
+            r = self.cycle_repo(ms)
+            o, text = order_of(r)
+            self.assertEqual(numbers(o), want)
+            self.assertEqual({ln.place for ln in o.lines}, {1})
+            self.assertEqual(text.count(f", ordered by {how} · "), len(ms))
+            got = sequencer.order_json(sequencer.gather(r, FakeCli(), strict=False, now=None), o, text)
+            self.assertEqual([c["ordered_by"] for c in got["cycles"]], [how])
+
+    def test_large_cycle_keeps_links(self) -> None:
+        # @scenario sequencer: More than 20 members keep a link that age would break
+        r = make_repo()
+        order_issue(r, 40)
+        bodies = {2: "Depends on #3", 3: "Depends on #2"}
+        for n in range(1, 22):
+            r.add_pull(n, bodies.get(n, ""), files=citing(n, (n % 21 + 1,), builds=2 if n == 1 else None))
+        o, _ = order_of(r)
+        self.assertEqual(numbers(o)[:21], [2, 3, 1, *range(4, 22)])
+        self.listed(r, tuple(range(1, 22)), self.SINCE, "rules except citations, then age")
+        self.comment(r, 40, "#3 first", 61)
+        o, _ = order_of(r)
+        self.assertEqual(numbers(o)[:21], [3, 2, 1, *range(4, 22)])
+        self.assertIn(f"ordered by override since {self.SINCE} UTC", text_of(o, 1))
+
+    def test_no_other_order_is_better(self) -> None:
+        # Compares fewest_broken with a search of every order of small random cycles.
+        rng = random.Random(161)
+        for _ in range(150):
+            members = rng.sample(range(100), rng.randint(1, 6))
+            after = {m: {b for b in members if b != m and rng.random() < 0.5} for m in members}
+            not_cited = {m: {b for b in sorted(after[m]) if rng.random() < 0.4} for m in members}
+
+            def broken(order: tuple[int, ...], edges: dict[int, set[int]]) -> int:
+                return sum(b in edges[a] for a, b in combinations(order, 2))
+            # members stands for the earliest opened first. permutations starts from that
+            # order and changes the later places before the earlier ones, and min keeps
+            # the first of equal orders, so a tie goes to the earliest opened first.
+            want = min(permutations(members), key=lambda o: (broken(o, not_cited), broken(o, after)))
+            self.assertEqual(fewest_broken(members, after, not_cited), list(want))
+
     def test_writer_override(self) -> None:
         # @scenario sequencer: A writer's comment overrides the order by age
-        r = self.cycle_repo((82, 85, 88))
+        r = make_repo()
+        order_issue(r, 40)
+        for n in (82, 85, 88):
+            r.add_pull(n, files=citing(n, tuple(m for m in (82, 85, 88) if m != n)))
+        self.assertEqual(numbers(order_of(r)[0])[:3], [82, 85, 88])
         self.listed(r, (82, 85, 88), self.SINCE)
         self.comment(r, 40, "#88 first, it unblocks the most", 61)
         o, _ = order_of(r)
-        nums = [ln.number for ln in o.lines]
-        self.assertEqual(nums[:3], [88, 82, 85])
+        self.assertEqual(numbers(o)[:3], [88, 82, 85])
         self.assertRegex(text_of(o, 88), r"· chosen at https://github\.com/\S+( · tied to no issue)?$")
 
     def test_latest_comment_wins(self) -> None:
@@ -848,7 +991,7 @@ class Cycles(unittest.TestCase):
             self.comment(r, where, "#85 first", minute, author=who, typename=typename)
             o, _ = order_of(r)
             self.assertEqual([ln.number for ln in o.lines][:2], [82, 85], (where, who))
-            self.assertIn("ordered by age", text_of(o, 82))
+            self.assertIn("ordered by fewest broken rules", text_of(o, 82))
             self.assertNotIn("comments 82", r.calls)
 
 

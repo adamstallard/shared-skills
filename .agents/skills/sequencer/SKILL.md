@@ -111,13 +111,30 @@ request that finishes the issue.
 
 ## A person's choice in a cycle
 
-A cycle is a set of items that wait on each other in a loop. The order
-ranks its members oldest opened first and marks each member's line
-`ordered by age`. When a person picks which item goes first, record it as a comment on the order's issue starting
-`#<n> first`, posted from the person's own account: run `gh issue comment`
-with their own `gh` login. In a project whose agents act as a GitHub App,
-ask the person to post it themselves: an override counts only from a
-writer's own account, so no App's comment overrides, trusted or not.
+A cycle is a set of items that wait on each other in a loop, so any order
+of them breaks some pair: it puts one item before another, though a rule
+says the first comes after the second. The mark on each member's line says how the script ordered
+the cycle:
+
+- `ordered by fewest broken rules`, for up to 20 members: a citation, where
+  one change only names another's requirement, counts least. The script
+  takes the orders that break the fewest pairs through any other rule, even
+  if they break more citations. Of those, it takes the ones that break the
+  fewest pairs in all, and of those, the one that puts the earliest opened
+  first.
+- `ordered by rules except citations, then age`, for more than 20 members:
+  the order ignores citations and follows the other rules. Where the other
+  rules still join some members in a loop, those members go earliest opened
+  first.
+- `ordered by override`: a person picked which member goes first, and the
+  rest are ordered as above.
+
+When a person picks which item goes first, record it as a comment on the
+order's issue starting `#<n> first`, posted from the person's own account:
+run `gh issue comment` with their own `gh` login. In a project whose
+agents act as a GitHub App, ask the person to post it themselves: an
+override counts only from a writer's own account, so no App's comment
+overrides, trusted or not.
 
 ## Never
 

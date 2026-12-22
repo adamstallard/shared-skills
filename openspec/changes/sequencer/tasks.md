@@ -240,22 +240,23 @@ it.
 
 ## 10. A cycle ordered by the fewest broken rules
 
-- [ ] 10.1 `order.py`: rank a cycle's members as *A cycle's members break
+- [x] 10.1 `order.py`: rank a cycle's members as *A cycle's members break
       the fewest rules* says, by an exact search over subsets of the
-      members, and as *Citations do not order a cycle of more than 20 members*
-      says, with no search
-- [ ] 10.2 `order.py`, `render.py` and `sequencer.py`: the marks `ordered by
+      members; rank a cycle of more than 20 as *Citations do not order a
+      cycle of more than 20 members* says, with no search
+- [x] 10.2 `order.py`, `render.py` and `sequencer.py`: the marks `ordered by
       fewest broken rules` and `ordered by rules except citations, then
       age`, written to the order's issue and read back from it with the
       cycle's `since` time; `ordered by age` still read back, since
-      issues already published hold it; the words `by age` and `by
-      override` dropped from the reasons, which then say `before #85,
-      though it ...`; and, in `order --json`, `fewest broken rules` and `rules
+      issues already published hold it; a reason that names a broken edge
+      worded `before #85, though it ...`, without `by age` or `by
+      override` after the number; and, in `order --json`, `fewest broken rules` and `rules
       except citations, then age` as values of `ordered_by` beside
       `override`, in place of `age`
-- [ ] 10.3 Tests in `test_order.py` for each scenario of the six
-      requirements from *A cycle's members share one place* to *A cycle
-      override is read from the order's issue*
-- [ ] 10.4 SKILL.md's *A person's choice in a cycle* and
+- [x] 10.3 Tests in `test_order.py` for each scenario of the six
+      consecutive requirements in the spec that start at *A cycle's members
+      share one place* and end at *A cycle override is read from the
+      order's issue*
+- [x] 10.4 SKILL.md's *A person's choice in a cycle* and
       `.agents/skills/sequencer/README.md` say how a cycle's members are
       ordered

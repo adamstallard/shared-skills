@@ -9,7 +9,7 @@ import re
 
 import record
 from textrules import unfenced
-from order import Order, Previous
+from order import FEWEST_BROKEN, NO_CITATIONS, OVERRIDDEN, Order, Previous
 
 BEGIN = "<!-- sequencer:begin -->"
 END = "<!-- sequencer:end -->"
@@ -19,7 +19,10 @@ PERMISSIONS = "Permissions were not read: writers are counted by author associat
 RELATIONS = '"Blocked by" relations were not read.'
 
 _ITEM = re.compile(r"^- ([0-9]+)\\\. #([0-9]+)(?: — (.*))?$")
-_CYCLE = re.compile(r"in a cycle with ((?:#[0-9]+)(?:(?:, | and )#[0-9]+)*), ordered by (?:age|override)"
+# `age` is the mark on orders published by earlier versions of the script. It
+# is read so that their cycles keep their since time.
+_HOW = "|".join(re.escape(how) for how in (FEWEST_BROKEN, NO_CITATIONS, OVERRIDDEN, "age"))
+_CYCLE = re.compile(r"in a cycle with ((?:#[0-9]+)(?:(?:, | and )#[0-9]+)*), ordered by (?:" + _HOW + ")"
                     r"(?: since ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}) UTC)?(?: · |$)")
 _REFUSED = re.compile(r"^- #([0-9]+): (the edit was refused|its body could not be read)$")
 
