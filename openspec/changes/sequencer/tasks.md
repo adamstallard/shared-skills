@@ -260,3 +260,19 @@ it.
 - [x] 10.4 SKILL.md's *A person's choice in a cycle* and
       `.agents/skills/sequencer/README.md` say how a cycle's members are
       ordered
+
+## 11. A requirement's title wrapped over two lines
+
+- [ ] 11.1 `order.py` and `changes.py`: find citations as *A change that
+      names another change's requirement comes after it* says. Leave out the
+      change's own delta header lines before turning line breaks into
+      spaces, since the script recognises a header by the start of its line
+- [ ] 11.2 A tagged test in `test_order.py` for each of *A title wrapped
+      over two lines is a citation* and *A change's own delta header is no
+      citation*
+- [ ] 11.3 SKILL.md's *A person's choice in a cycle* and
+      `.agents/skills/sequencer/README.md`, where they say what a citation
+      is, say that a title wrapped over several lines counts
+- [ ] 11.4 Once 11.1 is on main, regenerate
+      `.github/workflows/sequencer.yml` as task 9.4 says, so that the
+      workflow runs the script as 11.1 leaves it

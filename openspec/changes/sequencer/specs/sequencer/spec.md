@@ -453,9 +453,12 @@ requirement SHALL come after that change.
 
 ### Requirement: A change that names another change's requirement comes after it
 
-A change in whose files, other than its own deltas' requirement headers,
-the full title of another open change's requirement appears verbatim SHALL
-come after that change.
+A change SHALL come after another open change when the first change's
+files, outside its own deltas' requirement headers, hold the full title of
+one of the other's requirements. The title and the files SHALL be compared
+character for character, except that each run of whitespace, line breaks
+included, counts as one space, because long titles are often split over
+two lines.
 
 #### Scenario: A citing change waits for the cited one
 
@@ -463,6 +466,20 @@ come after that change.
   service*, which #82's change adds
 - **THEN** #91 comes after #82, with the reason
   `` after #82: cites its `An open condition never ends a running service` ``
+
+#### Scenario: A title wrapped over two lines is a citation
+
+- **WHEN** #82's change adds *An open condition never ends a running
+  service*, and #91's `tasks.md` names it with a line break and two spaces
+  between `running` and `service`
+- **THEN** #91 comes after #82, with the reason
+  `` after #82: cites its `An open condition never ends a running service` ``
+
+#### Scenario: A change's own delta header is no citation
+
+- **WHEN** #82's change adds *Retries back off*, and the only place #91's
+  change holds that title is the header of a requirement #91 adds
+- **THEN** #91 gets no edge after #82 from that title
 
 #### Scenario: A requirement already in force orders nothing
 
