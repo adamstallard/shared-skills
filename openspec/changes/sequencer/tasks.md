@@ -260,3 +260,19 @@ it.
 - [x] 10.4 SKILL.md's *A person's choice in a cycle* and
       `.agents/skills/sequencer/README.md` say how a cycle's members are
       ordered
+
+## 12. Two changes to one requirement
+
+- [ ] 12.1 `changes.py` and `order.py`: report each pair of changes that
+      *Two changes to one requirement with no edge are reported* names, as
+      *A reported pair has one entry, on the later pull request* says.
+      Match requirements by capability and title, taking the capability from
+      the `spec` field of each delta in `openspec show --json`
+- [ ] 12.2 A tagged test in `test_order.py` for each scenario of those two
+      requirements
+- [ ] 12.3 SKILL.md and `.agents/skills/sequencer/README.md` say what the
+      report means, and that a `Builds on:` line in the change that should go
+      second replaces the report with an order
+- [ ] 12.4 Once 12.1 is on main, regenerate
+      `.github/workflows/sequencer.yml` as task 9.4 says, so that the
+      workflow runs the script as 12.1 leaves it

@@ -942,6 +942,83 @@ and never for a rebase.
   waits on #30
 - **THEN** the order's issue names #28 as that reviewer's next review
 
+### Requirement: Two changes to one requirement with no edge are reported
+
+Where two open changes modify, remove or rename one requirement of the same
+capability, they belong to different pull requests that writers opened, and
+no edge joins those pull requests, the order SHALL report the pair. The
+report SHALL move neither pull request, since a person decides which goes
+second.
+
+#### Scenario: Two changes that modify one requirement are reported
+
+- **WHEN** #82's and #90's changes both modify *Retries back off*, which the
+  default branch's specs hold, writers opened both, #82 first, and no edge
+  joins them
+- **THEN** #90 stays after #82, and #90's line and block say
+  `` no rule orders this and #82 directly: both change the requirement
+  `Retries back off`; whichever goes second needs a `Builds on:` line naming
+  the other ``
+- **AND** `order --json` gives the same text for #90, and #82's line and
+  block do not name the pair
+
+#### Scenario: A Builds on line replaces the report
+
+- **WHEN** #82's and #90's changes both modify *Retries back off*, and
+  #82's `proposal.md` has a `Builds on:` line naming #90
+- **THEN** #82 comes after #90, with the reason `after #90: builds on it`,
+  and neither one's line or block says that no rule orders the two
+
+#### Scenario: Three changes to one requirement are reported pair by pair
+
+- **WHEN** #82's, #90's and #95's changes all modify *Retries back off*,
+  the order places them in that order, and the only edge among them puts
+  #95 after #82
+- **THEN** #90's line reports its pair with #82, and #95's line reports its
+  pair with #90 and not its pair with #82
+
+#### Scenario: Two changes to a requirement a third one adds are reported
+
+- **WHEN** #80's change adds *Retries back off*, #82's and #90's both
+  modify it, and no edge joins #82 and #90, placed in that order
+- **THEN** each comes after #80, whose requirement it modifies, and #90's
+  line reports its pair with #82
+
+#### Scenario: A pair joined only through other items is reported
+
+- **WHEN** #82's and #90's changes both modify *Retries back off*, #90
+  comes after #85 through an edge, #85 comes after #82 through another, and
+  no edge joins #82 and #90
+- **THEN** #90's line reports its pair with #82
+
+#### Scenario: One title in two capabilities is not one requirement
+
+- **WHEN** #82's change modifies *Retries back off* in the capability
+  `claims`, and #90's modifies a requirement of that title in `uploads`
+- **THEN** neither one's line reports the pair
+
+#### Scenario: An outside author's change is in no reported pair
+
+- **WHEN** `zed`, without write access, opens #121, whose change modifies
+  *Retries back off*, as #82's change does
+- **THEN** neither one's line reports the pair, since no writer opened #121
+
+### Requirement: A reported pair has one entry, on the later pull request
+
+For each pair that *Two changes to one requirement with no edge are
+reported* reports, the pull request later in the order SHALL have one entry,
+on its line, in its block and in `order --json`. The entry SHALL name the
+other pull request, say that no rule orders the two directly, and name each
+requirement both change, in alphabetical order.
+
+#### Scenario: One entry names every requirement both changes touch
+
+- **WHEN** #82's change modifies *Retries back off* and removes *Claims
+  expire*, #90's modifies *Retries back off* and renames *Claims expire*, and
+  no edge joins #82 and #90, placed in that order
+- **THEN** #90's line has one entry for #82, which says `` both change the
+  requirements `Claims expire` and `Retries back off` ``
+
 ### Requirement: Items no rule orders keep the order they were opened in
 
 Among the items that come after no unplaced item through an edge, the one
