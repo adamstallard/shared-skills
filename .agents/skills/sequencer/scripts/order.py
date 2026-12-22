@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 import record
-from changes import Change, cite_text, same_repo_head
+from changes import Change, cite_text, one_spaced, same_repo_head
 from data import Author, Comment, Issue, PullRequest, Review
 from record import ChangeId, Pair, Record
 from textrules import Ref, backticked_names, depends_on, inline_code, ties
@@ -274,6 +274,7 @@ def compute(inp: Inputs) -> Order:
     # requirement ...*).
     readable = [c for c in inp.changes if c.pr is not None and not c.problem and not c.refused]
     if inp.cli_problem is None:
+        titles = {c.id: [(t, one_spaced(t)) for t in sorted(c.requirements)] for c in readable}
         for d in readable:
             text = cite_text(d)
             for c in readable:
@@ -283,8 +284,8 @@ def compute(inp: Inputs) -> Order:
                 for kind, t in sorted(d.touched, key=lambda k: (k[1], k[0])):
                     if t in c.requirements:
                         candidate(Edge(d.pr, c.pr, kind, t, (d.pr, c.pr)))
-                for t in sorted(c.requirements):
-                    if t not in touched and t in text:
+                for t, spaced in titles[c.id]:
+                    if t not in touched and spaced in text:
                         candidate(Edge(d.pr, c.pr, "cites", t, (d.pr, c.pr)))
 
     # The record and its code edges.

@@ -475,6 +475,14 @@ two lines.
 - **THEN** #91 comes after #82, with the reason
   `` after #82: cites its `An open condition never ends a running service` ``
 
+#### Scenario: A title that differs in more than whitespace is no citation
+
+- **WHEN** #82's change adds *An open condition never ends a running
+  service*, and #91's `tasks.md` names it in only one of these forms: all
+  in lower case; with `running` in backticks; with `running` in asterisks;
+  or with `running` split by a hyphen at a line's end
+- **THEN** #91 gets no edge after #82 from that title
+
 #### Scenario: A change's own delta header is no citation
 
 - **WHEN** #82's change adds *Retries back off*, and the only place #91's

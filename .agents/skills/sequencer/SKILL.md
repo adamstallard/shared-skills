@@ -117,9 +117,11 @@ says the first comes after the second. The mark on each member's line says how t
 the cycle:
 
 - `ordered by fewest broken rules`, for up to 20 members: a citation, where
-  one change only names another's requirement, counts least. The script
-  takes the orders that break the fewest pairs through any other rule, even
-  if they break more citations. Of those, it takes the ones that break the
+  one change only names another's requirement by its full title, counts
+  least. A title wrapped over several lines is still a citation; one whose
+  letter case, markup or wording differs is not. The script
+  takes the orders that break the fewest pairs through rules other than
+  citations, even if they break more citations. Of those, it takes the ones that break the
   fewest pairs in all, and of those, the one that puts the earliest opened
   first.
 - `ordered by rules except citations, then age`, for more than 20 members:

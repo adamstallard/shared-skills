@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from itertools import combinations, permutations
+from typing import Any
 from unittest import mock
 
 import changes
@@ -434,6 +435,101 @@ class Requirements(unittest.TestCase):
         r.add_pull(91, files=change_files("b", tasks=f"- [ ] keep *{T}*\n"))
         o, _ = order_of(r)
         self.assertIn(f"after #82: cites its `{T}`", text_of(o, 91))
+
+    def cites_t(self, **files: Any) -> bool:
+        """Whether #91 comes after #82 by citing T, which #82's change adds.
+        files are the arguments change_files makes #91's change from."""
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", added=(T,)))
+        r.add_pull(91, files=change_files("b", **files))
+        o, _ = order_of(r)
+        return f"after #82: cites its `{T}`" in text_of(o, 91)
+
+    def test_cites_wrapped_title(self) -> None:
+        # @scenario sequencer: A title wrapped over two lines is a citation
+        # Two spaces or a tab, with no line break, count as one space too.
+        for gap in ("\n  ", "\r\n", "\n", "  ", "\t"):
+            with self.subTest(gap=gap):
+                wrapped = T.replace("running service", f"running{gap}service")
+                self.assertTrue(self.cites_t(tasks=f"- [ ] 1.1 keep *{wrapped}*\n"))
+
+    def test_title_holding_two_spaces_is_cited(self) -> None:
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", added=("Retries  back off",)))
+        r.add_pull(91, files=change_files("b", tasks="names Retries\nback off\n"))
+        o, _ = order_of(r)
+        self.assertIn("after #82: cites its `Retries  back off`", text_of(o, 91))
+
+    def test_only_whitespace_may_differ(self) -> None:
+        # @scenario sequencer: A title that differs in more than whitespace is no citation
+        for named in (T.replace("running", "*running*"), T.replace("running", "`running`"),
+                      T.replace("running", "run-\nning"), T.replace(" service", "service"), T.lower()):
+            with self.subTest(named=named):
+                self.assertFalse(self.cites_t(tasks=f"names {named}\n"))
+
+    def test_own_delta_header_is_no_citation(self) -> None:
+        # @scenario sequencer: A change's own delta header is no citation
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", added=("Retries back off",)))
+        files = change_files("b", added=("Retries back off",))
+        spec = "openspec/changes/b/specs/cap/spec.md"
+        files[spec] = str(files[spec]).replace("Retries back off SHALL hold.", "It SHALL hold.")
+        r.add_pull(91, files=files)
+        o, _ = order_of(r)
+        self.assertNotIn("#82", text_of(o, 91))
+
+    def test_own_delta_header_in_another_case_is_no_citation(self) -> None:
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", added=("Retries back off",)))
+        files = change_files("b")
+        files["openspec/changes/b/specs/cap/spec.md"] = (
+            "## ADDED Requirements\n\n### requirement: Retries back off\n\nIt SHALL hold.\n")
+        r.add_pull(91, files=files)
+        o, _ = order_of(r)
+        self.assertNotIn("#82", text_of(o, 91))
+
+    def test_title_beside_the_changes_own_header_is_cited(self) -> None:
+        header = "### Requirement: B\n\n"
+        wrapped = T.replace("running service", "running\nservice")
+        for name, spec in (("below", f"{header}It SHALL follow {T}.\n"),
+                           ("above", f"It follows {wrapped}.\n\n{header}It SHALL hold.\n")):
+            with self.subTest(place=name):
+                r = make_repo()
+                r.add_pull(82, files=change_files("a", added=(T,)))
+                files = change_files("b")
+                files["openspec/changes/b/specs/cap/spec.md"] = f"## ADDED Requirements\n\n{spec}"
+                r.add_pull(91, files=files)
+                o, _ = order_of(r)
+                self.assertIn(f"after #82: cites its `{T}`", text_of(o, 91))
+
+    def test_header_line_outside_the_deltas_is_cited(self) -> None:
+        self.assertTrue(self.cites_t(tasks=f"### Requirement: {T}\n"))
+
+    def test_refused_change_cites_nothing(self) -> None:
+        self.assertFalse(self.cites_t(tasks=f"REFUSE: no deltas found\nnames {T}\n"))
+
+    def test_outside_authors_change_never_cites_itself(self) -> None:
+        r = make_repo()
+        r.add_pull(91, author=person("zed"), files=change_files("b", added=(T,)))
+        _, text = order_of(r)
+        self.assertNotIn("cites its", text)
+
+    def test_words_a_header_or_file_end_separates_are_no_citation(self) -> None:
+        start, end = "An open condition never ends", "a running service"
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", added=(T,)))
+        spec = change_files("b", added=("B",))
+        spec["openspec/changes/b/specs/cap/spec.md"] = (
+            f"## ADDED Requirements\n\n{start}\n### Requirement: B\n{end}\n")
+        r.add_pull(91, files=spec)
+        # Files are read in path order, so a file's end meets the next one's start.
+        two = change_files("c", proposal=f"x {start}")
+        two["openspec/changes/c/q.md"] = f"{end} x"
+        r.add_pull(92, files=two)
+        o, _ = order_of(r)
+        for n in (91, 92):
+            with self.subTest(pull=n):
+                self.assertNotIn("#82", text_of(o, n))
 
     def test_in_force_requirement(self) -> None:
         # @scenario sequencer: A requirement already in force orders nothing

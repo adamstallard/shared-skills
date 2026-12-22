@@ -342,7 +342,8 @@ def _said(data: Any, tail: str, code: int) -> str:
     return "; ".join(msgs) or (lines[-1] if lines else f"exit {code}")
 
 
-_HEADER = re.compile(r"^\s*#{3,}\s*Requirement:")
+# IGNORECASE, because the OpenSpec CLI reads `### requirement:` as a header too.
+_HEADER = re.compile(r"^\s*#{3,}\s*Requirement:", re.IGNORECASE)
 
 
 def read_requirements(cli: OpenSpec, changes: list[Change], spec_files: dict[str, str],
@@ -367,15 +368,31 @@ def read_requirements(cli: OpenSpec, changes: list[Change], spec_files: dict[str
         c.headers = set(d.added) | set(d.modified) | set(d.removed) | {x for r in d.renamed for x in r}
 
 
+def one_spaced(text: str) -> str:
+    """text with each run of whitespace, line breaks included, made one
+    space, and none at its ends."""
+    return " ".join(text.split())
+
+
 def cite_text(change: Change) -> str:
-    """The change's files as one text, its own deltas' requirement header
-    lines left out, so a change whose delta header shares another change's
-    title does not cite it (spec: *A change that names another change's
-    requirement comes after it*)."""
+    """The change's files as one text, in which the caller looks for other
+    changes' requirement titles, each passed through one_spaced first. The
+    change's own deltas' requirement header lines are left out, so a change
+    that adds a requirement with the same title as another change's does not
+    cite it (spec: *A change that names another change's requirement comes
+    after it*).
+
+    The text's only line breaks are at each file's end and in place of each
+    header left out. A title passed through one_spaced holds no line break,
+    so words that a header or a file's end separates never match a title."""
     parts: list[str] = []
     for path in sorted(change.files):
-        text = change.files[path]
-        if path.startswith("specs/"):
-            text = "\n".join(line for line in text.splitlines() if not _HEADER.match(line))
-        parts.append(text)
+        block: list[str] = []
+        for line in change.files[path].splitlines():
+            if path.startswith("specs/") and _HEADER.match(line):
+                parts.append(one_spaced("\n".join(block)))
+                block = []
+            else:
+                block.append(line)
+        parts.append(one_spaced("\n".join(block)))
     return "\n".join(parts)

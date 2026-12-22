@@ -18,8 +18,9 @@ after it.
 
 Items that wait on each other in a loop form a cycle, and any order of
 them breaks some rule. The weakest rule is a citation, where one change
-only names another's requirement, so the sequencer first breaks as few of
-the other rules as it can, then as few citations. It settles ties by age,
+only names another's requirement by its full title, which may be wrapped
+over several lines. The sequencer first keeps as many of the rules other
+than citations as it can, then as many citations. It settles ties by age,
 oldest opened first. Finding that order takes too long for a cycle of more
 than 20 items. In so large a cycle, the sequencer ignores citations, and
 items that the other rules still join in a loop go oldest opened first. In
