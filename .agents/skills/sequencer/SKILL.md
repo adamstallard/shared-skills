@@ -52,6 +52,35 @@ Run it with `python3 -I`, from inside a clone of the repository; it needs
 | `python3 -I $Q publish [--code-edges <file>]` | Publishes the order. Where the default branch holds `.github/workflows/sequencer.yml`, it edits no body: it dispatches the workflow, with the edges file if given, and waits for the run |
 | `python3 -I $Q setup-ci [--model-step none\|api-key\|igor] [--trust-app <slug>]... [--force]` | Writes `.github/workflows/sequencer.yml`, with the order's issue's number in its `SEQUENCER_ORDER_ISSUE`. Run as a writer |
 
+## The links the script reads
+
+Where A and B are open issues or pull requests in the same repository, A comes
+after B when A has one of these links to B:
+
+- **A delta:** A's OpenSpec change modifies, removes or renames a requirement
+  that B's change adds and no spec on the default branch holds.
+- **A requirement's full title:** A's change names such a requirement of B's,
+  anywhere in its files except its own deltas' `### Requirement:` headers.
+  The title must match exactly, so one wrapped over two lines is not read.
+- **`Builds on: <change> (<owner>/<repo>#<number>)`**, starting a line of the
+  `proposal.md` in A's change. Only the reference in parentheses is read, and
+  B must be a pull request in this repository, not an issue.
+- **`Depends on #<n>`**, starting a line of A's body, capital D included. B
+  can be an issue or a pull request.
+- **A base branch:** A's base branch is B's head branch.
+- **GitHub's "blocked by" relation:** A and B are issues, and A is blocked by
+  B.
+
+A `Builds on:` or `Depends on` line inside a code fence is not read. A link
+counts only if a writer opened A: a person with write access, or an App the
+workflow trusts. For the first two links, a writer must have opened B too.
+
+The script cannot see a dependency stated any other way, such as by a term, a
+capability's name or a description in prose. The model step, below, adds only
+code calls between changes. So when A's change relies on B's, put a
+`Builds on:` line in A's `proposal.md`, as the spec-check skill's *Stacked
+changes* section says.
+
 ## The model step in a session
 
 Where `order` shows pairs of changes not checked, check them yourself:
