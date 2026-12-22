@@ -54,9 +54,9 @@ sign runs check on the staged tree and, when no error remains, prints the
 value records of the consistency read: `subagent` or `self` for a read
 done this round, `deferred` for a commit made during the round, before the
 round's read. sign searches the branch's git history for the last read
-of each change the branch adds or edits, to name the changes that are due (changed since that read), and
-ends the value with `no read due` (and any open counts it carries, below)
-when none is. `--amended N` records how
+of each change the branch adds or edits, to name the changes that are due (changed since that read).
+When no change is due, the value ends with `no read due`, followed by any
+open counts it carries (below). `--amended N` records how
 many amendments the read led to, and `--open N` how many open questions
 are left in design.md.
 
@@ -73,7 +73,8 @@ findings in its reports as open, as in `3 amended, 1 open (1
 mechanism)`. A value with no read of its own, `read deferred to the
 round's end` or `no read due`, carries the open counts of the last read
 of each change the branch adds or edits, as in `no read due; 1 open (1
-mechanism)`; a read that named several changes adds its counts once, and
+mechanism)`; a read that named several of those changes adds its counts
+once, not once per change, and
 nothing is added when they come to 0.
 
 ci is the GitHub workflow's check of a pull request event
@@ -115,6 +116,14 @@ requirement of a change when its text holds more than its SHALL
 statement and one *because* sentence: reasoning with evidence belongs in a
 Rationale entry of the decision record, and the author cuts any other
 added text.
+
+A `long-requirement` check marks an ADDED or MODIFIED requirement whose
+text, scenarios and fenced blocks aside, passes 400 of the 500 characters
+`openspec validate --strict` allows. A `long-title` check marks a title past 60 characters that a
+change adds, or that it renames a requirement to. Both tell the author to
+split the requirement or shorten the title before the limit forces a cut.
+With no change named, check reports them only for the changes the branch
+edits.
 
 The `evolution` check flags a line that records history instead of what
 holds now, in a change's files and among the lines a branch changes in a
@@ -2362,6 +2371,110 @@ def check_rationale(reqs, corpus, out):
                                f'and cut the rest'))
 
 
+# -- room under OpenSpec's length limit -------------------------------------------
+
+# `openspec validate --strict` fails a requirement whose text passes 500
+# characters (MAX_REQUIREMENT_TEXT_LENGTH in its validation/constants.js).
+# The text is the requirement's body without its scenarios or fenced blocks
+# (requirement_body), and its length is JavaScript's: UTF-16 code units, so
+# a character outside the Basic Multilingual Plane counts 2.
+# LONG_REQUIREMENT leaves 100 characters, about two sentences, for the fixes
+# a review asks for; a requirement already past it gets a fix only by cutting
+# words. A title past LONG_TITLE spends part of the budget of every
+# requirement citing it.
+LONG_REQUIREMENT = 400
+LONG_TITLE = 60
+
+
+def openspec_length(text: str) -> int:
+    """The length of text as OpenSpec measures it: UTF-16 code units."""
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
+
+
+# OpenSpec's `**ID**: ...` metadata line. A requirement's measured text
+# leaves such lines out, unless the text has no other lines.
+METADATA_LINE = re.compile(r"^\*\*[^*]+\*\*:")
+
+
+def delta_headers(text: str) -> dict[tuple[str, str], int]:
+    """{(ADDED or MODIFIED, requirement name): the line of its header} in a
+    delta, found as OpenSpec's parseDeltaSpec finds them: by DELTA_TITLE on
+    a line outside OpenSpec's fences, under a `## ADDED Requirements` or
+    `## MODIFIED Requirements` heading. The first header of a name wins, as
+    in delta_requirements."""
+    found: dict[tuple[str, str], int] = {}
+    section = None
+    lines = normalize_line_endings(text.removeprefix("\ufeff")).split("\n")
+    for n, (raw, fenced) in enumerate(zip(lines, openspec_fence_mask(lines)), 1):
+        if fenced:
+            continue
+        m = H2.match(raw)
+        if m:
+            section = m.group(1).strip(JS_SPACE).lower()
+            continue
+        m = DELTA_TITLE.match(raw)
+        if m and section in ("added requirements", "modified requirements"):
+            found.setdefault((section.split()[0].upper(), requirement_name(m.group(1))), n)
+    return found
+
+
+def requirement_body(text: str, line: int) -> str:
+    """The text of the requirement whose header is on line `line` of
+    `text`, a delta file, as `openspec validate` measures it against its
+    500-character limit, by a port of OpenSpec's extractRequirementBody.
+    It reads the lines after the header up to the next heading of any
+    level, testing each line as a heading before trimming it, so an
+    indented heading is text. It leaves out blank and fenced lines, with
+    fences found by OpenSpec's rule, never CommonMark's, which can close a
+    fence that OpenSpec keeps open."""
+    lines = normalize_line_endings(text.removeprefix("\ufeff")).split("\n")[line:]
+    captured: list[str] = []
+    metadata: list[str] = []
+    for raw, fenced in zip(lines, openspec_fence_mask(lines)):
+        if fenced:
+            continue
+        # _S, JavaScript's \s, is defined below. OpenSpec ends a block at a
+        # `###Requirement:` header too, which needs no space.
+        if re.match(rf"^#{{1,6}}{_S}", raw) or DELTA_TITLE.match(raw):
+            break
+        trimmed = raw.strip(JS_SPACE)  # JavaScript's trim
+        if not trimmed:
+            continue
+        (metadata if METADATA_LINE.match(trimmed) else captured).append(trimmed)
+    return "\n".join(captured or metadata)
+
+
+def check_lengths(change, corpus, out):
+    """A check on each requirement the change adds or modifies whose text
+    passes LONG_REQUIREMENT, and on each title the change adds, or renames
+    a requirement to, that passes LONG_TITLE. A MODIFIED requirement's
+    title gets no check."""
+    for cap, rel in change_deltas(corpus, change).items():
+        headers = delta_headers(corpus.texts[rel])
+        for item in corpus.items[change].get(cap, []):
+            # line is the header OpenSpec reads, when delta_headers finds it.
+            # item.line, the fallback, is found with CommonMark's fences, so it
+            # can point at a different line, or be 0. When neither gives a
+            # line, only the trimmed text from `openspec show` is left to
+            # measure.
+            line = headers.get((item.kind, item.name), item.line)
+            if item.req is not None:
+                body = requirement_body(corpus.texts[rel], line) if line else item.req.content[0]
+                n = openspec_length(body)
+                if n > LONG_REQUIREMENT:
+                    out.append(Finding(rel, line, "check", "long-requirement",
+                                       f'requirement "{item.name}" has {n} characters of text, past '
+                                       f'{LONG_REQUIREMENT} of OpenSpec\'s 500; split it into '
+                                       f'requirements that each state one behaviour, or move an '
+                                       f'edge case into a scenario; never cut words to fit'))
+            title = {"ADDED": item.name, "RENAMED": item.new}.get(item.kind)
+            if title is not None and openspec_length(title) > LONG_TITLE:
+                out.append(Finding(rel, line, "check", "long-title",
+                                   f'requirement title "{title}" has {openspec_length(title)} '
+                                   f'characters, past {LONG_TITLE}; shorten it, since each '
+                                   f'requirement citing it spends its own 500 characters on the title'))
+
+
 def changed_files(repo, base_ref, ref=None):
     """The files the branch changes against its merge base with base_ref
     (merge_base). When ref is given, a commit or the staged tree, they are
@@ -4075,6 +4188,11 @@ def run_checks(root, repo, base_ref, targets, validate, base_required=False, cha
                                f"{corpus.unread[change]}"))
         check_scenarios(reqs, own)
         check_rationale(reqs, corpus, own)
+        # With no change named, only the changes the branch edits get length
+        # checks, since one nobody is writing gains nothing from them; with no
+        # merge base to compare against, every change does.
+        if targets or changed is None or any(f.startswith(f"openspec/changes/{change}/") for f in changed):
+            check_lengths(change, corpus, own)
         for rel in corpus.files_of(change):
             if rel.startswith(f"openspec/changes/{change}/specs/") and rel.endswith("/" + CHANGE_RECORD):
                 main_rel = record_path(corpus.template, rel[len(f"openspec/changes/{change}/specs/"):
@@ -4995,10 +5113,11 @@ def cmd_verify_commit(args):
 
 # -- current-state passes ------------------------------------------------
 
-# The start of every line a hook prints when an event may leave docs
-# describing an earlier state. The line asks for a current-state pass, which
-# brings those docs up to date; the agent does it without asking (SKILL.md,
-# *Current-state passes*).
+# The start of every line that asks for a current-state pass, which brings
+# docs that may describe an earlier state up to date. spec-check's commit
+# hook and CI workflow print it, and prose's hand-back hook prints lines
+# that start with the same text. The agent does the pass without asking
+# first; current-state.md names the one case to ask.
 PASS_DUE = "current-state pass due for:"
 # A path under a src/ directory, at the top or deeper, as in packages/x/src/.
 SRC_PATH = re.compile(r"(?:^|/)src/")
