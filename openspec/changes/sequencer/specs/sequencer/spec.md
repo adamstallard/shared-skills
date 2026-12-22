@@ -67,9 +67,10 @@ These terms hold throughout this spec:
 - **An outside item** is an issue or pull request that an explicit link
   or a tie names, in a repository whose items the order does not hold.
 - **An edge** is a rule's finding that one item comes after another, with
-  its **reason**; a finding that an item comes after itself is no edge. **A cycle** is the largest set of
+  its **reason**; a finding that an item comes after itself is no edge. **A cycle** is a set of
   two or more items in which edges lead from each item to every other,
-  directly or through other members. **A citation** is an edge that *A
+  directly or through other members. It includes every item that edges join
+  to its members in this way, and an order can hold several cycles. **A citation** is an edge that *A
   change that names another change's requirement comes after it* gives. An order of a
   cycle's members **breaks a pair** of them when it places one before the
   other though an edge puts it after; the pair counts once, however many
