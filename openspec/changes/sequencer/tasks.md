@@ -241,14 +241,18 @@ it.
 ## 10. A cycle ordered by the fewest broken rules
 
 - [ ] 10.1 `order.py`: rank a cycle's members as *A cycle's members break
-      the fewest rules* and *A cycle of more than 20 members goes by age*
-      say, by an exact search over subsets of the members
+      the fewest rules* says, by an exact search over subsets of the
+      members, and as *Citations do not order a cycle of more than 20 members*
+      says, with no search
 - [ ] 10.2 `order.py`, `render.py` and `sequencer.py`: the marks `ordered by
-      fewest broken rules` and `ordered by age`, written to the order's
-      issue and read back from it with the cycle's `since` time;
-      reasons that say `before #85, though it ...` with no `by age` or `by
-      override`; and, in `order --json`, `fewest broken rules` as a value
-      of `ordered_by` beside `age` and `override`
+      fewest broken rules` and `ordered by rules except citations, then
+      age`, written to the order's issue and read back from it with the
+      cycle's `since` time; `ordered by age` still read back, since
+      issues already published hold it; the words `by age` and `by
+      override` dropped from the reasons, which then say `before #85,
+      though it ...`; and, in `order --json`, `fewest broken rules` and `rules
+      except citations, then age` as values of `ordered_by` beside
+      `override`, in place of `age`
 - [ ] 10.3 Tests in `test_order.py` for each scenario of the six
       requirements from *A cycle's members share one place* to *A cycle
       override is read from the order's issue*

@@ -9,8 +9,8 @@ runs only where one is available. The script publishes the order in one
 issue's body and a block in each ordered item's body, and names each
 reviewer's next review. Where items wait on each other in a loop, it
 puts them in the order that breaks the fewest rules, or, for more than 20,
-in the order they were opened; a person who is a writer can choose which
-goes first. It recommends and never merges.
+in an order that ignores every citation of one change by another; a person
+who is a writer can choose which goes first. It recommends and never merges.
 
 These terms hold throughout this spec:
 
@@ -987,8 +987,9 @@ item that comes after any member after all of them.
 Each member's line SHALL be marked `ordered by <how> since <time>`, with
 the minute of the first publish that listed the cycle, or with no `since
 <time>` before any has. `<how>` is `override` where a writer's comment
-overrides the order, else `age` for more than 20 members, else `fewest
-broken rules`. A cycle is the same one while it has the same members.
+overrides the order, else `rules except citations, then age` for more than
+20 members, else `fewest broken rules`. A cycle is the same one while it
+has the same members.
 
 #### Scenario: A cycle that gains a member gets a new time
 
@@ -1062,22 +1063,35 @@ turn, each applied only to the orders still tied:
   #85 on #88, and #88 on #82, and a writer's `#88 first` counts
 - **THEN** the order places #88, then #85, then #82
 
-### Requirement: A cycle of more than 20 members goes by age
+### Requirement: Citations do not order a cycle of more than 20 members
 
-As an exception to *A cycle's members break the fewest rules*, the script
-SHALL skip that rule's tests 2 and 3 for a cycle of more than 20 members,
-since the time to find the fewest broken pairs doubles with each further
-member.
+The script SHALL order a cycle of more than 20 members by these rules,
+instead of those in *A cycle's members break the fewest rules*:
 
-#### Scenario: A cycle of more than 20 members is ordered by age
+1. after any member an override puts first, the rest are placed as if they
+   were the order's only items and their citations were no edges;
+2. those that the edges left join in a cycle, whatever its size, go
+   earliest opened first.
+
+#### Scenario: More than 20 members that depend on each other go by age
 
 - **WHEN** 21 pull requests each depend on the one opened next, and the
   last on the first
 - **THEN** the order places them earliest opened first, each marked
-  `ordered by age`
+  `ordered by rules except citations, then age`
 - **AND** 20 such pull requests are placed the earliest opened first, then
   the rest latest opened first, each marked `ordered by fewest broken
   rules`
+
+#### Scenario: More than 20 members keep a link that age would break
+
+- **WHEN** pull requests #1 to #21 were opened in number order, each one's
+  change cites the next one's, and #21's cites #1's
+- **AND** three edges are not citations: #1's change builds on #2's, #2
+  depends on #3, and #3 depends on #2
+- **THEN** the order places #2, #3, #1, then #4 to #21 in number order
+- **AND** once a writer's `#3 first` counts, it places #3, #2, #1, then #4
+  to #21 in number order
 
 ### Requirement: A cycle override is read from the order's issue
 
