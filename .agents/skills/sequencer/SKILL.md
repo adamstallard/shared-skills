@@ -61,7 +61,9 @@ after B when A has one of these links to B:
   that B's change adds and no spec on the default branch holds.
 - **A requirement's full title:** A's change names such a requirement of B's,
   anywhere in its files except its own deltas' `### Requirement:` headers.
-  The title must match exactly, so one wrapped over two lines is not read.
+  It must match the title in B's change character for character, except that
+  each run of whitespace, line breaks included, counts as one space. So a title
+  wrapped over several lines is read.
 - **`Builds on: <change> (<owner>/<repo>#<number>)`**, starting a line of the
   `proposal.md` in A's change. Only the reference in parentheses is read, and
   B must be a pull request in this repository, not an issue.
@@ -79,9 +81,9 @@ The script cannot see a dependency stated any other way, such as by a term, a
 capability's name or a description in prose. The model step, below, adds only
 code calls between changes. So state each dependency in one of the forms
 above. When A's change relies on a requirement B's change adds, use the second
-form: name the requirement's full title, on one line. When A's deltas modify,
-remove or rename B's requirement, the script already reads that link, but add
-a `Builds on:` line too: the spec-check skill needs it to check those deltas.
+form: name the requirement's full title. When A's deltas modify, remove or
+rename such a requirement, the deltas are the first form. Add a `Builds on:`
+line as well, because the spec-check skill needs it to check those deltas.
 
 ## The model step in a session
 
