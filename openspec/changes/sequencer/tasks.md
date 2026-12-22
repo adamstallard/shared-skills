@@ -49,10 +49,8 @@ it.
 - [x] 2.3 Merge waits between pull requests that change a file in common,
       only where a writer opened the earlier one
 - [x] 2.4 The topological order: items no rule orders go earliest opened
-      first; each cycle takes one place, its members ranked earliest
-      opened first and each member's line marked `ordered by age`, unless a
-      writer's `#<n> first` override counts, which puts the member it
-      names first
+      first; each cycle takes one place, and a writer's `#<n> first`
+      override that counts puts the member it names first
 - [x] 2.5 The backticked names, such as `claim_item()`, that both
       changes' `tasks.md` files hold, printed for the model step for each
       pair of changes
@@ -239,3 +237,21 @@ it.
 - [x] 9.5 A tagged test in `test_ghrepo.py` checks *A session's
       dispatch names the default branch*; *A Sequencer Igor's dispatch
       names the default branch* is an expected gap of task 7.1
+
+## 10. A cycle ordered by the fewest broken rules
+
+- [ ] 10.1 `order.py`: rank a cycle's members as *A cycle's members break
+      the fewest rules* and *A cycle of more than 20 members goes by age*
+      say, by an exact search over subsets of the members
+- [ ] 10.2 `order.py`, `render.py` and `sequencer.py`: the marks `ordered by
+      fewest broken rules` and `ordered by age`, written to the order's
+      issue and read back from it with the cycle's `since` time;
+      reasons that say `before #85, though it ...` with no `by age` or `by
+      override`; and, in `order --json`, `fewest broken rules` as a value
+      of `ordered_by` beside `age` and `override`
+- [ ] 10.3 Tests in `test_order.py` for each scenario of the six
+      requirements from *A cycle's members share one place* to *A cycle
+      override is read from the order's issue*
+- [ ] 10.4 SKILL.md's *A person's choice in a cycle* and
+      `.agents/skills/sequencer/README.md` say how a cycle's members are
+      ordered

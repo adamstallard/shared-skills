@@ -7,9 +7,10 @@ where they exist, its open OpenSpec changes. One rule, that a change whose
 code calls another change's code is built after it, needs a model, and
 runs only where one is available. The script publishes the order in one
 issue's body and a block in each ordered item's body, and names each
-reviewer's next review. It orders a cycle by age, oldest opened first,
-which a person who is a writer can override. It recommends and never
-merges.
+reviewer's next review. Where items wait on each other in a loop, it
+puts them in the order that breaks the fewest rules, or, for more than 20,
+in the order they were opened; a person who is a writer can choose which
+goes first. It recommends and never merges.
 
 These terms hold throughout this spec:
 
@@ -26,7 +27,7 @@ These terms hold throughout this spec:
 - **A time** in the order's text is a UTC minute, written as
   `2026-11-24 10:00 UTC`.
 - Two members of one cycle share a place; of them, **the later in the
-  order** is the later in the cycle's order, by age or by override.
+  order** is the later in the cycle's order.
 - **The order's issue** is the one issue whose body holds the whole order:
   one line per item, giving what it waits on, edges and merge waits
   alike, with their reasons, and a list of
@@ -66,8 +67,13 @@ These terms hold throughout this spec:
 - **An outside item** is an issue or pull request that an explicit link
   or a tie names, in a repository whose items the order does not hold.
 - **An edge** is a rule's finding that one item comes after another, with
-  its **reason**; a finding that an item comes after itself is no edge. **A cycle** is a set of items whose edges lead from each
-  back to itself. **A merge wait**, set by *Pull requests that change the
+  its **reason**; a finding that an item comes after itself is no edge. **A cycle** is the largest set of
+  two or more items in which edges lead from each item to every other,
+  directly or through other members. **A citation** is an edge that *A
+  change that names another change's requirement comes after it* gives. An order of a
+  cycle's members **breaks a pair** of them when it places one before the
+  other though an edge puts it after; the pair counts once, however many
+  such edges it has. **A merge wait**, set by *Pull requests that change the
   same files merge one after another*, is not an edge.
 - **A writer** is an account with write access to the repository that
   holds the item or comment in question, or, within the limits of *Only
@@ -960,25 +966,29 @@ earliest-opened member was.
   three were opened in number order
 - **THEN** the cycle comes before #42, placed as if opened when #40 was
 
-### Requirement: A cycle's members are ordered by age
+### Requirement: A cycle's members share one place
 
-The order SHALL place a cycle's members together at one place, earliest
-opened first, and place each item that comes after any member after all
-of them. Each member's line SHALL be marked `ordered by age since <time>`,
-with the minute of the first publish that listed the cycle, or just
-`ordered by age` before any publish has listed it. A cycle whose members
-change is a new cycle. A member placed before another member, though an
-edge puts it after that one, SHALL say so in its reason.
+The order SHALL place a cycle's members together at one place, and each
+item that comes after any member after all of them.
 
 #### Scenario: Two changes that cite each other are ordered by when they were opened
 
 - **WHEN** #82's change cites a requirement #85's adds, and #85's cites one
   #82's adds, #82 was opened earlier, no writer has commented an override,
   and a publish runs
-- **THEN** the order places #82 then #85 at one place, marked
-  `ordered by age since <time>`, and #82's reason says
-  `` before #85 by age, though it cites #85's `<requirement>` ``
+- **THEN** either order would break one pair, so the order places #82,
+  opened earlier, then #85, at one place, marked
+  `ordered by fewest broken rules since <time>`, and #82's reason says
+  `` before #85, though it cites #85's `<requirement>` ``
 - **AND** #91, which cites #85, comes after both
+
+### Requirement: A cycle's mark says how and since when it is ordered
+
+Each member's line SHALL be marked `ordered by <how> since <time>`, with
+the minute of the first publish that listed the cycle, or with no `since
+<time>` before any has. `<how>` is `override` where a writer's comment
+overrides the order, else `age` for more than 20 members, else `fewest
+broken rules`. A cycle is the same one while it has the same members.
 
 #### Scenario: A cycle that gains a member gets a new time
 
@@ -986,31 +996,106 @@ edge puts it after that one, SHALL say so in its reason.
   #82 and #85, and the publish at 10:00 UTC that day is the first to find
   #88 in it
 - **THEN** the 10:00 publish marks the cycle of #82, #85 and #88
-  `ordered by age since 2026-11-24 10:00 UTC`
+  `ordered by fewest broken rules since 2026-11-24 10:00 UTC`
+
+#### Scenario: A cycle whose edges change keeps its time
+
+- **WHEN** the publish at 2026-11-24 09:00 UTC first listed the cycle of
+  #82, #85 and #88, and by the publish at 10:00 UTC a new edge between
+  them has changed which order breaks the fewest pairs
+- **THEN** the 10:00 publish places them in the new order, still marked
+  `since 2026-11-24 09:00 UTC`
 
 #### Scenario: A cycle not yet published has no time
 
 - **WHEN** `order` runs before any publish has listed the cycle of #82 and
   #85
-- **THEN** it prints the cycle as `ordered by age`, with no time
+- **THEN** it prints the cycle as `ordered by fewest broken rules`, with
+  no time
+
+### Requirement: A member placed against an edge says so
+
+A member of a cycle placed before another, though an edge puts it after
+that one, SHALL say so in its reason.
+
+#### Scenario: A reason names the edge the order breaks
+
+- **WHEN** the order places #82 before #85 in a cycle, though #82 depends
+  on #85
+- **THEN** #82's reason says `before #85, though it depends on #85`
+
+### Requirement: A cycle's members break the fewest rules
+
+The script SHALL choose the order of a cycle's members by these tests, in
+turn, each applied only to the orders still tied:
+
+1. where an override counts, the member it names comes first;
+2. the fewest pairs are broken through an edge that is not a citation;
+3. the fewest pairs are broken;
+4. the earliest opened comes first, then the earliest opened of the rest,
+   and so on.
+
+#### Scenario: A loop of three citations breaks one pair
+
+- **WHEN** #82, #85 and #88 were opened in that order, and #82's change
+  cites #85's, #85's cites #88's, and #88's cites #82's
+- **THEN** the order places #82, then #88, then #85, breaking one pair
+  where the order they were opened in breaks two
+
+#### Scenario: Two citations are broken to keep one explicit link
+
+- **WHEN** #82, #85 and #88 were opened in that order, #82's change builds
+  on #88's, #88's cites both #82's and #85's, and #85's cites #82's
+- **THEN** the order places #85, then #88, then #82, breaking two pairs
+  through citations, where the order they were opened in breaks one
+  through the `Builds on:` line
+
+#### Scenario: Several citations of one change break one pair
+
+- **WHEN** #82's change cites three requirements #85's adds, #85's cites
+  one #82's adds, and #82 was opened earlier
+- **THEN** the order places #82, then #85
+
+#### Scenario: The rest of an overridden cycle breaks the fewest pairs
+
+- **WHEN** #82, #85 and #88 were opened in that order, #82 depends on #85,
+  #85 on #88, and #88 on #82, and a writer's `#88 first` counts
+- **THEN** the order places #88, then #85, then #82
+
+### Requirement: A cycle of more than 20 members goes by age
+
+As an exception to *A cycle's members break the fewest rules*, the script
+SHALL skip that rule's tests 2 and 3 for a cycle of more than 20 members,
+since the time to find the fewest broken pairs doubles with each further
+member.
+
+#### Scenario: A cycle of more than 20 members is ordered by age
+
+- **WHEN** 21 pull requests each depend on the one opened next, and the
+  last on the first
+- **THEN** the order places them earliest opened first, each marked
+  `ordered by age`
+- **AND** 20 such pull requests are placed the earliest opened first, then
+  the rest latest opened first, each marked `ordered by fewest broken
+  rules`
 
 ### Requirement: A cycle override is read from the order's issue
 
 A run SHALL read a comment on the order's issue as an override when a
 writer posted it from their own account, not as an App, in a later UTC
 minute than the cycle's `since` time, starting with `#<n> first`, naming
-one of the cycle's members; the latest counts. The order SHALL put that
-member first and the rest earliest opened first, the member's reason SHALL
-end `chosen at <link to the comment>`, and the cycle's mark SHALL become
-`ordered by override since <time>`, with the same time as before.
+one of the cycle's members; of several such comments, the latest counts.
+The reason of the member it names SHALL end `chosen at <link to the
+comment>`.
 
 #### Scenario: A writer's comment overrides the order by age
 
-- **WHEN** #82, #85 and #88, opened in that order, form a cycle, and a
-  writer comments `#88 first` on the order's issue in a later minute than
-  the cycle's `since` time
-- **THEN** the next run that orders, `order` included, places #88, then #82, then #85, and #88's reason
-  ends `chosen at <link to the comment>`
+- **WHEN** the changes of #82, #85 and #88, opened in that order, each cite
+  a requirement of the other two, so that every order breaks three pairs,
+  and a writer comments `#88 first` on the order's issue in a later minute
+  than the cycle's `since` time
+- **THEN** the next run that orders, `order` included, places #88, then
+  #82, then #85, and #88's reason ends `chosen at <link to the comment>`
 
 #### Scenario: The latest comment wins, judged against the first time
 
@@ -1024,25 +1109,25 @@ end `chosen at <link to the comment>`, and the cycle's mark SHALL become
 
 - **WHEN** a person without write access comments `#85 first` after the
   cycle of #82 and #85 was listed
-- **THEN** the cycle stays ordered by age
+- **THEN** the cycle keeps the order it had
 
 #### Scenario: A comment on an item's thread overrides nothing
 
 - **WHEN** a writer comments `#85 first` on #82's thread,
   not on the order's issue
-- **THEN** no run fetches it, and the cycle stays ordered by age
+- **THEN** no run fetches it, and the cycle keeps the order it had
 
 #### Scenario: A comment older than the cycle overrides nothing
 
 - **WHEN** a writer commented `#85 first` on the order's
   issue before the cycle of #85 and #90 was listed
-- **THEN** that comment leaves the cycle ordered by age
+- **THEN** that comment changes nothing in the cycle's order
 
 #### Scenario: A comment an App posts overrides nothing
 
 - **WHEN** the workflow's `SEQUENCER_TRUSTED_APPS` setting lists `octo-agent`, and
   `octo-agent[bot]` posts `#85 first` on the order's issue
-- **THEN** the cycle stays ordered by age, since an override counts only
+- **THEN** the cycle keeps the order it had, since an override counts only
   from a writer's own account, never from an App's
 
 ### Requirement: The model step orders changes whose code calls each other's code

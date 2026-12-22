@@ -408,9 +408,9 @@ FailedMarkOnUncheckedRow ==
 \* write the issue, and only they make the API calls that write a mark.
 FailedCallRetriedOnceADay == ~retried
 
-\* *A cycle's members are ordered by age*: the since time is when the cycle
-\* was first published, so a write that keeps the cycle's members keeps its
-\* since time. *A cycle override is read from the order's issue* counts a
+\* *A cycle's mark says how and since when it is ordered*: the since time
+\* is when the cycle was first published, so a write that keeps the cycle's
+\* members keeps its since time. *A cycle override is read from the order's issue* counts a
 \* comment as an override only when posted after that time. It holds by
 \* *Where the workflow exists, a session's publish dispatches it*: only the
 \* workflow's runs write, one at a time.
