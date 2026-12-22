@@ -1,0 +1,170 @@
+## ADDED Requirements
+
+### Requirement: spec-check follows Builds on lines to their end
+
+`check` and `sign` SHALL check a change on top of its **dependencies**,
+which they archive into a scratch copy of the specs. A dependency is a change
+that a `Builds on:` line in the checked change's `proposal.md` names, or one
+that such a line in another dependency's names, as far as *A merged
+dependency's lines are not followed* allows.
+
+#### Scenario: A change names only what it builds on directly
+
+- **WHEN** `search`'s one `Builds on:` line names `audit`, `audit`'s one
+  line names `seats`, both are in open pull requests, `audit` modifies a
+  requirement `seats` adds, and `search` modifies one `audit` adds
+- **THEN** `check` archives `seats`, then `audit`, then `search`, and
+  reports no `stack` finding
+- **AND** a sentence of `search` that repeats one `seats` adds gets a
+  `duplicate` error
+
+#### Scenario: A proposal that lists the whole chain still passes
+
+- **WHEN** `search`'s lines name `seats` and then `audit`, and `audit`'s
+  line names `seats`
+- **THEN** `check` archives the same changes in the same order, and reports
+  no finding on the line for `seats`
+
+### Requirement: A dependency is read from its pull request
+
+spec-check SHALL read a dependency's `Builds on:` lines and deltas from the
+head commit of the pull request that the line naming it gives.
+
+#### Scenario: A copy in the checked tree is not read
+
+- **WHEN** `search`'s line names `audit`, the checked tree holds an older
+  copy of `audit` with no `Builds on:` line, and the copy at the head of
+  `audit`'s open pull request has a line for `seats`
+- **THEN** `check search` archives `seats`, then the pull request's copy of
+  `audit`, then `search`
+
+### Requirement: A merged dependency's lines are not followed
+
+When a dependency's pull request has merged, spec-check SHALL look for its
+result in the checked tree's specs, and SHALL NOT archive it or follow its
+`Builds on:` lines. When the tree still holds that change under
+`openspec/changes/`, outside `archive/`, with the deltas its pull request
+has, spec-check SHALL treat it as an open one instead.
+
+#### Scenario: A merged dependency's own dependency is not read
+
+- **WHEN** `search`'s line names `audit`, which has merged and whose result
+  the checked tree holds, and `audit`'s line names `seats`
+- **THEN** `check` does not read `seats`'s pull request
+- **AND** it reports one `stack` finding, at the non-blocking severity
+  `check`, which says to remove `search`'s line for `audit`
+
+#### Scenario: A merged change still open in the tree is followed
+
+- **WHEN** `search`'s line names `audit`, which has merged but is still in
+  the checked tree's `openspec/changes/audit/` with the same deltas, and
+  `audit`'s line names `seats`, which is in an open pull request
+- **THEN** `check` archives `seats`, then `audit`, then `search`
+
+### Requirement: A dependency is archived after what it builds on
+
+spec-check SHALL go through a change's `Builds on:` lines in the order
+written. For each line, it SHALL first archive what the named change's own
+lines name, by this same rule, and then the named change. It SHALL archive
+each change, known by its directory name, once. So the order of the lines
+decides only between dependencies neither of which builds on the other.
+
+#### Scenario: Lines out of order are archived in the right one
+
+- **WHEN** `search`'s lines name `audit` and then `seats`, and `audit`'s
+  line names `seats`
+- **THEN** `check` archives `seats` before `audit`, and reports no `stack`
+  finding
+
+#### Scenario: Line order decides between unrelated dependencies
+
+- **WHEN** `slots` and `budget`, neither of which builds on the other, both
+  modify one requirement, `slots` leaves out a scenario that `budget` adds, and
+  `search`'s lines name `slots` and then `budget`
+- **THEN** `check` archives `slots`, then `budget`, with no `stack` error
+- **AND** if `search`'s lines named `budget` first, there would be a `stack`
+  error quoting the refusal of `openspec archive` to drop the scenario
+
+### Requirement: A dependency's replaced text gets a check
+
+When archiving one dependency replaces or removes text that an earlier one
+put in the specs, and the later one does not build on the earlier, directly
+or through others, spec-check SHALL report a `stack` finding, at the
+non-blocking severity `check`, at the line that names the later one. It gives
+both changes and each requirement whose text from the earlier one is gone.
+
+#### Scenario: Unrelated dependencies set one requirement
+
+- **WHEN** `slots` and `budget`, neither of which builds on the other, both
+  modify one requirement, and `budget` is archived after `slots`
+- **THEN** `check` reports a `stack` check naming `slots`, `budget` and the
+  requirement, and `sign` still signs
+- **AND** once `budget` has a `Builds on:` line for `slots`, there is no
+  such check
+
+### Requirement: A loop in Builds on lines is an error
+
+When following `Builds on:` lines leads from a change back to the same
+change, spec-check SHALL report a `stack` error that names the changes of
+the loop in order, starting and ending with that change. The error sits at
+the line in the checked change's `proposal.md` from which spec-check reached
+the loop.
+
+#### Scenario: Two dependencies build on each other
+
+- **WHEN** `search`'s line names `audit`, `audit`'s names `seats`, and
+  `seats`'s names `audit`
+- **THEN** `check search` exits 1 with a `stack` error at the line for
+  `audit`, naming the loop `audit`, `seats`, `audit`
+
+#### Scenario: A dependency builds on the checked change
+
+- **WHEN** `search`'s line names `audit`, and `audit`'s names `search`
+- **THEN** `check search` exits 1 with a `stack` error at the line for
+  `audit`, naming the loop `search`, `audit`, `search`
+
+### Requirement: An inherited dependency's finding gives its path
+
+spec-check reports a finding about a dependency at the line in the checked
+change's `proposal.md` that names it. For an **inherited** dependency, one
+that no such line names, the finding SHALL sit at the line from which spec-check
+first reached it. It SHALL name each change on the way from that line to the
+dependency, with its pull request.
+
+#### Scenario: A change three levels down cannot be read
+
+- **WHEN** `search`'s line names `audit`, whose line names `seats`, whose
+  line names `rooms`, and `rooms`'s pull request cannot be read
+- **THEN** `check` reports a `stack` error at `search`'s line for `audit`
+  that names `audit`, `seats` and `rooms` in that order, each with its pull
+  request, and says why `rooms` could not be read
+
+#### Scenario: A change three levels down does not archive
+
+- **WHEN** the same `rooms` can be read, but `openspec archive` refuses its
+  deltas
+- **THEN** the `stack` error sits at the same line, names the same path and
+  quotes the refusal
+
+#### Scenario: A dependency's own line cannot be read
+
+- **WHEN** `search`'s line names `audit`, and `audit`'s `proposal.md` holds
+  the line `**Builds on:** seats`
+- **THEN** `check search` reports a `stack` error at `search`'s line for
+  `audit` that names `audit` and quotes the line it could not read
+
+### Requirement: An inherited dependency the tree holds gets no finding
+
+When the checked tree already holds an inherited dependency's result,
+spec-check SHALL report nothing about it, since the checked change has no
+line to remove. When the dependency has merged and the tree lacks its result, it
+SHALL report a `stack` error that says to merge the base branch.
+
+#### Scenario: An inherited dependency merges before the direct one
+
+- **WHEN** `search`'s line names `audit`, still open, whose line names
+  `seats`, which has merged, and `search`'s branch lacks `seats`'s result
+- **THEN** `check` reports a `stack` error naming what is missing and saying
+  to merge the base branch
+- **AND** once `search`'s branch holds that result, `check` reports nothing
+  about `seats`

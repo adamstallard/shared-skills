@@ -20,6 +20,12 @@
   Holds while: `openspec validate --strict` fails a requirement whose text passes 500 characters.
   Paths: .agents/skills/spec-check/SKILL.md, .agents/skills/spec-check/consistency-read.md, .agents/skills/spec-check/openspec-rules.yaml, openspec/config.yaml
 
+- **Constraint: A change that only cites a requirement of another open change needs no `Builds on:` line for that change.**
+  Because: a line exists so that spec-check can archive a change on top of the changes whose requirements it edits, while `openspec archive` accepts a citation on any base, and a line for every citation would make changes build on themselves.
+  Evidence: measured on 2026-12-22 over igor's 33 open changes, in 58 pairs one change cites a requirement of the other with no line for it, in 16 of those the other cites it back, and with a line for every cited change 15 changes would build on themselves through others, which no order satisfies, https://github.com/adamstallard/shared-skills/blob/questions/questions/2026-12-22-spec-check-s-rule-says-a-change-needs-a-c53e56.md; igor issue #204 says that `openspec archive` refuses a change that modifies a requirement not yet in force and does not refuse a citation of one, https://github.com/adamstallard/igor/issues/204
+  Holds while: `openspec archive` accepts a change that cites a requirement not in force.
+  Paths: .agents/skills/spec-check/SKILL.md, .agents/skills/spec-check/openspec-rules.yaml, .agents/skills/spec-check/consistency-read.md, openspec/config.yaml
+
 ## Rejected
 
 - **Rejected: keeping a private store's text out of a public repository's consistency read.**
@@ -95,3 +101,16 @@
 - **Rationale: Length checks cover only the changes a branch edits.**
   `check` with no change named reads every open change, and an open change written before these checks existed can hold dozens of long requirements and titles, which would bury the checks on the change being written.
   Evidence: on 2026-12-20, `check sequencer` reported 39 `long-requirement` and 37 `long-title` checks on the open sequencer change at [455f0925](https://github.com/adamstallard/shared-skills/commit/455f0925950809bd73c282e700e1ac730bdd7c33)
+
+- **Rationale: spec-check follows Builds on lines to their end.**
+  When each proposal has to list the whole chain under it, a change that gains one line makes every proposal above it stale, and each fails until its author copies the new line.
+  Evidence: on 2026-12-22, `check` on the head of each open igor pull request that carries a stacked change failed on 7 of the 11 changes, each time because a dependency built on a change the proposal did not list. Four of the seven failed on one line, for #228, that a single commit had added to #143's proposal, [d9a1c01b](https://github.com/adamstallard/igor/commit/d9a1c01be772cf0b8e6019e0aa6d47e53d638119)
+  Evidence: igor issue #204 says, as read on 2026-12-22, that #150's proposal lists #100 only because #140 builds on it, and that #150 uses nothing #100 adds, https://github.com/adamstallard/igor/issues/204
+
+- **Rationale: A dependency is archived after what it builds on.**
+  `openspec archive` refuses a change that modifies a requirement not yet in the specs, so a dependency goes after the change that adds it. Some pairs of dependencies also apply in only one order although neither builds on the other. The author of a change on top of such a pair sets that order by the order of the lines in their own proposal. If the pair were an error asking for a line between the two, that author would have to wait for another change's author to add it.
+  Evidence: igor pull request #140 lists #242 before #143, which no line relates, because #242's copy of one requirement lacks scenarios that #143 adds, https://github.com/adamstallard/igor/blob/b1258ae3650af9c338b8af01f1649f7fabf7a20c/openspec/changes/directed-interaction/proposal.md. Measured on 2026-12-22 with OpenSpec 2.0.0: `check` on #140 had no `stack` error with its lines as written, and with #242 moved to just after #143, `openspec archive` refused #242 for dropping those scenarios, https://github.com/adamstallard/igor/pull/140
+
+- **Rationale: A merged dependency's lines are not followed.**
+  Once a merged change is archived on the base branch, the specs there hold its result and nothing beneath it is left to apply. But a merged change can wait on the base branch before anyone archives it. Until then the specs lack its result, so a change stacked on it would fail if spec-check did not treat the merged change as an open one.
+  Evidence: igor's `main` holds the directory of the change `lore-from-corrections` unarchived, and igor issue #204, as read on 2026-12-22, gives it a later place in the archive order, https://github.com/adamstallard/igor/tree/main/openspec/changes/lore-from-corrections, https://github.com/adamstallard/igor/issues/204

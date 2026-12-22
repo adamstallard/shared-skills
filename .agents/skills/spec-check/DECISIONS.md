@@ -286,11 +286,12 @@ Builds on: seat-files (adamstallard/igor#171)
 ```
 
 The syntax is exactly `Builds on: <change> (<owner>/<repo>#<number>)`, alone
-on its line. Several lines list a chain in the order it applies to main.
+on its line.
 `check` and `sign` then read each dependency's change from its pull
 request's branch. They copy the checked tree's `openspec/specs` and
 OpenSpec's config files, never `changes/`, into a temporary directory. Then,
-in the listed order, they take each open dependency, drop the delta items
+in the order the spec's *A dependency is archived after what it builds on*
+gives, they take each open dependency, drop the delta items
 that the copy already shows, and archive the rest into the copy with one run
 of the real `openspec archive <change> --yes --no-validate`. A merged
 dependency is never archived: it is looked for in the tree by requirement
@@ -316,8 +317,8 @@ A declaration brings two more kinds of finding:
   When the combined state cannot be built, the duplicate and drift checks
   do not run for the change, and the error says so. The other checks, such
   as `no-scenario` and `citation`, do not depend on it and still run. A
-  dependency whose deltas are all already in the tree, or a merged one
-  whose result shows there, gets a non-blocking check instead, telling the
+  dependency the change itself lists, whose deltas are all already in the
+  tree, or a merged one whose result shows there, gets a non-blocking check instead, telling the
   author to remove the line. An open one whose deltas are partly there gets
   a check naming each delta.
 - `drift`, about the stacked change. It is an error when the stacked change
@@ -331,7 +332,7 @@ A declaration brings two more kinds of finding:
 **Whether the specs hold an open dependency is read from its content.**
 For a dependency whose pull request is open or closed without merging, the
 only question is which of its deltas the specs so far (the tree plus the
-open dependencies listed before it) already show, and the specs answer it
+open dependencies archived before it) already show, and the specs answer it
 directly. Each delta item, read from its pull request's branch, is
 compared with them, and only what is not already there is archived:
 - **ADDED:** already there when the specs have that requirement with that
@@ -387,15 +388,6 @@ no requirement, so it is placed at the first rename or modification in that
 capability's delta. The drift check reports an error on that line too, so the
 refusal is not repeated there.
 
-A dependency's own proposal may build on a change that the stacked change
-does not list before it. If that change's pull request cannot be read, it
-is an error. A merged one must show in the tree, by the rules for merged
-dependencies below, or it is an error saying to merge main. An open or
-closed one must already be held, by content, in the specs so far, with
-nothing of it left to archive; otherwise it is an error saying to list it
-before the dependency. Without these, the stack would leave out what the
-dependency rests on, and a duplicate of it would pass.
-
 **A merged dependency is judged, never replayed** (Adam, 2026-10-24). A
 dependency whose pull request has merged is never archived into the
 temporary specs, and no later dependency is taken back out to judge it. Its
@@ -408,7 +400,7 @@ name:
 - its renames, read in order, are done: the names they end on are there and
   the names they leave behind are absent.
 
-A later merged dependency, one listed after this one or building on it, may
+A later merged dependency, one that comes after this one or builds on it, may
 have changed those names since. A name the later one removes or renames
 away need not be there (Adam's decision, 2026-10-24), and a name it adds or
 renames onto need not be absent, so a fully merged stack passes whichever
@@ -417,13 +409,6 @@ dependency's result, the dependency gets a non-blocking check that its
 `Builds on:` line is stale. When any of it is missing, it is a blocking
 error that names what is missing and says the branch does not hold the
 merged dependency's result: merge main into the branch.
-
-The one exception is a dependency merged into main but not yet archived
-there: when the tree still holds its change open with the same deltas, the
-archive that updates the specs is still to come, so it is handled as an
-open one and archived. igor merges a change and archives it later, in the
-order its issue #204 sets, so without this exception every change stacked
-on it would fail in between.
 
 **A modified requirement is decided by its pull request's state.** When
 the tree's text of a requirement a dependency modifies differs from the
@@ -436,13 +421,6 @@ has merged, from one `gh pr view <n> --json state`.
 - **Merged:** the requirement only has to be there by name. Main may have
   reworded it since, and Adam accepts that the author then gets only the
   stale-line check.
-
-An open dependency listed later may replace text that an earlier one put
-in, without building on the earlier one, directly or through another
-listed dependency. The earlier text would then be left out with nothing to
-show it, so it gets a non-blocking check. The check compares texts, not
-names: after each archive run, any text an earlier dependency archived that
-no longer appears in that capability is reported.
 
 **Why the real `openspec archive`, and only for open dependencies**
 (Adam, 2026-10-24). The first design replayed OpenSpec's archive by hand,
@@ -537,7 +515,8 @@ which about twenty open changes are archived.
 
 **Why a line in the proposal.** It sits in the change that depends, so a
 reviewer reading the proposal sees what it rests on, and the change's checks
-depend on nothing outside the change and the pull requests it names. Its
+depend on nothing outside the change and the pull requests its lines lead
+to. Its
 form is fixed so that a near miss (`**Builds on:**`, a bare `#171`, a list
 item) is a `stack` error rather than a line silently ignored.
 
