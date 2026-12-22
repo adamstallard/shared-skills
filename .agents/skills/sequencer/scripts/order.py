@@ -21,6 +21,14 @@ CAP = 10
 WRITE = ("admin", "maintain", "write")
 ASSOCIATED = ("OWNER", "MEMBER", "COLLABORATOR")
 OVERRIDE = re.compile(r"#([0-9]+) first(?![A-Za-z0-9_])")
+# How a cycle's members are ordered, as its mark `ordered by <how>` says.
+FEWEST_BROKEN = "fewest broken rules"
+NO_CITATIONS = "rules except citations, then age"
+OVERRIDDEN = "override"
+# The most members a cycle may have for fewest_broken to order it; a larger
+# cycle is ordered by NO_CITATIONS. fewest_broken takes about a second for 20
+# members, and twice as long for each further one.
+SEARCH_LIMIT = 20
 
 
 class Writers:
@@ -139,7 +147,10 @@ class Order:
     revised: set[str]
     pairs: set[Pair]
     shared_names: dict[Pair, list[str]]
-    cycles: list[tuple[list[int], str, str | None, str | None]]   # members in order, kind, since, chosen link
+    # Each cycle's members in order; how they are ordered, as in its mark; the
+    # minute a publish first listed it, or None before one has; and the URL of
+    # the comment that picked its first member, or None without one.
+    cycles: list[tuple[list[int], str, str | None, str | None]]
     edges: list[Edge]
     listings: list[Listing]
     changes: list[Change]
@@ -358,41 +369,37 @@ def compute(inp: Inputs) -> Order:
     after_of: dict[int, set[int]] = {n: set() for n in nodes}
     for e in graph:
         after_of[e.after].add(e.before)
-    comps = _sccs(nodes, after_of)
-    comp_of = {n: i for i, c in enumerate(comps) for n in c}
-    preds: dict[int, set[int]] = {i: set() for i in range(len(comps))}
+    not_cited: dict[int, set[int]] = {n: set() for n in nodes}
     for e in graph:
-        if comp_of[e.after] != comp_of[e.before]:
-            preds[comp_of[e.after]].add(comp_of[e.before])
-    placed: list[int] = []
-    done: set[int] = set()
-    earliest = {i: min(opened(items[n]) for n in c) for i, c in enumerate(comps)}
-    while len(placed) < len(comps):
-        ready = [i for i in range(len(comps)) if i not in done and preds[i] <= done]
-        nxt = min(ready, key=lambda i: earliest[i])
-        placed.append(nxt)
-        done.add(nxt)
+        if e.kind != "cites":
+            not_cited[e.after].add(e.before)
+    age = {n: opened(items[n]) for n in nodes}
 
     cycles: list[tuple[list[int], str, str | None, str | None]] = []
     position: dict[int, tuple[int, int]] = {}
     places: dict[int, int] = {}
     chosen: dict[int, str] = {}
     cycle_of: dict[int, tuple[list[int], str, str | None]] = {}
-    for place, ci in enumerate(placed, 1):
-        members = sorted(comps[ci], key=lambda n: opened(items[n]))
+    for place, members in enumerate(_by_place(nodes, after_of, age), 1):
         if len(members) > 1:
             since = inp.previous.cycles.get(frozenset(members)) or inp.now
-            kind, link = "age", None
+            large = len(members) > SEARCH_LIMIT
+            how, link = NO_CITATIONS if large else FEWEST_BROKEN, None
+            first: list[int] = []
             if since and frozenset(members) in inp.previous.cycles:
                 pick = _override(inp, members, since)
                 if pick:
-                    members.remove(pick[0])
-                    members.insert(0, pick[0])
-                    kind, link = "override", pick[1]
+                    first = [pick[0]]
+                    how, link = OVERRIDDEN, pick[1]
                     chosen[pick[0]] = pick[1]
-            cycles.append((members, kind, since, link))
+            rest = [m for m in members if m not in first]
+            if large:
+                members = first + [m for group in _by_place(rest, not_cited, age) for m in group]
+            else:
+                members = first + fewest_broken(rest, after_of, not_cited)
+            cycles.append((members, how, since, link))
             for m in members:
-                cycle_of[m] = (members, kind, since)
+                cycle_of[m] = (members, how, since)
         for idx, m in enumerate(members):
             position[m] = (place, idx)
             places[m] = place
@@ -421,9 +428,9 @@ def compute(inp: Inputs) -> Order:
     for n in nodes:
         segs: list[str] = []
         if n in cycle_of:
-            members, kind, since = cycle_of[n]
+            members, how, since = cycle_of[n]
             others = join_and([f"#{m}" for m in members if m != n])
-            segs.append(f"in a cycle with {others}, ordered by {kind}" + (f" since {since} UTC" if since else ""))
+            segs.append(f"in a cycle with {others}, ordered by {how}" + (f" since {since} UTC" if since else ""))
         groups: dict[int, list[str]] = {}
         early: dict[int, list[str]] = {}
         for e in graph:
@@ -432,11 +439,10 @@ def compute(inp: Inputs) -> Order:
             if position[e.before] < position[n]:
                 groups.setdefault(e.before, []).append(edge_reason(e))
             else:
-                how = "override" if n in chosen else "age"
-                early.setdefault(e.before, []).append(how + ", though " + phrase(e, f"#{e.before}", "it"))
+                early.setdefault(e.before, []).append(phrase(e, f"#{e.before}", "it"))
         for b in sorted(early, key=lambda b: position[b]):
             reasons = early[b]
-            segs.append(f"before #{b} by " + "; ".join(_uniq(reasons)))
+            segs.append(f"before #{b}, though " + "; ".join(_uniq(reasons)))
         for b in sorted(groups, key=lambda b: position[b]):
             segs.append(f"after #{b}: " + "; ".join(_uniq(groups[b])))
         if n in chosen:
@@ -508,6 +514,67 @@ def _list_entry(li: Listing) -> str:
     if li.author is not None:
         text += f", opened by {inline_code(li.author)}"
     return text
+
+
+def _by_place(nodes: list[int], after: dict[int, set[int]], age: dict[int, tuple[str, int]]) -> list[list[int]]:
+    """nodes grouped by place, in order: a cycle's members share a group,
+    earliest opened first, and any other node has its own. A group can go next
+    once every group it comes after is placed; of the groups that can, the one
+    whose earliest member was opened first does. after maps a node to the nodes
+    it comes after, and those that are not in nodes are ignored."""
+    held = set(nodes)
+    within = {n: after[n] & held for n in nodes}
+    comps = [sorted(c, key=lambda n: age[n]) for c in _sccs(nodes, within)]
+    comp_of = {n: i for i, c in enumerate(comps) for n in c}
+    preds = [{comp_of[b] for n in c for b in within[n]} - {i} for i, c in enumerate(comps)]
+    left = sorted(range(len(comps)), key=lambda i: age[comps[i][0]])
+    done: set[int] = set()
+    out: list[list[int]] = []
+    while left:
+        nxt = next(i for i in left if preds[i] <= done)
+        left.remove(nxt)
+        done.add(nxt)
+        out.append(comps[nxt])
+    return out
+
+
+def fewest_broken(members: list[int], after: dict[int, set[int]], not_cited: dict[int, set[int]]) -> list[int]:
+    """members, given earliest opened first, in the order the spec's *A cycle's
+    members break the fewest rules* chooses. It compares two orders by
+    the pairs they break through an edge that is not a citation; if those tie,
+    by all the pairs they break; and if those tie too, by age, earliest opened
+    first. after maps a member to the members its
+    edges put it after, and not_cited does so without its citations.
+
+    An order's cost is those two counts in one number. The search finds the
+    least cost of ordering each set of members, smaller sets first. If a member
+    goes first in a set, it breaks its pair with each other member of the set
+    that an edge puts it after, whatever order the others take. So the cost is
+    that of those pairs plus the least cost of the others. A set is a bit mask,
+    bit i standing for members[i]."""
+    n = len(members)
+    # The cost of a pair broken through an edge that is not a citation. It is
+    # greater than the number of pairs of members, so that one such pair costs
+    # more than every pair broken through citations.
+    weight = n * n
+
+    def mask(befores: set[int]) -> int:
+        return sum(1 << i for i, m in enumerate(members) if m in befores)
+    rows = [(1 << i, mask(not_cited[m]), mask(after[m])) for i, m in enumerate(members)]
+    least = [0] * (1 << n)
+    for s in range(1, 1 << n):
+        least[s] = min([least[s ^ bit] + weight * (strong & s).bit_count() + (every & s).bit_count()
+                        for bit, strong, every in rows if s & bit])
+    out: list[int] = []
+    s = (1 << n) - 1
+    while s:
+        # Of the members in s, those not yet placed, the earliest opened that
+        # can go next at the least cost.
+        i = next(i for i, (bit, strong, every) in enumerate(rows) if s & bit and least[s] ==
+                 least[s ^ bit] + weight * (strong & s).bit_count() + (every & s).bit_count())
+        out.append(members[i])
+        s ^= rows[i][0]
+    return out
 
 
 def _sccs(nodes: list[int], succ: dict[int, set[int]]) -> list[list[int]]:

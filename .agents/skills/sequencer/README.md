@@ -14,9 +14,16 @@ by OpenSpec requirements one change modifies or names in another, and by
 pull requests changing the same files. Only links set by writers, people
 with write access, count. One rule needs a model, which runs only where you
 give it one: a change whose code calls another change's code is built
-after it. Items that wait on each other in a loop form a cycle, which the
-sequencer orders by age, oldest opened first, until a writer picks which
-goes first.
+after it.
+
+Items that wait on each other in a loop form a cycle, and any order of
+them breaks some rule. The weakest rule is a citation, where one change
+only names another's requirement, so the sequencer first breaks as few of
+the other rules as it can, then as few citations. It settles ties by age,
+oldest opened first. Finding that order takes too long for a cycle of more
+than 20 items. In so large a cycle, the sequencer ignores citations, and
+items that the other rules still join in a loop go oldest opened first. In
+any cycle, a writer can pick which item goes first.
 
 ## Setup
 

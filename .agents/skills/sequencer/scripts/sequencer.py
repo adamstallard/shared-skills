@@ -318,8 +318,8 @@ def order_json(ctx: Context, order: Order, text: str) -> dict[str, Any]:
                       "checked": keys not in unchecked, "shared_names": order.shared_names.get(p, [])})
     return {"repository": repo, "order_issue": item(ctx.inputs.order_issue) if ctx.inputs.order_issue else None,
             "items": items,
-            "cycles": [{"members": [item(m) for m in ms], "ordered_by": kind, "since": since}
-                       for ms, kind, since, _ in order.cycles],
+            "cycles": [{"members": [item(m) for m in ms], "ordered_by": how, "since": since}
+                       for ms, how, since, _ in order.cycles],
             "changes": changes, "pairs": pairs,
             "next_reviews": [{"reviewer": r, **item(n)} for r, n in order.next_reviews],
             "text": text}

@@ -49,10 +49,8 @@ it.
 - [x] 2.3 Merge waits between pull requests that change a file in common,
       only where a writer opened the earlier one
 - [x] 2.4 The topological order: items no rule orders go earliest opened
-      first; each cycle takes one place, its members ranked earliest
-      opened first and each member's line marked `ordered by age`, unless a
-      writer's `#<n> first` override counts, which puts the member it
-      names first
+      first; each cycle takes one place, and a writer's `#<n> first`
+      override that counts puts the member it names first
 - [x] 2.5 The backticked names, such as `claim_item()`, that both
       changes' `tasks.md` files hold, printed for the model step for each
       pair of changes
@@ -239,3 +237,26 @@ it.
 - [x] 9.5 A tagged test in `test_ghrepo.py` checks *A session's
       dispatch names the default branch*; *A Sequencer Igor's dispatch
       names the default branch* is an expected gap of task 7.1
+
+## 10. A cycle ordered by the fewest broken rules
+
+- [x] 10.1 `order.py`: rank a cycle's members as *A cycle's members break
+      the fewest rules* says, by an exact search over subsets of the
+      members; rank a cycle of more than 20 as *Citations do not order a
+      cycle of more than 20 members* says, with no search
+- [x] 10.2 `order.py`, `render.py` and `sequencer.py`: the marks `ordered by
+      fewest broken rules` and `ordered by rules except citations, then
+      age`, written to the order's issue and read back from it with the
+      cycle's `since` time; `ordered by age` still read back, since
+      issues already published hold it; a reason that names a broken edge
+      worded `before #85, though it ...`, without `by age` or `by
+      override` after the number; and, in `order --json`, `fewest broken rules` and `rules
+      except citations, then age` as values of `ordered_by` beside
+      `override`, in place of `age`
+- [x] 10.3 Tests in `test_order.py` for each scenario of the six
+      consecutive requirements in the spec that start at *A cycle's members
+      share one place* and end at *A cycle override is read from the
+      order's issue*
+- [x] 10.4 SKILL.md's *A person's choice in a cycle* and
+      `.agents/skills/sequencer/README.md` say how a cycle's members are
+      ordered
