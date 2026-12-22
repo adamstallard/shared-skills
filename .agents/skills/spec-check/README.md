@@ -246,26 +246,37 @@ Actions.
 - **The commit hook.** After each shell command, it looks for new commits
   that change `openspec/` and reports any without a valid `Spec-check:`
   trailer. A commit that changes nothing under `openspec/` is never
-  reported. Only `openspec/` at the repository root counts. It also prints
-  `current-state pass due for: ...` for a commit that archives a change,
-  or that adds a file under a `src/` directory, at any depth, on a branch
-  that adds or edits an open change (see current-state.md). It never blocks.
-- **The hand-back hook.** It judges `gh pr create`, `gh pr ready`,
-  `gh pr edit --add-reviewer`, and the GitHub MCP server's calls that do
-  the same, at the pull request's head on GitHub. A call that names its
-  pull request by URL or with `-R` is blocked while a change there was
-  edited after its last consistency read. After a command that holds just
-  one gh call, a hand-back, with no word that expands, it judges the pull
-  request the command printed. Only `git`, `cd`, `echo`, `printf`, `true`
-  or `sleep` may stand beside it, and only `git push`, `git add`,
-  `git commit`, `cd`, `true` or `sleep` when the hand-back names no pull
-  request by number or URL. If a change is unread, the hook makes the pull
-  request a draft again, withdraws the review requests the call made, and
-  tells the agent to do the read. Any other form is left to the workflow,
-  and the agent gets a note saying why and the plain form to use. A draft
-  passes, unless it requests a review. A hand-back in conversation, with no
-  such call, is not seen; the head commit's trailer then still says
-  `read deferred to the round's end`. The hook keeps fetched commits in `~/.cache/spec-check/pulls/`,
+  reported. Only `openspec/` at the repository root counts. It never
+  blocks. It also asks for a current-state pass, which updates docs that
+  still describe an earlier state, by printing `current-state pass due
+  for: ...`. It prints this for any commit that archives a change, and for
+  a commit that adds a file under a `src/` directory, at any depth, on a
+  branch that adds or edits an open change. current-state.md says what to
+  do then.
+- **The hand-back hook.** A hand-back is `gh pr create`, `gh pr ready`,
+  `gh pr edit --add-reviewer`, or the GitHub MCP server's calls that do
+  the same; a draft created without a review request is not one. Before
+  a shell command holding a hand-back runs, the hook blocks it unless the
+  command is in the plain form: one gh call, every word literal (no
+  variable, substitution or glob), no output redirected to a file or
+  `/dev/null` (`2>&1` is fine), and in the same command line nothing but
+  `cd`, `true`, `sleep`, or `git push`, `git add` or `git commit` with
+  options that print no diff. The hook learns which pull request was
+  handed back from the pull request URL the command prints, and those
+  commands print no line it would take for one. The block names the
+  reason and the plain form. An MCP call is always in the plain form.
+  The hook then checks the pull request at its head on GitHub for a
+  change edited after its last consistency read (an unread change). A
+  call that names both its pull request and its repository, by the pull
+  request's URL, or by its number or branch with `-R` or `GH_REPO`, is checked
+  before it runs, and blocked if a change is unread. Any other call can
+  only be checked after it runs, through the pull request its output
+  prints: if a change is unread there, the hook makes the pull request a
+  draft again, withdraws the review requests the call made, and tells the
+  agent to do the read. If the output prints no pull request, nothing is
+  checked. A hand-back in conversation, with no such call, is not seen,
+  so a head commit signed with the read deferred keeps its `read deferred
+  to the round's end` trailer, showing the read never ran. The hook keeps fetched commits in `~/.cache/spec-check/pulls/`,
   without file contents.
 
 If your install still wires a `proposal-hook.sh` from an earlier

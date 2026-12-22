@@ -165,7 +165,9 @@ it.
       `SEQUENCER_TRUSTED_APPS` setting from three sources: the github-app identities on the machine whose Apps are
       installed on the repository it runs in, each `--trust-app`, and the list in the default
       branch's workflow
-- [ ] 5.4 Run the workflow in this repository
+- [x] 5.4 Install the workflow in shared-skills with `setup-ci`, as
+      `.github/workflows/sequencer.yml` on main, and see it succeed on
+      its triggers there
 
 ## 6. Docs
 

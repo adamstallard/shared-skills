@@ -675,22 +675,6 @@ warning annotation that the hand-back could not be taken back.
   pull request
 - **THEN** the check fails and the pull request stays ready
 
-### Requirement: The session hook blocks a hand-back that names a pull request with an unread change
-
-The hook SHALL block a call, before the call runs, when it holds a hand-back gh-shell finds
-(gh-shell's *gh-shell finds a hand-back only where gh is the command*)
-that names its pull request with its repository (gh-shell's *A hand-back
-names its repository by its URL, -R, GH_REPO or its MCP owner*), judged
-or not, while a change is due (see *A change is due when it differs from
-its last read*) at that pull request's head on GitHub, whatever is
-checked out locally.
-
-#### Scenario: A named hand-back is judged on GitHub
-
-- **WHEN** an agent runs `cd elsewhere && gh pr ready 12 -R o/r` while
-  `cache` is due at pull request 12's head
-- **THEN** the hook blocks the call
-
 ### Requirement: After a judged command, the hook takes back a hand-back with an unread change
 
 After a command gh-shell judges (gh-shell's *A judged command holds one gh
@@ -713,27 +697,6 @@ When the command printed no pull request, it SHALL take nothing back.
 - **THEN** the hook makes it a draft, removes the reviewers the call
   requested, and tells the agent to read, sign, push and hand back again
 
-### Requirement: A hand-back outside a judged command gets a note, never a take-back
-
-When gh-shell gives a reason it does not judge, or does not find, a command's hand-back
-(gh-shell's *gh-shell gives the reason it does not judge a hand-back*),
-the hook SHALL take nothing back after the call, whether or not a change
-is due, and SHALL tell the agent that reason and to run the gh call
-alone. The session hook's block before the call still applies.
-When gh-shell gives no
-reason, the hook SHALL add no note.
-
-#### Scenario: A wrapped hand-back gets a note
-
-- **WHEN** an agent runs `timeout 60 gh pr ready 12`
-- **THEN** the call goes through, and the note names `timeout` and says
-  to run `gh pr ...` alone
-
-#### Scenario: An ordinary command gets no note
-
-- **WHEN** an agent runs `timeout 60 gh pr view 12`
-- **THEN** the hook adds nothing
-
 ### Requirement: The hook takes back only the one pull request the hand-back's command printed
 
 The hook SHALL read as a pull request only a line that is a pull
@@ -753,7 +716,7 @@ as already existing.
 
 #### Scenario: Another pull request printed beside a named one is not taken back
 
-- **WHEN** `git log -1 && gh pr ready 12` prints the URL of pull request 13
+- **WHEN** `gh pr ready '#12'` prints the URL of pull request 13
 - **THEN** the hook takes nothing back
 
 ### Requirement: A finding for a person goes through the inquisitor's filters
@@ -807,7 +770,48 @@ issue for them.
 - **THEN** the agent adds that kind to the issue's body, adds no comment,
   and files no issue
 
-### Requirement: check marks a requirement past 400 characters
+### Requirement: The session hook blocks a named hand-back of a pull request with an unread change
+
+The hook SHALL block a call before it runs when the call holds a
+hand-back gh-shell finds (gh-shell's *gh-shell looks for a hand-back
+in every gh call*) that names both a pull request, by number, branch or
+URL, and that pull request's repository (gh-shell's *A hand-back names
+its repository by its URL, -R, GH_REPO or its MCP owner*), while an
+OpenSpec change is due at the pull request's head on GitHub (see *A
+change is due when it differs from its last read*), whatever is checked
+out locally.
+
+#### Scenario: A named hand-back is checked on GitHub
+
+- **WHEN** an agent runs `cd elsewhere && gh pr ready 12 -R o/r` while
+  `cache` is due at pull request 12's head
+- **THEN** the hook blocks the call
+
+### Requirement: The session hook blocks a hand-back gh-shell does not judge
+
+When gh-shell gives a reason it does not judge a command's hand-back
+(gh-shell's *gh-shell gives the reason it does not judge a hand-back*),
+the hook SHALL block the call before it runs, whether or not a change is
+due, and tell the agent that reason and the form gh-shell judges (its
+*A judged command holds one gh call, which is a hand-back*), because
+after such a call the hook could not tell which pull request to make a
+draft again.
+
+#### Scenario: A hand-back gh-shell does not judge is blocked
+
+- **WHEN** an agent runs `timeout 60 gh pr ready 12` and `echo done && gh
+  pr ready 7`, with no change due
+- **THEN** the hook blocks each, naming `timeout` and `echo done`, and
+  tells the agent the form gh-shell judges, such as `gh pr ready 7` alone
+
+#### Scenario: A call in which gh-shell finds no hand-back goes through
+
+- **WHEN** an agent runs `timeout 60 gh pr view 12`, and `bash ship.sh`,
+  whose script runs `gh pr ready 12` where gh-shell, which reads only the
+  command line, cannot see it
+- **THEN** the hook blocks neither and gives the agent no message
+
+### Requirement: A requirement past 400 characters gets a length check
 
 `check` and `sign` SHALL report a `long-requirement` finding for each ADDED or MODIFIED requirement in a change when the requirement's text passes 400 characters, counted in UTF-16 code units exactly as `openspec validate` counts it toward its 500 limit, without scenarios or fenced blocks. Its severity is the non-blocking one named `check`, and its message asks for a split.
 
@@ -823,9 +827,9 @@ issue for them.
 - **WHEN** a requirement's text has 380 characters, and its scenarios and a fenced block under it hold several hundred more
 - **THEN** it gets no `long-requirement` check
 
-### Requirement: check marks a new title past 60 characters
+### Requirement: A new title past 60 characters gets a length check
 
-`check` and `sign` SHALL report a `long-title` finding, at the same severity, for each title past 60 characters, counted the same way, that a change's ADDED section adds, or that its RENAMED section gives a requirement as its new name. A MODIFIED requirement, whose citations already use its title, gets none. Each requirement that cites a title spends its own 500 characters on it.
+`check` and `sign` SHALL report a `long-title` finding, at the same severity, for each title past 60 characters, counted the same way, that a change's ADDED section adds, or that its RENAMED section gives a requirement as its new name. A MODIFIED requirement, whose citations already use its title, gets none. A title's characters count against the 500 of each requirement that cites it.
 
 #### Scenario: A new title past 60 characters gets a check
 
@@ -840,7 +844,7 @@ issue for them.
 
 ### Requirement: Length checks cover only the changes a branch edits
 
-When `check` runs with no change named, it SHALL report `long-requirement` and `long-title` findings only for changes whose files the current branch has changed since its merge base with the `--base` branch, or for every change when there is no merge base. A change this branch does not edit gains nothing from them. `sign`, and a `check` naming changes, SHALL report them for each change given.
+When `check` runs with no change named, it SHALL report `long-requirement` and `long-title` findings only for changes whose files the current branch has changed since its merge base with the `--base` branch, or for every change when there is no merge base. A change this branch does not edit gains nothing from them. `sign` SHALL report them for each change its commit stages, and a `check` naming changes for each change it names.
 
 #### Scenario: A change the branch does not edit gets no length check
 

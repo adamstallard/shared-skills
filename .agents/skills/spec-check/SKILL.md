@@ -784,54 +784,58 @@ with nothing staged, as below.
 
 **The hand-back checks.** A hand-back is `gh pr create` (not a draft, unless
 it requests a review), `gh pr ready`, `gh pr edit --add-reviewer`, or the
-GitHub MCP's equivalents. Each is judged at the pull request's head on
-GitHub, so push the read before you hand back:
-- Before the call, spec-check's hand-back hook blocks a hand-back that
-  names its pull request with its repository (its URL, or `gh pr ready 7
-  -R o/r`) while a change in that pull request, at its head on GitHub, was
-  edited after its last consistency read.
-- After the call, the hook checks the pull request again, but only when
-  the shell command has one of the forms below. If a change is unread, it
-  makes the pull request a draft again, withdraws the review requests the
-  call made, and tells you. A command of any other form gets a note saying
-  why it was not checked, without blocking. The forms:
-  - The command holds exactly one gh call, the hand-back.
-  - No word holds a `$` or backtick outside single quotes, or a brace,
-    `*`, `?` or `[` outside any quotes.
-  - It sets no variable (`NAME=value`) but `GH_REPO`, as in `GH_REPO=o/r
-    gh pr ready 7`.
-  - Each `~` at a word's start, or after `=` or `:`, is followed by `/`,
-    as in `--body-file ~/pr.md`: `~/` only names a path under your home
-    folder, never a pull request, repository or reviewer.
-  - The other commands in the same command line are, when the hand-back
-    names its pull request by number or URL (`gh pr ready 12`), only
-    `git`, `cd`, `echo`, `printf`, `true` or `sleep`. When it names none
-    (`gh pr create`, or `gh pr ready` by branch), another command's output
-    could be mistaken for the pull request gh prints, so they are only
-    `git push`, `git add` and `git commit` with no option that prints a
-    diff or runs a command, `cd`, `true` or `sleep`.
-- Where the repository has spec-check's GitHub workflow, it does the same
-  for every hand-back, however it was made.
+GitHub MCP's equivalents. The hook checks it for a change unread at the
+pull request's head on GitHub, so push the read before you hand back:
+- Before a shell command holding a hand-back runs, the hook blocks it,
+  with the reason, unless the command is in the plain form, the only one
+  after which it can tell which pull request was handed back. That form
+  is exactly one gh call, the hand-back, not run by another program such
+  as `bash -c`, with every word literal: no `$`, backtick or backslash
+  outside single quotes, and no `*`, `?`, `[`, `{` or `~` outside quotes.
+  Pass a long body with `--body-file`, with a path that has no `~`. The
+  command may set no variable (`NAME=value`) except `GH_REPO`, as in
+  `GH_REPO=o/r gh pr ready 7`, and may redirect neither standard output
+  nor standard error to a file, `/dev/null` or a closed descriptor: gh
+  prints the pull request on one or the other, and the hook reads both.
+  `2>&1` and `>&2` are fine. Beside the hand-back may stand only `cd`,
+  `true`, `sleep`, and `git push`, `git add` or `git commit` with no
+  option that prints a diff or runs a command. gh may print no pull
+  request, as when it fails, and the hook would then take a pull request
+  URL another command printed for the hand-back's. These commands print
+  no line the hook reads as one; a diff, or any other command, could. An
+  MCP call is always in the plain form.
+- Before the call, the hook also blocks a hand-back that names its pull
+  request with its repository (its URL, `gh pr ready 7 -R o/r` or
+  `GH_REPO=o/r gh pr ready 7`) while a change there is unread.
+- After the call, if a change is unread in the one pull request the
+  command printed, the hook makes it a draft again, withdraws the review
+  requests the call made, and tells you. If the command printed no pull
+  request, nothing is checked.
+- Where the repository has spec-check's GitHub workflow, it takes back
+  every hand-back with a change unread, however it was made: its check
+  fails, and the pull request is a draft again.
 
 Either way: do the read, commit with `--read subagent`, push, and hand back
 again. Neither the hook nor the workflow sees a hand-back in conversation, so before telling a person
-the work is ready, run `sign --read subagent` with nothing staged. With no
-read due it refuses, exiting 1 with `nothing waits for its consistency
-read` on stderr: the result you want. If it exits 3 or signs instead, a
-read is due: throw any value away and do the read first.
+the work is ready, run `sign --read subagent` with nothing staged, to
+learn whether a read is due. The result you want is exit 1 with `nothing
+waits for its consistency read` on stderr: no read is due. Exit 3 means a
+change's read is due, and a signed value means a record's read on its own
+is due; either way, throw any value away and do the read first.
 
 **Setting up a repository.** When it has `.github/workflows/`, offer to add
 spec-check's workflow with `python3 $SC/spec_check.py setup-ci`, which
 writes `.github/workflows/spec-check.yml`. It pins the commit on
 shared-skills' main that holds the newest change to both this script and
 its template (`ci/spec-check.yml`), so the workflow's steps match the
-script each run downloads. Take the newest commit that changed the script
-and the newest that changed the template. When one has the other in its
-history, the pin is that later one. Otherwise, as when the two came from
-branches merged separately, the pin is the first commit on main's
-first-parent line whose history holds both, usually the second of those
-two merges. setup-ci reads the pin and
-template from GitHub, so gh must be installed and signed in. Commit it, and
+script each run downloads. setup-ci finds the newest commit that changed
+the script and the newest that changed the template. When one has the
+other in its history, the pin is that later one. Otherwise, as when the
+two came from branches merged separately, the pin is the first commit on
+main's first-parent line whose history holds both, usually the merge of
+the branch that landed second. setup-ci reads the pin and
+template from GitHub, so gh must be installed and signed in. Commit the
+workflow file, and
 suggest making the `spec-check` check required in the base branch's
 protection rules. The workflow's weekly job on the default branch runs
 `evidence --publish` (see [Checking the evidence](#checking-the-evidence))

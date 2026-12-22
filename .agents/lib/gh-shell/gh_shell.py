@@ -255,9 +255,13 @@ def _heredoc_end(command, i, delimiter, quoted, strip_tabs):
     return None
 
 
-def _commands(command):
+def _commands(command, redirects=None):
     """(simple commands, grouped) for a shell command, or None when any part
     of it is beyond what this function reads exactly.
+
+    Given a list as redirects, it appends each redirection, in order, as
+    (descriptor, operator, target): the descriptor written before the
+    operator, or "" for none, and the target word as written.
 
     Each simple command is ([(text, source)], fed): each word's text and
     source as _word gives them, and whether the command reads a pipe or an
@@ -267,21 +271,28 @@ def _commands(command):
     redirections are left out of the words, and do not make a command fed.
 
     grouped is True when input may reach more than one simple command, so a
-    caller cannot tell which command reads it. That is the case for a pipe
-    into any of a subshell, a `$(` or a compound command a reserved word opens; an
-    input redirection on a `(`…`)`, or on a command holding `}`, `done` or
-    `fi`; and a `(` in a fed command.
+    caller cannot tell which command reads it. That is the case when:
+    - a pipe feeds a subshell, a command holding a `$(`, or a compound
+      command a reserved word opens;
+    - an input redirection follows a `(`…`)` group, or a group's closing
+      `}`, `done` or `fi`;
+    - a fed command holds a `(`.
     Heredoc bodies and comments are skipped, since the shell runs neither.
     None for anything whose reading differs between shells or could hide a
-    command: what _word refuses, process substitution, a heredoc inside
-    parentheses (bash 3.2 reads those its own way), a heredoc whose body
-    would start inside an open `(`, an unquoted heredoc body that could run a
-    command (a `$` or backtick) or join lines (a backslash-newline), a heredoc with no end, a number before a redirection other than
-    one ASCII digit, a comment holding quotes or operators, unbalanced
-    parentheses.
+    command:
+    - what _word refuses, and process substitution;
+    - a heredoc whose `<<` is inside parentheses (bash 3.2 reads those its
+      own way), or whose body would start while a `(` opened later on its
+      line is still open;
+    - an unquoted heredoc body that could run a command (a `$` or
+      backtick) or join lines (a backslash-newline), and a heredoc with no
+      end;
+    - a redirection's descriptor that is not one ASCII digit, as in `10>`;
+    - a comment holding quotes or operators, and unbalanced parentheses.
     """
     commands, fed, pending, depth, i, n = [[]], [False], [], 0, 0, len(command)
     piped = grouped = False
+    descriptor = ""
 
     def start():
         commands.append([])
@@ -326,6 +337,9 @@ def _commands(command):
                 pending.append((word[0], any(q in source for q in "'\"\\"), op == "<<-"))
             if op.startswith("<"):
                 fed[-1] = True
+            if redirects is not None:
+                redirects.append((descriptor, op, word[2]))
+            descriptor = ""
             i = word[1]
         elif char in ";&|":
             end = i
@@ -353,6 +367,7 @@ def _commands(command):
                 # reads a non-ASCII digit as one.
                 if not re.fullmatch("[0-9]", source):
                     return None
+                descriptor = source
             elif text or source:
                 if piped:
                     # `!` and `time` lead a pipeline's command; any other
