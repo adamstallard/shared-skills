@@ -681,21 +681,22 @@ and leaves more for its reader to guess.
   you write it. `check` and `sign` report a `long-requirement` check
   then. Each requirement split off states one behaviour and takes the
   scenarios that test it.
-- **Edge cases go in scenarios.** A clause starting "save where",
-  "unless" or "except" often belongs in one. Scenarios don't count
-  toward the limit, and each one gets a test of its own, since a test
-  names the scenario it checks.
-- **An exception is its own requirement,** naming the rule it excepts
-  ("an exception to *X*").
+- **Edge cases and exceptions go by whose rule they limit.** An edge
+  case of the requirement's own rule, such as a clause starting "save
+  where", "unless" or "except", goes in a scenario. Scenarios don't
+  count toward the limit, and each is checked by a test that names it.
+  An exception to a different requirement's rule is a requirement of its
+  own, naming that rule ("an exception to *X*").
 - **A list has one owner.** When several requirements would each repeat
   one list, such as the values a field accepts, one requirement holds
   the list and the others cite it.
 - **Titles stay short,** about 60 characters at most (the `long-title`
   check): each requirement citing a title spends its own characters on it.
-- **Combinations of states go in a model.** When a behaviour has several
-  states, or several paths through it, a TLA+ model checked by TLC
-  carries the combinations, and each requirement states one path
-  through the behaviour (see [below](#when-to-write-a-tla-model)).
+- **Combinations that would pass the limit go in a model.** When a
+  requirement's states or paths would crowd it past the limit, split it
+  into one requirement per path, and write one TLA+ model that covers
+  every combination of their states and paths. [When to write a TLA+ model](#when-to-write-a-tla-model) gives
+  the other cases that need one.
 
 ## When to write a TLA+ model
 
