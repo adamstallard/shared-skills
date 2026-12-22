@@ -5959,19 +5959,22 @@ class HandbackBase(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(r.stderr, "")
 
-    def noted(self, r, reason, host="claude"):
-        """Not judged: nothing blocked or undone, and the agent told why."""
-        self.allowed(r)
-        out = json.loads(r.stdout)
-        note = out["additional_context"] if host == "cursor" else \
-            out["hookSpecificOutput"]["additionalContext"]
-        for part in ("did not check this hand-back", reason,
-                     "git, cd, echo, printf, true or sleep",
-                     "no $, backticks, globs, braces or leading ~",
-                     "run `gh pr ...` on its own", "GitHub workflow, it still checks"):
-            self.assertIn(part, note)
-        self.assertEqual(self.undos(), [])
-        return out
+    def unjudged(self, r, reason, host="claude"):
+        """Blocked before the call because gh-shell does not judge it, with
+        its reason and the plain form to use, and no gh run."""
+        if host == "cursor":
+            self.assertEqual(r.returncode, 0, r.stderr)
+            out = json.loads(r.stdout)
+            self.assertEqual(out["permission"], "deny")
+            message = out["agent_message"]
+        else:
+            self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+            message = r.stderr
+        for part in ("spec-check: blocked this hand-back", reason,
+                     "Run the gh call alone, with every word literal",
+                     "Only cd, true, sleep, and git push, add or commit"):
+            self.assertIn(part, message)
+        self.assertEqual(self.calls(), [])
 
     def deferred(self):
         self.repo.change("good")
@@ -5994,7 +5997,7 @@ class HandbackBeforeTests(HandbackBase):
         for command in ("gh pr ready 7 -R o/r", "gh -R o/r pr ready 7",
                         "gh pr --repo=o/r ready 7", "GH_REPO=o/r gh pr ready 7",
                         f"gh pr ready {pr['url']}", "gh pr edit 7 -R o/r --add-reviewer=adam",
-                        "git push && gh pr ready 7 -R o/r"):
+                        "git push && gh pr ready 7 -R o/r", "gh pr ready '#7' -R o/r"):
             with self.subTest(command=command):
                 self.blocked(self.hook(command, pr=pr), "good", pr["url"])
 
@@ -6095,8 +6098,8 @@ class HandbackBeforeTests(HandbackBase):
         r = self.hook("gh pr ready 7 -R o/r --undo", pr=pr, host="cursor")
         self.assertEqual(json.loads(r.stdout), {"permission": "allow"})
 
-    # @scenario spec-check: A named hand-back is judged on GitHub
-    def test_a_named_hand_back_is_judged_on_github(self):
+    # @scenario spec-check: A named hand-back is checked on GitHub
+    def test_a_named_hand_back_is_checked_on_github(self):
         self.deferred()
         pr = self.pr()
         self.read()  # read locally, not pushed
@@ -6806,25 +6809,24 @@ class FoundByBugHunterHandbackRun4Tests(HandbackAfterTests):
     # @scenario spec-check: Another pull request printed beside a named one is not taken back
     def test_a_printed_pull_request_other_than_the_one_named_is_not_judged(self):
         self.deferred()
-        seven, eight = self.pr(7), self.pr(8)
-        self.allowed(self.hook("gh pr edit 7 --add-reviewer adam", output=eight["url"],
-                               extra_env=self.prs(seven, eight)))
+        twelve, thirteen = self.pr(12), self.pr(13)
+        for command in ("gh pr ready '#12'", "gh pr edit 12 --add-reviewer adam"):
+            with self.subTest(command=command):
+                self.allowed(self.hook(command, output=thirteen["url"],
+                                       extra_env=self.prs(twelve, thirteen)))
         self.assertEqual(self.calls(), [])
 
-    # @scenario gh-shell: A body file under the home folder leaves a command judged
-    def test_a_hand_back_with_a_body_file_under_the_home_folder_is_made_a_draft(self):
-        self.deferred()
-        pr = self.pr()
-        self.taken_back(self.hook("gh pr create --title x --body-file ~/pr.md", pr=pr,
-                                  output=pr["url"]), "good")
-
-    def test_an_escape_or_a_letter_outside_ascii_leaves_the_command_judged(self):
-        self.deferred()
-        pr = self.pr()
-        for command in ('gh pr create --title x --body "line one\\nline two"',
-                        "gh pr create --title café"):
+    def test_a_body_file_under_the_home_folder_or_an_escape_is_blocked(self):
+        for command, word in (("gh pr create --title x --body-file ~/pr.md", "~/pr.md"),
+                              ('gh pr create --title x --body "line one\\nline two"',
+                               '"line one\\nline two"')):
             with self.subTest(command=command):
-                self.taken_back(self.hook(command, pr=pr, output=pr["url"]), "good")
+                self.unjudged(self.hook(command), f"the word `{word}` is not literal")
+
+    def test_a_letter_outside_ascii_leaves_the_command_judged(self):
+        self.deferred()
+        pr = self.pr()
+        self.taken_back(self.hook("gh pr create --title café", pr=pr, output=pr["url"]), "good")
 
 
 class HandbackRun4MutationTests(HandbackAfterTests):
@@ -6924,9 +6926,9 @@ class FoundByBugHunterHandbackRun4Iteration3Tests(FoundByBugHunterHandbackRun4Te
     def test_quoted_text_that_looks_like_a_glob_does_not_stop_the_judgement(self):
         self.deferred()
         pr = self.pr()
-        for command in ('gh pr create -t x --body "## Summary\\n- a\\n\\n## Test plan\\n- [ ] run"',
-                        'gh pr create -t "x [WIP]" -b y -F ~/b.md',
-                        'gh pr create -t "retries = 3?" --body "a\\nb"'):
+        for command in ('gh pr create -t x --body "## Summary - a ## Test plan - [ ] run"',
+                        'gh pr create -t "x [WIP]" -b y -F b.md',
+                        'gh pr create -t "retries = 3?" --body "a b"'):
             with self.subTest(command=command):
                 self.taken_back(self.hook(command, pr=pr, output=pr["url"]), "good")
 
@@ -6949,8 +6951,8 @@ class FoundByBugHunterHandbackRun4Iteration3Tests(FoundByBugHunterHandbackRun4Te
 
 
 class FoundByBugHunterHandbackRun5Tests(FoundByBugHunterHandbackRun4Tests):
-    """Bug-hunter's fifth run, over plain_words' shlex fallback and the check
-    for a command that sources a file."""
+    """Bug-hunter's fifth run, over two checks: for a command that sources a
+    file, and for words the shell reads otherwise than as written."""
 
     def test_a_file_sourced_after_a_prefix_s_option_or_by_trap_is_not_judged(self):
         self.deferred()
@@ -6959,9 +6961,8 @@ class FoundByBugHunterHandbackRun5Tests(FoundByBugHunterHandbackRun4Tests):
                        "command -- . ./x.sh", "- . ./x.sh", "exec -a x . ./x.sh",
                        "trap '. ./x.sh' EXIT"):
             with self.subTest(hidden=hidden):
-                self.noted(self.hook("gh pr edit --add-reviewer adam >/dev/null; " + hidden,
-                                       output=self.READY_8, extra_env=self.prs(seven, eight)), "because")
-        self.assertEqual(self.calls(), [])
+                self.unjudged(self.hook("gh pr edit --add-reviewer adam >/dev/null; " + hidden,
+                                        extra_env=self.prs(seven, eight)), "because")
 
     def test_a_carriage_return_is_part_of_a_word(self):
         self.deferred()
@@ -6970,49 +6971,33 @@ class FoundByBugHunterHandbackRun5Tests(FoundByBugHunterHandbackRun4Tests):
                                output=pr["url"]))
         self.assertEqual(self.undos(), [])
 
-    def test_the_fallback_refuses_what_the_shell_reads_otherwise(self):
-        sys.path.insert(0, str(HERE))
-        import handback
-        for source in ('gh pr ready "fix\\$x"', 'gh pr ready "fix\\`x"',
-                       'gh pr ready 7 -R "o/r\\$"', "gh pr edit 7 --add-reviewer ~adam",
-                       "gh pr ready ~+", "gh pr ready ~", "gh pr create -t x -b y\r--draft"):
-            with self.subTest(source=source):
-                self.assertIsNone(handback.plain_words(source))
-        self.assertEqual(handback.plain_words("gh pr create -F ~/b.md")[-1][0], "~/b.md")
+    def test_a_word_the_shell_reads_otherwise_is_not_judged(self):
+        for command in ('gh pr ready "fix\\$x"', 'gh pr ready "fix\\`x"',
+                        'gh pr ready 7 -R "o/r\\$"', "gh pr edit 7 --add-reviewer ~adam",
+                        "gh pr ready ~+", "gh pr ready ~", "gh pr create -F ~/b.md",
+                        'gh pr edit 5 --add-reviewer x=~root --body "a\\"b"',
+                        'gh pr edit 5 --title "é" --add-reviewer x=a:~root'):
+            with self.subTest(command=command):
+                self.unjudged(self.hook(command), "is not literal")
 
 
 class FoundByBugHunterHandbackRun5Iteration2Tests(FoundByBugHunterHandbackRun4Tests):
     """Bug-hunter's fifth run, second iteration."""
-
-    def test_space_shlex_keeps_in_a_word_does_not_stop_the_fallback(self):
-        sys.path.insert(0, str(HERE))
-        import handback
-        for space in (" ", "\f", "\v", " ", " "):
-            with self.subTest(space=repr(space)):
-                words = handback.plain_words(f'gh pr edit 5 --body "say \\"hi\\"{space}there"')
-                self.assertEqual(words[-1][0], f'say "hi"{space}there')
-        self.assertEqual(handback.plain_words('gh pr edit 5 --body "a\rb\\"c"')[-1][0], 'a\rb"c')
 
     def test_a_prefix_spelled_with_zsh_s_equals_is_not_judged(self):
         self.deferred()
         seven, eight = self.pr(7), self.pr(8)
         for hidden in ("=command . ./x.sh", "=builtin source ./x.sh"):
             with self.subTest(hidden=hidden):
-                self.noted(self.hook("gh pr edit --add-reviewer adam >/dev/null; " + hidden,
-                                       output=self.READY_8, extra_env=self.prs(seven, eight)), "because")
-        self.assertEqual(self.calls(), [])
+                self.unjudged(self.hook("gh pr edit --add-reviewer adam >/dev/null; " + hidden,
+                                        extra_env=self.prs(seven, eight)), "because")
 
     def test_a_shell_named_inside_a_word_env_splits_is_not_judged(self):
         self.deferred()
         seven, eight = self.pr(7), self.pr(8)
-        self.noted(self.hook('gh pr edit --add-reviewer adam >/dev/null; env -S "bash ./x.sh"',
-                               output=self.READY_8, extra_env=self.prs(seven, eight)), "because")
-        self.assertEqual(self.calls(), [])
+        self.unjudged(self.hook('gh pr edit --add-reviewer adam >/dev/null; env -S "bash ./x.sh"',
+                                extra_env=self.prs(seven, eight)), "because")
 
-    def test_a_tilde_after_an_equals_sign_is_refused(self):
-        sys.path.insert(0, str(HERE))
-        import handback
-        self.assertIsNone(handback.plain_words('gh pr edit 5 x=~root --body "a\\"b"'))
 
 
 class FoundByBugHunterHandbackRun5Iteration3Tests(FoundByBugHunterHandbackRun4Tests):
@@ -7025,98 +7010,92 @@ class FoundByBugHunterHandbackRun5Iteration3Tests(FoundByBugHunterHandbackRun4Te
                        "env -S'bash\\_./x.sh'", "env --split-string='bash ./x.sh'",
                        'env "$X"', 'env -S"$X"'):
             with self.subTest(hidden=hidden):
-                self.noted(self.hook("gh pr edit --add-reviewer adam >/dev/null; " + hidden,
-                                       output=self.READY_8, extra_env=self.prs(seven, eight)), "because")
-        self.assertEqual(self.calls(), [])
-
-    def test_a_tilde_after_a_colon_is_refused(self):
-        sys.path.insert(0, str(HERE))
-        import handback
-        self.assertIsNone(handback.plain_words('gh pr edit 5 --title "é" --add-reviewer x=a:~root'))
-
-
+                self.unjudged(self.hook("gh pr edit --add-reviewer adam >/dev/null; " + hidden,
+                                        extra_env=self.prs(seven, eight)), "because")
 
 
 class HandbackAllowlistTests(HandbackBase):
-    """After the call, only the forms on the allowlist are judged; a hand-back
-    in any other form is given a note and left to the workflow."""
+    """Only a gh call alone, or beside cd, true, sleep, or git push, add or
+    commit with the listed options, is judged; a hand-back in any other
+    command is blocked before the call, with gh-shell's reason."""
 
     def test_a_hand_back_beside_only_listed_programs_is_judged(self):
         self.deferred()
         pr = self.pr()
         for command in ("git push && gh pr create -t x", "cd repo && gh pr ready {n}",
-                        "git push; sleep 1; gh pr ready {n} && echo done",
-                        "printf x; true && gh pr ready {n}",
-                        "cd ~/repo && gh pr ready {n}"):
+                        "git push; sleep 1; gh pr ready {n} && true",
+                        "{{ gh pr create -t x; }}"):
             command = command.format(n=pr["number"])
             with self.subTest(command=command):
                 self.taken_back(self.hook(command, pr=pr, output=pr["url"]), "good")
 
-    # The first command is the scenario's; the rest are other programs off the list.
-    # @scenario spec-check: A wrapped hand-back gets a note
-    def test_a_program_not_listed_is_named_in_the_note(self):
-        self.deferred()
-        pr = self.pr()
-        for command, program in (("timeout 60 gh pr ready 7", "timeout"),
-                                 ("gh pr create -t x | tee log", "tee"),
-                                 ("gh pr create -t x; false", "false"),
-                                 ("if gh pr create -t x; then echo ok; fi", "fi"),
-                                                                  ("bash -c 'gh pr create -t x'", "bash"),
-                                 ("npm test && gh pr create -t x", "npm")):
+    # @scenario spec-check: A hand-back gh-shell does not judge is blocked
+    def test_a_hand_back_gh_shell_does_not_judge_is_blocked(self):
+        for command, named in (("timeout 60 gh pr ready 12", "`timeout`"),
+                               ("echo done && gh pr ready 7", "`echo done`")):
             with self.subTest(command=command):
-                self.noted(self.hook(command, pr=pr, output=pr["url"]),
-                           f"`{program}` is not one of the programs listed")
+                self.unjudged(self.hook(command), named)
 
-    def test_an_expanding_word_is_quoted_in_the_note(self):
-        self.deferred()
-        pr = self.pr()
+    # @scenario spec-check: A call in which gh-shell finds no hand-back goes through
+    def test_a_call_in_which_gh_shell_finds_no_hand_back_goes_through(self):
+        self.repo.write("ship.sh", "gh pr ready 12\n")
+        for command in ("timeout 60 gh pr view 12", "bash ship.sh"):
+            with self.subTest(command=command):
+                r = self.hook(command)
+                self.allowed(r)
+                self.assertEqual(r.stdout, "")
+        self.assertEqual(self.calls(), [])
+
+    def test_a_program_not_listed_is_named_in_the_block(self):
+        for command, named in (("gh pr create -t x | tee log", "`tee log`"),
+                               ("gh pr create -t x; false", "`false`"),
+                               ("if gh pr create -t x; then echo ok; fi", "`echo ok`"),
+                               ("bash -c 'gh pr create -t x'", "`bash`"),
+                               ("npm test && gh pr create -t x", "`npm test`"),
+                               ("/opt/homebrew/bin/gh pr ready 7 && echo ok", "`echo ok`")):
+            with self.subTest(command=command):
+                self.unjudged(self.hook(command), named)
+
+    def test_a_word_that_is_not_literal_is_quoted_in_the_block(self):
         for command, word in (("gh pr create -t \"$TITLE\"", '"$TITLE"'),
                               ("gh pr edit 7 --add-reviewer={adam,bob}",
                                "--add-reviewer={adam,bob}"),
-                              ("gh pr create -t *.md", "*.md")):
+                              ("gh pr create -t *.md", "*.md"),
+                              ("cd ~/repo && gh pr ready 7", "~/repo")):
             with self.subTest(command=command):
-                self.noted(self.hook(command, pr=pr, output=pr["url"]),
-                           f"the word `{word}` expands")
+                self.unjudged(self.hook(command), f"the word `{word}` is not literal")
 
-    def test_a_brace_group_is_not_judged(self):
-        self.deferred()
-        pr = self.pr()
-        self.noted(self.hook("{ gh pr create -t x; }", pr=pr, output=pr["url"]),
-                   "the word `}` expands")
+    def test_an_unknown_verb_or_flag_is_blocked_as_a_hand_back(self):
+        for command, word in (('gh pr "$V" 7', '"$V"'), ("gh pr create --draft $R", "$R")):
+            with self.subTest(command=command):
+                self.unjudged(self.hook(command), f"the word `{word}` is not literal")
 
-    def test_an_assignment_or_a_second_gh_call_is_named_in_the_note(self):
-        self.deferred()
-        pr = self.pr()
-        for command, reason in (("FOO=1 git push && gh pr create -t x",
-                                 "`FOO=1` assigns a variable"),
+    def test_a_hand_back_that_hides_its_output_is_blocked(self):
+        for command, redirect in (("gh pr create -t x > out", ">out"),
+                                  ("gh pr ready 7 2>/dev/null", "2>/dev/null")):
+            with self.subTest(command=command):
+                self.unjudged(self.hook(command),
+                              f"`{redirect}` sends output where the hook cannot read it")
+
+    def test_an_assignment_or_a_second_gh_call_is_named_in_the_block(self):
+        for command, reason in (("GH_REPO=o/r git push && gh pr create -t x",
+                                 "`GH_REPO=o/r` comes before `git`, not gh"),
+                                ("FOO=1 gh pr create -t x", "`FOO=1` assigns a variable"),
                                 ("gh pr checks 7 && gh pr ready 7",
                                  "the command runs 2 gh calls")):
             with self.subTest(command=command):
-                self.noted(self.hook(command, pr=pr, output=pr["url"]), reason)
+                self.unjudged(self.hook(command), reason)
 
-    def test_a_command_the_reader_cannot_read_still_gets_the_note(self):
-        self.deferred()
-        pr = self.pr()
-        self.noted(self.hook("echo $(gh pr create -t x)", pr=pr, output=pr["url"]),
-                   "expands")
+    def test_a_command_the_reader_cannot_read_is_blocked(self):
+        self.unjudged(self.hook("echo $(gh pr create -t x)"), "the word `$` is not literal")
+        self.unjudged(self.hook("echo `gh pr create -t x`"),
+                      "the shell reader cannot read the command whole")
 
-    def test_cursor_gets_the_note_as_additional_context(self):
-        self.deferred()
-        pr = self.pr()
-        self.noted(self.hook("timeout 60 gh pr ready 7", pr=pr, output=pr["url"],
-                             host="cursor"), "`timeout`", host="cursor")
+    def test_cursor_is_denied_the_call(self):
+        self.unjudged(self.hook("timeout 60 gh pr ready 7", host="cursor"), "`timeout`",
+                      host="cursor")
 
-    def test_the_note_names_the_event_it_answers(self):
-        self.deferred()
-        pr = self.pr()
-        payload = {"tool_name": "Bash", "tool_input": {"command": "timeout 9 gh pr ready 7"},
-                   "cwd": str(self.repo.path), "hook_event_name": "PostToolUseFailure",
-                   "error": "Exit code 1"}
-        out = self.noted(self.run_hook(payload, pr=pr), "`timeout`")
-        self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "PostToolUseFailure")
-
-    # @scenario spec-check: An ordinary command gets no note
-    def test_no_note_without_a_hand_back(self):
+    def test_no_block_and_no_note_without_a_hand_back(self):
         self.deferred()
         pr = self.pr()
         for command in ("timeout 60 gh pr view 7", "npm test | tee log",
@@ -7124,22 +7103,23 @@ class HandbackAllowlistTests(HandbackBase):
                         "gh pr create -t x --draft | tee log",
                         "git commit -m 'gh pr create later' && npm test",
                         "echo $(gh pr view 7)"):
-            with self.subTest(command=command):
-                r = self.hook(command, pr=pr, output=pr["url"])
-                self.allowed(r)
-                self.assertEqual(r.stdout, "")
+            for output in (None, pr["url"]):
+                with self.subTest(command=command, output=output):
+                    r = self.hook(command, pr=pr, output=output)
+                    self.allowed(r)
+                    self.assertEqual(r.stdout, "")
 
-    def test_no_note_before_the_call(self):
+    def test_after_the_call_an_unjudged_hand_back_gets_nothing(self):
         self.deferred()
         pr = self.pr()
-        r = self.hook("timeout 60 gh pr ready 7", pr=pr)
+        r = self.hook("timeout 60 gh pr ready 7", pr=pr, output=pr["url"])
         self.allowed(r)
         self.assertEqual(r.stdout, "")
-
+        self.assertEqual(self.calls(), [])
 
 
 class FoundByBugHunterHandbackRun6Tests(HandbackBase):
-    """Bug-hunter's sixth run, over the post-call allowlist and its note."""
+    """Bug-hunter's sixth run, over the allowlist."""
 
     READY = '\u2713 Pull request o/r#{n} is marked as "ready for review"\n'
 
@@ -7180,16 +7160,12 @@ class FoundByBugHunterHandbackRun6Tests(HandbackBase):
         self.assertEqual(self.undos(), [])
         self.assertNotEqual(r.returncode, 2, r.stderr)
 
-    # @scenario gh-shell: An echo printing a pull request URL leaves the command unjudged
-    def test_an_echo_printing_a_pull_request_url_stops_the_take_back(self):
+    def test_an_echo_printing_a_pull_request_url_is_blocked_before_the_call(self):
         self.deferred()
         seven = self.pr(7)
         other = self.other(seven)
-        r = self.hook(f"echo {other['url']} && gh pr ready 7",
-                      output=other["url"] + "\n" + self.READY.format(n=7),
-                      extra_env=self.env(seven, other))
-        self.assertEqual(self.undos(), [])
-        self.noted(r, "`echo` prints a pull request's URL or state")
+        self.unjudged(self.hook(f"echo {other['url']} && gh pr ready 7",
+                                extra_env=self.env(seven, other)), "`echo ")
 
     def test_an_indented_url_or_state_line_is_not_gh_s(self):
         self.deferred()
@@ -7198,27 +7174,21 @@ class FoundByBugHunterHandbackRun6Tests(HandbackBase):
         for printed in ("    " + other["url"] + "\n",
                         "    fix: " + self.READY.format(n=7)):
             with self.subTest(printed=printed):
-                r = self.hook("git log -1 && gh pr create -t x", output=printed,
+                r = self.hook("gh pr create -t x", output=printed,
                               extra_env=self.env(seven, other))
                 self.assertEqual(self.undos(), [])
                 self.assertNotEqual(r.returncode, 2, r.stderr)
 
     def test_printf_assigning_a_variable_is_not_judged(self):
-        self.deferred()
-        seven = self.pr(7)
-        r = self.hook("printf -v 'a[$(gh pr ready 9 >&2)]' x; gh pr create -t x",
-                      output=seven["url"] + "\n", extra_env=self.env(seven))
-        self.assertEqual(self.undos(), [])
-        self.assertIn("printf -v", r.stdout)
+        self.unjudged(self.hook("printf -v 'a[$(gh pr ready 9 >&2)]' x; gh pr create -t x"),
+                      "printf -v")
 
-    def test_gh_run_by_its_path_gets_the_note(self):
+    def test_gh_run_by_its_path_is_judged(self):
         self.deferred()
         seven = self.pr(7)
-        r = self.hook("/opt/homebrew/bin/gh pr ready 7", output=self.READY.format(n=7),
-                      extra_env=self.env(seven))
-        self.assertEqual(self.undos(), [])
-        self.assertIn("did not check this hand-back", r.stdout)
-        self.assertIn("/opt/homebrew/bin/gh", r.stdout)
+        self.taken_back(self.hook("/opt/homebrew/bin/gh pr ready 7",
+                                  output=self.READY.format(n=7), extra_env=self.env(seven)),
+                        "good")
 
     def test_a_count_flag_is_not_a_shell_command(self):
         self.deferred()
@@ -7226,50 +7196,28 @@ class FoundByBugHunterHandbackRun6Tests(HandbackBase):
         for command in ("grep -c 'gh pr ready 7' notes.txt", "rg -c 'gh pr create' ."):
             with self.subTest(command=command):
                 r = self.hook(command, output="3\n", extra_env=self.env(seven))
-                self.assertEqual(r.stdout, "")
-        r = self.hook("bash -c 'gh pr create -t x'", output=seven["url"] + "\n",
-                      extra_env=self.env(seven))
-        self.assertIn("did not check this hand-back", r.stdout)
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        self.unjudged(self.hook("bash -c 'gh pr create -t x'"), "`bash`")
 
-    def test_a_single_quoted_dollar_is_not_named_as_expanding(self):
-        self.deferred()
-        seven = self.pr(7)
-        r = self.hook("echo 'a $b' <(true); gh pr create -t x", output=seven["url"] + "\n",
-                      extra_env=self.env(seven))
-        self.assertNotIn("`a $b` expands", r.stdout)
-
+    def test_a_single_quoted_dollar_is_not_named_as_not_literal(self):
+        r = self.hook("echo 'a $b' <(true); gh pr create -t x")
+        self.unjudged(r, "because")
+        self.assertNotIn("`'a $b'` is not literal", r.stderr)
 
 
 class FoundByBugHunterHandbackRun6Iteration2Tests(FoundByBugHunterHandbackRun6Tests):
     """Bug-hunter's sixth run, second iteration."""
 
-    def test_an_echo_naming_no_pull_request_beside_the_hand_back_is_judged(self):
-        self.deferred()
-        seven = self.pr(7)
-        for command, printed in (
-                ("gh pr edit 7 --add-reviewer adam && echo 'Pull request created'",
-                 seven["url"] + "\nPull request created\n"),
-                ("gh pr ready 7 && echo 'Pull request is ready for review'",
-                 self.READY.format(n=7) + "Pull request is ready for review\n")):
+    def test_an_echo_beside_the_hand_back_is_blocked_whatever_it_prints(self):
+        for command in ("gh pr edit 7 --add-reviewer adam && echo 'Pull request created'",
+                        "gh pr ready 7 && echo 'Pull request is ready for review'",
+                        "echo Pull request o/r#7 is ready; gh pr create -t x"):
             with self.subTest(command=command):
-                self.taken_back(self.hook(command, output=printed, extra_env=self.env(seven)),
-                                "good")
+                self.unjudged(self.hook(command), "`echo ")
 
-    def test_an_unquoted_state_line_echo_prints_is_not_judged(self):
-        self.deferred()
-        seven = self.pr(7)
-        r = self.hook("echo Pull request o/r#7 is ready; gh pr create -t x",
-                      output="Pull request o/r#7 is ready\n", extra_env=self.env(seven))
-        self.assertEqual(self.undos(), [])
-        self.assertIn("did not check this hand-back", r.stdout)
-
-    def test_a_command_shlex_cannot_split_still_gets_the_note(self):
-        self.deferred()
-        seven = self.pr(7)
-        r = self.hook("gh pr ready 7 && echo 'oops", output=self.READY.format(n=7),
-                      extra_env=self.env(seven))
-        self.assertEqual(self.undos(), [])
-        self.assertIn("did not check this hand-back", r.stdout)
+    def test_a_command_whose_quote_does_not_close_is_blocked(self):
+        self.unjudged(self.hook("gh pr ready 7 && echo 'oops"),
+                      "the shell reader cannot read the command whole")
 
     def test_gh_s_coloured_ready_line_is_read(self):
         self.deferred()
@@ -7291,12 +7239,11 @@ class FoundByBugHunterHandbackRun6Iteration2Tests(FoundByBugHunterHandbackRun6Te
         self.assertEqual(self.undos(), [])
 
 
+class HandbackListTests(FoundByBugHunterHandbackRun6Tests):
+    """Beside any hand-back, only git push, git add, git commit, cd, true and
+    sleep may stand."""
 
-class HandbackUnnamedTests(FoundByBugHunterHandbackRun6Tests):
-    """Beside a hand-back that names no pull request, only git push, git add,
-    git commit, cd, true and sleep may stand."""
-
-    def test_an_unnamed_hand_back_beside_the_narrow_list_is_judged(self):
+    def test_a_hand_back_beside_the_list_is_judged(self):
         self.deferred()
         seven = self.pr(7)
         for command in ("git push && gh pr create -t x",
@@ -7304,80 +7251,61 @@ class HandbackUnnamedTests(FoundByBugHunterHandbackRun6Tests):
                         "gh pr create -t x",
                         "cd repo && sleep 1 && true && gh pr create -t x",
                         "git push && gh pr ready",
-                        "git push && gh pr edit --add-reviewer adam"):
+                        "git push && gh pr edit --add-reviewer adam",
+                        "git push && gh pr ready 7"):
             with self.subTest(command=command):
                 self.taken_back(self.hook(command, output=seven["url"] + "\n",
                                           extra_env=self.env(seven)), "good")
 
-    # @scenario gh-shell: A hand-back with no pull request number allows only the short list beside it
-    def test_an_unnamed_hand_back_beside_anything_else_gets_the_narrow_note(self):
-        self.deferred()
-        seven = self.pr(7)
+    def test_a_hand_back_beside_anything_else_is_blocked(self):
+        seven = "https://github.com/o/r/pull/7"
         for command, beside in (("echo 'Opening' && gh pr create -t x", "echo 'Opening'"),
                                 ("printf x && gh pr create -t x", "printf x"),
                                 ("git show -s --format=%b && gh pr create -t x",
                                  "git show -s --format=%b"),
                                 ("git -c alias.x=y x && gh pr create -t x",
                                  "git -c alias.x=y x"),
-                                ("git rebase -x true HEAD~1; gh pr ready spec",
-                                 "git rebase -x true HEAD~1"),
-                                ("git && gh pr create -t x", "git")):
+                                ("git rebase -x true HEAD^; gh pr ready spec",
+                                 "git rebase -x true HEAD^"),
+                                ("git && gh pr create -t x", "git"),
+                                ("echo 'Opening' && gh pr ready 7", "echo 'Opening'"),
+                                ("git log -1 && gh pr edit 7 --add-reviewer adam",
+                                 "git log -1"),
+                                (f"printf x && gh pr ready {seven}", "printf x")):
             with self.subTest(command=command):
-                r = self.hook(command, output=seven["url"] + "\n", extra_env=self.env(seven))
-                self.noted(r, f"`{beside}` stands beside a hand-back that names no pull request")
-                self.assertIn("only git push, git add, git commit, cd, true or sleep", r.stdout)
-
-    def test_a_hand_back_naming_its_number_or_url_keeps_the_wide_list(self):
-        self.deferred()
-        seven = self.pr(7)
-        for command in ("echo 'Opening' && gh pr ready 7",
-                        "git log -1 && gh pr edit 7 --add-reviewer adam",
-                        f"printf x && gh pr ready {seven['url']}"):
-            with self.subTest(command=command):
-                self.taken_back(self.hook(command, output=self.READY.format(n=7),
-                                          extra_env=self.env(seven)), "good")
-
-    def test_a_wide_list_break_gets_the_wide_note(self):
-        self.deferred()
-        seven = self.pr(7)
-        r = self.hook("npm test && gh pr create -t x", output=seven["url"] + "\n",
-                      extra_env=self.env(seven))
-        self.noted(r, "`npm` is not one of the programs listed")
-        self.assertNotIn("only git push, git add", r.stdout)
-
+                self.unjudged(self.hook(command),
+                              f"`{beside}` may not stand beside a hand-back")
 
 
 class FoundByBugHunterHandbackRun7Tests(FoundByBugHunterHandbackRun6Tests):
-    """Bug-hunter's seventh run, over the narrower list beside an unnamed
-    hand-back."""
+    """Bug-hunter's seventh run, over the list beside a hand-back."""
 
-    def test_a_git_option_that_prints_a_diff_or_runs_a_command_is_off_the_narrow_list(self):
-        self.deferred()
-        seven = self.pr(7)
-        for command in ("git add -p; gh pr edit feature --add-reviewer bob",
-                        "git commit --dry-run -v; gh pr ready feature",
-                        "git commit -v -m x && gh pr create -t x -r bob",
-                        "git push --receive-pack=x ../b.git HEAD:x; gh pr ready",
-                        "git push --exec=x origin; gh pr ready"):
+    def test_a_git_option_that_prints_a_diff_or_runs_a_command_is_off_the_list(self):
+        for command, beside in (("git add -p; gh pr edit feature --add-reviewer bob",
+                                 "git add -p"),
+                                ("git commit --dry-run -v; gh pr ready feature",
+                                 "git commit --dry-run -v"),
+                                ("git commit -v -m x && gh pr create -t x -r bob",
+                                 "git commit -v -m x"),
+                                ("git push --receive-pack=x ../b.git HEAD:x; gh pr ready",
+                                 "git push --receive-pack=x ../b.git HEAD:x"),
+                                ("git push --exec=x origin; gh pr ready",
+                                 "git push --exec=x origin")):
             with self.subTest(command=command):
-                r = self.hook(command, output="+Pull request o/r#7 is ready\n",
-                              extra_env=self.env(seven))
-                self.assertEqual(self.undos(), [])
-                self.assertIn("names no pull request", r.stdout)
+                self.unjudged(self.hook(command),
+                              f"`{beside}` may not stand beside a hand-back")
 
     def test_a_value_in_a_short_cluster_is_read_as_git_reads_it(self):
-        sys.path.insert(0, str(HERE))
-        import handback
-        self.assertTrue(handback.on_unnamed_list(["git", "commit", "-am", "--bogus"]))
-        self.assertFalse(handback.on_unnamed_list(["git", "commit", "-mx", "--bogus"]))
+        self.assertTrue(handbacks().on_list_beside(["git", "commit", "-am", "--bogus"]))
+        self.assertFalse(handbacks().on_list_beside(["git", "commit", "-mx", "--bogus"]))
 
-    def test_commit_takes_no_bare_double_dash_beside_an_unnamed_hand_back(self):
-        sys.path.insert(0, str(HERE))
-        import handback
-        self.assertFalse(handback.on_unnamed_list(["git", "commit", "--", "path"]))
-        self.assertTrue(handback.on_unnamed_list(["git", "add", "--", "path"]))
+    def test_nothing_after_a_double_dash_is_checked(self):
+        for texts in (["git", "commit", "--", "-v"], ["git", "add", "--", "-p"],
+                      ["git", "push", "--", "--exec=x"]):
+            with self.subTest(texts=texts):
+                self.assertTrue(handbacks().on_list_beside(texts))
 
-    def test_plain_git_options_beside_an_unnamed_hand_back_are_judged(self):
+    def test_plain_git_options_beside_a_hand_back_are_judged(self):
         self.deferred()
         seven = self.pr(7)
         for command in ("git add -A && git commit -qm 'fix: x' && git push -u origin spec && "
@@ -7390,6 +7318,38 @@ class FoundByBugHunterHandbackRun7Tests(FoundByBugHunterHandbackRun6Tests):
             with self.subTest(command=command):
                 self.taken_back(self.hook(command, output=seven["url"] + "\n",
                                           extra_env=self.env(seven)), "good")
+
+
+class FoundByBugHunterHandbackRun8Tests(FoundByBugHunterHandbackRun6Tests):
+    """Bug-hunter's run over the hook that blocks what gh-shell does not
+    judge: checks of the take-back that no test covered."""
+
+    def test_an_mcp_result_naming_another_pull_request_is_not_taken_back(self):
+        self.deferred()
+        seven, eight = self.pr(7), self.pr(8)
+        payload = {"tool_name": "mcp__github__update_pull_request", "cwd": str(self.repo.path),
+                   "hook_event_name": "PostToolUse",
+                   "tool_input": {"owner": "o", "repo": "r", "pullNumber": 7, "draft": False},
+                   "tool_response": json.dumps({"html_url": eight["url"]})}
+        self.allowed(self.run_hook(payload, extra_env=self.env(seven, eight)))
+        self.assertEqual(self.undos(), [])
+
+    def test_a_printed_pull_request_gh_cannot_show_stops_the_take_back(self):
+        self.deferred()
+        seven = self.pr(7)
+        missing = f"{self.tmp}/nowhere/pull/7"
+        r = self.hook("gh pr ready 7", output=missing + "\n" + self.READY.format(n=7),
+                      extra_env=self.env(seven))
+        self.allowed(r)
+        self.assertEqual(self.undos(), [])
+
+
+def handbacks():
+    """gh-shell's handbacks module, which the hook imports."""
+    sys.path.insert(0, str(HERE))
+    import handback  # noqa: F401  # puts gh-shell's directory on the path
+    import handbacks as module
+    return module
 
 
 class PassDueTests(unittest.TestCase):
