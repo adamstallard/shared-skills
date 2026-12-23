@@ -66,9 +66,10 @@ When an agent works on anything under `openspec/`, it:
 
    A dependency whose pull request has merged is not archived, since its
    result should already be in your specs. `check` looks for that result
-   there: when the result is there, it says to remove the line, and when it
-   is not, to merge main. A dependency your branch has already archived
-   counts as merged, even while its pull request is open.
+   there. When the result is there, `check` says to remove the line. When it
+   is not, `check` names the branch to merge into yours to get it. A
+   dependency your branch has already archived counts as merged, even while
+   its pull request is open.
 
    The stacked change fails as `drift` when it edits a requirement its
    dependency has since renamed or removed, and as `archive` when `openspec
@@ -400,7 +401,10 @@ the whole file, discarding any local edit.
   hold its result.** A merged dependency is never archived again, so your
   specs must show it: each requirement it adds or modifies present by name,
   each it removes absent, its renames done. The error names what is
-  missing. Merge main into your branch.
+  missing and the branch to merge into yours. That is the default branch,
+  unless the dependency's pull request merged into another pull request's
+  branch. In that case, merge the other pull request's branch, or wait until
+  it has merged into the default branch and then merge the default branch.
 - **`check` says a dependency replaces or removes requirement text from an
   earlier one, without building on it.** The earlier dependency's version of
   that requirement is left out. Check that the later one's text includes what

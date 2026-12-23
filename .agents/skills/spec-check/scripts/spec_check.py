@@ -2769,6 +2769,7 @@ class Dep:
         self.archive: str | None = None  # the pull request's own archive directory, when it archives the change
         self.dir = f"openspec/changes/{change}"  # where its change was read from at that commit
         self.state: str | None = None  # its pull request's state, as gh reports it: OPEN, MERGED or CLOSED
+        self.into = ""  # the branch its pull request merges into, or merged into
         # True when its pull request has merged but the tree being checked
         # still holds its change open, with these same deltas. The change is
         # not yet archived into the tree's specs, so it is applied like an
@@ -2897,7 +2898,7 @@ def pr_info(repo: str, dep: Dep) -> dict[str, Any]:
     """gh's view of the dependency's pull request. Raises StackError."""
     try:
         info = json.loads(gh(repo, "pr", "view", str(dep.number), "--repo", dep.slug, "--json",
-                             "state,headRefName,headRefOid,isCrossRepository,files"))
+                             "state,baseRefName,headRefName,headRefOid,isCrossRepository,files"))
     except ValueError as e:
         raise StackError(f"gh gave unreadable output for #{dep.number}: {e}") from e
     if not isinstance(info, dict):
@@ -3003,6 +3004,7 @@ def load_dep(repo: str, dep: Dep, info: dict[str, Any]) -> None:
     the pull request adds (dep.archive). Raises StackError."""
     oid = dep.tree = fetch_head(repo, dep, info)
     dep.state = info.get("state")
+    dep.into = info.get("baseRefName") or ""
     if dep.archive:
         dep.dir = f"openspec/changes/archive/{dep.archive}"
     prefix = dep.dir + "/"
@@ -3302,11 +3304,28 @@ def not_shown(dep: Dep, caps: dict[str, list[Req]], later: list[Dep]) -> list[st
     return missing
 
 
-def merge_main(merged: str, missing: list[str]) -> str:
-    """The error for a merged dependency whose result the branch lacks;
-    merged is the words naming it, ending in "has merged"."""
-    return (f"{merged}, but this branch does not hold its result "
-            f"({'; '.join(missing)}). Merge main into your branch")
+def default_branch(repo: str, slug: str) -> str | None:
+    """The name of slug's default branch, as GitHub gives it, or None when gh
+    fails. A clone's origin/HEAD, which default_base reads, can name an
+    earlier default: git sets it at the clone, and a plain fetch keeps it."""
+    try:
+        return json.loads(gh(repo, "repo", "view", slug, "--json", "defaultBranchRef"))["defaultBranchRef"]["name"]
+    except (StackError, ValueError, KeyError, TypeError):
+        return None
+
+
+def lacks_result(dep: Dep, missing: list[str], default: str | None) -> str:
+    """The error for a merged dependency whose result the tree being checked
+    lacks, naming the branch to merge to get it. A pull request stacked on
+    another may have merged into that one's branch, and then the default
+    branch lacks the result too until that branch merges into it. default is
+    the default branch's name, or None when GitHub did not give it."""
+    where, advice = "", f"Merge {dep.into} into your branch"
+    if default and dep.into != default:
+        where = f" into the branch {dep.into}"
+        advice += f", or merge {default} once {dep.into} has merged into it"
+    return (f"#{dep.number} has merged{where}, but this branch does not hold its result "
+            f"({'; '.join(missing)}). {advice}")
 
 
 class Stack:
@@ -3532,7 +3551,7 @@ def build_stack(change: str, corpus: Corpus, repo: str,
         if not failed():
             with tempfile.TemporaryDirectory(prefix="spec-check-stack-") as tmp:
                 scratch = Scratch(corpus.root, tmp)
-                stack_onto(corpus, stack, order, scratch, stop)
+                stack_onto(corpus, stack, order, scratch, stop, repo)
                 if not failed():
                     stack.settle(scratch, corpus)
                     stack.refusals = archive_own(change, corpus, Scratch(scratch.root, tmp), stacked=True)
@@ -3882,20 +3901,23 @@ def read_dep(repo: str, dep: Dep, corpus: Corpus, infos: Infos) -> None:
         raise StackError(f"its delta for {cap} holds nothing `openspec show` reads")
 
 
-def stack_onto(corpus: Corpus, stack: Stack, order: list[Dep], scratch: Scratch, stop: Stop) -> None:
+def stack_onto(corpus: Corpus, stack: Stack, order: list[Dep], scratch: Scratch, stop: Stop,
+               repo: str) -> None:
     """Applies order (resolve_deps's dependencies) to stack, archiving into
     scratch, and stops at the first error.
 
-    A merged dependency is judged against the tree being checked (not_shown)
-    and never applied. When the tree shows its result, the finding is a
-    `check` saying its line is stale; when not, an error saying to merge main. An open or closed
-    one, or a merged one the tree still holds open, is compared with the
-    scratch specs (decide): what they already show is dropped, and the rest
-    is archived into them by one `openspec archive` run. All already there is
-    a check that the `Builds on:` line is stale; some there and some not is a
-    check naming each; a requirement it adds that the specs hold with another
-    text is a drift check showing both. An inherited dependency already there
-    gets no finding, since the change has no line to remove.
+    A merged dependency, except one the tree still holds open, is judged
+    against the tree being checked (not_shown) and never applied. When the
+    tree shows its result, the finding is a `check` saying its line is stale;
+    when not, an error saying which branch to merge (lacks_result). An open
+    or closed one, or a merged one the tree still holds open, is compared
+    with the scratch specs (decide): what they already show is dropped, and
+    the rest is archived into them by one `openspec archive` run. When they
+    show all of its deltas, a `check` says the `Builds on:` line is stale.
+    When they show only some, a `check` names each. A requirement it adds
+    that the specs hold with another text is a drift check showing both. An
+    inherited dependency already there gets no finding, since the change has
+    no line to remove.
 
     A dependency the tree has archived (Dep.archived) is judged as merged
     whatever its state, and needs no look at the specs: a later change may
@@ -3920,7 +3942,7 @@ def stack_onto(corpus: Corpus, stack: Stack, order: list[Dep], scratch: Scratch,
         if in_tree(dep):
             missing = [] if dep.archived else not_shown(dep, tree, later(dep))
             if missing:
-                stop(dep.route, merge_main(f"#{dep.number} has merged", missing))
+                stop(dep.route, lacks_result(dep, missing, default_branch(repo, dep.slug)))
                 return
         else:
             d = decide(dep, scratch.caps())
@@ -4197,7 +4219,7 @@ def run_validate(root, change, known=None):
     return found, status
 
 
-def default_base(repo):
+def default_base(repo: str) -> str:
     # origin/HEAD can name a branch a prune deleted, so every candidate must resolve.
     head = git(repo, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD", check=False)
     first = [head.stdout.strip()] if head.returncode == 0 and head.stdout.strip() else []

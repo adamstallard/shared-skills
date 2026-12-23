@@ -182,14 +182,32 @@ dependency, with its pull request.
 When the checked tree already holds the result of a dependency the checked
 change names, spec-check SHALL report a `check` that says to remove its line.
 It SHALL report nothing about an inherited one, since there is no line to
-remove. When any dependency has merged and the tree lacks its result, it
-SHALL report a `stack` error that says to merge the base branch.
+remove.
 
 #### Scenario: An inherited dependency merges before the direct one
 
 - **WHEN** `search`'s line names `audit`, still open, whose line names
-  `seats`, which has merged, and `search`'s branch lacks `seats`'s result
+  `seats`, which has merged into the default branch, and `search`'s branch
+  lacks `seats`'s result
 - **THEN** `check` reports a `stack` error naming what is missing and saying
-  to merge the base branch
+  to merge the default branch
 - **AND** once `search`'s branch holds that result, `check` reports nothing
   about `seats`
+
+### Requirement: The error for a missing result says what to merge
+
+When a dependency has merged and the checked tree lacks its result,
+spec-check SHALL report a `stack` error that says which branch to merge into
+the checked one: the branch that the dependency's pull request merged into.
+When GitHub gives another branch as the default one, the error SHALL also
+say that merging the default branch will do once the first branch has merged
+into it.
+
+#### Scenario: A dependency merged into another pull request's branch
+
+- **WHEN** `search`'s line names `audit`, whose pull request merged into the
+  branch of `seats`'s open pull request, and `search`'s branch lacks
+  `audit`'s result
+- **THEN** `check` reports a `stack` error that names `seats`'s branch as the
+  one to merge, or the default branch once `seats`'s branch has merged into
+  it

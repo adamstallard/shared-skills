@@ -211,8 +211,9 @@ on its line with no markup: the change's directory name under
 `openspec/changes/`, then its pull request in the same repository. Name only
 the changes this one builds on directly, not the ones beneath them: `check`
 finds those by following each named change's own lines to their end. You may
-delete a line once your branch holds the result of the change it names, as
-it does after that change merges and you merge main.
+delete a line once your branch holds the result of the change it names. To
+get the result, wait for that change's pull request to merge, then merge its
+base branch into yours.
 
 The change's **dependencies** are all the changes found this way. `check` and
 `sign` read each one's `Builds on:` lines and deltas from its pull request's
@@ -272,8 +273,11 @@ so `check` exits 1 and `sign` refuses:
 - a pull request that holds no change of the name on the line;
 - deltas `openspec archive` refuses, where the error quotes the CLI and
   names the dependency;
-- a merged dependency whose result your tree lacks, naming what is missing:
-  merge main into your branch.
+- a merged dependency whose result your tree lacks, naming what is missing.
+  Merge the branch the error names into yours. When the dependency's pull
+  request merged into another pull request's branch, the error names that
+  branch, and gives a second choice: once that branch has merged into the
+  default branch, you can merge the default branch instead.
 
 After any `stack` error, the `duplicate` and `drift` checks skip the
 change, and the error says so. The `store` findings on deltas skip it too,

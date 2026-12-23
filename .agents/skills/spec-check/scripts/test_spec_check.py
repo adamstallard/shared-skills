@@ -2477,7 +2477,10 @@ with open(os.environ["FAKE_GH"] + ".log", "a") as fh:
 def fields():
     return a[a.index("--json") + 1].split(",")
 if a[:2] == ["repo", "view"]:
-    print(json.dumps({"nameWithOwner": data["repo"]}))
+    if a[2] not in ("--json", data["repo"]):
+        sys.exit("GraphQL: Could not resolve to a Repository with the name '%s'." % a[2])
+    repo = {"nameWithOwner": data["repo"], "defaultBranchRef": data["default"] and {"name": data["default"]}}
+    print(json.dumps({k: repo[k] for k in fields()}))
 elif a[:2] == ["pr", "view"]:
     pr = data.get("prs", {}).get(a[2])
     if pr is None or a[a.index("--repo") + 1] != data["repo"]:
@@ -2557,7 +2560,7 @@ class Stack:
         self.sh("git", "clone", "-q", str(self.bare), str(self.other))
         self.sh("git", "-C", str(self.other), "config", "commit.gpgsign", "false")
         self.data_path = tmp / "gh.json"
-        self.data: dict[str, Any] = {"repo": self.SLUG, "prs": {}, "list": [], "git": str(self.bare)}
+        self.data: dict[str, Any] = {"repo": self.SLUG, "default": "main", "prs": {}, "list": [], "git": str(self.bare)}
         self.gh = tmp / "gh"
         self.gh.write_text(f"#!{sys.executable}\n" + FAKE_GH)
         self.gh.chmod(0o755)
@@ -2599,7 +2602,7 @@ class Stack:
         oid = self.sh("git", "-C", str(self.bare), "rev-parse", f"refs/heads/{branch}")
         files = self.sh("git", "-C", str(self.bare), "diff", "--name-only", "main", oid).splitlines()
         self.data["prs"][str(number)] = {"state": state, "headRefName": branch, "headRefOid": oid,
-                                         "isCrossRepository": False,
+                                         "baseRefName": "main", "isCrossRepository": False,
                                          "files": [{"path": f} for f in files],
                                          "all_files": files}  # what the files API lists
         self.data["list"] = [p for p in self.data["list"] if p["number"] != number]
@@ -2607,11 +2610,11 @@ class Stack:
             self.data["list"].append({"number": number, "headRefOid": oid,
                                       "files": [{"path": f} for f in files]})
 
-    def merge(self, number: int, oid: str | None = None) -> None:
-        """Marks pull request number merged. spec-check reads no merge
-        commit, so oid is unused; a caller passes it only to show the reader
-        which commit the test treats as the merge."""
-        self.data["prs"][str(number)]["state"] = "MERGED"
+    def merge(self, number: int, oid: str | None = None, into: str = "main") -> None:
+        """Marks pull request `number` merged, with `into` as its base branch.
+        spec-check reads no merge commit, so oid is unused; a caller passes it
+        only to show the reader which commit the test treats as the merge."""
+        self.data["prs"][str(number)].update(state="MERGED", baseRefName=into)
 
     def env(self, gh: bool = True) -> dict[str, str]:
         self.data_path.write_text(json.dumps(self.data))
@@ -3234,6 +3237,53 @@ class BuildsOnChainTests(unittest.TestCase):
         self.assertEqual(kinds(r), [])
         self.assertNotIn("seats", r.stdout)
 
+    # @scenario spec-check: A dependency merged into another pull request's branch
+    def test_a_dependency_merged_into_another_pull_request_s_branch(self):
+        self.seats()
+        self.s.dependency(172, "audit", modified("Seat shown", SEAT, AUDIT), base="origin/seats",
+                          proposal=stacked_proposal(self.ON_SEATS))
+        self.s.merge(172, into="seats")
+        r = self.search(self.ON_AUDIT)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertEqual(kinds(r), ["stack"])
+        self.assertIn(f"proposal.md:3: error [stack] {self.ON_AUDIT}: #172 has merged into the branch seats, but "
+                      'this branch does not hold its result ("Seat shown" in cap). Merge seats into your branch, '
+                      "or merge main once seats has merged into it", r.stdout)
+        # merge() above only marked #172 as merged. Merge it into seats, then
+        # do what the error says: merge seats into search's branch.
+        o = str(self.s.other)
+        self.s.sh("git", "-C", o, "checkout", "-q", "seats")
+        self.s.sh("git", "-C", o, "merge", "-q", "audit")
+        self.s.sh("git", "-C", o, "push", "-q", "origin", "seats")
+        self.s.repo.git("fetch", "-q", "origin")
+        self.s.repo.git("merge", "-q", "origin/seats")
+        r = self.s.check("search")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertArchived(r, "seats", "audit")
+
+    def test_the_default_branch_is_the_one_github_names_not_the_clone_s_origin_head(self):
+        self.s.repo.git("remote", "set-head", "origin", "main")
+        self.s.data["default"] = "trunk"
+        self.seats()
+        self.s.merge(171, into="trunk")
+        r = self.search(self.ON_SEATS)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("#171 has merged, but this branch does not hold its result", r.stdout)
+        self.assertIn("Merge trunk into your branch;", r.stdout)
+
+    def test_the_error_names_the_branch_merged_into_when_gh_gives_no_default(self):
+        self.seats()
+        self.s.merge(171, into="trunk")
+        for case in ("null", "gh fails"):
+            with self.subTest(case=case):
+                self.s.data["default"] = None
+                if case == "gh fails":
+                    del self.s.data["default"]
+                r = self.search(self.ON_SEATS)
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertEqual(kinds(r), ["stack"])
+                self.assertIn("Merge trunk into your branch;", r.stdout)
+
     def test_an_open_inherited_dependency_the_tree_holds_gets_no_finding(self):
         self.seats()
         self.audit(self.ON_SEATS)
@@ -3577,7 +3627,7 @@ class ResolveDepsPropertyTests(unittest.TestCase):
         with mock.patch.object(spec_check, "read_dep", read_dep):
             order = spec_check.resolve_deps("c0", [dep(n) for n in lines["c0"]], "", corpus, stop)
         if not errors:
-            spec_check.stack_onto(corpus, spec_check.Stack(corpus), order, Scratch(), stop)
+            spec_check.stack_onto(corpus, spec_check.Stack(corpus), order, Scratch(), stop, "")
         return archived, read, errors
 
     @staticmethod
