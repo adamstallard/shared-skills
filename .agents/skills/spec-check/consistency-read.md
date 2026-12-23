@@ -52,10 +52,13 @@ Read, in this order:
    Neither apply a dependency nor follow its lines in two cases, since the
    specs already hold its result. In both, "the tree" is the one the change
    is read from:
-   - it has merged, unless its change is still under openspec/changes/ (not
-     archive/) in the tree;
-   - the tree has it under openspec/changes/archive/ with the same deltas,
-     even while its pull request is open.
+   - it has merged, unless the tree still holds its change under
+     openspec/changes/ (not archive/), with the deltas its pull request has;
+   - the tree has it under openspec/changes/archive/ with those deltas, even
+     while its pull request is open. An archive dated more than a day before
+     the deltas were written is an older change's and does not count. They
+     were written on the date that `git log -1 --format=%ad --diff-filter=A
+     <pull request's head> -- openspec/changes/<change>/specs` prints.
 
    Apply the other dependencies to the base branch's specs. Take the
    proposal's lines in the order written. Before you apply a change, apply

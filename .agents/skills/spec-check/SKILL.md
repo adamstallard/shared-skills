@@ -184,7 +184,9 @@ reads the files there as they stand. It fetches nothing.
 ## Stacked changes
 
 A change is **stacked** when it applies on top of another open change, not on
-main alone. It needs a `Builds on:` line for another open change in two cases:
+main alone. It needs a `Builds on:` line for another open change in two
+cases, unless a change it already names builds on that one, directly or
+through others:
 
 - It modifies, removes or renames a requirement that the other change adds,
   renames or rewrites. When each change edits what the other does, only the

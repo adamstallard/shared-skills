@@ -3065,7 +3065,6 @@ class BuildsOnChainTests(unittest.TestCase):
         self.assertEqual(kinds(r), ["duplicate"])
         self.assertIn('also stated in "Seat shown"', r.stdout)
 
-    # @scenario spec-check: A proposal that lists the whole chain still passes
     def test_a_proposal_that_lists_the_whole_chain_still_passes(self):
         self.seats()
         self.audit(self.ON_SEATS)
@@ -3153,6 +3152,12 @@ class BuildsOnChainTests(unittest.TestCase):
         self.slots_and_budget(self.ON_SLOTS)
         r = self.search(self.ON_SLOTS, self.ON_BUDGET, delta=SEARCH_REQ)
         self.assertEqual(kinds(r), [], r.stdout)
+        self.s.dependency(175, "budget", removed_delta("Records are kept"))
+        r = self.search(self.ON_SLOTS, self.ON_BUDGET, delta=SEARCH_REQ)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(kinds(r), ["stack"])
+        self.assertIn(f"proposal.md:4: check [stack] {self.ON_BUDGET}: archived after {self.ON_SLOTS}", r.stdout)
+        self.assertIn('modifies "Records are kept" in cap', r.stdout)
 
     def test_an_inherited_dependency_that_replaces_a_text_is_found_at_the_line_that_led_to_it(self):
         self.slots_and_budget()
@@ -3181,7 +3186,6 @@ class BuildsOnChainTests(unittest.TestCase):
         self.assertIn(f"proposal.md:3: error [stack] {self.ON_AUDIT}, which builds on {self.ON_SEATS}: ", r.stdout)
         self.assertIn("seats -> rooms -> seats", r.stdout)
 
-    # @scenario spec-check: A dependency builds on the checked change
     def test_a_dependency_builds_on_the_checked_change(self):
         self.audit(self.ON_SEARCH, delta=ADDED_AUDIT)
         r = self.search(self.ON_AUDIT)
@@ -3204,7 +3208,6 @@ class BuildsOnChainTests(unittest.TestCase):
     def test_a_change_three_levels_down_cannot_be_read(self):
         self.assertIn("Could not resolve to a PullRequest with the number of 170", self.three_levels().stdout)
 
-    # @scenario spec-check: A change three levels down is refused
     def test_a_change_three_levels_down_does_not_archive(self):
         self.s.dependency(170, "rooms", modified("Nobody defines this", AUDIT))
         r = self.three_levels()
@@ -3284,10 +3287,16 @@ class BuildsOnChainTests(unittest.TestCase):
                 self.assertEqual(kinds(r), ["stack"])
                 self.assertIn("Merge trunk into your branch;", r.stdout)
 
-    def test_an_open_inherited_dependency_the_tree_holds_gets_no_finding(self):
+    # @scenario spec-check: The specs already show an open dependency's deltas
+    def test_only_a_named_open_dependency_the_tree_holds_gets_a_finding(self):
         self.seats()
         self.audit(self.ON_SEATS)
         self.s.repo.write("openspec/specs/cap/spec.md", merged_into(MAIN_SPEC, self.SEAT_REQ))
+        r = self.search(self.ON_SEATS, delta=SEARCH_REQ)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(kinds(r), ["stack"])
+        self.assertIn(f"proposal.md:3: check [stack] {self.ON_SEATS}: every delta it holds is already", r.stdout)
+        self.assertIn(f"remove the `Builds on: {self.ON_SEATS}` line", r.stdout)
         r = self.search(self.ON_AUDIT)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(kinds(r), [])
@@ -3398,6 +3407,44 @@ class BuildsOnChainTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertArchived(r, "audit")
 
+    # @scenario spec-check: A merged requirement was reworded
+    def test_a_merged_requirement_was_reworded(self):
+        self.seats()
+        self.s.merge(171)
+        self.s.repo.write("openspec/specs/cap/spec.md",
+                          merged_into(MAIN_SPEC, self.SEAT_REQ.replace(SEAT, SEAT_REWORDED)))
+        r = self.search(self.ON_SEATS, delta=SEARCH_REQ)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(kinds(r), ["stack"])
+        self.assertIn(f"remove the `Builds on: {self.ON_SEATS}` line", r.stdout)
+
+    # @scenario spec-check: A later dependency removes what a merged one added
+    def test_a_later_dependency_removes_what_a_merged_one_added(self):
+        self.seats()
+        self.audit(self.ON_SEATS, delta=removed_delta("Seat shown"))
+        self.s.merge(171)
+        self.s.merge(172)
+        r = self.search(self.ON_SEATS, self.ON_AUDIT, delta=SEARCH_REQ)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(kinds(r), ["stack", "stack"])
+        for on in (self.ON_SEATS, self.ON_AUDIT):
+            self.assertIn(f"remove the `Builds on: {on}` line", r.stdout)
+        self.seats(delta=removed_delta("Records are kept"))
+        self.audit(self.ON_SEATS, delta=modified("Records are kept", KEPT).replace("MODIFIED", "ADDED"))
+        self.s.merge(171)
+        self.s.merge(172)
+        r = self.search(self.ON_SEATS, self.ON_AUDIT, delta=SEARCH_REQ)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(kinds(r), ["stack", "stack"])
+
+    # @scenario spec-check: A proposal names one change twice
+    def test_a_proposal_names_one_change_twice(self):
+        self.seats()
+        r = self.search(self.ON_SEATS, self.ON_SEATS)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertEqual(kinds(r), ["stack"])
+        self.assertIn(f"proposal.md:4: error [stack] {self.ON_SEATS}: seats is listed twice", r.stdout)
+
     def test_a_merged_removal_is_not_excused_by_the_addition_it_builds_on(self):
         # slots' own line names seats, so seats' addition came before it,
         # in whichever order search's lines name the two.
@@ -3457,7 +3504,6 @@ class BuildsOnChainTests(unittest.TestCase):
             self.s.repo.write(f"openspec/changes/archive/{rel}", text)
         self.s.push("main", "seats, archived and undone")
 
-    # @scenario spec-check: An older change's archive does not count
     def test_a_change_proposed_again_as_an_archived_one_was_is_archived_again(self):
         self.older_seats(self.SEAT_REQ)
         self.seats()
@@ -3471,6 +3517,24 @@ class BuildsOnChainTests(unittest.TestCase):
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                 self.assertArchived(r, "seats")
                 self.assertEqual(kinds(r), [])
+
+    # @scenario spec-check: An older change's archive does not count
+    def test_an_archive_from_two_days_before_the_deltas_does_not_count(self):
+        self.seats()
+        o = str(self.s.other)
+        self.s.sh("git", "-C", o, "commit", "-q", "--amend", "--no-edit", "--date=2026-12-20T12:00:00+00:00")
+        self.s.sh("git", "-C", o, "push", "-q", "-f", "origin", "seats")
+        self.s.register(171, "seats")
+        delta = modified("Seat shown", SEAT, SEARCH)
+        archive = self.s.repo.path / "openspec/changes/archive"
+        self.s.repo.write("openspec/changes/archive/2026-12-18-seats/specs/cap/spec.md", self.SEAT_REQ)
+        r = self.search(self.ON_SEATS, delta=delta)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertArchived(r, "seats")
+        (archive / "2026-12-18-seats").rename(archive / "2026-12-19-seats")
+        r = self.search(self.ON_SEATS, delta=SEARCH_REQ)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("the tree checked here has already archived it", r.stdout)
 
     def test_a_merged_dependency_is_not_held_by_an_older_change_of_its_name(self):
         for case, older in (("other deltas", GOOD_DELTA), ("the same deltas, undone since", self.SEAT_REQ)):

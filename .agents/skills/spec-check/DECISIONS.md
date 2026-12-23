@@ -281,9 +281,6 @@ its `proposal.md`, right after the title:
 Builds on: seat-files (adamstallard/igor#171)
 ```
 
-The syntax is exactly `Builds on: <change> (<owner>/<repo>#<number>)`, alone
-on its line.
-
 `check` and `sign` copy the checked tree's `openspec/specs` and OpenSpec's
 config files, never `changes/`, into a temporary directory. For each
 dependency they archive, they drop the delta items that the copy already
@@ -295,7 +292,6 @@ on PATH, gets a blocking `stack` error, never a pass.
 
 A declaration brings two more kinds of finding:
 - `stack`, about the dependencies. It is an error for:
-  - a line that cannot be read;
   - a dependency that cannot be read, or a pull request that holds no
     change of the declared name;
   - deltas `openspec archive` refuses (the error quotes the CLI's message
@@ -369,19 +365,6 @@ that line does not hide it. A refusal saying a capability has no spec names
 no requirement, so it is placed at the first rename or modification in that
 capability's delta. The drift check reports an error on that line too, so the
 refusal is not repeated there.
-
-**A merged dependency's result is looked for by name.** When `check` looks
-for it in the tree's requirements:
-- each requirement it adds or modifies is there by name, with any text,
-  since main may have reworded it since;
-- each requirement it removes is absent;
-- its renames, read in order, are done: the names they end on are there and
-  the names they leave behind are absent.
-
-A later merged dependency, one that comes after this one or builds on it, may
-have changed those names since. A name the later one removes or renames
-away need not be there, and a name it adds or renames onto need not be
-absent.
 
 **Why the real `openspec archive`.** The first design replayed OpenSpec's
 archive by hand, in memory: renames, then removals, modifications and additions. Every

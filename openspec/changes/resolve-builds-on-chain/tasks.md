@@ -8,7 +8,7 @@
 ## 2. The guidance
 
 - [x] 2.1 SKILL.md, *Stacked changes*. State these rules:
-  - A change needs a line when it modifies, removes or renames a requirement that another open change adds, renames or rewrites. When both rewrite it, only the one that is to be archived second needs the line. A citation needs none.
+  - A change needs a line when it modifies, removes or renames a requirement that another open change adds, renames or rewrites. When both rewrite it, only the one that is to be archived second needs the line. The change needs no line for one that a change it already names builds on, nor for one that it only cites.
   - A change also needs a line when a `duplicate` error suggests one, because the change repeats a sentence of a requirement that another open change removes or renames.
   - A proposal does not list the changes beneath the ones it names. An author may list two of them to choose their order.
   - A line may be deleted once the branch holds the result of the change it names.
