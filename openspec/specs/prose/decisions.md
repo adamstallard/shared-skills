@@ -12,6 +12,11 @@
   Reading the whole body for an edit of one section makes the agent answer for text a person or another agent wrote, and rewrite it to get the signature.
   Evidence: agents moved a list into the bodies of 28 igor issues, and for 16 of them prose would not sign the new body, because of 5 to 23 findings in text already there, as the agents reported on 2026-12-23 and recorded in task 0.4, [tasks.md](../../changes/prose-carried-text/tasks.md)
 
+- **Rationale: Text that archiving copies is carried.**
+  The text had its cold read while the change was open. A second one on the archive commit costs the author another round of fixes, and a fix made only in the spec in force makes it differ from the delta that was reviewed. The headings that `openspec archive` writes itself count too, since otherwise every archive that creates a spec would need a cold read of them.
+  Evidence: the eleven commits that archived a change in this repository had 271 cold-read findings, 266 of them fixed, and in each the author had reworded text copied from the delta, measured on 2026-12-23 and recorded in task 0.5, [tasks.md](../../changes/prose-carried-text/tasks.md)
+  Evidence: `openspec archive` of OpenSpec 2.0.0 wrote a title and section headings of its own into a new spec, run on 2026-12-23 and recorded in task 0.6, [tasks.md](../../changes/prose-carried-text/tasks.md)
+
 - **Rationale: Verbatim markers are refused in a delta spec.**
   Markers around a delta's carried sentences would become part of the spec in force.
   Evidence: `openspec archive` of OpenSpec 2.0.0 wrote both marker lines into the spec, run on 2026-12-23 and recorded in task 0.2, [tasks.md](../../changes/prose-carried-text/tasks.md)

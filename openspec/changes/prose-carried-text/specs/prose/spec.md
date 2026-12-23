@@ -135,6 +135,39 @@ and give spec-check's reason.
 - **AND** the call says that it compared with the default branch only, and
   why
 
+### Requirement: Text that archiving copies is carried
+
+When a commit moves a change into `openspec/changes/archive/`, the source of
+the text that the commit adds to a spec in force SHALL be that change's
+delta for the same capability, as the commit leaves it. The headings that `openspec
+archive` writes itself SHALL be carried text too: a new spec's title and
+section headings, and the new title of a requirement the delta renames.
+
+#### Scenario: An archive commit needs no cold read
+
+- **WHEN** `audit` renames a requirement in force and adds a capability
+  with a Purpose, and a commit holds only what `openspec archive` did to
+  archive it
+- **THEN** the signing call signs without asking for a cold read
+
+#### Scenario: A sentence the archived delta lacks is judged
+
+- **WHEN** a commit that archives `audit` also rewords one sentence of the
+  spec in force
+- **THEN** the cold read judges only that sentence
+
+#### Scenario: A placeholder Purpose is judged
+
+- **WHEN** `audit`'s delta for a new capability has no Purpose, and
+  `openspec archive` writes a placeholder one
+- **THEN** the archive commit's cold read judges the placeholder
+
+#### Scenario: A sentence reworded in both places is judged once
+
+- **WHEN** a commit that archives `audit` rewords a sentence the same way
+  in `audit`'s delta and in the spec in force
+- **THEN** the cold read judges it in the delta only
+
 ### Requirement: The brief marks carried text as context
 
 When a brief shows carried text beside text to judge, it SHALL put each run

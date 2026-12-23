@@ -35,6 +35,26 @@
       - Not counted here, but reported by the agents that moved a list into
         the bodies of 28 igor issues: for 16 of them, prose would not sign
         the new body, because of 5 to 23 findings in text already there.
+- [x] 0.5 What the cold read of an archive commit costs, measured on
+      2026-12-23:
+      - `git log origin/main --format='%h %(trailers:key=Prose,valueonly)'
+        --diff-filter=A -- 'openspec/changes/archive/*/proposal.md'` lists
+        the eleven commits that archived a change. By their trailers, each
+        had a cold read of all the docs it changed, with 5 to 68 findings,
+        271 in total, of which 266 were fixed.
+      - By the trailers of earlier commits that changed the same deltas,
+        each delta had already had a cold read.
+      - Compared as in 0.1, each of the eleven added sentences to a spec in
+        force that were neither in the archived delta nor written by
+        `openspec archive`, so its author had reworded the copied text.
+- [x] 0.6 What `openspec archive` writes that no delta holds, run with
+      OpenSpec 2.0.0 on 2026-12-23 in a scratch repository. Into a new spec
+      it wrote the title `# <capability> Specification` and the headings
+      `## Purpose` and `## Requirements`. When the delta had no Purpose, it
+      wrote `TBD - created by archiving change <change>. Update Purpose
+      after archive.` In a spec that existed, the only text of its own
+      was the heading with a renamed requirement's new title, which the
+      delta holds on a `TO:` line.
 
 ## 1. prose
 
@@ -55,6 +75,8 @@
       `reference.md` and `README.md`, describe carried text, `--edits` for
       every edit of an issue or pull request body, and where verbatim
       markers are refused.
+- [ ] 1.8 When a commit archives a change, compare the text that the commit
+      adds to each spec in force with the archived delta.
 
 ## 2. The post reader
 
