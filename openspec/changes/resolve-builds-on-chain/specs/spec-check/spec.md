@@ -142,16 +142,16 @@ change, known by its directory name, once. It SHALL archive in that order.
 
 ### Requirement: A dependency's replaced text gets a check
 
-When archiving one dependency replaces or removes text that an earlier one
-put in the specs, and the later one does not build on the earlier, directly
-or through others, spec-check SHALL report a `stack` finding about the later
-one, at the severity `check`, which does not block. It gives both changes and
-each requirement whose text from the earlier one is gone.
+When spec-check archives one dependency and then a second that does not build
+on the first, directly or through others, and the second replaces or removes
+text that the first put in the specs, spec-check SHALL report a `stack` check
+about the second. The check, which does not stop `sign`, names both changes
+and each requirement whose text from the first is gone.
 
 #### Scenario: Unrelated dependencies change one requirement
 
 - **WHEN** `slots` and `budget`, neither of which builds on the other, both
-  modify one requirement, and `budget` is archived after `slots`
+  modify the same requirement, and `check` archives `budget` after `slots`
 - **THEN** `check` reports a `stack` check naming `slots`, `budget` and the
   requirement, and `sign` still signs
 - **AND** the check is the same when `budget` removes the requirement
@@ -204,10 +204,11 @@ the dependency, with its pull request.
 
 ### Requirement: A line that is no longer needed gets a check
 
-When a dependency that the checked change names is held, or the specs already
-show all its deltas, so that none is archived, spec-check SHALL report a
-`check` that says to remove that change's line for it. It SHALL report no
-such check for an inherited one, which the checked change has no line for.
+When a line of the checked change names a dependency that is held (archived
+in the checked tree), or whose deltas are all in spec-check's copy of the
+specs already, spec-check SHALL report a `stack` check that says to remove
+that line. It SHALL report none for an inherited dependency, which no such
+line names.
 
 #### Scenario: An inherited dependency merges before the direct one
 
