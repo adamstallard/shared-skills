@@ -33,54 +33,48 @@ sequence* lists, each part anywhere after the one before it:
 
 As an exception to *A command mentions a gh post verb by one of a closed
 list of word sequences* and *A command mentions a gh post verb by a skill's
-sequence*, an `api` SHALL complete a sequence only when **its text**, from
-that `api` to the next one or the line's end, holds `--input` or a field
-option with a `<key>=<value>`. It SHALL NOT complete one when its text
-gives the method `GET` or names a git data endpoint, which *A gh api write
-to a git data endpoint is no post* defines.
+sequence*, an `api` SHALL complete a sequence only when the line holds,
+anywhere after it, a `<key>=<value>` given to `-f`, `-F`, `--field` or
+`--raw-field`, or the option `--input`.
 
-#### Scenario: A GET in a line the reader can't split sends no post
+#### Scenario: A plain GET in a line the reader can't split sends no post
 
 - **WHEN** a hook asks about `for n in 1 2; do t="$(gh api
   "repos/o/r/issues/$n" --jq .title)"; echo "$t"; done`, about `while read
   -r n; do gh api "repos/o/r/issues/$n"; done < <(seq 3)`, and about
-  ``q=`cat q`; gh api -X GET search/issues -f q="$q" | cut -d: -f1``
+  ``n=`cat n`; gh api repos/o/r/issues/$n | cut -d: -f1``
 - **THEN** the reader reports that each line sends no post
-- **AND** the field options are `-f`, `-F`, `--field` and `--raw-field`;
-  the `-f1` of `cut` has no `<key>=<value>`, so it does not count as one
 - **AND** it reports the same of ``n=`cat n`; gh api
   repos/o/r/issues/$n/comments -f "$F"``: it may post, but only a line
   that shows it sends text is blocked
 
-#### Scenario: Each api call in an unsplit line is judged by its own text
+#### Scenario: An unsplit line whose api may send text is unreadable
 
-- **WHEN** a hook asks about `s="$(gh api repos/o/r/git/blobs --input
-  b.json)"; gh api repos/o/r/issues/5/comments -f body="$s"`
-- **THEN** the reader reports the line as unreadable, since the second
-  call's text holds a field and names no git data endpoint
+- **WHEN** a hook asks about ``q=`cat q`; gh api -X GET search/issues -f
+  q="$q"`` and about `t="$(gh api repos/o/r/git/trees --input t.json)"`
+- **THEN** the reader reports each line as unreadable
 
 ### Requirement: A gh api write to a git data endpoint is no post
 
 As an exception to *A gh api call clearly posts when it sends text*, a call
-whose endpoint is a **git data endpoint** SHALL send no post, since it
-stores a git object or ref and writes on no issue or pull request. Such an
-endpoint reads, as written without its quotes and any leading `/`,
+in a line the reader splits SHALL send no post when its endpoint is
 `repos/<owner>/<repo>/git/` and then `blobs`, `commits`, `refs`, `tags` or
-`trees`, which only a `/` or `?` may follow.
+`trees`, since it writes on no issue or pull request. The endpoint may start
+with a `/`, stand in quotes, and go on after a `/` or `?`. A variable may
+stand for the owner, the repository or both, and gh's `{owner}` and `{repo}`
+for each.
 
 #### Scenario: A git data write sends no post
 
 - **WHEN** a hook asks about `gh api repos/o/r/git/blobs -X POST --input
   b.json`, the same call with `trees`, `commits` or `tags` in place of
-  `blobs`, `gh api /repos/o/r/git/refs -f ref=refs/heads/x -f sha=abc`,
+  `blobs`, `gh api /repos/o/r/git/refs -f ref=refs/heads/x -f sha=abc`, and
   `python3 /abs/github_app.py api repos/o/r/git/blobs -X POST --input
-  b.json`, and `t="$(gh api repos/o/r/git/trees --input t.json --jq
-  .sha)"`
+  b.json`
 - **THEN** the reader reports that each sends no post
 - **AND** it reports the same of `gh api "repos/$R/git/refs/heads/$b" -X
-  PATCH -f sha="$s"`, and of `gh api repos/{owner}/{repo}/git/refs -f
-  ref=refs/heads/x -f sha=abc`, since a variable or gh's own placeholders
-  may stand for the owner, the repository or both
+  PATCH -f sha="$s"` and of `gh api repos/{owner}/{repo}/git/refs -f
+  ref=refs/heads/x -f sha=abc`
 
 #### Scenario: A write to an endpoint not written as git data is unreadable
 

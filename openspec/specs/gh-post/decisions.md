@@ -19,7 +19,8 @@
   Evidence: gh sends a call as `GET` unless a parameter is added or `--method` says otherwise, https://cli.github.com/manual/gh_api
 
 - **Rationale: A gh api write to a git data endpoint is no post.**
-  These endpoints store git objects and refs. A commit or tag sent through them does hold a message, which passes the post hooks unread, and nothing checks it. Blocking the call would not check it either: the hooks can read only posts, and prose's hook looks for the signed footer of a post, which a commit message never has.
+  These endpoints store git objects and refs. A commit or tag sent through them does hold a message, which passes the post hooks unread, and nothing checks it. Blocking the call would not get it checked either: prose's hook knows checked text only by the signed footer of a post, and a commit or tag message has none.
+  Evidence: `verify_post`, the hook's check of a post's text, accepts only text with a valid footer, [prose.py](../../../.agents/skills/prose/scripts/prose.py)
   Evidence: GitHub's Git database API is made of blobs, commits, references, tags and trees, https://docs.github.com/en/rest/git
   Evidence: the reader reported each write to them with a field or `--input` as unreadable, run on 2026-12-23 and recorded in task 0.3, [tasks.md](../../changes/prose-carried-text/tasks.md)
 

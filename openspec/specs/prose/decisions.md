@@ -6,7 +6,7 @@
   A modified requirement repeats the sentences it keeps, so most of a delta can be text its author must not touch. A finding there has no good answer: rewording the copy makes it differ from its source, and leaving it as it is needs a person's agreement each time, since prose refuses a finding that is neither fixed nor kept by a person.
   Evidence: in this repository's changes, 137 of the 214 sentences of modified requirements equal a sentence of the requirement they replace, measured on 2026-12-23 and recorded in task 0.1, [tasks.md](../../changes/prose-carried-text/tasks.md)
   Evidence: a commit to adamstallard/igor, a repository that uses prose, copied requirements in force in order to modify them, and then also reworded copied sentences because the cold read had findings about them, https://github.com/adamstallard/igor/commit/c0e3a6bb3d007457811843ba1194608c9668ab71
-  Evidence: five cold reads in a row for adamstallard/igor#228, whose delta repeats requirements in force, gave 12 to 16 findings each. prose refused to sign a commit for adamstallard/igor#150 over 10 findings, 9 of them about text copied from adamstallard/igor#143. Both were counted on 2026-12-23 and recorded in task 0.4, [tasks.md](../../changes/prose-carried-text/tasks.md)
+  Evidence: prose refused to sign a commit for adamstallard/igor#150 because of 10 findings, 9 of them about text copied from adamstallard/igor#143. That was counted on 2026-12-23 and recorded in task 0.4, [tasks.md](../../changes/prose-carried-text/tasks.md)
 
 - **Rationale: An edited body is compared with the body it replaces.**
   Reading the whole body for an edit of one section makes the agent answer for text a person or another agent wrote, and rewrite it to get the signature.

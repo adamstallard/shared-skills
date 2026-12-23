@@ -4,10 +4,10 @@
 
 `spec_check.py base-specs <change>` SHALL print the specs that `sign` applies
 the change's deltas to. They are the staged tree's specs after spec-check has
-applied every change that this one builds on. The output is a JSON object that maps
-each capability's name to the text of its spec. When a `stack` error that
-`sign` would report stops spec-check from building these specs, the command
-SHALL print none of them, exit 1 and give that error.
+applied every change that this one builds on. The output is a JSON object
+that maps each capability's name to the text of its spec. When a `stack`
+error, one about the changes it builds on, stops spec-check from building
+these specs, the command SHALL print none, exit 1 and give that error.
 
 #### Scenario: The printed specs hold what the change builds on
 

@@ -27,15 +27,15 @@ In the scenarios, `audit` and `search` are two OpenSpec changes.
 ### Requirement: A cold read judges only text the change wrote
 
 When a cold read covers a post, or a passage that a commit adds to a doc or
-a spec, it SHALL judge all of that text except **carried text**: sentences
-copied unchanged from a **source**. Only the requirements below name
-sources. Carried text is left out because it can be fixed only in its
-source.
+a spec, it SHALL judge all of that text except verbatim text and **carried
+text**: sentences copied unchanged from a **source**. Only the requirements
+below name sources. Carried text is left out because a reworded copy no
+longer matches its source.
 
 #### Scenario: A commit that adds only carried text needs no cold read
 
-- **WHEN** the only sentences a commit adds to docs and specs are carried
-  text, and it changes no code comment
+- **WHEN** a commit changes only docs and specs, and every sentence it adds
+  to them is carried text
 - **THEN** the signing call signs without asking for a cold read
 
 #### Scenario: A sentence copied from a file that is no source is judged
@@ -70,7 +70,8 @@ In an open change's delta spec, the source of a requirement under
 `## MODIFIED Requirements` SHALL be the requirement it modifies in the
 **base specs**. They are the default branch's specs, except as *A stacked
 change's base specs come from spec-check* says. What prose compares SHALL
-include the requirement's title and its scenarios.
+include the requirement's title and its scenarios. A delta's own `##`
+headings, such as `## MODIFIED Requirements`, SHALL count as carried text.
 
 #### Scenario: Sentences of the requirement in force are carried
 

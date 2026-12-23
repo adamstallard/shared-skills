@@ -27,8 +27,6 @@
 - [x] 0.4 What findings about carried text cost, counted on 2026-12-23 in
       the cold-read reports and refusals that agents working on
       adamstallard/igor saved:
-      - For adamstallard/igor#228, five reports in a row held 12 to 16
-        findings each.
       - For adamstallard/igor#150, prose refused to sign one commit
         whose author had left 10 findings unfixed without asking a person, 9
         of them about text copied from adamstallard/igor#143.
@@ -73,16 +71,16 @@
 - [ ] 1.6 Refuse verbatim markers in an open change's delta spec.
 - [ ] 1.7 In `cold-read.md`, say what the marks mean. In `SKILL.md`,
       `reference.md` and `README.md`, describe carried text, `--edits` for
-      every edit of an issue or pull request body, and where verbatim
-      markers are refused.
+      an edit of an issue or pull request body but not for replacing it with
+      one written afresh, and where verbatim markers are refused.
 - [ ] 1.8 When a commit archives a change, compare the text that the commit
       adds to each spec in force with the archived delta.
 
 ## 2. The post reader
 
 - [ ] 2.1 In `.agents/lib/gh-shell/post_reader.py`, let git data writes
-      through, and judge each `api` in a line the reader cannot split by its
-      own text.
+      through in a line the reader splits. In a line it cannot split, count
+      an `api` only when a field or `--input` follows it.
 - [ ] 2.2 In prose's `README.md` and `reference.md`, update what its
       posting hook lets through.
 - [ ] 2.3 Check that the inquisitor's post hook, which uses the same reader,
