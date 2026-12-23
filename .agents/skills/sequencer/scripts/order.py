@@ -10,12 +10,13 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from itertools import combinations
 
 import record
 from changes import Change, cite_text, same_repo_head
 from data import Author, Comment, Issue, PullRequest, Review
 from record import ChangeId, Pair, Record
-from textrules import Ref, backticked_names, depends_on, inline_code, ties
+from textrules import Ref, backticked_names, builds_on, depends_on, inline_code, ties
 
 CAP = 10
 WRITE = ("admin", "maintain", "write")
@@ -409,13 +410,17 @@ def compute(inp: Inputs) -> Order:
     # Notes on the later of two pull requests: merge waits (spec: *Pull
     # requests that change the same files merge one after another*) and
     # reports of a requirement both change (spec: *Two changes to one
-    # requirement with no edge are reported*). Neither moves a pull request.
+    # requirement are reported*). Neither moves a pull request.
     pair_notes: dict[int, list[str]] = {}
-    joined = {frozenset((e.after, e.before)) for e in graph}
-    changed: dict[int, set[tuple[str, str]]] = {n: set() for n in pulls}
-    for c in inp.changes:
-        if c.pr is not None and writer[c.pr]:
-            changed[c.pr] |= c.targets
+    # For each change in a pull request that a writer opened: that pull request,
+    # the requirements it changes, and the pull requests in this repository that
+    # its own `Builds on:` lines name.
+    owned = [(c.pr, c.targets, {r.number for r in builds_on(c.files.get("proposal.md", ""), repo) if r.local})
+             for c in inp.changes if c.pr is not None and writer[c.pr]]
+    unlinked: dict[frozenset[int], set[tuple[str, str]]] = {}
+    for (p, p_targets, p_names), (q, q_targets, q_names) in combinations(owned, 2):
+        if p != q and q not in p_names and p not in q_names:
+            unlinked.setdefault(frozenset((p, q)), set()).update(p_targets & q_targets)
     plist = sorted(pulls.values(), key=lambda p: position[p.number])
     for j, later in enumerate(plist):
         for earlier in plist[:j]:
@@ -425,13 +430,13 @@ def compute(inp: Inputs) -> Order:
                 pair_notes.setdefault(later.number, []).append(
                     f"merges after #{earlier.number}: both change {files}; once #{earlier.number} merges, "
                     f"merge {inline_code(later.base_ref)} into this one")
-            both = changed[later.number] & changed[earlier.number]
-            if both and frozenset((later.number, earlier.number)) not in joined:
+            both = unlinked.get(frozenset((later.number, earlier.number)))
+            if both:
                 titles = [inline_code(t) for t in sorted((t for _, t in both), key=lambda t: (t.casefold(), t))]
                 pair_notes.setdefault(later.number, []).append(
-                    f"no rule orders this and #{earlier.number} directly: both change the "
-                    f"requirement{'s' if len(titles) > 1 else ''} {join_and(titles)}; whichever goes second "
-                    "needs a `Builds on:` line naming the other")
+                    f"this and #{earlier.number} both change the "
+                    f"requirement{'s' if len(titles) > 1 else ''} {join_and(titles)}; whichever is "
+                    "archived second needs a `Builds on:` line naming the other")
 
     # Lines.
     lines: list[Line] = []

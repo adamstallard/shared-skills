@@ -264,8 +264,8 @@ it.
 ## 12. Two changes to one requirement
 
 - [x] 12.1 `changes.py` and `order.py`: report each pair of changes that
-      *Two changes to one requirement with no edge are reported* names, as
-      *A reported pair has one entry, on the later pull request* says.
+      *Two changes to one requirement are reported* names, as *A reported
+      pair has one entry, on the later pull request* says.
       Match requirements by capability and title, taking the capability from
       the `spec` field of each delta in `openspec show --json`
 - [x] 12.2 A tagged test in `test_order.py` for each scenario of the two

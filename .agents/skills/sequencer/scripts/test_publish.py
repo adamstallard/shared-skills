@@ -274,7 +274,7 @@ class Blocks(unittest.TestCase):
                 self.assertEqual(publish(r)[0], 0)
             self.assertEqual(bool(r.edits), edits)
         for n in (40, 82, 90):
-            self.assertEqual(body_of(r, n).count("no rule orders this and #"), {40: 1, 82: 0, 90: 1}[n], n)
+            self.assertEqual(body_of(r, n).count("this and #82 both change"), {40: 1, 82: 0, 90: 1}[n], n)
             self.assertIn("since 2026-11-24 10:00 UTC", body_of(r, n))
 
     def test_merged_pull_requests_block_removed(self) -> None:

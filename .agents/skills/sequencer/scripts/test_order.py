@@ -14,6 +14,7 @@ from itertools import combinations, permutations
 from unittest import mock
 
 import changes
+import record
 import sequencer
 from data import Blocker, Comment
 from fake_github import FakeRepo, FileValue, REPO, FakeCli, Symlink, at, bot, change_files, person
@@ -752,10 +753,10 @@ def builds_on(name: str, number: int) -> str:
     return f"# p\nBuilds on: {name} ({REPO}#{number})\n\n## Why\n\nx\n\n## What Changes\n\n- y\n"
 
 
-def no_rule(other: int, *titles: str) -> str:
+def shared_entry(other: int, *titles: str) -> str:
     """The entry that names pull request #other and the requirements with these titles."""
     what = f"requirement {titles[0]}" if len(titles) == 1 else "requirements " + join_and(list(titles))
-    return (f"no rule orders this and #{other} directly: both change the {what}; whichever goes second needs a "
+    return (f"this and #{other} both change the {what}; whichever is archived second needs a "
             "`Builds on:` line naming the other")
 
 
@@ -763,8 +764,8 @@ class SharedRequirements(unittest.TestCase):
     def entries(self, o: Order, n: int) -> list[str]:
         """The entries on #n's line that report a pair, which its block must hold too."""
         ln = line(o, n)
-        found = [s for s in ln.segments if s.startswith("no rule orders")]
-        self.assertEqual(found, [s for s in ln.block if s.startswith("no rule orders")])
+        found = [s for s in ln.segments if s.startswith("this and #")]
+        self.assertEqual(found, [s for s in ln.block if s.startswith("this and #")])
         return found
 
     def test_both_modify(self) -> None:
@@ -776,13 +777,13 @@ class SharedRequirements(unittest.TestCase):
         ctx = sequencer.gather(r, FakeCli(), strict=False, now=None)
         o = compute(ctx.inputs)
         self.assertLess(index(o, 82), index(o, 90))
-        entry = ("no rule orders this and #82 directly: both change the requirement `Retries back off`; whichever "
-                 "goes second needs a `Builds on:` line naming the other")
+        entry = ("this and #82 both change the requirement `Retries back off`; whichever is archived "
+                 "second needs a `Builds on:` line naming the other")
         self.assertEqual(self.entries(o, 90), [entry])
         self.assertEqual(self.entries(o, 82), [])
         lines = {i["number"]: i["line"] for i in sequencer.order_json(ctx, o, "")["items"]}
         self.assertIn(entry, lines[90])
-        self.assertNotIn("no rule orders", " ".join(lines[82]))
+        self.assertNotIn("both change the requirement", " ".join(lines[82]))
 
     def test_builds_on_line_replaces_report(self) -> None:
         # @scenario sequencer: A Builds on line replaces the report
@@ -792,46 +793,66 @@ class SharedRequirements(unittest.TestCase):
         o, text = order_of(r)
         self.assertLess(index(o, 90), index(o, 82))
         self.assertIn("after #90: builds on it", line(o, 82).block)
-        self.assertNotIn("no rule orders", text)
+        self.assertNotIn("both change the requirement", text)
 
-    def test_three_changes(self) -> None:
-        # @scenario sequencer: Three changes to one requirement are reported pair by pair
+    def test_another_edge_does_not_stop_the_report(self) -> None:
+        # @scenario sequencer: Another edge does not stop the report
+        def two(body: str = "", base: str = "main", tasks: str = "") -> FakeRepo:
+            r = make_repo()
+            r.add_pull(82, head_ref="a", files=change_files("a", added=("Claims expire",), modified=(R,)))
+            r.add_pull(90, body, base=base, files=change_files("b", modified=(R,), tasks=tasks))
+            return r
+
+        coded = two()
+        order_issue(coded, 40)
+        ctx = sequencer.gather(coded, FakeCli(), strict=False, now=None)
+        hashes = {c.id: c.hash or "" for c in ctx.inputs.changes}
+        a, b = (REPO, "a"), (REPO, "b")
+        publish(coded, edges=record.edges_file_text(hashes, [frozenset((a, b))], [(b, a, "calls claim()")]))
+        moved = two("Closes #43")
+        moved.add_issue(43, "Depends on #82")
+        for reason, r in (("depends on it", two("Depends on #82")),
+                          ("cites its `Claims expire`", two(tasks="- [ ] 1.1 keep *Claims expire*\n")),
+                          ("builds on its branch", two(base="a")),
+                          ("the model step found: `calls claim()`", coded),
+                          ("#43 depends on it", moved)):
+            with self.subTest(reason=reason):
+                o, _ = order_of(r)
+                self.assertIn(f"after #82: {reason}", line(o, 90).block)
+                self.assertEqual(self.entries(o, 90), [shared_entry(82, f"`{R}`")])
+
+    def test_chain_of_builds_on_lines(self) -> None:
+        # @scenario sequencer: A chain of Builds on lines does not stop the report
         r = make_repo()
         r.add_pull(82, files=change_files("a", modified=(R,)))
-        r.add_pull(90, files=change_files("b", modified=(R,)))
-        r.add_pull(95, files=change_files("c", modified=(R,), proposal=builds_on("a", 82)))
+        r.add_pull(90, files=change_files("b", modified=(R,), proposal=builds_on("a", 82)))
+        r.add_pull(95, files=change_files("c", modified=(R,), proposal=builds_on("b", 90)))
         o, _ = order_of(r)
         self.assertEqual([ln.number for ln in o.lines], [82, 90, 95])
-        self.assertEqual(self.entries(o, 90), [no_rule(82, f"`{R}`")])
-        self.assertEqual(self.entries(o, 95), [no_rule(90, f"`{R}`")])
+        self.assertEqual([self.entries(o, n) for n in (82, 90, 95)], [[], [], [shared_entry(82, f"`{R}`")]])
 
-    def test_requirement_a_third_change_adds(self) -> None:
-        # @scenario sequencer: Two changes to a requirement a third one adds are reported
-        r = make_repo()
-        r.add_pull(80, files=change_files("z", added=(R,)))
-        r.add_pull(82, files=change_files("a", modified=(R,)))
-        r.add_pull(90, files=change_files("b", modified=(R,)))
-        o, _ = order_of(r)
-        for n in (82, 90):
-            self.assertIn(f"after #80: modifies its `{R}`", line(o, n).block)
-        self.assertEqual(self.entries(o, 82), [])
-        self.assertEqual(self.entries(o, 90), [no_rule(82, f"`{R}`")])
-
-    def test_joined_through_another_item(self) -> None:
-        # @scenario sequencer: A pair joined only through other items is reported
+    def test_builds_on_line_in_another_repository(self) -> None:
         r = make_repo()
         r.add_pull(82, files=change_files("a", modified=(R,)))
-        r.add_pull(85, "Depends on #82")
-        r.add_pull(90, "Depends on #85", files=change_files("b", modified=(R,)))
+        r.add_pull(90, files=change_files("b", modified=(R,), proposal=builds_on("a", 82).replace(REPO, "octo/lib")))
         o, _ = order_of(r)
-        self.assertEqual(self.entries(o, 90), [no_rule(82, f"`{R}`")])
+        self.assertEqual(self.entries(o, 90), [shared_entry(82, f"`{R}`")])
+
+    def test_builds_on_line_speaks_for_its_own_change_only(self) -> None:
+        r = make_repo()
+        r.add_pull(82, files={**change_files("a", modified=(R,)),
+                              **change_files("a2", modified=("Claims expire",), proposal=builds_on("b", 90))})
+        r.add_pull(90, files=change_files("b", modified=(R, "Claims expire")))
+        o, _ = order_of(r)
+        self.assertLess(index(o, 90), index(o, 82))
+        self.assertEqual(self.entries(o, 82), [shared_entry(90, f"`{R}`")])
 
     def test_one_title_in_two_capabilities(self) -> None:
         # @scenario sequencer: One title in two capabilities is not one requirement
         r = make_repo()
         r.add_pull(82, files=change_files("a", modified=(R,), cap="claims"))
         r.add_pull(90, files=change_files("b", modified=(R,), cap="uploads"))
-        self.assertNotIn("no rule orders", order_of(r)[1])
+        self.assertNotIn("both change the requirement", order_of(r)[1])
 
     def test_outside_authors_change(self) -> None:
         # @scenario sequencer: An outside author's change is in no reported pair
@@ -841,7 +862,7 @@ class SharedRequirements(unittest.TestCase):
                 for n, name in ((82, "a"), (121, "b")):
                     r.add_pull(n, files=change_files(name, modified=(R,)),
                                author=person("zed" if n == outsider else "li"))
-                self.assertNotIn("no rule orders", order_of(r)[1])
+                self.assertNotIn("both change the requirement", order_of(r)[1])
 
     def test_one_entry_names_every_requirement(self) -> None:
         # @scenario sequencer: One entry names every requirement both changes touch
@@ -849,7 +870,7 @@ class SharedRequirements(unittest.TestCase):
         r.add_pull(82, files=change_files("a", modified=(R,), removed=("Claims expire",)))
         r.add_pull(90, files=change_files("b", modified=(R,), renamed=(("Claims expire", "Claims lapse"),)))
         o, _ = order_of(r)
-        self.assertEqual(self.entries(o, 90), [no_rule(82, "`Claims expire`", f"`{R}`")])
+        self.assertEqual(self.entries(o, 90), [shared_entry(82, "`Claims expire`", f"`{R}`")])
 
     def test_requirements_are_named_alphabetically_in_any_letter_case(self) -> None:
         r = make_repo()
@@ -858,7 +879,7 @@ class SharedRequirements(unittest.TestCase):
         r.add_pull(90, files=change_files("b", modified=titles))
         o, _ = order_of(r)
         self.assertEqual(self.entries(o, 90),
-                         [no_rule(82, "`A claim expires`", "`publish says why`", "`The order is kept`")])
+                         [shared_entry(82, "`A claim expires`", "`publish says why`", "`The order is kept`")])
 
     def test_every_change_of_a_pull_request_counts(self) -> None:
         r = make_repo()
@@ -869,23 +890,6 @@ class SharedRequirements(unittest.TestCase):
         reported = " ".join(self.entries(o, 90))
         for title in (R, "Claims expire"):
             self.assertIn(f"`{title}`", reported)
-
-    def test_edge_moved_from_an_issue_joins_the_pair(self) -> None:
-        r = make_repo()
-        r.add_issue(43, "Depends on #82")
-        r.add_pull(82, files=change_files("a", modified=(R,)))
-        r.add_pull(90, "Closes #43", files=change_files("b", modified=(R,)))
-        o, text = order_of(r)
-        self.assertIn("after #82: #43 depends on it", line(o, 90).block)
-        self.assertNotIn("no rule orders", text)
-
-    def test_edge_that_does_not_count_joins_no_pair(self) -> None:
-        r = make_repo()
-        r.add_issue(43, "Depends on #82", author=person("zed"))
-        r.add_pull(82, files=change_files("a", modified=(R,)))
-        r.add_pull(90, "Closes #43", files=change_files("b", modified=(R,)))
-        o, _ = order_of(r)
-        self.assertEqual(self.entries(o, 90), [no_rule(82, f"`{R}`")])
 
     def test_later_in_a_cycle_gets_the_entry(self) -> None:
         # The override puts #90, opened last, before #82.
@@ -900,7 +904,7 @@ class SharedRequirements(unittest.TestCase):
         o, _ = order_of(r)
         self.assertLess(index(o, 90), index(o, 82))
         self.assertEqual(self.entries(o, 90), [])
-        self.assertEqual(self.entries(o, 82), [no_rule(90, f"`{R}`")])
+        self.assertEqual(self.entries(o, 82), [shared_entry(90, f"`{R}`")])
 
     def test_cli_gives_each_deltas_capability(self) -> None:
         # The deltas as `openspec show --json` of OpenSpec 2.0.0 prints them.

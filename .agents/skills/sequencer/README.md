@@ -17,13 +17,13 @@ give it one: a change whose code calls another change's code is built
 after it.
 
 When the OpenSpec changes of two pull requests modify, remove or rename the
-same requirement, and no rule orders the two directly, the sequencer
-reports the pair and moves neither. The report is in the order's issue and
-in the block of whichever pull request comes later in the order. The change
-archived second must take the first one's into account, or it can erase the
-first one's text. So a person decides which goes second, and a `Builds on:`
-line in that one's proposal, naming the other, replaces the report with an
-order.
+same requirement, and neither has a `Builds on:` line naming the other, the
+sequencer reports the two pull requests and leaves both in place. The
+report is in the order's issue and in the block of whichever pull request
+comes later in the order. The change archived second must take the first
+one's into account, or it can erase the first one's text. So a person
+decides which goes second, and a `Builds on:` line in that one's proposal,
+naming the other, replaces the report. No other link does.
 
 Items that wait on each other in a loop form a cycle, and any order of
 them breaks some rule. The weakest rule is a citation, where one change
