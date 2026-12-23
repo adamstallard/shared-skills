@@ -44,6 +44,7 @@ class Change:
     requirements: set[str] = field(default_factory=lambda: set())   # titles it adds that no spec holds
     touched: list[tuple[str, str]] = field(default_factory=lambda: [])  # (modifies|removes|renames, title)
     headers: set[str] = field(default_factory=lambda: set())        # its deltas' requirement titles
+    targets: set[tuple[str, str]] = field(default_factory=lambda: set())    # see Deltas.targets
 
     @property
     def id(self) -> tuple[str, str]:
@@ -223,6 +224,9 @@ class Deltas:
     renamed: list[tuple[str, str]]
     modified: list[str]
     removed: list[str]
+    # (capability, title) of each requirement the change modifies, removes or
+    # renames. A renamed one is under its old title.
+    targets: set[tuple[str, str]] = field(default_factory=lambda: set())
 
 
 class OpenSpec(Protocol):
@@ -324,13 +328,16 @@ class Cli:
             title = str(req.get("name") or "")
             if op == "RENAMED":
                 ren = cast(dict[str, Any], dd["rename"]) if isinstance(dd.get("rename"), dict) else {}
-                out.renamed.append((str(ren.get("from") or ""), str(ren.get("to") or "")))
+                title = str(ren.get("from") or "")
+                out.renamed.append((title, str(ren.get("to") or "")))
             elif op == "ADDED" and title:
                 out.added.append(title)
             elif op == "MODIFIED" and title:
                 out.modified.append(title)
             elif op == "REMOVED" and title:
                 out.removed.append(title)
+            if op in ("MODIFIED", "REMOVED", "RENAMED") and title:
+                out.targets.add((str(dd.get("spec") or ""), title))
         return out
 
 
@@ -364,6 +371,7 @@ def read_requirements(cli: OpenSpec, changes: list[Change], spec_files: dict[str
         c.requirements = {t for t in [*d.added, *(new for _, new in d.renamed)] if t and t not in in_force}
         c.touched = ([("modifies", t) for t in d.modified] + [("removes", t) for t in d.removed]
                      + [("renames", old) for old, _ in d.renamed if old])
+        c.targets = d.targets
         c.headers = set(d.added) | set(d.modified) | set(d.removed) | {x for r in d.renamed for x in r}
 
 

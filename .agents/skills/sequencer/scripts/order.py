@@ -406,18 +406,32 @@ def compute(inp: Inputs) -> Order:
     for i, p in rep.items():
         places[i] = places[p]
 
-    # Merge waits (spec: *Pull requests that change the same files merge one
-    # after another*).
-    waits: dict[int, list[str]] = {}
+    # Notes on the later of two pull requests: merge waits (spec: *Pull
+    # requests that change the same files merge one after another*) and
+    # reports of a requirement both change (spec: *Two changes to one
+    # requirement with no edge are reported*). Neither moves a pull request.
+    pair_notes: dict[int, list[str]] = {}
+    joined = {frozenset((e.after, e.before)) for e in graph}
+    changed: dict[int, set[tuple[str, str]]] = {n: set() for n in pulls}
+    for c in inp.changes:
+        if c.pr is not None and writer[c.pr]:
+            changed[c.pr] |= c.targets
     plist = sorted(pulls.values(), key=lambda p: position[p.number])
     for j, later in enumerate(plist):
         for earlier in plist[:j]:
             common = sorted(set(later.files) & set(earlier.files))
             if common and writer[earlier.number]:
                 files = join_and(capped([inline_code(f) for f in common], not writer[later.number]))
-                waits.setdefault(later.number, []).append(
+                pair_notes.setdefault(later.number, []).append(
                     f"merges after #{earlier.number}: both change {files}; once #{earlier.number} merges, "
                     f"merge {inline_code(later.base_ref)} into this one")
+            both = changed[later.number] & changed[earlier.number]
+            if both and frozenset((later.number, earlier.number)) not in joined:
+                titles = [inline_code(t) for t in sorted((t for _, t in both), key=lambda t: (t.casefold(), t))]
+                pair_notes.setdefault(later.number, []).append(
+                    f"no rule orders this and #{earlier.number} directly: both change the "
+                    f"requirement{'s' if len(titles) > 1 else ''} {join_and(titles)}; whichever goes second "
+                    "needs a `Builds on:` line naming the other")
 
     # Lines.
     lines: list[Line] = []
@@ -447,7 +461,7 @@ def compute(inp: Inputs) -> Order:
             segs.append(f"after #{b}: " + "; ".join(_uniq(groups[b])))
         if n in chosen:
             segs.append(f"chosen at {chosen[n]}")
-        segs += waits.get(n, [])
+        segs += pair_notes.get(n, [])
         segs += closing_notes.get(n, [])
         block = list(segs)
         if n in pulls and n not in has_tie:

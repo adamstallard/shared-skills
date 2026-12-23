@@ -109,6 +109,35 @@ trusts. To stop trusting an App, edit the list by hand.
 Write `Part of #<n>` in its body. Use `Closes #<n>` only in the pull
 request that finishes the issue.
 
+## Two changes to one requirement
+
+The line and block of a pull request may say `` no rule orders this and
+#82 directly: both change the requirement `Retries back off` ``. This
+means that an OpenSpec change in each of the two pull requests modifies,
+removes or renames that requirement, and that no rule directly puts one
+pull request after the other. Only the later of the two in the order
+carries the report, which moves neither.
+
+`openspec archive` replaces the whole text of a requirement that a change
+modifies. So a change that modifies the requirement and is archived second
+must take the first change into account. Otherwise:
+
+- If the first modified the requirement, archiving the second erases the
+  first one's text without a warning, or is refused because the second
+  lacks a scenario that the first added.
+- If the first removed or renamed the requirement, archiving the second is
+  refused.
+
+Ask a person which of the two should go second. In that change:
+
+1. Add the line `Builds on: <change> (<owner>/<repo>#<number>)` to its
+   `proposal.md`, naming the other change and its pull request.
+2. Update its delta to fit the spec as the other change leaves it. If both
+   modify the requirement, include the other change's text.
+
+At the next run, the order puts that pull request after the other, with
+the reason `builds on it`, in place of the report.
+
 ## A person's choice in a cycle
 
 A cycle is a set of items that wait on each other in a loop, so any order
