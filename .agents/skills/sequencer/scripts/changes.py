@@ -16,7 +16,7 @@ import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass, field
-from typing import Any, Callable, Protocol, cast
+from typing import Any, Callable, Hashable, Protocol, TypeVar, cast
 
 from data import Entry, PullRequest, Repo
 from textrules import Ref, builds_on
@@ -24,6 +24,7 @@ from textrules import Ref, builds_on
 CHANGES = "openspec/changes/"
 FILE_MODES = ("100644", "100755")
 DIR_MODE = "040000"
+Node = TypeVar("Node", bound=Hashable)
 OPENSPEC_SINCE = (1, 16, 1)
 
 
@@ -161,7 +162,7 @@ def discover(repo: Repo, trees: Trees, default_sha: str, pulls: list[PullRequest
         # still holds, keeping only writers' PRs unless writers opened none; oldest first.
         pool = sorted(writers or cands, key=opened_key)
         # PRs in `free` don't build on any other PRs in the pool (directly or through a chain).
-        free = [c for c in pool if not any(o.number in _reach(links, c.number) for o in pool if o is not c)]
+        free = [c for c in pool if not any(o.number in reach(links, c.number) for o in pool if o is not c)]
         # The "owner" of this change is the oldest free PR or the pool's oldest PR if none are free.
         owner[name] = (free or pool)[0]
     out: list[Change] = []
@@ -204,8 +205,10 @@ def same_repo_head(head: PullRequest, repository: str) -> bool:
     return head.head_repository.lower() == repository.lower()
 
 
-def _reach(links: dict[int, set[int]], start: int) -> set[int]:
-    seen: set[int] = set()
+def reach(links: dict[Node, set[Node]], start: Node) -> set[Node]:
+    """Every node reachable from start in links, which maps a node to those it
+    links to directly."""
+    seen: set[Node] = set()
     todo = list(links.get(start, ()))
     while todo:
         n = todo.pop()

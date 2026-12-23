@@ -111,13 +111,14 @@ request that finishes the issue.
 
 ## Two changes to one requirement
 
-The line and block of a pull request may say `` this and #82 both change
-the requirement `Retries back off` ``. This means that an OpenSpec change in
-each of the two pull requests modifies, removes or renames that requirement,
-and that neither change has a `Builds on:` line naming the other's pull
-request. The report appears even when another rule, such as a `Depends on`
-line, already orders the two. Only the later of the two in the order carries
-it, and it moves neither.
+The line and block of a pull request may hold the report `` this and #82
+both change the requirement `Retries back off` ``. This means that an
+OpenSpec change in each of the two pull requests modifies, removes or
+renames that requirement, and that neither change's `Builds on:` lines lead
+to the other, directly or through the changes of other open pull requests.
+The report is there even when another rule, such as a `Depends on` line,
+already orders the two. Only the later of the two in the order carries it,
+and it moves neither.
 
 `openspec archive` replaces the whole text of a requirement that a change
 modifies. So a change that modifies the requirement and is archived second

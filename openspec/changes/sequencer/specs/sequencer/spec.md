@@ -946,9 +946,10 @@ and never for a rebase.
 
 Where two open changes modify, remove or rename one requirement of the same
 capability, and belong to different pull requests that writers opened, the
-order SHALL report the pair, unless a `Builds on:` line in either change's
-`proposal.md` names the other's pull request. The report SHALL move neither
-pull request, since a person decides which goes second.
+order SHALL report the pair, unless one change's `Builds on:` lines lead to
+the other: they name it, or they name other changes whose lines, followed as
+far as they go, name it. The report SHALL move neither pull request, since a
+person decides which goes second.
 
 #### Scenario: Two changes that modify one requirement are reported
 
@@ -970,18 +971,25 @@ pull request, since a person decides which goes second.
 
 #### Scenario: Another edge does not stop the report
 
-- **WHEN** #82's and #90's changes both modify *Retries back off*, neither
-  has a `Builds on:` line naming the other's pull request, and #90 comes
+- **WHEN** #82's and #90's changes both modify *Retries back off*, no
+  `Builds on:` lines lead from either to the other, and #90 comes
   after #82 through another edge: a `Depends on` line, a citation, a stacked
   base branch or a code edge
 - **THEN** #90's line gives that edge's reason and also reports the pair
 
-#### Scenario: A chain of Builds on lines does not stop the report
+#### Scenario: A chain of Builds on lines stops the report
 
 - **WHEN** #82's, #90's and #95's changes all modify *Retries back off*,
   #90's only `Builds on:` line names #82, and #95's only one names #90
-- **THEN** #95's line reports its pair with #82, and no line reports #90's
-  pair with either
+- **THEN** the order reports no pair among the three
+
+#### Scenario: A chain counts only through writers' open pull requests
+
+- **WHEN** #82's and #95's changes both modify *Retries back off*, #95's
+  only `Builds on:` line names #90, and #90's only one names #82, but #90 is
+  closed or merged, or `zed`, without write access, opened it
+- **THEN** #95's line reports its pair with #82, since `Builds on:` lines are
+  read only in open pull requests, and only those writers set count
 
 #### Scenario: One title in two capabilities is not one requirement
 

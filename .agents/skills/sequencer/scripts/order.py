@@ -13,10 +13,10 @@ from datetime import datetime, timezone
 from itertools import combinations
 
 import record
-from changes import Change, cite_text, same_repo_head
+from changes import Change, cite_text, reach, same_repo_head
 from data import Author, Comment, Issue, PullRequest, Review
 from record import ChangeId, Pair, Record
-from textrules import Ref, backticked_names, builds_on, depends_on, inline_code, ties
+from textrules import Ref, backticked_names, depends_on, inline_code, named_changes, ties
 
 CAP = 10
 WRITE = ("admin", "maintain", "write")
@@ -412,15 +412,18 @@ def compute(inp: Inputs) -> Order:
     # reports of a requirement both change (spec: *Two changes to one
     # requirement are reported*). Neither moves a pull request.
     pair_notes: dict[int, list[str]] = {}
-    # For each change in a pull request that a writer opened: that pull request,
-    # the requirements it changes, and the pull requests in this repository that
-    # its own `Builds on:` lines name.
-    owned = [(c.pr, c.targets, {r.number for r in builds_on(c.files.get("proposal.md", ""), repo) if r.local})
-             for c in inp.changes if c.pr is not None and writer[c.pr]]
+    # For each change, lines_name holds the changes named in its `Builds on:`
+    # lines, and builds adds those reached through the named changes' own lines.
+    # Changes are told apart by name, not by pull request number: a pull request
+    # may hold several changes, and a change may be in several pull requests.
+    owned = [(c.pr, c) for c in inp.changes if c.pr is not None and writer[c.pr]]
+    lines_name = {c.name: {name for name, r in named_changes(c.files.get("proposal.md", ""), repo) if r.local}
+                  for _, c in owned}
+    builds = {name: reach(lines_name, name) for name in lines_name}
     unlinked: dict[frozenset[int], set[tuple[str, str]]] = {}
-    for (p, p_targets, p_names), (q, q_targets, q_names) in combinations(owned, 2):
-        if p != q and q not in p_names and p not in q_names:
-            unlinked.setdefault(frozenset((p, q)), set()).update(p_targets & q_targets)
+    for (p, c), (q, d) in combinations(owned, 2):
+        if p != q and d.name not in builds[c.name] and c.name not in builds[d.name]:
+            unlinked.setdefault(frozenset((p, q)), set()).update(c.targets & d.targets)
     plist = sorted(pulls.values(), key=lambda p: position[p.number])
     for j, later in enumerate(plist):
         for earlier in plist[:j]:

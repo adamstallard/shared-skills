@@ -132,11 +132,18 @@ def ties(body: str, repository: str) -> list[Tie]:
 def builds_on(proposal: str, repository: str) -> list[Ref]:
     """The references in the parentheses of every `Builds on:` line outside
     code fences, read by the rules of a `Depends on` line."""
-    refs: list[Ref] = []
+    return [r for _, r in named_changes(proposal, repository)]
+
+
+def named_changes(proposal: str, repository: str) -> list[tuple[str, Ref]]:
+    """Each reference that builds_on gives, paired with the change name that
+    stands before the parentheses on the same line."""
+    out: list[tuple[str, Ref]] = []
     for line in unfenced_lines(proposal):
         if line.startswith("Builds on:") and "(" in line:
-            refs += parse_refs(line[line.index("(") + 1:], repository)
-    return refs
+            name, _, refs = line[len("Builds on:"):].partition("(")
+            out += [(name.strip(), r) for r in parse_refs(refs, repository)]
+    return out
 
 
 def one_line(text: str) -> str:

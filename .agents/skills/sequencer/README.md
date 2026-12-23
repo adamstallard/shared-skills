@@ -23,7 +23,9 @@ report is in the order's issue and in the block of whichever pull request
 comes later in the order. The change archived second must take the first
 one's into account, or it can erase the first one's text. So a person
 decides which goes second, and a `Builds on:` line in that one's proposal,
-naming the other, replaces the report. No other link does.
+naming the other, replaces the report. So do `Builds on:` lines that lead
+from one change to the other through the changes of other open pull
+requests. No other link does.
 
 Items that wait on each other in a loop form a cycle, and any order of
 them breaks some rule. The weakest rule is a citation, where one change
