@@ -3,7 +3,8 @@
 - [x] 1.1 `scripts/spec_check.py`: resolve the dependencies in `build_stack` and `stack_onto` with one walk over the `Builds on:` lines, which gives the archive order and, for each dependency, the line and path that led to it. A change is known by its directory name. The walk makes two things needless, so remove them: the check that a proposal lists what its dependencies build on, and the hint to add missing lines in the error that quotes a refusal of `openspec archive`.
 - [x] 1.2 Read each pull request at most once for each checked change, as today.
 - [x] 1.3 Tests in `scripts/test_spec_check.py`, each tagged with the scenario it checks, including a property test over random sets of lines without a loop: each dependency is archived once, after every change it builds on. Rewrite the tests that expect an error for a line that is missing or out of order: `test_a_missing_link_names_the_line_to_add_first`, `test_a_chain_listed_out_of_order_is_an_error`, `test_an_unlisted_dependency_of_a_dependency_that_cannot_be_read_is_an_error` and `test_a_later_rename_does_not_drop_an_earlier_modification`.
-- [ ] 1.4 Strict pyright on both files, as this repository's AGENTS.md says.
+- [x] 1.4 Judge a dependency whose pull request has merged by where the checked tree holds its change, archived, open or neither, and never by the requirement names in the specs.
+- [ ] 1.5 Strict pyright on both files, as this repository's AGENTS.md says.
 
 ## 2. The guidance
 

@@ -64,12 +64,13 @@ When an agent works on anything under `openspec/`, it:
    after the changes it builds on, into a scratch copy of your specs with
    `openspec archive`.
 
-   A dependency whose pull request has merged is not archived, since its
-   result should already be in your specs. `check` looks for that result
-   there. When the result is there, `check` says to remove the line. When it
-   is not, `check` names the branch to merge into yours to get it. A
-   dependency your branch has already archived counts as merged, even while
-   its pull request is open.
+   A dependency your branch has already archived is not archived again, even
+   while its pull request is open, and `check` says to remove your
+   `Builds on:` line for it. When a dependency's pull request has merged but
+   your branch has not archived it, `check` looks for its change under
+   `openspec/changes/`. If the change is still open there, `check` archives
+   it like any open one. If not, `check` names the branch to merge into yours
+   to get it.
 
    The stacked change fails as `drift` when it edits a requirement its
    dependency has since renamed or removed, and as `archive` when `openspec
@@ -398,13 +399,21 @@ the whole file, discarding any local edit.
   change.** The changes it names build on each other in a loop, so no order
   fits them. One of them must drop its line for the next.
 - **A `stack` error says a dependency has merged, but this branch does not
-  hold its result.** A merged dependency is never archived again, so your
-  specs must show it: each requirement it adds or modifies present by name,
-  each it removes absent, its renames done. The error names what is
-  missing and the branch to merge into yours. That is the default branch,
-  unless the dependency's pull request merged into another pull request's
-  branch. In that case, merge the other pull request's branch, or wait until
-  it has merged into the default branch and then merge the default branch.
+  hold its result.** Your branch has the dependency's change neither under
+  `openspec/changes/` nor in its archive. Usually it is behind: merge the
+  branch the error names into yours. That is the default branch, unless the
+  dependency's pull request merged into another pull request's branch. In
+  that case, merge the other pull request's branch, or wait until it has
+  merged into the default branch and then merge the default branch. If the
+  change was folded into another one or removed without being archived,
+  merging brings nothing: delete the `Builds on:` line the error names. When
+  that line is in another change's proposal, the error says which one, and
+  what to do if that change's pull request is no longer open.
+- **`check` says a merged dependency's deltas here differ from its pull
+  request's.** This is a check, and does not fail the run. Your branch has
+  the change open with other text, and the run used the pull request's. If
+  your branch is behind the default branch, merge that. If a later pull
+  request edited the change, name that one in your `Builds on:` line.
 - **`check` says a dependency replaces or removes requirement text from an
   earlier one, without building on it.** The earlier dependency's version of
   that requirement is left out. Check that the later one's text includes what

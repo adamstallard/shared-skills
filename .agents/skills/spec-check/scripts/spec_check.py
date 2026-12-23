@@ -883,7 +883,7 @@ class Corpus:
                     found.append(rel)
         return found
 
-    def files_of(self, change):
+    def files_of(self, change: str) -> list[str]:
         prefix = f"openspec/changes/{change}/"
         return [p for p in self.texts if p.startswith(prefix)]
 
@@ -2770,11 +2770,12 @@ class Dep:
         self.dir = f"openspec/changes/{change}"  # where its change was read from at that commit
         self.state: str | None = None  # its pull request's state, as gh reports it: OPEN, MERGED or CLOSED
         self.into = ""  # the branch its pull request merges into, or merged into
-        # True when its pull request has merged but the tree being checked
-        # still holds its change open, with these same deltas. The change is
-        # not yet archived into the tree's specs, so it is applied like an
-        # open one.
-        self.pending = False
+        # Whether the tree being checked holds a change of this name open,
+        # under openspec/changes/, and whether that copy's deltas differ from
+        # the pull request's. When the pull request has merged but the tree
+        # still holds the change open, the pull request's copy is applied
+        # like an open one's.
+        self.open_here = self.differs_here = False
         # True when the tree being checked has archived its change
         # (archived_here). A branch cut from its pull request's branch, or
         # from that of a change built on it, may have done so before it merges.
@@ -3043,15 +3044,6 @@ class Item:
                 "MODIFIED": f'modifies "{self.name}" in {self.cap}',
                 "ADDED": f'adds "{self.name}" to {self.cap}'}[self.kind]
 
-    @property
-    def missing(self) -> str:
-        """What the tree lacks while this is not in it."""
-        if self.kind == "RENAMED":
-            return f'its rename of "{self.name}" to "{self.new}" in {self.cap}'
-        if self.kind == "REMOVED":
-            return f'its removal of "{self.name}" from {self.cap}'
-        return f'"{self.name}" in {self.cap}'
-
     def text(self):
         """What its requirement says (Req.content), for comparing; None for
         a rename or removal."""
@@ -3172,10 +3164,12 @@ class Scratch:
 
 
 def in_tree(dep: Dep) -> bool:
-    """Whether dep is judged as merged: merged, and not still open in the
-    tree waiting to be archived; or already archived in the tree, whatever
-    its pull request's state."""
-    return dep.archived or dep.state == "MERGED" and not dep.pending
+    """Whether dep is left out: never applied, and its lines not followed.
+    It is when the tree being checked has archived it, whatever its pull
+    request's state. It also is when its pull request has merged and the tree
+    has it neither archived nor open: the tree then lacks it, and stack_onto
+    reports an error."""
+    return dep.archived or dep.state == "MERGED" and not dep.open_here
 
 
 def rename_ends(renames: list[Item]) -> tuple[set[str | None], set[str]]:
@@ -3264,46 +3258,6 @@ def decide(dep: Dep, caps: dict[str, list[Req]]) -> Decision:
     return d
 
 
-def not_shown(dep: Dep, caps: dict[str, list[Req]], later: list[Dep]) -> list[str]:
-    """The parts of a merged dependency's result that caps (the tree being
-    checked) does not show, as a list of descriptions. It looks only at
-    requirement names: each requirement the dependency adds or modifies is
-    there, with any text, since main may have reworded it; each it removes
-    is absent; and for its renames, read in order, the names they end on
-    are there and the names they move away from are absent (rename_ends).
-    later is the dependencies judged as merged that come after it: a name
-    one of them removes or renames away need not be there, and a name one of
-    them adds or renames onto need not be absent."""
-    gone, back = set(), set()
-    for d in later:
-        for cap, items in items_of(d).items():
-            for i in items:
-                if i.kind in ("REMOVED", "RENAMED"):
-                    gone.add((cap, i.name))
-                if i.kind in ("ADDED", "RENAMED"):
-                    back.add((cap, i.new if i.kind == "RENAMED" else i.name))
-    missing = []
-    for cap, items in items_of(dep).items():
-        names = {r.name for r in caps.get(cap, [])}
-
-        def there(name):
-            return name in names or (cap, name) in gone
-
-        def absent(name):
-            return name not in names or (cap, name) in back
-
-        renames = [i for i in items if i.kind == "RENAMED"]
-        end, left = rename_ends(renames)
-        if not (all(there(n) for n in end) and all(absent(n) for n in left)):
-            missing += [i.missing for i in renames]
-        for i in items:
-            if i.kind in ("ADDED", "MODIFIED") and not there(i.name):
-                missing.append(i.missing)
-            elif i.kind == "REMOVED" and not absent(i.name):
-                missing.append(i.missing)
-    return missing
-
-
 def default_branch(repo: str, slug: str) -> str | None:
     """The name of slug's default branch, as GitHub gives it, or None when gh
     fails. A clone's origin/HEAD, which default_base reads, can name an
@@ -3314,18 +3268,46 @@ def default_branch(repo: str, slug: str) -> str | None:
         return None
 
 
-def lacks_result(dep: Dep, missing: list[str], default: str | None) -> str:
-    """The error for a merged dependency whose result the tree being checked
-    lacks, naming the branch to merge to get it. A pull request stacked on
+def lacks_result(dep: Dep, default: str | None) -> str:
+    """The error for a merged dependency whose change the tree being checked
+    holds neither open nor archived. default is the default branch's name, or
+    None when GitHub did not give it.
+
+    It names the branch to merge to get the change. A pull request stacked on
     another may have merged into that one's branch, and then the default
-    branch lacks the result too until that branch merges into it. default is
-    the default branch's name, or None when GitHub did not give it."""
+    branch lacks the change too until that branch merges into it.
+
+    Merging brings nothing when the change was folded into another or deleted
+    unarchived, so the error also says which `Builds on:` line to delete in
+    that case. spec-check reads a dependency's lines from its pull request's
+    head commit, which stays as it is once that pull request is merged or
+    closed. A line there can only be deleted in another pull request, which
+    the checked change must then name."""
     where, advice = "", f"Merge {dep.into} into your branch"
     if default and dep.into != default:
         where = f" into the branch {dep.into}"
         advice += f", or merge {default} once {dep.into} has merged into it"
-    return (f"#{dep.number} has merged{where}, but this branch does not hold its result "
-            f"({'; '.join(missing)}). {advice}")
+    line = f"the `{dep.declaration}` line"
+    delete = f"delete {line} from this change's proposal.md instead"
+    if dep.inherited:
+        above = dep.route[-2]
+        delete = f"delete {line} from {above.change}'s proposal.md instead"
+        if above.state != "OPEN":
+            delete = (f"{line} must go from {above.change}'s proposal.md. #{above.number} is no longer open, so in "
+                      f"this change's proposal.md name the pull request that deletes it, as `Builds on: "
+                      f"{above.change} ({above.slug}#<number>)`, opening one if there is none")
+    return (f"#{dep.number} has merged{where}, but this branch does not hold its result: {dep.change} is neither "
+            f"open under openspec/changes/ nor archived there since #{dep.number}'s deltas were written. {advice}. "
+            f"If {dep.change} was folded into another change or removed without being archived, {delete}")
+
+
+def copies_differ(dep: Dep) -> str:
+    """The check for a merged dependency that the tree being checked holds
+    open with other deltas than its pull request's."""
+    return (f"#{dep.number} has merged, but the deltas in openspec/changes/{dep.change}/ here differ from "
+            f"#{dep.number}'s, and this check used #{dep.number}'s. If your branch is behind the default branch, "
+            f"merge that. If a later pull request edited {dep.change}, name that one in this change's proposal.md, "
+            f"as `Builds on: {dep.change} ({dep.slug}#<number>)`")
 
 
 class Stack:
@@ -3395,24 +3377,22 @@ def same_deltas(dep: Dep, mine: dict[str, str]) -> bool:
         same_text(mine[c], dep.deltas[c]) for c in mine)
 
 
-def pending_here(dep: Dep, corpus: Corpus) -> bool:
-    """Whether the tree being checked holds a change of dep's name under
-    openspec/changes/, not yet archived, with the same deltas."""
-    return same_deltas(dep, {cap: corpus.texts[rel] for cap, rel in change_deltas(corpus, dep.change).items()})
-
-
 def archived_here(repo: str, dep: Dep, corpus: Corpus) -> bool:
     """Whether the tree being checked has archived dep's change: whether its
-    archive has a <date>-<name> directory with the same deltas. Any branch may
-    have archived it: its pull request's, that of a change built on it, or the
-    base branch.
+    archive has a <date>-<name> directory, with the same deltas unless dep's
+    pull request has merged, since a merged change may be edited before it is
+    archived. Any branch may have archived it: its pull request's, that of a
+    change built on it, or the base branch.
 
     A directory dated before the change's deltas were written is an older
     change's, which may even have the same deltas: a change that was undone
     can be proposed again. The author date says when they were written, since
-    a rebase keeps it. An archive directory on the pull request's own branch
-    would not show that it is older: the branch may have taken in main, which
-    can hold the archive of this same change. OpenSpec's date may be a day off the author's, by time zone."""
+    a rebase keeps it. OpenSpec's date may be a day off the author's, by time
+    zone.
+
+    Don't take an archive for an older change's because the pull request's own
+    branch has it too: that branch may have merged main after this same change
+    was archived there."""
     home = pathlib.Path(corpus.root, "openspec", "changes", "archive")
     if not home.is_dir() or dep.tree is None:
         return False
@@ -3421,11 +3401,14 @@ def archived_here(repo: str, dep: Dep, corpus: Corpus) -> bool:
         written = written or git(repo, "log", "-1", "--format=%at", "--no-renames", "--diff-filter=A", dep.tree,
                                  "--", f"{where}/specs").stdout.strip()
     since = datetime.datetime.fromtimestamp(int(written or 0), datetime.timezone.utc) - datetime.timedelta(days=1)
-    return any(same_deltas(dep, {p.parent.relative_to(home / name / "specs").as_posix():
+    dated = [home / name for name in archives_of([p.name for p in home.iterdir()], dep.change)
+             if name[:10] >= since.strftime("%Y-%m-%d")]
+    if dep.state == "MERGED":
+        return any(any(d.rglob("*.md")) for d in dated)
+    return any(same_deltas(dep, {p.parent.relative_to(d / "specs").as_posix():
                                  p.read_text(encoding="utf-8", errors="replace")
-                                 for p in (home / name / "specs").rglob("spec.md")})
-               for name in archives_of([p.name for p in home.iterdir()], dep.change)
-               if name[:10] >= since.strftime("%Y-%m-%d"))
+                                 for p in (d / "specs").rglob("spec.md")})
+               for d in dated)
 
 
 def unreadable_delta(dep: Dep) -> str | None:
@@ -3882,8 +3865,8 @@ def archive_alone(change, corpus):
 
 
 def read_dep(repo: str, dep: Dep, corpus: Corpus, infos: Infos) -> None:
-    """Reads dep from its pull request (load_dep) and marks it pending when
-    it has merged but the tree still holds its change open. infos holds
+    """Reads dep from its pull request (load_dep) and notes whether the tree
+    being checked has its change open, archived or neither. infos holds
     pr_info's result for each pull request read so far. Raises StackError."""
     pr = (dep.slug.lower(), dep.number)
     if pr not in infos:
@@ -3894,7 +3877,9 @@ def read_dep(repo: str, dep: Dep, corpus: Corpus, infos: Infos) -> None:
     if err:
         raise StackError(f"`openspec show` cannot read its deltas: {err}")
     dep.items = items
-    dep.pending = dep.state == "MERGED" and pending_here(dep, corpus)
+    dep.open_here = bool(corpus.files_of(dep.change))
+    mine = {cap: corpus.texts[rel] for cap, rel in change_deltas(corpus, dep.change).items()}
+    dep.differs_here = dep.open_here and mine != dep.deltas and not same_deltas(dep, mine)
     dep.archived = archived_here(repo, dep, corpus)
     cap = unreadable_delta(dep)
     if cap:
@@ -3906,11 +3891,14 @@ def stack_onto(corpus: Corpus, stack: Stack, order: list[Dep], scratch: Scratch,
     """Applies order (resolve_deps's dependencies) to stack, archiving into
     scratch, and stops at the first error.
 
-    A merged dependency, except one the tree still holds open, is judged
-    against the tree being checked (not_shown) and never applied. When the
-    tree shows its result, the finding is a `check` saying its line is stale;
-    when not, an error saying which branch to merge (lacks_result). An open
-    or closed one, or a merged one the tree still holds open, is compared
+    A dependency the tree has archived (Dep.archived) is not applied,
+    whatever its pull request's state: a `check` says its line is stale. A
+    merged one that the tree holds neither archived nor open is an error
+    saying which branch to merge (lacks_result). The specs are never searched
+    for what it did: a later change may have reworded, renamed or removed any
+    of it.
+
+    An open or closed one, or a merged one the tree still holds open, is compared
     with the scratch specs (decide): what they already show is dropped, and
     the rest is archived into them by one `openspec archive` run. When they
     show all of its deltas, a `check` says the `Builds on:` line is stale.
@@ -3919,32 +3907,20 @@ def stack_onto(corpus: Corpus, stack: Stack, order: list[Dep], scratch: Scratch,
     inherited dependency already there gets no finding, since the change has
     no line to remove.
 
-    A dependency the tree has archived (Dep.archived) is judged as merged
-    whatever its state, and needs no look at the specs: a later change may
-    have reworded, renamed or removed what it did."""
-    tree: dict[str, list[Req]] = {}  # the tree's requirements, by capability
-    for p, reqs in corpus.specs.items():
-        tree.setdefault(spec_cap(p), []).extend(reqs)
-
-    def later(dep: Dep) -> list[Dep]:
-        """The dependencies judged as merged that come after dep: built on
-        it, or, when neither is known to build on the other, after it in
-        order. Merge times would not order them better: the pull requests of
-        a stack can merge from the top down."""
-        after, below = order[order.index(dep) + 1:], rests_on(dep, order)
-        return [d for d in order if d is not dep and in_tree(d)
-                and (dep.change in rests_on(d, order) or d in after and d.change not in below)]
-
+    A merged one that the tree holds open with other deltas also gets a
+    `check` saying so (copies_differ). It comes first, because the difference
+    may be why `openspec archive` then refuses the pull request's deltas."""
     # (its dependency, its capability, its content, what the item did) of each text archived
     put: list[tuple[Dep, str, Any, str]] = []
     for dep in order:
         d = None
         if in_tree(dep):
-            missing = [] if dep.archived else not_shown(dep, tree, later(dep))
-            if missing:
-                stop(dep.route, lacks_result(dep, missing, default_branch(repo, dep.slug)))
+            if not dep.archived:
+                stop(dep.route, lacks_result(dep, default_branch(repo, dep.slug)))
                 return
         else:
+            if dep.state == "MERGED" and dep.differs_here:
+                stop(dep.route, copies_differ(dep), "check")
             d = decide(dep, scratch.caps())
             refused = scratch.archive(dep.change, d.kept, dep.proposal)
             if refused:

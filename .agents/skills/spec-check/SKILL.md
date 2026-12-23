@@ -229,8 +229,16 @@ dependencies neither of which builds on the other. To choose the order of
 two such changes beneath the ones you name, list both.
 
 What `check` does with a dependency depends on its pull request's state and
-on whether your tree has already archived it:
+on where your tree holds its change:
 
+- **Already archived in your tree**, whatever its pull request's state.
+  `check` does not archive it again or follow its lines. The change counts
+  as archived when `openspec/changes/archive/` has it in a directory dated
+  no more than a day before the pull request's deltas were written. An
+  earlier directory holds an older change of the same name. While the pull
+  request has not merged, the archived deltas must also be the same as its
+  own. Your tree can hold an unmerged change's archive when your branch was
+  cut from a pull request that archives its own change.
 - **Open, or closed without merging.** `check` archives it into a
   temporary copy of your tree's specs with the real `openspec
   archive`. First it drops the deltas the copy already shows: an addition or
@@ -239,25 +247,13 @@ on whether your tree has already archived it:
   is done. An addition
   already in your tree with another text keeps your tree's text, with a
   `drift` check.
-- **Merged.** `check` does not archive it again or follow its lines. It
-  looks for its result in your tree by requirement name: each requirement it
-  adds or modifies present, with any text since main may have reworded it,
-  each it removes absent, and its renames, read in order, done. A name need
-  not be present when a later merged dependency removes or renames it away,
-  nor absent when a later one adds it or renames onto it. Later means that
-  it builds on this one, or comes after it in the order when neither builds
-  on the other. When a
-  merged dependency's change directory is still in your tree's
-  `openspec/changes/` with the same deltas, `check` handles it as an open
-  one and follows its lines too.
-- **Already archived in your tree**, whatever its pull request's state.
-  `check` counts it as merged: it does not archive it again or follow its
-  lines. It does not look for the result by name either, since a later
-  change may have renamed or removed it. A branch cut from a pull request
-  that archives its own change has such a tree. The directory under
-  `openspec/changes/archive/` counts when it holds the same deltas. A
-  directory dated more than a day before the pull request's deltas were
-  written does not count, since it holds an older change of the same name.
+- **Merged, and still open in your tree** under `openspec/changes/`. `check`
+  handles it as an open one: it archives the pull request's copy and
+  follows its lines. When your tree's copy has other deltas, a `stack`
+  check says so.
+- **Merged, and neither archived nor open in your tree.** This is a `stack`
+  error, even when your specs have the requirements it adds, since another
+  change may have added requirements of those names.
 
 The change itself is archived last, and every check runs against the
 result. An archive refusal on a line where a `drift` error sits is not reported,
@@ -275,11 +271,14 @@ so `check` exits 1 and `sign` refuses:
 - a pull request that holds no change of the name on the line;
 - deltas `openspec archive` refuses, where the error quotes the CLI and
   names the dependency;
-- a merged dependency whose result your tree lacks, naming what is missing.
-  Merge the branch the error names into yours. When the dependency's pull
+- a merged dependency that your tree holds neither archived nor open. Merge
+  the branch the error names into yours. When the dependency's pull
   request merged into another pull request's branch, the error names that
   branch, and gives a second choice: once that branch has merged into the
-  default branch, you can merge the default branch instead.
+  default branch, you can merge the default branch instead. If the change
+  was folded into another or removed without being archived, delete the
+  `Builds on:` line that the error quotes instead, from the proposal it
+  names.
 
 After any `stack` error, the `duplicate` and `drift` checks skip the
 change, and the error says so. The `store` findings on deltas skip it too,
@@ -289,6 +288,10 @@ since what the dependencies create is unknown. The other checks still run.
 - a dependency you name whose result your tree already holds: remove your
   line for it. One you don't name gets no finding, since you have no line
   to remove;
+- a merged dependency still open in your tree with other deltas than its
+  pull request's. `check` used the pull request's. If your branch is behind
+  the default branch, merge that. If a later pull request edited the change,
+  name that one in your line;
 - an open or closed dependency only partly there, naming which deltas were
   there and which were archived;
 - a dependency that replaces or removes requirement text from an earlier
