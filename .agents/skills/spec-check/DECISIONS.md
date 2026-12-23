@@ -170,11 +170,11 @@ git. The quote ends at the first `» kept`, so a line holding `» kept:` or
 `» kept (asked):` cannot be kept. That limit is accepted: lifting it would
 need an escape syntax in the entry form.
 
-An entry that is malformed, gives no reason, or quotes the same line as an
-earlier entry is a `kept` error.
+An entry for a line that is malformed, gives no reason, or quotes the same
+line as an earlier entry is a `kept` error.
 
-An entry that matches no `evolution` error is a `kept` check asking for its
-removal, whether or not it has `(asked)`. Its line changed or is gone, so
+An entry for a line that matches no `evolution` error is a `kept` check
+asking for its removal, whether or not it has `(asked)`. Its line changed or is gone, so
 the person's answer no longer covers it. It is a check, not an error,
 because it keeps nothing.
 
@@ -1149,11 +1149,9 @@ alone are not read, as main specs are not. A kept file beside the record
 (`.spec-check-kept` in the record's folder, in a change's kept-file form,
 naming the record relative to that folder) keeps a flagged record line a
 person chose to keep, whether or not an open change touches the
-capability. It is part of the record edit: editing it makes the same read
-due as editing the record, and the `evolution` check never reads it. An
-entry whose line is still in the record unchanged keeps nothing once that
-line reaches the base branch, and is left alone rather than reported as
-stale, since the line did not change.
+capability. An entry whose line is still in the record unchanged keeps
+nothing once that line reaches the base branch, and is left alone rather
+than reported as stale, since the line did not change.
 Editing a record makes due the open change on the branch that
 touches its capability, and that change's read is given the record and
 its diff. A record edited for a capability no open change touches is due
