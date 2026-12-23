@@ -20,7 +20,7 @@ in the shared-skills repository that holds this skill.
 
 Anyone may join in to help. reach keeps a `reach-join` issue. When someone
 says there that they want to help, reach answers with the quickest way to
-help. It turns their ideas into `reach-proposed` issues and credits their
+help. It turns their ideas into `reach-idea` issues and credits their
 work. Anyone who asks reach to stop, or complains about it, goes on a
 public opt-out list that every reach agent honors for good. The list is
 kept in issues of reach's repository. If someone deletes one of those

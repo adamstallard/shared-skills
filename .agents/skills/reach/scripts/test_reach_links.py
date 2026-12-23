@@ -163,7 +163,7 @@ class Links(unittest.TestCase):
         add_attempt(gh, 7)
         idea = gh.add_comment(REACH, 1, "ana", "a weekly tips post would spread it")
         r = run(gh, "idea", "--comment", idea.url, "--title", "weekly tips post")
-        gh.add_issue(REACH, 40, r.text_for("issue", "create"), ("reach-proposed",), author=AGENT)
+        gh.add_issue(REACH, 40, r.text_for("issue", "create"), ("reach-idea",), author=AGENT)
         page = "https://example.org/page"
         work = gh.add_comment(REACH, 7, "ben", f"I wrote {page}")
         r = run(gh, "credit", "--attempt", "7", "--comment", work.url, "--link", page, "--date", "2026-12-15",
@@ -305,7 +305,7 @@ class Emails(unittest.TestCase):
     def test_reply_and_idea_leave_out_an_email_address(self) -> None:
         gh = FakeGitHub()
         joined(gh)
-        gh.label_names[REACH].add("reach-proposed")
+        gh.label_names[REACH].add("reach-idea")
         add_attempt(gh, 7, ways=("try it | 5 minutes | shell",))
         c = gh.add_comment(REACH, 1, "ana", "I want to help, mail me at ana.b@example.com")
         self.assertNotIn("ana.b@example.com", run(gh, "reply", "--comment", c.url).text_for("issue", "comment"))
@@ -319,14 +319,14 @@ class Titles(unittest.TestCase):
             for title in ("costs $5", "use `x`", "back\\slash", "it's good"):
                 gh = FakeGitHub()
                 joined(gh)
-                gh.label_names[REACH].add("reach-proposed")
+                gh.label_names[REACH].add("reach-idea")
                 c = gh.add_comment(REACH, 1, "ana", "an idea")
                 r = run(gh, "idea", "--comment", c.url, "--title", title, identity=identity)
                 cmd = r.command("issue", "create")
                 self.assertEqual(hook_problems(r, cmd), [], (identity, title))
                 import shlex
                 words = shlex.split(cmd)
-                self.assertEqual(words[words.index("--title") + 1], f"Proposed: {title}")
+                self.assertEqual(words[words.index("--title") + 1], f"Idea: {title}")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 """What reach's issues say and what follows from it: the attempt's body
 and its sections, kind files, evidence, harm, the closing rules, lessons,
-ways to help, the join issue, opt-outs and proposed ideas.
+ways to help, the join issue, opt-outs and ideas.
 
 Standard library only. Nothing here reads GitHub.
 """
@@ -16,7 +16,7 @@ from reach_text import (add_to_section, check_no_at, clean_title, close_sections
 LABEL = "reach"
 JOIN_LABEL = "reach-join"
 OPT_OUT_LABEL = "reach-opt-outs"
-PROPOSED_LABEL = "reach-proposed"
+IDEA_LABEL = "reach-idea"
 KINDS_DIR = "reach/kinds"
 DEFAULT_WINDOW = 30
 GITHUB_RULES = (
@@ -555,7 +555,7 @@ def lock_harm(reason: str) -> str | None:
     return f"Locked issue ({r})" if r in LOCK_HARM else None
 
 
-# -- the join issue, opt-outs and proposed ideas --------------------------------
+# -- the join issue, opt-outs and ideas -----------------------------------------
 
 
 def join_body() -> str:
@@ -602,16 +602,15 @@ def opted_out(comments: list[str]) -> set[str]:
     return out
 
 
-def proposed_title(title: str) -> str:
-    return clean_title(f"Proposed: {title}")
+def idea_title(title: str) -> str:
+    return clean_title(f"Idea: {title}")
 
 
-def proposed_body(title: str, login: str, link: str, quote: str) -> str:
-    """A `reach-proposed` issue: the idea quoted in a fence, a link to the
-    post, and credit to the person who gave it. Nothing on it starts an
-    attempt."""
+def idea_body(title: str, login: str, link: str, quote: str) -> str:
+    """A `reach-idea` issue's body: the idea quoted in a fence, a link to the
+    comment that gave it, and credit to the comment's writer."""
     return close_sections("\n".join([
-        f"# {proposed_title(title)}", "",
+        f"# {idea_title(title)}", "",
         f"From {login}, in {link}:", "",
         fence(redact_emails(quote)), "",
         f"Credit: {login} gave this. An attempt drawn from it starts only once its kind is approved, "

@@ -557,10 +557,10 @@ attempt's issue. With no way to help listed, reach SHALL say so.
   on one script", which takes 10 minutes and shell skills
 - **THEN** the attempt's issue lists that task with its time and skills
 
-### Requirement: A newcomer's idea becomes a proposed attempt
+### Requirement: A newcomer's idea becomes a `reach-idea` issue
 
-When a person who joined gives feedback, an insight or an idea in a
-place reach watches, reach SHALL open an issue labelled `reach-proposed`
+When a person who joined gives feedback, an insight or an idea in the
+join issue or an attempt's issue, reach SHALL open an issue labelled `reach-idea`
 that quotes it, links their post and credits them by login, so that no idea is lost. reach SHALL start no attempt because of anything on that issue,
 such as a comment or label: one drawn from the idea starts as any other
 does, once its kind is approved.
@@ -569,32 +569,34 @@ does, once its kind is approved.
 
 - **WHEN** a newcomer comments that the tool would spread faster through
   a weekly tips post
-- **THEN** reach opens a `reach-proposed` issue quoting them, crediting
+- **THEN** reach opens a `reach-idea` issue quoting them, crediting
   them and linking their comment, and starts no attempt from it until
   the kind of an attempt drawn from it is approved
 
 #### Scenario: Feedback with no idea for an attempt is still captured
 
 - **WHEN** a newcomer comments that a tool's install page confused them
-- **THEN** reach opens a `reach-proposed` issue quoting them and
+- **THEN** reach opens a `reach-idea` issue quoting them and
   crediting them
 
 ### Requirement: Each run lists the open ideas
 
-Each run SHALL list the URL and title of every open issue that holds a
-newcomer's idea, so that no idea is forgotten, and SHALL plan no step
-from the list.
+Each run SHALL list the URL and title of every open `reach-idea` issue,
+so that no idea is forgotten. The run itself SHALL start no attempt from
+an idea and write nothing on its issue. With none open, a run SHALL NOT
+mention ideas.
 
 #### Scenario: An open idea is listed on each run
 
-- **WHEN** one idea's issue is open and another's is closed
+- **WHEN** one `reach-idea` issue is open and another is closed
 - **THEN** each run lists the open issue's URL and title, does not list
-  the closed one, and plans no step for either
+  the closed one, starts no attempt from either idea, and writes nothing
+  on either issue
 
 #### Scenario: A run with no open idea says nothing about ideas
 
-- **WHEN** a run finds every idea's issue closed
-- **THEN** its plan does not mention ideas
+- **WHEN** a run finds every `reach-idea` issue closed
+- **THEN** the run does not mention ideas
 
 ### Requirement: Contributions are credited with public links
 
@@ -644,7 +646,7 @@ There the text notifies no one, links nothing, and cannot be taken for a
 #### Scenario: A mention in a quoted idea notifies no one
 
 - **WHEN** a newcomer's idea mentions `@someone`, and reach quotes it in
-  a `reach-proposed` issue
+  a `reach-idea` issue
 - **THEN** the quote shows `@someone` inside a code fence, which
   notifies no one
 
@@ -697,7 +699,7 @@ others added, and adding that line below any section lacking one.
 #### Scenario: An idea phrased as a question gets a title with no `?`
 
 - **WHEN** a newcomer asks "could the tool print a share link?", and
-  reach opens a `reach-proposed` issue for it
+  reach opens a `reach-idea` issue for it
 - **THEN** the issue's title holds no `?`
 
 #### Scenario: A reply with no heading ends with a `(not a question)` line

@@ -129,7 +129,7 @@ Each is `python3 -I $R [--identity <name>] <command> …`.
 | `harm --post U --reply U` | A complaining reply, as harm |
 | `opt-out --who <login or owner/repo> --link U` | A comment on the opt-out list; `U` links the request or complaint |
 | `reply --comment U [--fits <skill>]… [--note-file F]` | A reply in the join issue or an attempt's issue, linking the comment and pointing its writer to the quickest way to help whose task or skills match a `--fits` word, which you choose from what they said about themselves |
-| `idea --comment U --title T` | A `reach-proposed` issue quoting and crediting them; it starts nothing |
+| `idea --comment U --title T` | A `reach-idea` issue quoting the comment `U` and crediting its writer; no attempt starts from it |
 | `credit --attempt N --comment U --link L --date YYYY-MM-DD` | A line in #N's issue crediting the comment's writer for the work at `L`, dated the work's date, and linking the comment |
 | `dismiss --comment U…` | One comment on the join issue linking each comment `U` you judged as needing nothing, so no later run lists it |
 | `fetch U` | Reads a page as anyone could, with no credentials |

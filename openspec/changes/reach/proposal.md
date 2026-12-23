@@ -15,9 +15,8 @@ draws, so that what works can be learned from evidence.
   referral program, needs approval: reach opens a pull request adding a file that
   describes the kind, and merging that pull request approves the kind. Anyone may join in to
   help, in any public place reach watches: reach points each newcomer to
-  an easy way to help, turns their feedback and ideas into proposed
-  attempts, which start only once the attempt's kind is approved, and credits
-  their contributions of any kind. It stores about anyone only what they
+  an easy way to help, opens an issue for each idea or piece of feedback
+  they give, and credits their contributions of any kind. It stores about anyone only what they
   posted in public, apart from the opt-out list. Scoring and ranking
   attempts, coordinating several agents that work at once, and the
   heavier parts of joining, such as personal records, matching people by

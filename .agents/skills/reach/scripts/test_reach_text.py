@@ -37,7 +37,7 @@ class Sections(unittest.TestCase):
         self.assertEqual(section_lines(out, "Evidence"), ["- one", "", "Someone's note.", "- two"])
 
     def test_title_loses_question_mark(self) -> None:
-        self.assertEqual(clean_title("Proposed: could it share?"), "Proposed: could it share")
+        self.assertEqual(clean_title("Idea: could it share?"), "Idea: could it share")
 
 
 class Model(unittest.TestCase):

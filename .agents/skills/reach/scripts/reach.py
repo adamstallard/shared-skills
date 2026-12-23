@@ -25,11 +25,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import reach_gh  # noqa: E402
 from reach_gh import GITHUB_APP, Access, Comment, Git, GitHub, Issue, ReadFailed, RepoInfo, Web  # noqa: E402
-from reach_model import (DEFAULT_WINDOW, DISCLOSURE, JOIN_LABEL, LABEL, OPT_OUT_LABEL, PROPOSED_LABEL, SLUG,  # noqa: E402
+from reach_model import (DEFAULT_WINDOW, DISCLOSURE, IDEA_LABEL, JOIN_LABEL, LABEL, OPT_OUT_LABEL, SLUG,  # noqa: E402
                          THREAD_URL, Attempt, Proposal, Refused, attempt_body, attempt_title, close_reason,
                          dismiss_text, easiest_way, join_body, kind_path, lesson, lock_harm, hide_harm, missing_rules,
                          opt_out_comment, opt_out_name, opt_outs_body, url_text, opted_out, parse_attempt, parse_day, parse_way,
-                         post_text, proposed_body, proposed_title, repo_of, reply_text, reward_of, rules_wanted,
+                         post_text, idea_body, idea_title, repo_of, reply_text, reward_of, rules_wanted,
                          started, kind_file, window_of, with_contribution, with_count, with_harm, with_lesson,
                          with_post, with_pull, with_rules, with_statement)
 from reach_text import TextRefused, check_no_at, close_sections, fence, outside_fences  # noqa: E402
@@ -387,7 +387,7 @@ def cmd_run(ctx: Ctx, args: argparse.Namespace) -> Plan:
     for n in closing:
         plan.steps.append(Step(f"Close #{n}.", ["gh", "issue", "close", str(n), "--repo", ctx.repository]))
     join_steps(ctx, plan)
-    ideas = ctx.gh.issues(ctx.repository, PROPOSED_LABEL)
+    ideas = ctx.gh.issues(ctx.repository, IDEA_LABEL)
     judge(ctx, plan, ideas)
     plan.ideas = [f"- {i.url} {i.title}" for i in ideas if i.open]
     return plan
@@ -635,10 +635,10 @@ def cmd_reply(ctx: Ctx, args: argparse.Namespace) -> Plan:
 
 def cmd_idea(ctx: Ctx, args: argparse.Namespace) -> Plan:
     _, _, c = comment_at(ctx, args.comment)
-    plan = Plan(ctx.label_steps(PROPOSED_LABEL))
-    plan.steps.append(Step("Open the proposed attempt's issue.", [
-        "gh", "issue", "create", "--repo", ctx.repository, "--title", proposed_title(args.title), "--label",
-        PROPOSED_LABEL, "--body-file", BODY], proposed_body(args.title, c.author, c.url, c.body), "proposed"))
+    plan = Plan(ctx.label_steps(IDEA_LABEL))
+    plan.steps.append(Step("Open the idea's issue.", [
+        "gh", "issue", "create", "--repo", ctx.repository, "--title", idea_title(args.title), "--label",
+        IDEA_LABEL, "--body-file", BODY], idea_body(args.title, c.author, c.url, c.body), "idea"))
     return plan
 
 
