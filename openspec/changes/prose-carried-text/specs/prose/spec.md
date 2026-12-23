@@ -111,8 +111,8 @@ carried text when the base specs hold it.
 When a change's `proposal.md` has a `Builds on:` line, its base specs SHALL
 be those that spec-check's `base-specs` command prints for it (spec-check's
 *The base-specs command prints the specs a change applies to*). When that
-command fails, they SHALL be the default branch's specs, and prose SHALL say
-so and give the command's reason.
+command fails, or spec-check is missing or has no such command, the base
+specs SHALL be the default branch's specs, and prose SHALL say so and why.
 
 #### Scenario: Sentences of a change it builds on are carried
 
