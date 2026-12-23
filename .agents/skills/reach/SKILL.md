@@ -104,6 +104,13 @@ you run that step, the comment leaves the list. One you skip, or answer by hand,
   talk between others under a post: `dismiss`, with every such comment in
   one command.
 
+*Open ideas*, also others' text, lists the issue of each newcomer's idea
+that is still open. Tell the person you work for about them. Run
+`propose` for an idea only when that person asks you to, with the idea
+issue's URL in `--why`. The attempt's kind is approved like any other.
+Close the idea's issue once an attempt's issue, waiting or started,
+links it, or once that person declines the idea.
+
 ## Commands
 
 Each is `python3 -I $R [--identity <name>] <command> …`.

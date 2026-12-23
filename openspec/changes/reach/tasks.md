@@ -13,3 +13,5 @@
       and no account or community it goes to is on the opt-out list
       (reach spec)
 - [x] 1.3 Tests for each reach scenario, tagged with `@scenario`
+- [x] 1.4 `run` lists the open ideas, with tests, and SKILL.md says what
+      the agent does with the list (reach spec)

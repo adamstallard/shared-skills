@@ -579,6 +579,23 @@ does, once its kind is approved.
 - **THEN** reach opens a `reach-proposed` issue quoting them and
   crediting them
 
+### Requirement: Each run lists the open ideas
+
+Each run SHALL list the URL and title of every open issue that holds a
+newcomer's idea, so that no idea is forgotten, and SHALL plan no step
+from the list.
+
+#### Scenario: An open idea is listed on each run
+
+- **WHEN** one idea's issue is open and another's is closed
+- **THEN** each run lists the open issue's URL and title, does not list
+  the closed one, and plans no step for either
+
+#### Scenario: A run with no open idea says nothing about ideas
+
+- **WHEN** a run finds every idea's issue closed
+- **THEN** its plan does not mention ideas
+
 ### Requirement: Contributions are credited with public links
 
 A contribution may be of any kind. When a person points reach, in a
