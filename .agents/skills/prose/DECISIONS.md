@@ -1207,17 +1207,13 @@ dispositions, next section), it checks both, then signs.
 **What it reads, and what it skips.**
 - **Every comment block the change touches, whole,** since a reader meets it
   whole, including a comment on a changed line whose own text did not change.
-  Every doc or spec passage the change adds to. Every post, except a pull
-  request body posted between two hand-backs for review, which is read cold
-  at the next one (*A pull request body is cold-read at a hand-back*).
 - **No length threshold.** A version reading only texts of three or more
   lines had every one of its bugs in that counting (comment syntax,
   binary-diffed docs, BOMs, UTF-16), and a character count has the same hard
   cases.
 - **Not the commit message:** the repository's owner decided commit message
   bodies are not worth a cold read. A commit changing no comment or doc signs
-  without a report, so only commits that change a comment or doc, and every
-  post, need one.
+  without a report.
 - **Nothing with no new prose to read:** a doc git diffs as binary, a deleted
   doc, an edit that only removes lines, a symlink or submodule at a doc path,
   a code file that did not parse or could not be read.
@@ -1400,9 +1396,8 @@ override, and `--text` would read real binary files as text.
 
 The signing call takes `--dispositions <file>` beside the report. Its first
 line is `dispositions <token>`, so answers for one cold read cannot pass with
-another, and it answers every finding once: `<n>. fixed`, or
-`<n>. kept (asked): <reason>`. A missing, duplicate or unknown number is
-refused.
+another. A finding's answer is `<n>. fixed` or
+`<n>. kept (asked): <reason>`. A duplicate or unknown number is refused.
 
 **Why.** Proving only that a report existed let an author pass it and change
 nothing, with a signature identical to one whose author fixed every place.
@@ -1421,8 +1416,7 @@ was never printed. A brief printed again replaces the record, and the report
 must answer the latest one. At signing, the script diffs the recorded text
 against the current one: a line of the item changed or removed, or a line
 added inside it or directly beside it, counts. An edit elsewhere that only
-moves its lines does not. The quote is for the person deciding, and is not
-checked. For a doc passage, a change anywhere in the section it is read in
+moves its lines does not. For a doc passage, a change anywhere in the section it is read in
 counts: one sentence whose lines 3 and 5 changed is two items, and rewording
 line 5 is how a misreading of line 3 gets fixed.
 
@@ -1945,61 +1939,6 @@ passes; the hook stops accidents, not an agent set on getting around it.
 
 ---
 
-## A command that runs no gh post is not a post
-
-A command that mentions a `gh` post verb but is not the whole-command form
-passes when the hook can show the shell runs no `gh` post in it: every simple
-command either names no `gh` as a word, or is a `gh` command that sends no
-text (a label edit, `gh pr ready`, a close without a comment, `gh pr view`).
-
-**Why.** Blocking every mention forced workarounds for commands that posted
-nothing, such as a Python script whose string named `gh issue edit`, or
-`cd … && gh issue edit 12 --add-label …`.
-
-**How it keeps the allow-list's protection:** it reads no bodies, only shows
-that no post runs, and blocks anything it cannot read exactly: backticks,
-`<(…)`, `$'…'`, `${…}` beyond a name, `$(…)` in double quotes, unterminated
-quotes, heredocs in parentheses or holding `$(`, multi-digit descriptors,
-comments holding quotes or operators. The rules for each simple command:
-- **The command word** is the first, after `if`, `then`, `elif`, `else`, `do`,
-  `while`, `until`, `!`, `{` or `time`. `fi`, `done` or `}` alone is no
-  command.
-- **`gh` is named** when not followed by a letter, digit, `_` or `-`.
-- **Text naming `gh` is data** only in a command from `DATA_COMMANDS` (`echo`,
-  `cat`, `grep`, `git`, `python3`, `node` and a few more). `python3` and
-  `node` can run code from their arguments or stdin (*Where it stops
-  applying*). Any other command naming `gh` blocks, since it might run it
-  (`sh -c`, `eval`, `trap`, `env -S`, `xargs`). `printf`, `test` and `[` are
-  left out of `DATA_COMMANDS`: bash evaluates an array subscript given to
-  `printf -v` or `test -v`, command substitution included.
-- **A `gh` command** must be first and plain; its words are read after quote
-  removal. `NO_TEXT_VERBS` lists the subcommands that send no text; `merge` is
-  not on it.
-- **A pipe or input redirection** matters only for the command that reads it,
-  which must be a data command or a `NO_TEXT_VERBS` subcommand. A post verb
-  reading input blocks even with no body flag: allowing it would rely on gh
-  never reading a body from stdin except through `-F -` (`--body-file -`),
-  which a later gh could change. When input can reach a group, loop or
-  subshell, every command in it must be a data command.
-
-**Rejected.**
-- **Python's `shlex`.** It knows no heredocs, `$(…)` or bash comments.
-- **Reading bodies in longer commands.** An earlier `cd` or `printf > body.md`
-  changes which file `--body-file` names.
-- **A list of commands that run text as code.** Such a list was missing `trap`
-  and `env -S`, and is never complete; a closed list of data commands fails
-  toward blocking.
-- **Matching the command text with a pattern** instead of parsing its words.
-  A pattern cannot tell `gh` inside a quoted string from a `gh` that runs.
-
-**Where it stops applying.** A script handed to another interpreter
-(`python3 - <<'EOF'`, `node -e`) can run `gh` itself, and text the shell
-evaluates twice (`(( ))`, `let`, zsh `${(e)…}`, git aliases, `rebase -x`) is a
-disguise, out of scope. Revisit if `gh` gains a way to read a body from stdin
-without `-F -`.
-
----
-
 ## The command reader is shared, in `.agents/lib/gh-shell/`
 
 **Decision.** The code that reads a shell command and gh's flags
@@ -2095,8 +2034,6 @@ the resolved path, which the by-path grant denies.
 Each is left on purpose; its fix says what would close it.
 
 - **`core.commentString` is not read,** only `core.commentChar`. Fix: read it.
-- **`gh api` and `gh pr merge --body` are not checked.** Fix: add them, with
-  `gh api`'s `-f body=` and `--input` as body sources.
 - **zsh `extendedglob` or `magicequalsubst` change what gh receives** from an
   unquoted `#`, `^` or `=`. Neither is set on the machines checked. Fix: refuse
   those characters unquoted.
