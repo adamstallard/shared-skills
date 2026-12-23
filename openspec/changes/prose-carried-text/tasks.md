@@ -61,9 +61,9 @@
 - [ ] 1.1 In `.agents/skills/prose/scripts/prose.py`, split a doc and its
       source into sentences and mark the carried ones. Drop an item whose
       added lines hold only carried text.
-- [ ] 1.2 Find a delta's base specs: the default branch's or, for a
-      stacked change, the specs that spec-check builds. Add a command to
-      `spec_check.py` that gives them to prose.
+- [ ] 1.2 Add the `base-specs` command to `spec_check.py`, and describe it
+      in spec-check's `SKILL.md`. In prose, find a delta's base specs: the
+      default branch's or, for a stacked change, those the command prints.
 - [ ] 1.3 Mark carried text in the saved brief, and record it with the pass
       token, so that the call that checks the report uses the comparison
       the brief was made with.

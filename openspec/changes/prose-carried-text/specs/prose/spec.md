@@ -68,9 +68,9 @@ item, heading, table row or line of code ends.
 
 In an open change's delta spec, the source of a requirement under
 `## MODIFIED Requirements` SHALL be the requirement it modifies in the
-**base specs**: the default branch's specs, with every change this one
-builds on applied to them. What prose compares SHALL include the
-requirement's title and its scenarios.
+**base specs**. They are the default branch's specs, except as *A stacked
+change's base specs come from spec-check* says. What prose compares SHALL
+include the requirement's title and its scenarios.
 
 #### Scenario: Sentences of the requirement in force are carried
 
@@ -107,12 +107,11 @@ carried text when the base specs hold it.
 
 ### Requirement: A stacked change's base specs come from spec-check
 
-When a change's `proposal.md` has a `Builds on:` line, prose SHALL take the
-base specs that spec-check builds to check that change. spec-check reads
-each change named there from its pull request, not from the author's copy,
-which the author can edit. When spec-check cannot build them, the
-default branch's specs SHALL be the base specs, and the call SHALL say so
-and give spec-check's reason.
+When a change's `proposal.md` has a `Builds on:` line, its base specs SHALL
+be those that spec-check's `base-specs` command prints for it (spec-check's
+*The base-specs command prints the specs a change applies to*). When that
+command fails, they SHALL be the default branch's specs, and prose SHALL say
+so and give the command's reason.
 
 #### Scenario: Sentences of a change it builds on are carried
 
@@ -120,12 +119,6 @@ and give spec-check's reason.
   `audit`'s pull request adds
 - **THEN** each sentence that `search` repeats from that requirement is
   carried text
-
-#### Scenario: The author's copy of a change it builds on is not read
-
-- **WHEN** the author's branch holds a copy of `audit` with a sentence that
-  `audit`'s pull request lacks, and `search` repeats that sentence
-- **THEN** the cold read judges the sentence in `search`
 
 #### Scenario: Text of a change that cannot be read is judged
 
@@ -139,9 +132,10 @@ and give spec-check's reason.
 
 When a commit moves a change into `openspec/changes/archive/`, the source of
 the text that the commit adds to a spec in force SHALL be that change's
-delta for the same capability, as the commit leaves it. The headings that `openspec
-archive` writes itself SHALL be carried text too: a new spec's title and
-section headings, and the new title of a requirement the delta renames.
+delta for the same capability, as the commit leaves it. The headings that
+`openspec archive` writes itself SHALL be carried text too: a new spec's
+title and section headings, and the new title of a requirement the delta
+renames.
 
 #### Scenario: An archive commit needs no cold read
 

@@ -78,8 +78,9 @@ endpoint reads, as written without its quotes and any leading `/`,
   .sha)"`
 - **THEN** the reader reports that each sends no post
 - **AND** it reports the same of `gh api "repos/$R/git/refs/heads/$b" -X
-  PATCH -f sha="$s"`, since a variable may stand for the owner, the
-  repository or both
+  PATCH -f sha="$s"`, and of `gh api repos/{owner}/{repo}/git/refs -f
+  ref=refs/heads/x -f sha=abc`, since a variable or gh's own placeholders
+  may stand for the owner, the repository or both
 
 #### Scenario: A write to an endpoint not written as git data is unreadable
 
