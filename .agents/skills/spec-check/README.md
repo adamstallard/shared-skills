@@ -57,14 +57,18 @@ When an agent works on anything under `openspec/`, it:
 
    A **stacked change**, one that applies on top of another open change, says
    so in its proposal with a line such as `Builds on: seat-files
-   (adamstallard/igor#171)`. The checks then run against main plus that
-   change. `check` reads the change from its pull request and archives it
-   into a scratch copy of your specs with `openspec archive`.
+   (adamstallard/igor#171)`. It names only the changes it builds on
+   directly, and `check` follows those changes' own lines to find the rest.
+   The checks then run against main plus all of these, its dependencies.
+   `check` reads each from its pull request. It archives the open ones, each
+   after the changes it builds on, into a scratch copy of your specs with
+   `openspec archive`.
 
    A dependency whose pull request has merged is not archived, since its
    result should already be in your specs. `check` looks for that result
    there: when the result is there, it says to remove the line, and when it
-   is not, to merge main.
+   is not, to merge main. A dependency your branch has already archived
+   counts as merged, even while its pull request is open.
 
    The stacked change fails as `drift` when it edits a requirement its
    dependency has since renamed or removed, and as `archive` when `openspec
@@ -368,35 +372,38 @@ the whole file, discarding any local edit.
   the `Spec-check:` line, refuses while errors remain, and prints them. For
   work in progress, the agent commits with `Spec-check: skipped (<reason>)`.
 - **A `stack` error quotes `openspec archive` refusing a dependency's
-  deltas.** The dependency does not fit your tree with the dependencies
-  listed before it archived: a requirement it modifies or renames is not
-  there, or a name it renames to is taken. Usually a `Builds on:` line is missing or out
-  of order, or your branch is behind main.
+  deltas.** The dependency does not fit your specs, even after the dependencies
+  before it are added to them: a requirement it modifies or renames is not there, a
+  name it renames to is taken, or it leaves out a scenario another
+  dependency added. Usually its own proposal lacks a `Builds on:` line, or
+  your branch is behind main. Two dependencies, neither building on the
+  other, may also fit in only one order: list both in your proposal, in that
+  order.
 - **A `stack` error says a dependency cannot be read.** `check` reads each
-  `Builds on:` pull request with `gh` and fetches it with `git`, so it needs
-  both, signed in, and the network. Fix that and run it again. Until a run
-  can read every dependency, it does not check the change for duplicates or
-  drift.
-- **`check` says every delta of a dependency is already in the tree, or
-  that a merged dependency's result is.** This is a check, and does not
+  dependency's pull request with `gh` and fetches it with `git`, so it needs
+  both, signed in, and the network. Fix that and run it again. When your
+  proposal does not name the dependency, the error names the changes whose
+  lines led to it; fix a wrong line in the proposal that holds it. Until a
+  run can read every dependency, it does not check the change for duplicates
+  or drift.
+- **`check` says your tree already holds a dependency's result, or has
+  already archived the dependency.** This is a check, and does not
   fail the run. Your branch's specs already hold the dependency's result:
   remove its `Builds on:` line.
 - **`check` says some of an open dependency's deltas are already in the
   tree.** It archived the rest and names each. Usually another change has
   landed part of the same edit.
-- **A `stack` error says a dependency builds on a change this one does not
-  list.** That dependency's own proposal has a `Builds on:` line for a change
-  whose result your tree does not hold. Add that change's line before the
-  dependency's.
+- **A `stack` error says that following `Builds on:` lines leads back to a
+  change.** The changes it names build on each other in a loop, so no order
+  fits them. One of them must drop its line for the next.
 - **A `stack` error says a dependency has merged, but this branch does not
   hold its result.** A merged dependency is never archived again, so your
   specs must show it: each requirement it adds or modifies present by name,
   each it removes absent, its renames done. The error names what is
-  missing. Merge main into your branch. A merged change that a dependency
-  builds on must show in your specs the same way.
-- **`check` says a later dependency sets again what an earlier one sets,
-  without building on it.** The earlier dependency's version of that
-  requirement is left out. Check that the later one's text includes what
+  missing. Merge main into your branch.
+- **`check` says a dependency replaces or removes requirement text from an
+  earlier one, without building on it.** The earlier dependency's version of
+  that requirement is left out. Check that the later one's text includes what
   your change needs, or ask its author to stack it on the earlier one.
 - **`check` says a pull request holds no change of that name.** The
   `Builds on:` line names the wrong change or the wrong pull request.

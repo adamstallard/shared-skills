@@ -2,10 +2,9 @@
 
 ### Requirement: spec-check follows Builds on lines to their end
 
-`check` and `sign` SHALL check a change on top of its **dependencies**,
-which they archive into a scratch copy of the specs. A dependency is a change
-that a `Builds on:` line in the checked change's `proposal.md` names, or one
-that such a line in another dependency's names, as far as *A merged
+`check` and `sign` SHALL check a change on top of its **dependencies**. A
+dependency is a change that a `Builds on:` line in the checked change's
+`proposal.md` names, or one that such a line in another dependency's names, as far as *A merged
 dependency's lines are not followed* allows.
 
 #### Scenario: A change names only what it builds on directly
@@ -30,7 +29,7 @@ dependency's lines are not followed* allows.
 spec-check SHALL read a dependency's `Builds on:` lines and deltas from the
 head commit of the pull request that the line naming it gives.
 
-#### Scenario: A copy in the checked tree is not read
+#### Scenario: The checked tree's copy of a dependency is not read
 
 - **WHEN** `search`'s line names `audit`, the checked tree holds an older
   copy of `audit` with no `Builds on:` line, and the copy at the head of
@@ -61,12 +60,37 @@ has, spec-check SHALL treat it as an open one instead.
   `audit`'s line names `seats`, which is in an open pull request
 - **THEN** `check` archives `seats`, then `audit`, then `search`
 
+### Requirement: A dependency the tree has archived counts as merged
+
+When the checked tree has archived a dependency's change, with the deltas
+its pull request has, spec-check SHALL take its result to be in the tree
+without looking for it, whether the pull request is open or merged. It SHALL
+NOT archive the dependency or follow its lines. An archive dated more than a
+day before those deltas were written is an older change's and does not count.
+
+#### Scenario: An open dependency the tree has archived is not archived again
+
+- **WHEN** `search`'s line names `audit`, which is in an open pull request
+  and whose line names `seats`, and the checked tree has archived `audit`
+  with the same deltas
+- **THEN** `check` archives neither `seats` nor `audit`, and does not read
+  `seats`'s pull request
+- **AND** it reports one `stack` check, which says to remove `search`'s line
+  for `audit`
+
+#### Scenario: An older change's archive does not count
+
+- **WHEN** `search`'s line names `seats`, which is in an open pull request,
+  and the checked tree's archive holds an older change named `seats` with the
+  same deltas, which a later change undid
+- **THEN** `check` archives `seats`, then `search`
+
 ### Requirement: A dependency is archived after what it builds on
 
 spec-check SHALL go through a change's `Builds on:` lines in the order
-written. For each line, it SHALL first archive what the named change's own
-lines name, by this same rule, and then the named change. It SHALL archive
-each change, known by its directory name, once. So the order of the lines
+written. For each line, it SHALL first take what the named change's own
+lines name, by this same rule, and then the named change. It SHALL take
+each change, known by its directory name, once, and archive in that order. So the order of the lines
 decides only between dependencies neither of which builds on the other.
 
 #### Scenario: Lines out of order are archived in the right one
@@ -89,11 +113,11 @@ decides only between dependencies neither of which builds on the other.
 
 When archiving one dependency replaces or removes text that an earlier one
 put in the specs, and the later one does not build on the earlier, directly
-or through others, spec-check SHALL report a `stack` finding, at the
-non-blocking severity `check`, at the line that names the later one. It gives
-both changes and each requirement whose text from the earlier one is gone.
+or through others, spec-check SHALL report a `stack` finding about the later
+one, at the non-blocking severity `check`. It gives both changes and each
+requirement whose text from the earlier one is gone.
 
-#### Scenario: Unrelated dependencies set one requirement
+#### Scenario: Unrelated dependencies change one requirement
 
 - **WHEN** `slots` and `budget`, neither of which builds on the other, both
   modify one requirement, and `budget` is archived after `slots`
@@ -139,7 +163,7 @@ dependency, with its pull request.
   that names `audit`, `seats` and `rooms` in that order, each with its pull
   request, and says why `rooms` could not be read
 
-#### Scenario: A change three levels down does not archive
+#### Scenario: A change three levels down is refused
 
 - **WHEN** the same `rooms` can be read, but `openspec archive` refuses its
   deltas
@@ -155,9 +179,10 @@ dependency, with its pull request.
 
 ### Requirement: An inherited dependency the tree holds gets no finding
 
-When the checked tree already holds an inherited dependency's result,
-spec-check SHALL report nothing about it, since the checked change has no
-line to remove. When the dependency has merged and the tree lacks its result, it
+When the checked tree already holds the result of a dependency the checked
+change names, spec-check SHALL report a `check` that says to remove its line.
+It SHALL report nothing about an inherited one, since there is no line to
+remove. When any dependency has merged and the tree lacks its result, it
 SHALL report a `stack` error that says to merge the base branch.
 
 #### Scenario: An inherited dependency merges before the direct one

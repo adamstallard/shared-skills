@@ -184,11 +184,18 @@ reads the files there as they stand. It fetches nothing.
 ## Stacked changes
 
 A change is **stacked** when it applies on top of another open change, not on
-main alone. Declare it when the change modifies, removes, renames or relies on
-a requirement that another open change adds, renames or rewrites.
+main alone. It needs a `Builds on:` line for another open change in two cases:
 
-Write one line per dependency in `proposal.md`, right after its `#` title and
-before `## Why`:
+- It modifies, removes or renames a requirement that the other change adds,
+  renames or rewrites. When each change edits what the other does, only the
+  one to be archived second needs the line, since two lines naming each
+  other are a loop. A change that only cites the requirement needs no line.
+- A `duplicate` error suggests the line, because the change repeats a
+  sentence of a requirement that the other change removes or renames (see
+  *The hint*, below).
+
+Write the lines in `proposal.md`, right after its `#` title and before
+`## Why`:
 
 ```markdown
 # Lore search
@@ -201,31 +208,53 @@ Builds on: seat-files (adamstallard/igor#171)
 
 The syntax is exactly `Builds on: <change> (<owner>/<repo>#<number>)`, alone
 on its line with no markup: the change's directory name under
-`openspec/changes/`, then its pull request in the same repository. When this
-change builds on B and B on C, list C's line first, then B's, the order they
-apply to main. You may delete C's line only once your tree holds C's result, as it
-does after C merges and you merge main.
+`openspec/changes/`, then its pull request in the same repository. Name only
+the changes this one builds on directly, not the ones beneath them: `check`
+finds those by following each named change's own lines to their end. You may
+delete a line once your branch holds the result of the change it names, as
+it does after that change merges and you merge main.
 
-`check` and `sign` read each dependency from its pull request's head commit
-(`gh pr view` and `git fetch`; nothing is checked out), so stacked changes
-need `gh`, the network and OpenSpec 1.16.1 or later. By the pull request's
-state:
+The change's **dependencies** are all the changes found this way. `check` and
+`sign` read each one's `Builds on:` lines and deltas from its pull request's
+head commit (`gh pr view` and `git fetch`; nothing is checked out), so
+stacked changes need `gh`, the network and OpenSpec 1.16.1 or later.
 
-- **Open, or closed without merging.** In line order, `check` archives each
-  into a temporary copy of your tree's specs with the real `openspec
-  archive`, first dropping deltas the copy already shows: an addition or
-  modification with the same text, a removal already absent, and a delta's
-  renames only when, read in order, every one of them is done. An addition already in your tree with another
-  text keeps your tree's text, with a `drift` check.
-- **Merged.** `check` does not archive it again but looks for its result in
-  your tree by requirement name: each requirement it adds or modifies
-  present, with any text since main may have reworded it, each it removes
-  absent, and its renames, read in order, done. Where a
-  later merged dependency (listed after it or building on it) removes or
-  renames away one of those requirement names, it need not be present;
-  where the later one adds or renames onto a name, it need not be absent. A merged dependency
-  whose change directory is still in your tree's `openspec/changes/` with the
-  same deltas is handled as an open one.
+**The order.** `check` takes your lines in the order written. Before it
+takes a change, it takes the ones named by that change's own lines. It
+takes each change once. So the order of your lines matters only between two
+dependencies neither of which builds on the other. To choose the order of
+two such changes beneath the ones you name, list both.
+
+What `check` does with a dependency depends on its pull request's state and
+on whether your tree has already archived it:
+
+- **Open, or closed without merging.** `check` archives it into a
+  temporary copy of your tree's specs with the real `openspec
+  archive`. First it drops the deltas the copy already shows: an addition or
+  modification with the same text, and a removal already absent. It drops a
+  delta's renames together, and only when every one of them, read in order,
+  is done. An addition
+  already in your tree with another text keeps your tree's text, with a
+  `drift` check.
+- **Merged.** `check` does not archive it again or follow its lines. It
+  looks for its result in your tree by requirement name: each requirement it
+  adds or modifies present, with any text since main may have reworded it,
+  each it removes absent, and its renames, read in order, done. A name need
+  not be present when a later merged dependency removes or renames it away,
+  nor absent when a later one adds it or renames onto it. Later means that
+  it builds on this one, or comes after it in the order when neither builds
+  on the other. When a
+  merged dependency's change directory is still in your tree's
+  `openspec/changes/` with the same deltas, `check` handles it as an open
+  one and follows its lines too.
+- **Already archived in your tree**, whatever its pull request's state.
+  `check` counts it as merged: it does not archive it again or follow its
+  lines. It does not look for the result by name either, since a later
+  change may have renamed or removed it. A branch cut from a pull request
+  that archives its own change has such a tree. The directory under
+  `openspec/changes/archive/` counts when it holds the same deltas. A
+  directory dated more than a day before the pull request's deltas were
+  written does not count, since it holds an older change of the same name.
 
 The change itself is archived last, and every check runs against the
 result. An archive refusal on a line where a `drift` error sits is not reported,
@@ -233,8 +262,10 @@ since the `drift` error covers it.
 
 **`stack` errors.** Each is an error, never a check skipped as not run,
 so `check` exits 1 and `sign` refuses:
-- a `Builds on:` line that cannot be read or is listed twice, or a change
-  that names itself;
+- a `Builds on:` line that cannot be read, in your proposal or in an open
+  dependency's, or two lines of yours that name one change;
+- lines that lead from a change back to itself, where the error names the
+  changes of the loop in order;
 - the OpenSpec CLI missing from PATH, or older than 1.16.1;
 - a dependency that cannot be read, or a delta in it where `openspec show`
   reads nothing;
@@ -242,22 +273,27 @@ so `check` exits 1 and `sign` refuses:
 - deltas `openspec archive` refuses, where the error quotes the CLI and
   names the dependency;
 - a merged dependency whose result your tree lacks, naming what is missing:
-  merge main into your branch;
-- a dependency that builds on a change this one does not list before it,
-  whose result your tree lacks.
+  merge main into your branch.
 
 After any `stack` error, the `duplicate` and `drift` checks skip the
 change, and the error says so. The `store` findings on deltas skip it too,
 since what the dependencies create is unknown. The other checks still run.
 
 **`stack` checks:**
-- a dependency whose result your tree already holds: remove its line;
+- a dependency you name whose result your tree already holds: remove your
+  line for it. One you don't name gets no finding, since you have no line
+  to remove;
 - an open or closed dependency only partly there, naming which deltas were
   there and which were archived;
-- two dependencies that set the same requirement, where the later, whose
-  version wins, does not build on the earlier: make sure the later text
-  includes what your change needs;
+- a dependency that replaces or removes requirement text from an earlier
+  one, without building on it: make sure the
+  later text includes what your change needs;
 - a pull request closed without merging, since its change may never land.
+
+A finding about a dependency is at your line that names it. When none does,
+it is at your line that first led `check` to the dependency, and it names
+each change on the way: `seat-audit (…#172), which builds on seat-files
+(…#171): …`.
 
 **`drift`.** An error when your change modifies, removes or renames a
 requirement that main plus its dependencies no longer define. A check,

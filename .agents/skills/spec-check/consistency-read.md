@@ -38,23 +38,39 @@ Read, in this order:
 2. Every spec under openspec/specs/ on the base branch:
    `git show <base>:openspec/specs/<capability>/spec.md`. Read all of them,
    not only those the change names.
-3. Each dependency the proposal declares, if it is a stacked change: a line
-   `Builds on: <change> (<owner>/<repo>#<number>)`. Run
+3. Each dependency, if it is a stacked change: a change that a line
+   `Builds on: <change> (<owner>/<repo>#<number>)` in the proposal names, or
+   that such a line in another dependency's proposal.md names. Run
    `git fetch origin pull/<number>/head`, which works for an open or merged
    pull request, from a fork too, and read every file of the dependency's
-   change but its proposal.md and design.md with
-   `git show FETCH_HEAD:openspec/changes/<change>/<file>`. If the
-   fetch fails, or the change is not there, report that as a finding and
-   read on without it. Apply the dependencies to the base branch's specs in
-   the order listed, each delta's RENAMED, REMOVED, MODIFIED and ADDED
-   requirements in that order. From here on, "the base" means the base
-   branch plus those dependencies: a requirement a dependency removes or
+   change but its design.md with
+   `git show FETCH_HEAD:openspec/changes/<change>/<file>`, taking only the
+   `Builds on:` lines from its proposal.md. If the fetch fails, or the
+   dependency's change is not in the pull request, report that as a finding
+   and read on without it.
+
+   Neither apply a dependency nor follow its lines in two cases, since the
+   specs already hold its result. In both, "the tree" is the one the change
+   is read from:
+   - it has merged, unless its change is still under openspec/changes/ (not
+     archive/) in the tree;
+   - the tree has it under openspec/changes/archive/ with the same deltas,
+     even while its pull request is open.
+
+   Apply the other dependencies to the base branch's specs. Take the
+   proposal's lines in the order written. Before you apply a change, apply
+   the ones named by its own lines, by this same rule. Apply each change once, and each delta's RENAMED, REMOVED, MODIFIED
+   and ADDED requirements in that order. From here on, "the base" means the
+   base branch plus those dependencies: a requirement a dependency removes or
    renames is gone, and one it rewrites reads as the dependency wrote it.
    Compare the change against that base, and check that what it modifies or
    removes still matches what the dependency now says. Do not report a
    dependency as a conflicting change for what it defines; the change builds
    on it.
-4. Every other open change under openspec/changes/ (not archive/).
+4. Every other open change under openspec/changes/ (not archive/). When the
+   change cites a requirement the base lacks, look for the open change that
+   adds it, here and in item 5's pull requests: a change that only cites
+   another's requirement has no `Builds on:` line to point there.
 5. Every open pull request that touches openspec/: list them with
    `gh pr list --state open --json number,title,files`. Then, for each pull
    request that changes a spec this change also touches, or that adds or
