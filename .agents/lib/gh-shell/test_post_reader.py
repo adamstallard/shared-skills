@@ -1086,22 +1086,24 @@ class GhApiPosts(Reader):
 
     # @scenario gh-post: A git data write sends no post
     def test_a_git_data_write_is_no_post(self):
-        for kind in ("blobs", "trees", "commits", "tags"):
+        for kind in ("blobs", "trees", "commits", "refs", "tags"):
             self.assert_no_post(f"gh api repos/o/r/git/{kind} -X POST --input b.json")
-        self.assert_no_post("gh api /repos/o/r/git/refs -f ref=refs/heads/x -f sha=abc",
-                            "python3 /abs/github_app.py api repos/o/r/git/blobs -X POST --input b.json",
-                            'gh api "repos/$R/git/refs/heads/$b" -X PATCH -f sha="$s"',
-                            "gh api repos/{owner}/{repo}/git/refs -f ref=refs/heads/x -f sha=abc")
-        # The endpoint after options, beside other commands, and with other
-        # ways of writing the owner and repository.
+        self.assert_no_post("python3 /abs/github_app.py api repos/o/r/git/blobs -X POST --input b.json")
         self.assert_no_post("gh api -X POST -H 'Accept: x' --input b.json repos/o/r/git/blobs",
                             "gh api --silent --method=POST --input=b.json repos/o/r/git/blobs",
                             "cd x && gh api repos/o/r/git/trees --input t.json --jq .sha",
-                            "gh api repos/$OWNER/$REPO/git/refs -f sha=a", "gh api 'repos/o/r/git/refs/x\ny' -f sha=a",
-                            "gh api repos/$O/${N}/git/tags -f tag=v1", "gh api 'repos/o/r/git/refs?x=1' -f sha=a",
+                            "gh api 'repos/o/r/git/refs/x\ny' -f sha=a",
+                            "gh api repos/$O/${N}/git/tags -f tag=v1",
                             "s=$(gh api repos/o/r/git/commits -f message=x --jq .sha)",
                             "gh api --header 'Accept: x' repos/o/r/git/blobs --input b.json",
                             "gh api repos/o/r/git/refs/heads/x -X PATCH -f sha=$(git rev-parse HEAD)")
+
+    # @scenario gh-post: Each way of writing a git data endpoint sends no post
+    def test_each_way_of_writing_a_git_data_endpoint(self):
+        for endpoint in ("/repos/o/r/git/refs", '"repos/$R/git/refs/heads/$b"', "'repos/o/r/git/refs?x=1'",
+                         "repos/$O/r/git/refs", "repos/o/$N/git/refs", "repos/$O/$N/git/refs",
+                         "repos/{owner}/{repo}/git/refs"):
+            self.assert_no_post(f"gh api {endpoint} -f sha=abc")
 
     # @scenario gh-post: A command that sends no body is no post
     # gh refuses a call with no endpoint, so such a call sends nothing.

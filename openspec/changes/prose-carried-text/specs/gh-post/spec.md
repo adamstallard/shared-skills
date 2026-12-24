@@ -53,28 +53,24 @@ anywhere after it, a `<key>=<value>` given to `-f`, `-F`, `--field` or
 - **WHEN** a hook asks about ``q=`cat q`; gh api -X GET search/issues -f
   q="$q"`` and about `t="$(gh api repos/o/r/git/trees --input t.json)"`
 - **THEN** the reader reports each line as unreadable
+- **AND** it reports the same with `-F`, `--field` or `--raw-field` in place
+  of `-f`
 
 ### Requirement: A gh api write to a git data endpoint is no post
 
 As an exception to *A gh api call clearly posts when it sends text*, a call
-in a line the reader splits SHALL send no post when no unquoted `$(…)` comes
-before its endpoint, and the endpoint is `repos/<owner>/<repo>/git/` and then
-`blobs`, `commits`, `refs`, `tags` or `trees`. The endpoint may start
-with a `/`, stand in quotes, and go on after a `/` or `?`. A variable may
-stand for the owner, the repository or both, and gh's `{owner}` and `{repo}`
-for each.
+in a line the reader splits SHALL send no post when its endpoint is
+`repos/<owner>/<repo>/git/` and then `blobs`, `commits`, `refs`, `tags` or
+`trees`, alone or with a `/` or `?` and more text after it, and no unquoted
+`$(…)` comes before the endpoint.
 
 #### Scenario: A git data write sends no post
 
 - **WHEN** a hook asks about `gh api repos/o/r/git/blobs -X POST --input
-  b.json`, the same call with `trees`, `commits` or `tags` in place of
-  `blobs`, `gh api /repos/o/r/git/refs -f ref=refs/heads/x -f sha=abc`, and
-  `python3 /abs/github_app.py api repos/o/r/git/blobs -X POST --input
-  b.json`
+  b.json`, the same call with `trees`, `commits`, `refs` or `tags` in place
+  of `blobs`, and `python3 /abs/github_app.py api repos/o/r/git/blobs -X
+  POST --input b.json`
 - **THEN** the reader reports that each sends no post
-- **AND** it reports the same of `gh api "repos/$R/git/refs/heads/$b" -X
-  PATCH -f sha="$s"` and of `gh api repos/{owner}/{repo}/git/refs -f
-  ref=refs/heads/x -f sha=abc`
 
 #### Scenario: A write to an endpoint not written as git data is unreadable
 
@@ -88,3 +84,18 @@ for each.
 - **WHEN** a hook asks about `gh api -f sha=$(git rev-parse HEAD)
   repos/o/r/git/refs/heads/x`
 - **THEN** the reader reports it as unreadable
+
+### Requirement: A git data endpoint may be written in several ways
+
+The endpoint that *A gh api write to a git data endpoint is no post* names
+SHALL still count when it is in quotes or has a `/` before `repos`. A
+variable may stand for the owner, the repository or both, gh's `{owner}` for
+the owner, and gh's `{repo}` for the repository.
+
+#### Scenario: Each way of writing a git data endpoint sends no post
+
+- **WHEN** a hook asks about `gh api <endpoint> -f sha=abc` with each of the
+  endpoints `/repos/o/r/git/refs`, `"repos/$R/git/refs/heads/$b"`,
+  `'repos/o/r/git/refs?x=1'`, `repos/$O/r/git/refs`, `repos/o/$N/git/refs`,
+  `repos/$O/$N/git/refs` and `repos/{owner}/{repo}/git/refs`
+- **THEN** the reader reports that each call sends no post

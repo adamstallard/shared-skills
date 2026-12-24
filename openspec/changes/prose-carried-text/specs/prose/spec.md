@@ -14,8 +14,9 @@ or a post judges. The skill's `SKILL.md` describes the rest of prose.
 - **The trailer** is the `Prose:` line that `check` prints for the commit
   message, which counts the findings.
 - **Verbatim text** is text kept exactly as written, which prose does not
-  judge. In a doc it is a block between a `prose:verbatim begin` and a
-  `prose:verbatim end` marker line.
+  judge: a doc that `.gitattributes` sets `prose-verbatim` on, or a doc's
+  block between a `prose:verbatim begin` and a `prose:verbatim end` marker
+  line.
 - **A deferred cold read** is one that `sign --defer-cold-read` puts off,
   for a pull request's body, until the pull request is handed to a
   reviewer.
@@ -47,7 +48,8 @@ longer matches its source.
 ### Requirement: Text is compared with its source by whole sentences
 
 prose SHALL count a sentence as carried only when its source holds the same
-sentence, with each run of spaces and line breaks counted as one space. A
+sentence, with each run of spaces and line breaks counted as one space, and
+a list item's marker not counted as part of its sentence. A
 sentence ends at a `.`, `?` or `!`, and any closing quote, bracket or
 markup, that whitespace follows. It also ends where its paragraph, list
 item, heading, table row or line of code ends.
@@ -64,6 +66,14 @@ item, heading, table row or line of code ends.
   try.`, and the copy says `three times` in place of `twice`
 - **THEN** the cold read judges the whole first sentence
 - **AND** the second sentence is carried text
+
+#### Scenario: A sentence ends at its closing markup or with its block
+
+- **WHEN** a text holds the paragraph `It is "so." Then (really?) **Yes!**
+  Ok`, a heading, a list item, a table row and a line of code, the last four
+  without a `.`, `?` or `!`
+- **THEN** the paragraph's sentences are `It is "so."`, `Then (really?)`,
+  `**Yes!**` and `Ok`, and each of the other four is one sentence
 
 ### Requirement: A changed requirement's source is the text it changes
 
@@ -177,6 +187,8 @@ say what it understood of the other text only.
 - **WHEN** the second of a modified requirement's three sentences is new
 - **THEN** the brief shows all three in order, with the first and the third
   each between the marks
+- **AND** the brief tells the reader to report nothing about what is between
+  the marks
 
 ### Requirement: A finding about carried text needs no answer
 
@@ -202,8 +214,7 @@ finding: it neither prints nor counts it, and ignores any answer to it.
 ### Requirement: The author is told to leave carried text unchanged
 
 A signing call that prints a brief showing carried text SHALL tell the
-author not to reword that text, since a reworded copy no longer matches its
-source.
+author not to reword that text.
 
 #### Scenario: The call that prints the brief says to leave carried text
 
@@ -252,11 +263,19 @@ section too.
   sentences marked as carried
 - **AND** it shows nothing of `## Problem` or `## Open`
 
+#### Scenario: The smallest section around a change is shown
+
+- **WHEN** `## Decision` holds a section `### Why`, and an edit changes only
+  a sentence of `### Why`
+- **THEN** the brief shows `### Why` and nothing else of `## Decision`
+- **AND** when an edit changes only the text before the first heading, the
+  brief shows only that text
+
 ### Requirement: A body with a deferred cold read is no source
 
 When the body that GitHub holds ends in a footer saying that its cold read
-is deferred, `sign --edits` SHALL count none of it as carried, since no
-cold read has covered it.
+is deferred, `sign --edits` SHALL count none of it as carried, since that
+cold read is still due.
 
 #### Scenario: An edit of a deferred body is judged whole
 

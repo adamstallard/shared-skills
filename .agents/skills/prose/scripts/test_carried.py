@@ -114,12 +114,14 @@ class Case(unittest.TestCase):
 
 class Sentences(unittest.TestCase):
     def test_a_sentence_ends_at_a_stop_and_its_closing_markup(self) -> None:
+        # @scenario prose: A sentence ends at its closing markup or with its block
         self.assertEqual(
             words('It is "so." Then (really?) **Yes!** See [it.](a.md) End v1.2 now... Ok'),
             ['It is "so."', "Then (really?)", "**Yes!**", "See [it.](a.md)",
              "End v1.2 now...", "Ok"])
 
     def test_a_sentence_ends_with_its_paragraph_item_heading_row_or_line_of_code(self) -> None:
+        # @scenario prose: A sentence ends at its closing markup or with its block
         text = ("# A title\nA line\nthat goes on\n\n- one\n  more\n- two\n1. three\n2. four\n"
                 "| a | b |\n|---|---|\n> said\n> twice\n\n```sh\nrun a\nrun b\n```\n\n    indented a\n"
                 "    indented b\n<!-- note -->\nlast\n")
@@ -648,10 +650,13 @@ class EditedBodies(unittest.TestCase):
                          "[carried]> ## Answer\n> Yes.\n\nAgreed.[/carried]")
 
     def test_a_change_in_a_nested_section_shows_only_that_one(self) -> None:
+        # @scenario prose: The smallest section around a change is shown
         self.assertEqual(self.shown(self.BODY.replace("cheap", "easy")),
                          "[carried]### Why[/carried]\n\nIt is easy.")
 
     def test_text_before_the_first_heading_is_a_section(self) -> None:
+        # @scenario prose: The smallest section around a change is shown
+        self.assertEqual(self.shown(self.BODY.replace("Intro line.", "New intro.")), "New intro.")
         shown = self.shown(self.BODY.replace("Intro line.", "New intro.")
                            .replace("Nothing.", "One thing."))
         self.assertEqual(shown, "New intro.\n\n(sections that did not change are left out here)"

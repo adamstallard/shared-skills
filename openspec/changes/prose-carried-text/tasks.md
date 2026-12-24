@@ -98,9 +98,9 @@
 
 ## 3. Tests
 
-- [ ] 3.1 Tag a test for every scenario of this change, until spec-trace's
+- [x] 3.1 Tag a test for every scenario of this change, until spec-trace's
       `report --include-changes` shows none untagged.
-- [ ] 3.2 Run strict pyright on each Python file edited, as `AGENTS.md`
+- [x] 3.2 Run strict pyright on each Python file edited, as `AGENTS.md`
       says.
 - [ ] 3.3 Archive the change, point the links to this file in
       `openspec/specs/prose/decisions.md` and

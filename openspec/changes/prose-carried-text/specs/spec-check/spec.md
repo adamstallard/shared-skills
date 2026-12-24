@@ -24,6 +24,18 @@ specs, the command SHALL print none, exit 1 and give that error.
 - **THEN** `base-specs search` prints no specs, exits 1 and gives the
   `stack` error that names `audit`
 
+### Requirement: The checked tree is the tree a command reads
+
+The **checked tree** SHALL be the staged tree for `sign` and `base-specs`,
+and for every other command `--ref`'s commit when `--ref` is given, else the
+working tree.
+
+#### Scenario: A change that is not staged is only in the working tree
+
+- **WHEN** the working tree holds a change `plain` that is not staged
+- **THEN** `check plain` checks it
+- **AND** `base-specs plain` says that there is no open change `plain`
+
 ## MODIFIED Requirements
 
 ### Requirement: spec-check follows Builds on lines to their end
@@ -32,9 +44,7 @@ specs, the command SHALL print none, exit 1 and give that error.
 changes that the `Builds on:` lines in its `proposal.md` name, then those
 that the lines of these changes name, and so on. They SHALL NOT follow the
 lines of a dependency that is held or missing (*A dependency is archived
-unless it is held or missing*). Whether one is held depends on
-the **checked tree** a command reads: the staged tree for `sign` and
-`base-specs`; for others, `--ref`'s commit or else the working tree.
+unless it is held or missing*).
 
 #### Scenario: A change names only what it builds on directly
 

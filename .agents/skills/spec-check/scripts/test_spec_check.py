@@ -3946,8 +3946,11 @@ class BaseSpecsTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(list(json.loads(r.stdout)), ["area/one", "area/two", "beta", "cap", "log", "yak", "zeta"])
 
+    # @scenario spec-check: A change that is not staged is only in the working tree
     def test_a_change_the_staged_tree_lacks_is_refused(self):
         self.repo.change("unstaged")
+        r = self.repo.run("check", "unstaged", env=self.s.env())
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         r = self.base_specs("unstaged")
         self.assertEqual((r.returncode, r.stdout), (2, ""), r.stderr)
         self.assertIn("no open change named 'unstaged'", r.stderr)
