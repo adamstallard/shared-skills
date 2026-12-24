@@ -23,3 +23,25 @@ specs, the command SHALL print none, exit 1 and give that error.
   return
 - **THEN** `base-specs search` prints no specs, exits 1 and gives the
   `stack` error that names `audit`
+
+## MODIFIED Requirements
+
+### Requirement: spec-check follows Builds on lines to their end
+
+`check` and `sign` SHALL check a change on top of its **dependencies**: the
+changes that the `Builds on:` lines in its `proposal.md` name, then those
+that the lines of these changes name, and so on. They SHALL NOT follow the
+lines of a dependency that is held or missing (*A dependency is archived
+unless it is held or missing*). Whether one is held depends on
+the **checked tree** a command reads: the staged tree for `sign` and
+`base-specs`; for others, `--ref`'s commit or else the working tree.
+
+#### Scenario: A change names only what it builds on directly
+
+- **WHEN** `search`'s one `Builds on:` line names `audit`, `audit`'s one
+  line names `seats`, both are open, `audit` modifies a requirement `seats`
+  adds, and `search` modifies one `audit` adds
+- **THEN** `check` archives `seats`, then `audit`, then `search`, and
+  reports no `stack` finding
+- **AND** a sentence of `search` that repeats one `seats` adds gets a
+  `duplicate` error
