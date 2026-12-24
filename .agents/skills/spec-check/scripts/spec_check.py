@@ -20,19 +20,21 @@ so a pull request's branch is checked without checking it out.
 
 A change whose proposal.md has `Builds on: <change> (<owner>/<repo>#<number>)`
 lines is checked against a scratch copy of the tree's specs, into which
-`openspec archive` has archived each open dependency. Its dependencies are the
-changes its lines name and, in turn, those that the lines of an open
-dependency's own proposal.md name. A merged dependency is not archived, since
-its result must already show in the tree, unless the tree still holds its
-change open. Each dependency is read from its pull request with gh and git,
-which needs the network, and OpenSpec 1.16.1 or later must be on PATH. It is
-an error, never skipped, when a dependency, or its pull request's state,
-cannot be read, or when it cannot be archived.
+`openspec archive` has archived each dependency not already archived in the
+tree. Its dependencies are the changes its lines name and, in turn, those
+named by the lines in each such dependency's own proposal.md. When a
+dependency's pull request has merged but its change is neither open nor
+archived in the tree, an error says which branch to merge into yours to get
+it. Each dependency is read from its pull request with gh and git, which
+needs the network, and OpenSpec 1.16.1 or later must be on PATH. It is an
+error, never skipped, when a dependency, or its pull request's state, cannot
+be read, or when it cannot be archived.
 
 When OpenSpec 1.16.1 or later is on PATH, every checked change is also
 archived by `openspec archive`: into a scratch copy of the specs made for
 it alone, or, for a change with `Builds on:` lines, into the copy above,
-on top of its dependencies. Each refusal is an error.
+on top of its dependencies. When `openspec archive` refuses a change, that
+is an error.
 
 Specs and deltas are read only through the OpenSpec CLI, 1.16.1 or later:
 `openspec show --json` for their requirements, `openspec validate --strict
@@ -42,10 +44,10 @@ reported as not run, and a change with `Builds on:` lines gets an error.
 
 check exits 0 with no errors, 1 with errors, 2 when it cannot run. Each
 finding has a level, `error` or `check`. A `check`-level finding is a
-heuristic for a person or agent to judge, and never fails.
+heuristic for a person or agent to judge, and does not change the exit code.
 
-A hand-back puts a pull request in front of a reviewer: it is opened or
-reopened ready for review, marked ready, or has a review requested. A
+A hand-back puts a pull request in front of a reviewer: the pull request is
+opened or reopened ready for review, marked ready, or has a review requested. A
 review round is the commits between two hand-backs. Once per round,
 before the hand-back that ends it, a fresh subagent (or the author) reads
 each change against every other spec, change and open pull request: the
@@ -56,32 +58,30 @@ sign runs check on the staged tree and, when no error remains, prints the
 value records of the consistency read: `subagent` or `self` for a read
 done this round, `deferred` for a commit made during the round, before the
 round's read. sign searches the branch's git history for the last read
-of each change the branch adds or edits, to name the changes that are due (changed since that read).
-When no change is due, the value ends with `no read due`, followed by any
-open counts it carries (below). `--amended N` records how
-many amendments the read led to, and `--open N` how many open questions
-are left in design.md.
+of each change the branch adds or edits, to name the changes that are due
+(changed since that read). When no change is due, the value says `no read
+due`, whatever `--read` was given. `--amended N` records how many amendments
+the read led to, and `--open N` how many open questions are left in
+design.md.
 
-A read of a change ends with its mechanism findings: each names a set of
-requirements behind 3 or more of the read's findings. With `--read
-subagent` or `self`, sign takes each due change's report as `--report
-<change>=<file>` (a record read on its own needs none). It exits 3,
-naming each change, when one has no report, and refuses (exit 1) a report
-line that strays from consistency-read.md's layout, such as one that is
-not part of a finding, a mechanism finding or a nothing-found line, or a
+A read of a change ends with its mechanism findings. A mechanism is a set of
+requirements that serve one purpose, and a mechanism finding names one that
+explains 3 or more of the read's findings. With `--read subagent` or `self`,
+sign takes each due change's report as `--report <change>=<file>`. It exits
+3, naming each due change that has no report. It refuses (exit 1) a report
+line that strays from consistency-read.md's layout. It also refuses a
 mechanism finding that lacks a part, names fewer than 3 findings, or names a
 finding the report does not hold. A read's value counts the mechanism
 findings in its reports as open, as in `3 amended, 1 open (1
-mechanism)`. A value with no read of its own, `read deferred to the
-round's end` or `no read due`, carries the open counts of the last read
-of each change the branch adds or edits, as in `no read due; 1 open (1
-mechanism)`; a read that named several of those changes adds its counts
-once, not once per change, and
-nothing is added when they come to 0.
+mechanism)`. A value that says `read deferred to the round's end` or `no
+read due` records no read of its own. It carries the open counts of the last
+read of each change the branch adds or edits, added together, as in `no read
+due; 1 open (1 mechanism)`. A read that named several of those changes is
+counted once. When the total is 0, the value gives no open count.
 
 ci is the GitHub workflow's check of a pull request event
-($GITHUB_EVENT_PATH). It fails when a change is unread: no `Spec-check:`
-trailer among the commits up to the pull request's head records a
+($GITHUB_EVENT_PATH). It fails when a change that the pull request adds or
+edits is unread: no `Spec-check:` trailer among the commits up to the pull request's head records a
 consistency read of it, or the change has been edited since the newest
 recorded read. When it fails on an event that hands the pull request to a reviewer,
 it makes the pull request a draft, and on review_requested it also
@@ -113,19 +113,18 @@ that record directly; check refuses a decisions.md inside a change. A
 record holds Rationale, Constraint and Rejected entries, in the form
 SKILL.md's "Decision records" gives. The check command gives each record
 format checks, and reports a Rationale entry whose title names no
-requirement in force or in an open change. It reports a `rationale` check on a
-requirement of a change when its text holds more than its SHALL
-statement and one *because* sentence: reasoning with evidence belongs in a
-Rationale entry of the decision record, and the author cuts any other
+requirement in force or in an open change. A `check`-level finding named
+`rationale` marks a requirement of a change whose text holds more than its
+SHALL statement and one *because* sentence. The author should move reasoning
+with evidence to a Rationale entry of the decision record, and cut any other
 added text.
 
 A `long-requirement` check marks an ADDED or MODIFIED requirement whose
 text, scenarios and fenced blocks aside, passes 400 of the 500 characters
 `openspec validate --strict` allows. A `long-title` check marks a title past 60 characters that a
-change adds, or that it renames a requirement to. Both tell the author to
-split the requirement or shorten the title before the limit forces a cut.
-With no change named, check reports them only for the changes the branch
-edits.
+change adds, or that it renames a requirement to, since the title counts
+toward the 500 characters of each requirement that cites it. With no change
+named, check reports both kinds only for the changes the branch edits.
 
 The `evolution` check flags a line that records history instead of what
 holds now, in a change's files and among the lines a branch changes in a
@@ -141,8 +140,8 @@ A store is another OpenSpec root, usually another repository, that
 openspec/config.yaml lists under `references:`. A person registers where
 their copy of each store is with `openspec store register`, and
 spec-check reads the store there, at the root `openspec doctor --json`
-reports. It lists a store's records for the consistency read, but never
-checks their form or evidence.
+reports. spec-check lists a store's records for the consistency read, but
+never checks their form or evidence.
 
 The records command prints the files a change's consistency read is
 given:
@@ -168,14 +167,13 @@ also needs a read when its file is gone today.
 Each piece goes in the first group that fits: failed, needs a read, not
 checked, holding. A piece is not checked when its links fail in any other
 way; when it holds a link in another form; when it links to the
-repository's root, to a submodule, or to a file whose name holds a quote,
-a backslash or a control character or ends in a space; or when it has no
-link. The report lists the failed, needs-a-read and not-checked pieces
+repository's root, to a submodule, or to a file whose name git may print in
+quotes; or when it has no link. The report lists the failed, needs-a-read and not-checked pieces
 one by one, and gives only a count of the holding pieces. It also lists each piece that contains a date, for someone to
 recheck by hand, since the command reruns nothing. It exits 0 once it has
-checked, whatever it found, and 2 when it cannot start: a `--ref` that
-does not resolve, an unknown capability or entry, or `--publish` with
-`--capability` or `--entry`.
+checked, whatever it found; 1 when `--publish` cannot write the issue; and 2
+when it cannot start: a `--ref` that does not resolve, an unknown capability
+or entry, or `--publish` with `--capability` or `--entry`.
 
 `--publish` writes the report to the evidence issue: the oldest open issue
 in the checked repository opened by the account gh runs as, whose body
@@ -183,7 +181,7 @@ starts with `<!-- spec-check:evidence -->`. (GitHub's GraphQL API gives a
 bot's login as `name` and its REST API as `name[bot]`, so both count as
 one account.) When there is none, it creates the issue. When one exists,
 it replaces the issue's body with the new report and comments there on
-pieces newly failed or newly needing a read. It exits 1 when it cannot write the issue.
+pieces newly failed or newly needing a read.
 
 Standard library only.
 """
@@ -2710,9 +2708,9 @@ def check_store_deltas(change: str, corpus: Corpus, stores: list[tuple[str, str]
 #     Builds on: seat-files (adamstallard/igor#171)
 #
 # Its dependencies are those changes and, through the same lines in their own
-# proposals, the changes those build on (resolve_deps). It is then checked
-# against a copy of the tree's specs into which each open dependency has been
-# archived. A merged one's result is looked for in the tree's own specs.
+# proposals, the changes those build on (resolve_deps). The change is checked
+# against a copy of the tree's specs, into which spec-check first archives each
+# dependency not already archived in the tree.
 BUILDS_ON = re.compile(
     r"^Builds on:[ \t]+([A-Za-z0-9][A-Za-z0-9._-]*)[ \t]+"
     r"\(([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([0-9]+)\)[ \t]*$")
@@ -3440,12 +3438,13 @@ def rests_on(dep: Dep, deps: list[Dep]) -> set[str]:
 
 
 def resolve_deps(change: str, deps: list[Dep], repo: str, corpus: Corpus, stop: Stop) -> list[Dep]:
-    """Every dependency of change, read (read_dep), each after the changes
-    it builds on. deps is what change's own lines name. Each open
-    dependency's own lines are followed in turn, in the order written; a
-    merged one's are not. A dependency is known by its name and read once. Its
-    pull request is the one deps gives, or else the one on the line that first
-    led to it. stop reports a dependency that cannot be read, an unreadable
+    """The dependencies of change that can be read (read_dep), each after the
+    changes it builds on. deps is what change's own lines name. Each
+    dependency's own lines are followed in turn, in the order written, unless
+    in_tree says that stack_onto does not archive it. A dependency is known by
+    its name and read once. When change's own lines name it, its pull request
+    is the one they give; otherwise it is the one on the line that first led
+    to it. stop reports a dependency that cannot be read, an unreadable
     `Builds on:` line in a dependency's proposal, and lines that lead from a
     change back to it."""
     direct = {d.change: d for d in deps}
