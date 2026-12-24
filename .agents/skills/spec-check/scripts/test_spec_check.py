@@ -3554,6 +3554,7 @@ class BuildsOnChainTests(unittest.TestCase):
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn(f"delete the `Builds on: {self.ON_SEATS}` line from rooms's proposal.md instead", r.stdout)
 
+    # @scenario spec-check: Two dependencies give one change different pull requests
     def test_the_first_inherited_line_decides_which_pull_request_is_read(self):
         self.seats()
         self.s.dependency(175, "seats", self.SEAT_REQ.replace(SEAT, SEAT_REWORDED), branch="seats-again")
@@ -4662,6 +4663,7 @@ class ContentCheckTests(unittest.TestCase):
     def setUp(self):
         self.s = Stack(self)
 
+    # @scenario spec-check: The specs already show some of a dependency's deltas
     def test_a_partial_match_names_what_is_there_and_what_is_not(self):
         both = GOOD_DELTA + "\n### Requirement: Records are tagged\n\nThe store SHALL tag every record it keeps with the day it arrived.\n\n#### Scenario: t\n\n- **WHEN** w\n- **THEN** t\n"
         self.s.dependency(171, "seat-files", both)

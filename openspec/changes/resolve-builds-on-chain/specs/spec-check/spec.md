@@ -5,7 +5,9 @@
 `check` and `sign` SHALL check a change on top of its **dependencies**: the
 changes that the `Builds on:` lines in its `proposal.md` name, then those
 that the lines of these changes name, and so on. They SHALL NOT follow the
-lines of a dependency that is held or missing (defined below).
+lines of a dependency that is held or missing (defined below). The **checked
+tree** is the one that `check` reads (the working tree or `--ref`'s commit)
+or `sign` reads (the staged tree).
 
 #### Scenario: A change names only what it builds on directly
 
@@ -43,7 +45,8 @@ checked change that names the same change as an earlier line.
 spec-check SHALL read a dependency's `Builds on:` lines and deltas from the
 head commit of the pull request that the line naming it gives. When several
 lines name it, the checked change's own line decides or, without one, the
-line that first led to it.
+line that spec-check reaches first in the order that *A dependency is
+archived after what it builds on* sets.
 
 #### Scenario: The checked tree's copy of a dependency is not read
 
@@ -54,6 +57,12 @@ line that first led to it.
   `audit`, then `search`
 - **AND** if `search` had a line giving another pull request for `seats`,
   `check` would read `seats` from that one
+
+#### Scenario: Two dependencies give one change different pull requests
+
+- **WHEN** `search`'s lines name `rooms` and then `audit`, and the line for
+  `seats` in each of their proposals gives a different pull request
+- **THEN** `check` reads `seats` from the pull request in `rooms`'s line
 
 ### Requirement: A dependency is archived unless it is held or missing
 
@@ -69,6 +78,12 @@ pull request has merged, and the tree does not have it open under
 - **WHEN** `search`'s line names `audit`, merged but still open in the
   checked tree with the same deltas, and `audit`'s line names open `seats`
 - **THEN** `check` archives `seats`, `audit` and `search`, in that order
+
+#### Scenario: The specs already show some of a dependency's deltas
+
+- **WHEN** `search`'s line names `seats`, still open, which adds two
+  requirements, and the specs already have one of them with the same text
+- **THEN** `check` adds the other to its copy of the specs, and exits 0
 
 ### Requirement: A dependency that the checked tree has archived is held
 
@@ -194,6 +209,11 @@ the dependency, with its pull request.
 - **THEN** `check` reports a `stack` error at `search`'s line for `audit`
   that names `audit`, `seats` and `rooms` in that order, each with its pull
   request, and says why `rooms` could not be read
+
+### Requirement: An unreadable or refused dependency is an error
+
+spec-check SHALL report a `stack` error for a dependency that it cannot read,
+and for one whose deltas `openspec archive` refuses.
 
 #### Scenario: A change three levels down is refused
 
