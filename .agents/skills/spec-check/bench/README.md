@@ -37,7 +37,7 @@ defect reported that the files do not have.
 
 ## Rerunning it
 
-You need `claude` (Claude Code), `git`, Python 3.9 or later, and OpenSpec
+You need `claude` (Claude Code), `git`, Python 3.11 or later, and OpenSpec
 1.16.1 or later on PATH. Everything uses the standard library; run it with
 `python3 -I`. Pick a scratch directory outside `~/.claude/`, because Claude
 Code refuses edits there. One version runs 12 times (six cases, twice
