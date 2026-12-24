@@ -20,17 +20,21 @@ so a pull request's branch is checked without checking it out.
 
 A change whose proposal.md has `Builds on: <change> (<owner>/<repo>#<number>)`
 lines is checked against a scratch copy of the tree's specs, into which
-`openspec archive` has archived each open dependency. A merged dependency is
-never archived: its result must already show in the tree. Each dependency is
-read from its pull request with gh and git, which needs the network, and
-OpenSpec 1.16.1 or later must be on PATH. It is an error, never skipped,
-when a dependency cannot be read, cannot be found to be merged or open,
-or cannot be archived.
+`openspec archive` has archived each dependency not already archived in the
+tree. Its dependencies are the changes its lines name and, in turn, those
+named by the lines in each such dependency's own proposal.md. When a
+dependency's pull request has merged but its change is neither open nor
+archived in the tree, an error says which branch to merge into yours to get
+it. Each dependency is read from its pull request with gh and git, which
+needs the network, and OpenSpec 1.16.1 or later must be on PATH. It is an
+error, never skipped, when a dependency, or its pull request's state, cannot
+be read, or when it cannot be archived.
 
 When OpenSpec 1.16.1 or later is on PATH, every checked change is also
 archived by `openspec archive`: into a scratch copy of the specs made for
 it alone, or, for a change with `Builds on:` lines, into the copy above,
-on top of its dependencies. Each refusal is an error.
+on top of its dependencies. When `openspec archive` refuses a change, that
+is an error.
 
 Specs and deltas are read only through the OpenSpec CLI, 1.16.1 or later:
 `openspec show --json` for their requirements, `openspec validate --strict
@@ -40,10 +44,10 @@ reported as not run, and a change with `Builds on:` lines gets an error.
 
 check exits 0 with no errors, 1 with errors, 2 when it cannot run. Each
 finding has a level, `error` or `check`. A `check`-level finding is a
-heuristic for a person or agent to judge, and never fails.
+heuristic for a person or agent to judge, and does not change the exit code.
 
-A hand-back puts a pull request in front of a reviewer: it is opened or
-reopened ready for review, marked ready, or has a review requested. A
+A hand-back puts a pull request in front of a reviewer: the pull request is
+opened or reopened ready for review, marked ready, or has a review requested. A
 review round is the commits between two hand-backs. Once per round,
 before the hand-back that ends it, a fresh subagent (or the author) reads
 each change against every other spec, change and open pull request: the
@@ -54,34 +58,32 @@ sign runs check on the staged tree and, when no error remains, prints the
 value records of the consistency read: `subagent` or `self` for a read
 done this round, `deferred` for a commit made during the round, before the
 round's read. sign searches the branch's git history for the last read
-of each change the branch adds or edits, to name the changes that are due (changed since that read).
-When no change is due, the value ends with `no read due`, followed by any
-open counts it carries (below). `--amended N` records how
-many amendments the read led to, and `--open N` how many open questions
-are left in design.md.
+of each change the branch adds or edits, to name the changes that are due
+(changed since that read). When no change is due, the value says `no read
+due`, whatever `--read` was given. `--amended N` records how many amendments
+the read led to, and `--open N` how many open questions are left in
+design.md.
 
-A read of a change ends with its mechanism findings: each names a set of
-requirements behind 3 or more of the read's findings. With `--read
-subagent` or `self`, sign takes each due change's report as `--report
-<change>=<file>` (a record read on its own needs none). It exits 3,
-naming each change, when one has no report, and refuses (exit 1) a report
-line that strays from consistency-read.md's layout, such as one that is
-not part of a finding, a mechanism finding or a nothing-found line, or a
+A read of a change ends with its mechanism findings. A mechanism is a set of
+requirements that serve one purpose, and a mechanism finding names one that
+explains 3 or more of the read's findings. With `--read subagent` or `self`,
+sign takes each due change's report as `--report <change>=<file>`. It exits
+3, naming each due change that has no report. It refuses (exit 1) a report
+line that strays from consistency-read.md's layout. It also refuses a
 mechanism finding that lacks a part, names fewer than 3 findings, or names a
 finding the report does not hold. A read's value counts the mechanism
 findings in its reports as open, as in `3 amended, 1 open (1
-mechanism)`. A value with no read of its own, `read deferred to the
-round's end` or `no read due`, carries the open counts of the last read
-of each change the branch adds or edits, as in `no read due; 1 open (1
-mechanism)`; a read that named several of those changes adds its counts
-once, not once per change, and
-nothing is added when they come to 0.
+mechanism)`. A value that says `read deferred to the round's end` or `no
+read due` records no read of its own. It carries the open counts of the last
+read of each change the branch adds or edits, added together, as in `no read
+due; 1 open (1 mechanism)`. A read that named several of those changes is
+counted once. When the total is 0, the value gives no open count.
 
 ci is the GitHub workflow's check of a pull request event
-($GITHUB_EVENT_PATH). It fails when a change is unread: no `Spec-check:`
-trailer among the commits up to the pull request's head records a
-consistency read of it, or the change has changed since the newest that
-does. When it fails on an event that hands the pull request to a reviewer,
+($GITHUB_EVENT_PATH). It fails when a change that the pull request adds or
+edits is unread: no `Spec-check:` trailer among the commits up to the pull request's head records a
+consistency read of it, or the change has been edited since the newest
+recorded read. When it fails on an event that hands the pull request to a reviewer,
 it makes the pull request a draft, and on review_requested it also
 withdraws that request. The header comment of the workflow template,
 ci/spec-check.yml, lists each event.
@@ -111,19 +113,18 @@ that record directly; check refuses a decisions.md inside a change. A
 record holds Rationale, Constraint and Rejected entries, in the form
 SKILL.md's "Decision records" gives. The check command gives each record
 format checks, and reports a Rationale entry whose title names no
-requirement in force or in an open change. It reports a `rationale` check on a
-requirement of a change when its text holds more than its SHALL
-statement and one *because* sentence: reasoning with evidence belongs in a
-Rationale entry of the decision record, and the author cuts any other
+requirement in force or in an open change. A `check`-level finding named
+`rationale` marks a requirement of a change whose text holds more than its
+SHALL statement and one *because* sentence. The author should move reasoning
+with evidence to a Rationale entry of the decision record, and cut any other
 added text.
 
 A `long-requirement` check marks an ADDED or MODIFIED requirement whose
 text, scenarios and fenced blocks aside, passes 400 of the 500 characters
 `openspec validate --strict` allows. A `long-title` check marks a title past 60 characters that a
-change adds, or that it renames a requirement to. Both tell the author to
-split the requirement or shorten the title before the limit forces a cut.
-With no change named, check reports them only for the changes the branch
-edits.
+change adds, or that it renames a requirement to, since the title counts
+toward the 500 characters of each requirement that cites it. With no change
+named, check reports both kinds only for the changes the branch edits.
 
 The `evolution` check flags a line that records history instead of what
 holds now, in a change's files and among the lines a branch changes in a
@@ -139,8 +140,8 @@ A store is another OpenSpec root, usually another repository, that
 openspec/config.yaml lists under `references:`. A person registers where
 their copy of each store is with `openspec store register`, and
 spec-check reads the store there, at the root `openspec doctor --json`
-reports. It lists a store's records for the consistency read, but never
-checks their form or evidence.
+reports. spec-check lists a store's records for the consistency read, but
+never checks their form or evidence.
 
 The records command prints the files a change's consistency read is
 given:
@@ -166,14 +167,13 @@ also needs a read when its file is gone today.
 Each piece goes in the first group that fits: failed, needs a read, not
 checked, holding. A piece is not checked when its links fail in any other
 way; when it holds a link in another form; when it links to the
-repository's root, to a submodule, or to a file whose name holds a quote,
-a backslash or a control character or ends in a space; or when it has no
-link. The report lists the failed, needs-a-read and not-checked pieces
+repository's root, to a submodule, or to a file whose name git may print in
+quotes; or when it has no link. The report lists the failed, needs-a-read and not-checked pieces
 one by one, and gives only a count of the holding pieces. It also lists each piece that contains a date, for someone to
 recheck by hand, since the command reruns nothing. It exits 0 once it has
-checked, whatever it found, and 2 when it cannot start: a `--ref` that
-does not resolve, an unknown capability or entry, or `--publish` with
-`--capability` or `--entry`.
+checked, whatever it found; 1 when `--publish` cannot write the issue; and 2
+when it cannot start: a `--ref` that does not resolve, an unknown capability
+or entry, or `--publish` with `--capability` or `--entry`.
 
 `--publish` writes the report to the evidence issue: the oldest open issue
 in the checked repository opened by the account gh runs as, whose body
@@ -181,7 +181,7 @@ starts with `<!-- spec-check:evidence -->`. (GitHub's GraphQL API gives a
 bot's login as `name` and its REST API as `name[bot]`, so both count as
 one account.) When there is none, it creates the issue. When one exists,
 it replaces the issue's body with the new report and comments there on
-pieces newly failed or newly needing a read. It exits 1 when it cannot write the issue.
+pieces newly failed or newly needing a read.
 
 Standard library only.
 """
@@ -196,6 +196,7 @@ import http.client
 import io
 import json
 import os
+import pathlib
 import posixpath
 import re
 import shutil
@@ -206,7 +207,8 @@ import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, cast
+from collections.abc import Callable
+from typing import Any, Protocol, cast
 
 KEY = "Spec-check"
 
@@ -399,34 +401,34 @@ def markdown_lines(text):
 
 
 class Req:
-    def __init__(self, path, line, name, section):
+    def __init__(self, path: str, line: int, name: str, section: str | None):
         self.path, self.line, self.name, self.section = path, line, name, section
         # (line number, text) of each line of its text, as `openspec show`
         # gives it, with a blank entry where the file has blank lines
         # between two of them (make_req).
-        self.text = []
-        self.scenarios = []   # Scenario
+        self.text: list[tuple[int, str]] = []
+        self.scenarios: list[Scenario] = []
         # Set only on a requirement of the base a change is checked against
         # (the tree's specs, plus any dependencies): cap is the capability it
         # belongs to there. dep is the dependency that defined or renamed it,
         # or None for a requirement of the tree's own specs.
-        self.cap = None
-        self.dep = None
+        self.cap: str | None = None
+        self.dep: Dep | None = None
         # Its name where it was read from, when the base holds it under
         # another name, for example after a later dependency renames it.
-        self.own = None
+        self.own: str | None = None
         # What it says: its text and each scenario's name and text, as
         # `openspec show` reads them, and the fenced lines of its block,
         # which `show` leaves out and the archive writes. Two versions of a
         # requirement are the same when these match.
-        self.content = None
+        self.content: Any = None
         # Its lines as the file writes them, from its header to the next
         # section or requirement header, or None when its header was not
         # found. A delta rebuilt from it keeps what `openspec show` leaves
         # out, as the archive would.
-        self.block = None
+        self.block: list[str] | None = None
 
-    def restated(self, name=None, cap=None, dep=None):
+    def restated(self, name: str | None = None, cap: str | None = None, dep: Dep | None = None) -> Req:
         """A copy for the base a change is checked against, under a new name
         if one is given. It shares its text and scenario lists with this
         requirement."""
@@ -436,18 +438,19 @@ class Req:
         r.content = self.content
         return r
 
-    def where(self, line=None):
+    def where(self, line: int | None = None) -> str:
         at = f"{self.path}:{line or self.line}" if (line or self.line) else self.path
         return f"{at} in {self.dep.slug}#{self.dep.number}" if self.dep else at
 
     @property
-    def body(self):
+    def body(self) -> str:
         return "\n".join(t for _, t in self.text)
 
 
 class Scenario:
-    def __init__(self, line, name):
-        self.line, self.name, self.lines = line, name, []
+    def __init__(self, line: int, name: str):
+        self.line, self.name = line, name
+        self.lines: list[tuple[int, str]] = []
 
 
 # -- the OpenSpec CLI ----------------------------------------------------------
@@ -818,7 +821,7 @@ class Corpus:
         # Where each capability's main decision record is, as
         # openspec/spec-check.yaml says, and what is wrong with that file.
         self.template, self.config_findings = read_config(root)
-        self.records = {}       # main record rel path -> text
+        self.records: dict[str, str] = {}  # main record rel path -> text
         for dirpath, dirnames, filenames in os.walk(base):
             rel_dir = os.path.relpath(dirpath, root).replace(os.sep, "/")
             if rel_dir == "openspec":
@@ -830,11 +833,11 @@ class Corpus:
                     continue  # not a record, or not a regular file, such as a FIFO
                 with open(os.path.join(dirpath, f), encoding="utf-8", errors="replace") as fh:
                     self.records[rel] = fh.read()
-        self.specs = {}     # rel path -> [Req]
-        self.changes = {}   # change name -> {rel path -> [Req]}
-        self.items = {}     # change name -> {capability -> [Item]}
-        self.texts = {}     # rel path -> text, every markdown file read
-        self.unread = {}    # rel path, or a change's name -> what `openspec show` said
+        self.specs: dict[str, list[Req]] = {}  # rel path -> [Req]
+        self.changes: dict[str, dict[str, list[Req]]] = {}  # change name -> {rel path -> [Req]}
+        self.items: dict[str, dict[str, list[Item]]] = {}  # change name -> {capability -> [Item]}
+        self.texts: dict[str, str] = {}  # rel path -> text, every markdown file read
+        self.unread: dict[str, str] = {}  # rel path, or a change's name -> the error `openspec show` gave, for each it could not read
         specs_dir = os.path.join(base, "specs")
         for name in sorted(os.listdir(specs_dir)) if os.path.isdir(specs_dir) else []:
             for rel in self._markdown(os.path.join("openspec", "specs", name)):
@@ -878,7 +881,7 @@ class Corpus:
                     found.append(rel)
         return found
 
-    def files_of(self, change):
+    def files_of(self, change: str) -> list[str]:
         prefix = f"openspec/changes/{change}/"
         return [p for p in self.texts if p.startswith(prefix)]
 
@@ -903,7 +906,7 @@ class Corpus:
 # -- findings ----------------------------------------------------------------
 
 class Finding:
-    def __init__(self, path, line, severity, kind, message):
+    def __init__(self, path: str, line: int, severity: str, kind: str, message: str):
         self.path, self.line, self.severity = path, line, severity
         self.kind, self.message = kind, message
         # Set on a duplicate finding in a change: (the change's name,
@@ -2700,13 +2703,14 @@ def check_store_deltas(change: str, corpus: Corpus, stores: list[tuple[str, str]
 # -- stacked changes -------------------------------------------------------------
 
 # A change that applies on top of another open change says so in its
-# proposal.md, one line per dependency, in the order they apply to main:
+# proposal.md, one line per change it builds on directly:
 #
 #     Builds on: seat-files (adamstallard/igor#171)
 #
-# It is then checked against the specs of the tree being checked, with each
-# open dependency's delta archived into a copy of them and each merged one
-# looked for in them.
+# Its dependencies are those changes and, through the same lines in their own
+# proposals, the changes those build on (resolve_deps). The change is checked
+# against a copy of the tree's specs, into which spec-check first archives each
+# dependency not already archived in the tree.
 BUILDS_ON = re.compile(
     r"^Builds on:[ \t]+([A-Za-z0-9][A-Za-z0-9._-]*)[ \t]+"
     r"\(([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([0-9]+)\)[ \t]*$")
@@ -2733,41 +2737,67 @@ class StackError(Exception):
     """A dependency that cannot be read or applied."""
 
 
+# pr_info's result for each pull request read, by its repository and number.
+Infos = dict[tuple[str, int], dict[str, Any]]
+
+
+class Stop(Protocol):
+    """Reports a finding about the last dependency in route, a path as in
+    Dep.route."""
+
+    def __call__(self, route: list[Dep], why: str, severity: str = "error", kind: str = "stack") -> None: ...
+
+
 class Dep:
     """One `Builds on:` line, and once loaded, the dependency's change."""
 
-    def __init__(self, change, slug, number, line):
+    def __init__(self, change: str, slug: str, number: str, line: int):
         self.change, self.slug, self.number, self.line = change, slug, int(number), line
         self.label = f"{change} ({slug}#{number})"
         self.declaration = f"Builds on: {self.label}"
-        self.tree = None      # the commit its change was read from
-        self.deltas = {}      # capability -> delta spec text
-        self.builds_on = []   # (change, label) its own proposal declares
-        self.own_deps = []    # the same, as Dep
-        self.proposal = None  # its proposal.md text at that commit
-        self.archive = None   # the pull request's own archive directory, when it archives the change
+        # The path of dependencies that leads here: first the one that the
+        # checked change names, last this one. Only this one when the checked
+        # change names it.
+        self.route: list[Dep] = [self]
+        self.tree: str | None = None  # the commit its change was read from
+        self.deltas: dict[str, str] = {}  # capability -> delta spec text
+        self.own_deps: list[Dep] = []  # what its own proposal's lines name, as Dep
+        self.unread_lines: list[tuple[int, str]] = []  # (line, text) of each `Builds on:` line in its proposal that cannot be read
+        self.proposal: str | None = None  # its proposal.md text, at the commit in tree
+        self.archive: str | None = None  # the pull request's own archive directory, when it archives the change
         self.dir = f"openspec/changes/{change}"  # where its change was read from at that commit
-        self.state = None     # its pull request's state, as gh reports it: OPEN, MERGED or CLOSED
-        # True when its pull request has merged but the tree being checked
-        # still holds its change open, with these same deltas. The change is
-        # not yet archived into the tree's specs, so it is applied like an
-        # open one.
-        self.pending = False
-        self.items = None     # {capability: [Item]} of its deltas, as read_dep reads them
-        self._history = {}
-        self._history_items = {}
+        self.state: str | None = None  # its pull request's state, as gh reports it: OPEN, MERGED or CLOSED
+        self.into = ""  # the branch its pull request merges into, or merged into
+        # Whether the tree being checked holds a change of this name open,
+        # under openspec/changes/, and whether that copy's deltas differ from
+        # the pull request's. When the pull request has merged but the tree
+        # still holds the change open, the pull request's copy is applied
+        # like an open one's.
+        self.open_here = self.differs_here = False
+        # True when the tree being checked has archived its change
+        # (archived_here). A branch cut from its pull request's branch, or
+        # from that of a change built on it, may have done so before it merges.
+        self.archived = False
+        self.items: dict[str, list[Item]] | None = None  # {capability: [Item]} of its deltas, as read_dep reads them
+        self._history: dict[str, list[str]] = {}
+        self._history_items: dict[str, list[list[Item]]] = {}
 
-    def delta_path(self, cap):
+    @property
+    def inherited(self) -> bool:
+        """Whether no line of the checked change names it."""
+        return len(self.route) > 1
+
+    def delta_path(self, cap: str) -> str:
         """Where its delta for cap is as an open change. The commits before
         an archive held it there, so history reads this path."""
         return f"openspec/changes/{self.change}/specs/{cap}/spec.md"
 
-    def spec_path(self, cap):
+    def spec_path(self, cap: str) -> str:
         """Where its delta for cap is at the commit it was read from, which
         is what a citation of it names."""
         return f"{self.dir}/specs/{cap}/spec.md"
 
-    def history(self, repo, cap):
+    def history(self, repo: str, cap: str) -> list[str]:
         """The earlier texts of its delta for cap, newest first, from the
         HISTORY_DEPTH latest commits touching it in the history of the
         commit it was read from."""
@@ -2775,7 +2805,7 @@ class Dep:
             path = self.delta_path(cap)
             shas = git(repo, "log", "--format=%H", f"--max-count={HISTORY_DEPTH}", self.tree,
                        "--", path, check=False).stdout.split()
-            texts = []
+            texts: list[str] = []
             for sha in shas:
                 text = show_text(repo, sha, path)
                 if text is not None and text != self.deltas.get(cap):
@@ -2783,11 +2813,11 @@ class Dep:
             self._history[cap] = texts
         return self._history[cap]
 
-    def history_items(self, repo, cap):
+    def history_items(self, repo: str, cap: str) -> list[list[Item]]:
         """[[Item]] of each earlier text of its delta for cap (history), as
         `openspec show` reads it; a text it cannot read has none."""
         if cap not in self._history_items:
-            found = []
+            found: list[list[Item]] = []
             for text in self.history(repo, cap):
                 items, _ = read_deltas({cap: (self.delta_path(cap), text)})
                 found.append((items or {}).get(cap, []))
@@ -2795,24 +2825,20 @@ class Dep:
         return self._history_items[cap]
 
 
-def builds_on(text, path):
-    """The `Builds on:` lines of one proposal, as ([Dep], [Finding])."""
-    deps, problems = [], []
+def builds_on(text: str) -> tuple[list[Dep], list[tuple[int, str]]]:
+    """The `Builds on:` lines of one proposal, as ([Dep], [(line, text)]):
+    those that can be read, and those that cannot."""
+    deps: list[Dep] = []
+    unread: list[tuple[int, str]] = []
     for n, raw, fenced in markdown_lines(text):
         if fenced or not BUILDS_ON_LIKE.match(raw):
             continue
         m = BUILDS_ON.match(raw)
-        if not m:
-            problems.append(Finding(path, n, "error", "stack",
-                                    f"cannot read this line; write it as `{BUILDS_ON_SYNTAX}`, "
-                                    "at the start of a line, one dependency per line"))
-            continue
-        dep = Dep(m.group(1), m.group(2), m.group(3), n)
-        if any(d.label == dep.label for d in deps):
-            problems.append(Finding(path, n, "error", "stack", f"{dep.label} is listed twice"))
-            continue
-        deps.append(dep)
-    return deps, problems
+        if m:
+            deps.append(Dep(m.group(1), m.group(2), m.group(3), n))
+        else:
+            unread.append((n, raw.strip()))
+    return deps, unread
 
 
 def gh(repo, *args):
@@ -2850,7 +2876,7 @@ def remote_for(repo, slug):
     return "origin" if "origin" in names else (names[0] if names else None)
 
 
-def show_text(repo, treeish, path):
+def show_text(repo: str, treeish: str | None, path: str) -> str | None:
     """A file's text in a git tree, or None if it cannot be read. Bytes that
     are not UTF-8 are replaced, as Corpus reads files on disk."""
     out = git(repo, "show", f"{treeish}:{path}", check=False, binary=True)
@@ -2867,16 +2893,16 @@ def archives_of(names, change):
     return sorted((n for n in names if re.fullmatch(ARCHIVED + re.escape(change), n)), reverse=True)
 
 
-def pr_info(repo, dep):
+def pr_info(repo: str, dep: Dep) -> dict[str, Any]:
     """gh's view of the dependency's pull request. Raises StackError."""
     try:
         info = json.loads(gh(repo, "pr", "view", str(dep.number), "--repo", dep.slug, "--json",
-                             "state,headRefName,headRefOid,isCrossRepository,files"))
+                             "state,baseRefName,headRefName,headRefOid,isCrossRepository,files"))
     except ValueError as e:
         raise StackError(f"gh gave unreadable output for #{dep.number}: {e}") from e
     if not isinstance(info, dict):
         raise StackError(f"gh gave unreadable output for #{dep.number}")
-    return info
+    return cast("dict[str, Any]", info)
 
 
 # gh pr view lists at most this many of a pull request's files, and
@@ -2898,7 +2924,7 @@ def change_in(paths, change):
     return any(p.startswith(f"openspec/changes/{change}/") for p in paths), None
 
 
-def own_change(repo, dep, info):
+def own_change(repo: str, dep: Dep, info: dict[str, Any]) -> str | None:
     """Where the pull request holds dep's change: None for its open
     directory, or the name of the archive directory the pull request itself
     adds. Read from the pull request's own file list, so an archive of the
@@ -2927,7 +2953,8 @@ def own_change(repo, dep, info):
     return where
 
 
-def read_change(dep, read, prefix, paths, where):
+def read_change(dep: Dep, read: Callable[[str], str | None], prefix: str, paths: list[str],
+                where: str) -> None:
     """Fills dep's deltas and proposal from the files of its change under
     prefix (paths), each read with read(path). Raises StackError."""
     depth = prefix.count("/")
@@ -2942,12 +2969,10 @@ def read_change(dep, read, prefix, paths, where):
             dep.deltas["/".join(parts[depth + 1:-1])] = text
         elif p == prefix + "proposal.md":
             dep.proposal = read(p)
-            own, _ = builds_on(dep.proposal or "", p)
-            dep.builds_on = [(d.change, d.label) for d in own]
-            dep.own_deps = own
+            dep.own_deps, dep.unread_lines = builds_on(dep.proposal or "")
 
 
-def fetch_head(repo, dep, info):
+def fetch_head(repo: str, dep: Dep, info: dict[str, Any]) -> str:
     """Its pull request's head commit, fetched first if it is not here.
     info is pr_info's result. Raises StackError."""
     remote = remote_for(repo, dep.slug)
@@ -2972,12 +2997,13 @@ def fetch_head(repo, dep, info):
     return oid
 
 
-def load_dep(repo, dep, info):
+def load_dep(repo: str, dep: Dep, info: dict[str, Any]) -> None:
     """Reads the dependency's change from its pull request's head commit
     (fetch_head): from its open directory, or from the archive directory
     the pull request adds (dep.archive). Raises StackError."""
     oid = dep.tree = fetch_head(repo, dep, info)
     dep.state = info.get("state")
+    dep.into = info.get("baseRefName") or ""
     if dep.archive:
         dep.dir = f"openspec/changes/archive/{dep.archive}"
     prefix = dep.dir + "/"
@@ -2986,7 +3012,7 @@ def load_dep(repo, dep, info):
                 f"in #{dep.number}'s head commit")
 
 
-def plain(r):
+def plain(r: Req) -> str:
     """A requirement's text, on one line, for quoting in a message."""
     return " ".join(t.strip() for _, t in r.text if t.strip())
 
@@ -3004,25 +3030,17 @@ class Item:
     dep is the dependency it belongs to, or None for the stacked change's
     own."""
 
-    def __init__(self, dep, cap, kind, name, new=None, req=None, line=None):
+    def __init__(self, dep: Dep | None, cap: str, kind: str, name: str, new: str | None = None,
+                 req: Req | None = None, line: int | None = None):
         self.dep, self.cap, self.kind, self.name, self.new = dep, cap, kind, name, new
         self.req, self.line = req, line
 
     @property
-    def what(self):
+    def what(self) -> str:
         return {"RENAMED": f'renames "{self.name}" to "{self.new}" in {self.cap}',
                 "REMOVED": f'removes "{self.name}" from {self.cap}',
                 "MODIFIED": f'modifies "{self.name}" in {self.cap}',
                 "ADDED": f'adds "{self.name}" to {self.cap}'}[self.kind]
-
-    @property
-    def missing(self):
-        """What the tree lacks while this is not in it."""
-        if self.kind == "RENAMED":
-            return f'its rename of "{self.name}" to "{self.new}" in {self.cap}'
-        if self.kind == "REMOVED":
-            return f'its removal of "{self.name}" from {self.cap}'
-        return f'"{self.name}" in {self.cap}'
 
     def text(self):
         """What its requirement says (Req.content), for comparing; None for
@@ -3045,12 +3063,12 @@ class Item:
         return "\n".join(parts) + "\n"
 
 
-def items_of(dep):
+def items_of(dep: Dep) -> dict[str, list[Item]]:
     """dep's delta items, per capability, as read_dep read them."""
     return dep.items or {}
 
 
-def delta_files(items):
+def delta_files(items: list[Item]) -> dict[str, str]:
     """{capability: delta spec text} holding items. When none of a
     capability's items was dropped, it gets its dependency's delta verbatim;
     otherwise its delta is rebuilt from the items kept (Item.written)."""
@@ -3077,10 +3095,10 @@ class Scratch:
     directory under parent, where dependencies are archived with the real
     `openspec archive`. Never the tree being checked."""
 
-    def __init__(self, src, parent, specs=True):
+    def __init__(self, src: str, parent: str, specs: bool = True):
         self.parent = parent
         self.root = tempfile.mkdtemp(prefix="scratch-", dir=parent)
-        self.warnings = []  # the warnings of the last archive that succeeded
+        self.warnings: list[str] = []  # the warnings of the last archive that succeeded
         home, there = os.path.join(src, "openspec"), os.path.join(self.root, "openspec")
         os.makedirs(there)
         if not specs:
@@ -3093,7 +3111,7 @@ class Scratch:
             elif os.path.isfile(p):
                 shutil.copyfile(p, os.path.join(there, name))
 
-    def caps(self):
+    def caps(self) -> dict[str, list[Req]]:
         """{capability: [Req]} of its specs, as `openspec show` reads them
         (read_spec). A spec it cannot read has none."""
         found, specs = {}, os.path.join(self.root, "openspec", "specs")
@@ -3105,7 +3123,7 @@ class Scratch:
                     found[spec_cap(rel)], _ = read_spec(rel, fh.read(), spec_cap(rel))
         return found
 
-    def archive(self, name, items, proposal=None):
+    def archive(self, name: str, items: list[Item], proposal: str | None = None) -> str | None:
         """Archives items as change name with `openspec archive`. None when
         it succeeds; otherwise what the CLI said. A refused archive leaves the
         specs as they were, because `openspec archive` writes nothing until
@@ -3113,7 +3131,7 @@ class Scratch:
         said = self.archive_files(name, delta_files(items), proposal) if items else []
         return "; ".join(said) or None
 
-    def archive_files(self, name, files, proposal=None):
+    def archive_files(self, name: str, files: dict[str, str], proposal: str | None = None) -> list[str]:
         """Archives files ({capability: delta spec text}, written verbatim)
         as change name with `openspec archive`. [] when it succeeds;
         otherwise each message the CLI gave. A refused archive leaves the
@@ -3143,13 +3161,16 @@ class Scratch:
         return said or [tail]
 
 
-def in_tree(dep):
-    """Whether dep is judged as merged: merged, and not still open in the
-    tree waiting to be archived."""
-    return dep.state == "MERGED" and not dep.pending
+def in_tree(dep: Dep) -> bool:
+    """Whether dep is left out: never applied, and its lines not followed.
+    It is when the tree being checked has archived it, whatever its pull
+    request's state. It also is when its pull request has merged and the tree
+    has it neither archived nor open: the tree then lacks it, and stack_onto
+    reports an error."""
+    return dep.archived or dep.state == "MERGED" and not dep.open_here
 
 
-def rename_ends(renames):
+def rename_ends(renames: list[Item]) -> tuple[set[str | None], set[str]]:
     """(the names one delta's renames end on, the names they move away
     from), reading the renames in order, as OpenSpec applies them. X to Y
     then Y to Z ends on Z and moves away from X and Y. A swap through a
@@ -3186,25 +3207,32 @@ def renames_done(renames, names):
 
 
 class Decision:
-    """How an open dependency's items stand against the specs so far:
-    present (already there), kept (to archive), and third: additions the
-    specs already hold with another text, a third version beside the
-    tree's and the dependency's, as (item, the specs' requirement)."""
+    """How a dependency's items stand against the specs so far: present
+    (already in effect there), kept (to archive), and third: additions whose
+    name the specs already hold with another text, as (item, the specs'
+    requirement)."""
 
     def __init__(self):
-        self.present, self.kept, self.third = [], [], []
+        self.present: list[Item] = []
+        self.kept: list[Item] = []
+        self.third: list[tuple[Item, Req]] = []
 
 
-def decide(dep, caps):
-    """Splits an open dependency's items by whether caps ({capability:
-    [Req]}, the specs so far) already shows them, by content:
-    an addition is there when the requirement is, with the same text, and
-    goes in d.third when the specs hold that name with another text; a removal
-    is there when the requirement is absent; a modification when the text
-    is the same; one delta's renames when renames_done says so. Names match
-    exactly, as OpenSpec matches them. Renames the specs don't show yet (in
-    d.kept, still to be applied) move their names before the other items
-    are read, as the archive applies renames first."""
+def decide(dep: Dep, caps: dict[str, list[Req]]) -> Decision:
+    """Sorts a dependency's items into a Decision, by comparing them with
+    caps ({capability: [Req]}, the specs so far). The dependency's pull
+    request may be open, closed or merged.
+
+    An addition is already in effect when the requirement is there with the
+    same text, and goes in d.third when the specs hold that name with another
+    text. A removal is in effect when the requirement is absent. A
+    modification is in effect when the specs hold the requirement with the
+    modification's text. One delta's renames are in effect when renames_done
+    says so. Names match exactly, as OpenSpec matches them.
+
+    The archive applies renames first, so the other items are compared with
+    the names as they are after any renames still to be applied (in d.kept).
+    caps itself is not changed."""
     d = Decision()
     for cap, items in items_of(dep).items():
         names = {r.name: r for r in caps.get(cap, [])}
@@ -3233,76 +3261,83 @@ def decide(dep, caps):
     return d
 
 
-def not_shown(dep, caps, later):
-    """The parts of a merged dependency's result that caps (the tree being
-    checked) does not show, as [what it lacks], judged by content and never by
-    replaying it: each requirement it adds or modifies is there by name,
-    with any text, since main may have reworded it since; each it removes
-    is absent; and for its renames, read in order, the names they end on
-    are there and the names they move away from are absent (rename_ends).
-    later is the merged dependencies that come after it: a name one of them
-    removes or renames away need not be there, and a name one of them adds
-    or renames onto need not be absent."""
-    gone, back = set(), set()
-    for d in later:
-        for cap, items in items_of(d).items():
-            for i in items:
-                if i.kind in ("REMOVED", "RENAMED"):
-                    gone.add((cap, i.name))
-                if i.kind in ("ADDED", "RENAMED"):
-                    back.add((cap, i.new if i.kind == "RENAMED" else i.name))
-    missing = []
-    for cap, items in items_of(dep).items():
-        names = {r.name for r in caps.get(cap, [])}
-
-        def there(name):
-            return name in names or (cap, name) in gone
-
-        def absent(name):
-            return name not in names or (cap, name) in back
-
-        renames = [i for i in items if i.kind == "RENAMED"]
-        end, left = rename_ends(renames)
-        if not (all(there(n) for n in end) and all(absent(n) for n in left)):
-            missing += [i.missing for i in renames]
-        for i in items:
-            if i.kind in ("ADDED", "MODIFIED") and not there(i.name):
-                missing.append(i.missing)
-            elif i.kind == "REMOVED" and not absent(i.name):
-                missing.append(i.missing)
-    return missing
+def default_branch(repo: str, slug: str) -> str | None:
+    """The name of slug's default branch, as GitHub gives it, or None when gh
+    fails. A clone's origin/HEAD, which default_base reads, can name an
+    earlier default: git sets it at the clone, and a plain fetch keeps it."""
+    try:
+        return json.loads(gh(repo, "repo", "view", slug, "--json", "defaultBranchRef"))["defaultBranchRef"]["name"]
+    except (StackError, ValueError, KeyError, TypeError):
+        return None
 
 
-def merge_main(merged, missing):
-    """The error for a merged dependency whose result the branch lacks;
-    merged is the words naming it, ending in "has merged"."""
-    return (f"{merged}, but this branch does not hold its result "
-            f"({'; '.join(missing)}). Merge main into your branch")
+def lacks_result(dep: Dep, default: str | None) -> str:
+    """The error for a merged dependency whose change the tree being checked
+    holds neither open nor archived. default is the default branch's name, or
+    None when GitHub did not give it.
+
+    It names the branch to merge to get the change. A pull request stacked on
+    another may have merged into that one's branch, and then the default
+    branch lacks the change too until that branch merges into it.
+
+    Merging brings nothing when the change was folded into another or deleted
+    unarchived, so the error also says which `Builds on:` line to delete in
+    that case. spec-check reads a dependency's lines from its pull request's
+    head commit, which stays as it is once that pull request is merged or
+    closed. A line there can only be deleted in another pull request, which
+    the checked change must then name."""
+    where, advice = "", f"Merge {dep.into} into your branch"
+    if default and dep.into != default:
+        where = f" into the branch {dep.into}"
+        advice += f", or merge {default} once {dep.into} has merged into it"
+    line = f"the `{dep.declaration}` line"
+    delete = f"delete {line} from this change's proposal.md instead"
+    if dep.inherited:
+        above = dep.route[-2]
+        delete = f"delete {line} from {above.change}'s proposal.md instead"
+        if above.state != "OPEN":
+            delete = (f"{line} must go from {above.change}'s proposal.md. #{above.number} is no longer open, so in "
+                      f"this change's proposal.md name the pull request that deletes it, as `Builds on: "
+                      f"{above.change} ({above.slug}#<number>)`, opening one if there is none")
+    return (f"#{dep.number} has merged{where}, but this branch does not hold its result: {dep.change} is neither "
+            f"open under openspec/changes/ nor archived there since #{dep.number}'s deltas were written. {advice}. "
+            f"If {dep.change} was folded into another change or removed without being archived, {delete}")
+
+
+def copies_differ(dep: Dep) -> str:
+    """The check for a merged dependency that the tree being checked holds
+    open with other deltas than its pull request's."""
+    return (f"#{dep.number} has merged, but the deltas in openspec/changes/{dep.change}/ here differ from "
+            f"#{dep.number}'s, and this check used #{dep.number}'s. If your branch is behind the default branch, "
+            f"merge that. If a later pull request edited {dep.change}, name that one in this change's proposal.md, "
+            f"as `Builds on: {dep.change} ({dep.slug}#<number>)`")
 
 
 class Stack:
-    """The base a stacked change is checked against: the specs of the tree
-    being checked, with each open dependency's change archived into a
-    scratch copy of them by `openspec archive`, after dropping what they
-    already show."""
+    """The base a stacked change is checked against: the requirements of the
+    tree's specs, as they read once stack_onto has archived the change's
+    dependencies into a scratch copy of those specs. stack_onto skips the
+    deltas already in effect there."""
 
-    def __init__(self, corpus):
-        self.caps = {}       # capability -> [Req]
+    def __init__(self, corpus: Corpus):
+        self.caps: dict[str, list[Req]] = {}  # capability -> [Req]
         for path, reqs in corpus.specs.items():
             self.caps.setdefault(spec_cap(path), []).extend(reqs)
-        self.gone = {}       # (capability, name) -> (Dep, what it did)
-        self.deps = []       # the dependencies with at least one item archived
-        self.loaded = []     # every listed dependency read, archived or already in the tree
-        self.tags = []       # (capability, normalized text, Dep, its Req) for each text archived
-        self.refusals = []   # [Finding] for the stacked change's own archive (archive_own)
+        self.gone: dict[tuple[str, str], tuple[Dep, str]] = {}  # (capability, name) -> (Dep, what it did)
+        self.deps: list[Dep] = []  # the dependencies with at least one item archived
+        # The dependencies archived or already in the tree. An inherited one
+        # already in the tree is left out, since nothing is reported about it.
+        self.loaded: list[Dep] = []
+        self.tags: list[tuple[str, Any, Dep, Req | None]] = []  # (capability, normalized text, Dep, the Req of its delta that holds the text) for each text archived
+        self.refusals: list[Finding] = []  # [Finding] for the stacked change's own archive (archive_own)
 
-    def find(self, cap, name):
+    def find(self, cap: str, name: str) -> Req | None:
         return next((r for r in self.caps.get(cap, []) if r.name == name), None)
 
-    def base(self):
+    def base(self) -> list[Req]:
         return [r for reqs in self.caps.values() for r in reqs]
 
-    def settle(self, scratch, corpus):
+    def settle(self, scratch: Scratch, corpus: Corpus) -> None:
         """Reads the scratch specs as the base. A requirement holding a
         text a dependency archived is that dependency's, so messages cite
         its delta; one holding a text of the tree's specs is the tree's."""
@@ -3325,13 +3360,13 @@ class Stack:
                     out.append(r.restated(cap=cap))
 
 
-def same_text(a, b):
+def same_text(a: str, b: str) -> bool:
     """Whether two texts match, ignoring line endings and surrounding blank
     space."""
     return "\n".join(a.splitlines()).strip() == "\n".join(b.splitlines()).strip()
 
 
-def change_deltas(corpus, change):
+def change_deltas(corpus: Corpus, change: str) -> dict[str, str]:
     """{capability: rel path} of change's delta specs in corpus, as `openspec
     archive` finds them: openspec/changes/<change>/specs/<capability>/spec.md
     only, never a sibling such as v2-spec.md. Every reader of a stacked
@@ -3339,15 +3374,47 @@ def change_deltas(corpus, change):
     return {delta_rel(rel): rel for rel in sorted(corpus.changes.get(change, {}))}
 
 
-def pending_here(dep, corpus):
-    """Whether the tree being checked holds dep's change open, under the
-    same name, with the same deltas: merged, but not yet archived there."""
-    mine = {cap: corpus.texts[rel] for cap, rel in change_deltas(corpus, dep.change).items()}
+def same_deltas(dep: Dep, mine: dict[str, str]) -> bool:
+    """Whether mine, {capability: delta spec text}, are dep's deltas."""
     return bool(dep.deltas) and set(mine) == set(dep.deltas) and all(
         same_text(mine[c], dep.deltas[c]) for c in mine)
 
 
-def unreadable_delta(dep):
+def archived_here(repo: str, dep: Dep, corpus: Corpus) -> bool:
+    """Whether the tree being checked has archived dep's change: whether its
+    archive has a <date>-<name> directory, with the same deltas unless dep's
+    pull request has merged, since a merged change may be edited before it is
+    archived. Any branch may have archived it: its pull request's, that of a
+    change built on it, or the base branch.
+
+    A directory dated before the change's deltas were written is an older
+    change's, which may even have the same deltas: a change that was undone
+    can be proposed again. The author date says when they were written, since
+    a rebase keeps it. OpenSpec's date may be a day off the author's, by time
+    zone.
+
+    Don't take an archive for an older change's because the pull request's own
+    branch has it too: that branch may have merged main after this same change
+    was archived there."""
+    home = pathlib.Path(corpus.root, "openspec", "changes", "archive")
+    if not home.is_dir() or dep.tree is None:
+        return False
+    written = ""
+    for where in (f"openspec/changes/{dep.change}", dep.dir):  # dep.dir may be the archive it moved to
+        written = written or git(repo, "log", "-1", "--format=%at", "--no-renames", "--diff-filter=A", dep.tree,
+                                 "--", f"{where}/specs").stdout.strip()
+    since = datetime.datetime.fromtimestamp(int(written or 0), datetime.timezone.utc) - datetime.timedelta(days=1)
+    dated = [home / name for name in archives_of([p.name for p in home.iterdir()], dep.change)
+             if name[:10] >= since.strftime("%Y-%m-%d")]
+    if dep.state == "MERGED":
+        return any(any(d.rglob("*.md")) for d in dated)
+    return any(same_deltas(dep, {p.parent.relative_to(d / "specs").as_posix():
+                                 p.read_text(encoding="utf-8", errors="replace")
+                                 for p in (d / "specs").rglob("spec.md")})
+               for d in dated)
+
+
+def unreadable_delta(dep: Dep) -> str | None:
     """A capability whose delta has text but nothing `openspec show` reads,
     or None. Without this check, such a delta would be left out of the
     stack silently."""
@@ -3356,97 +3423,130 @@ def unreadable_delta(dep):
                  if text.strip() and not found.get(cap)), None)
 
 
-def check_own(dep, listed, scratch, tree, unread, later):
-    """Raises StackError when dep's proposal builds on a change that this
-    change does not list before it (listed) and whose result the specs do
-    not hold, or that cannot be read (unread: label -> StackError). A merged
-    one must show in the tree being checked (not_shown, tree); an open or
-    closed one must already be held, by content, in the specs so far
-    (decide against scratch), or be listed before dep. later(dep) is the
-    merged dependencies after dep. Nothing is applied."""
-    for own in dep.own_deps:
-        if own.change in listed:
-            continue
-        if own.label in unread:
-            raise StackError(f"{dep.label} builds on {own.label}, which this change does not list "
-                             f"before it and which cannot be read: {unread[own.label]}; add its "
-                             f"`Builds on:` line before {dep.change}'s")
-        if not own.deltas:
-            continue  # nothing of it could be missing
-        cap = unreadable_delta(own)
-        if cap:
-            raise StackError(f"{dep.label} builds on {own.label}, whose delta for {cap} holds "
-                             "nothing `openspec show` reads")
-        if in_tree(own):
-            missing = not_shown(own, tree, later(own))
-            if missing:
-                raise StackError(merge_main(f"{dep.label} builds on {own.label}, which has merged",
-                                            missing))
-        elif decide(own, scratch.caps()).kept:
-            raise StackError(f"{dep.label} builds on {own.label}, which this change does not list "
-                             f"before it, whose result the tree does not hold yet; add its `Builds on:` "
-                             f"line before {dep.change}'s")
-
-
-def rests_on(dep, deps):
+def rests_on(dep: Dep, deps: list[Dep]) -> set[str]:
     """The names of the changes dep builds on, directly or through another
     of deps."""
-    by_name, seen, todo = {d.change: d for d in deps}, set(), [dep]
+    by_name, todo = {d.change: d for d in deps}, [dep]
+    seen: set[str] = set()
     while todo:
-        for name, _ in todo.pop().builds_on:
-            if name not in seen:
-                seen.add(name)
-                if name in by_name:
-                    todo.append(by_name[name])
+        for own in todo.pop().own_deps:
+            if own.change not in seen:
+                seen.add(own.change)
+                if own.change in by_name:
+                    todo.append(by_name[own.change])
     return seen
 
 
-def build_stack(change, corpus, repo, base):
+def resolve_deps(change: str, deps: list[Dep], repo: str, corpus: Corpus, stop: Stop) -> list[Dep]:
+    """The dependencies of change that can be read (read_dep), each after the
+    changes it builds on. deps is what change's own lines name. Each
+    dependency's own lines are followed in turn, in the order written, unless
+    in_tree says that stack_onto does not archive it. A dependency is known by
+    its name and read once. When change's own lines name it, its pull request
+    is the one they give; otherwise it is the one on the line that first led
+    to it. stop reports a dependency that cannot be read, an unreadable
+    `Builds on:` line in a dependency's proposal, and lines that lead from a
+    change back to it."""
+    direct = {d.change: d for d in deps}
+    infos: Infos = {}
+    seen: set[str] = set()
+    order: list[Dep] = []
+
+    def follow(lines: list[Dep], route: list[Dep]) -> None:
+        """Follows lines, which are those of the last dependency in route
+        (a path as in Dep.route), or of the checked change when route is
+        empty."""
+        names = [change] + [d.change for d in route]
+        for line in lines:
+            if line.change in names:
+                start = names.index(line.change)
+                loop = " -> ".join(names[start:] + [line.change])
+                stop(route[:max(start, 1)] or [line],
+                     f"following `Builds on:` lines from here leads back to {line.change}: {loop}. "
+                     "One of these changes must not build on the next")
+                continue
+            if line.change in seen:
+                continue
+            seen.add(line.change)
+            dep = direct.get(line.change, line)
+            here = route + [dep]
+            if line.change not in direct:
+                dep.route = here
+            try:
+                read_dep(repo, dep, corpus, infos)
+            except StackError as e:
+                stop(dep.route, str(e))
+                continue
+            if not in_tree(dep):
+                for n, text in dep.unread_lines:
+                    stop(dep.route, f"cannot read line {n} of its proposal.md, `{text}`; it must be "
+                                    f"written as `{BUILDS_ON_SYNTAX}`, at the start of a line")
+                follow(dep.own_deps, here)
+            order.append(dep)
+
+    follow(deps, [])
+    return order
+
+
+def build_stack(change: str, corpus: Corpus,
+                repo: str) -> tuple[Stack | None, list[Finding], bool]:
     """(Stack or None, [Finding], complete) for one change. The stack is None
     only when the proposal has no `Builds on:` line at all, readable or not.
 
-    Each dependency's deltas are read from its pull request's branch. In the
-    order listed, a merged one is judged against the tree being checked
-    (not_shown) and never applied: a check that its line is stale when the
-    tree shows its result, an error saying to merge main when it does not.
-    An open or closed one, or a merged one the tree still holds open, is
-    compared with the scratch specs (decide): what they already show is
-    dropped, and the rest is archived into them by one `openspec archive`
-    run. All already there is a check that the `Builds on:` line is stale;
-    some there and some not is a check naming each; a requirement it adds
-    that the specs hold with another text is a drift check showing both. An
-    unreadable dependency, a pull request that holds no change of that name,
-    deltas the archive refuses, a missing openspec CLI, and a change the
-    dependency builds on that this change does not list before it and whose
-    result the specs lack (check_own) are errors. Once the stack is
-    complete, the change itself is archived into a copy of the scratch
-    specs (archive_own); its refusals wait in stack.refusals.
+    resolve_deps reads every dependency from its pull request's branch and
+    orders them; stack_onto archives or judges each in that order. Once the
+    stack is complete, the change itself is archived into a copy of the
+    scratch specs (archive_own); its refusals wait in stack.refusals.
 
-    complete is False when the stack is not what the change builds on: a
-    line could not be read, the change names itself, the CLI is missing,
-    or a dependency could not be read, judged or archived."""
+    A finding about a dependency is at the change's own line that names it,
+    or that led to it, and names each change on the way (Dep.route).
+
+    complete is False, with an error saying why, when the stack could not be
+    built in full: a line could not be read or names a change a
+    second time, lines loop, the CLI is missing, or a dependency could not
+    be read, judged or archived."""
     path = f"openspec/changes/{change}/proposal.md"
-    deps, findings = builds_on(corpus.texts.get(path, ""), path)
-    if not deps and not findings:
+    lines, unread = builds_on(corpus.texts.get(path, ""))
+    if not lines and not unread:
         return None, [], True
-    stack, complete = Stack(corpus), not findings
-    blocker = findings[0] if findings else None
+    findings = [Finding(path, n, "error", "stack",
+                        f"cannot read this line; write it as `{BUILDS_ON_SYNTAX}`, "
+                        "at the start of a line, one dependency per line") for n, _ in unread]
+    deps: list[Dep] = []
+    for dep in lines:
+        if any(d.change == dep.change for d in deps):
+            findings.append(Finding(path, dep.line, "error", "stack",
+                                    f"{dep.label}: {dep.change} is listed twice"))
+        else:
+            deps.append(dep)
+
+    def stop(route: list[Dep], why: str, severity: str = "error", kind: str = "stack") -> None:
+        labels = ", which builds on ".join(d.label for d in route)
+        findings.append(Finding(path, route[0].line, severity, kind, f"{labels}: {why}"))
+
+    def failed() -> Finding | None:
+        return next((f for f in findings if f.severity == "error"), None)
+
+    stack = Stack(corpus)
     if deps and corpus.missing:
         findings.append(Finding(path, deps[0].line, "error", "stack",
                                 f"not run: {corpus.missing}. A change with `Builds on:` lines is "
                                 "checked against its dependencies archived by `openspec archive` "
                                 "(npm install -g @fission-ai/openspec)"))
-        findings[-1].message += ("; duplicate and drift checks did not run for this change, which "
-                                 "is checked against main plus every dependency or not at all")
-        return stack, findings, False
-    with tempfile.TemporaryDirectory(prefix="spec-check-stack-") as tmp:
-        scratch = Scratch(corpus.root, tmp)
-        stack, findings, complete = stack_onto(change, corpus, repo, deps, findings, stack,
-                                               complete, blocker, scratch)
-        if complete:
-            stack.settle(scratch, corpus)
-            stack.refusals = archive_own(change, corpus, Scratch(scratch.root, tmp), stacked=True)
-    return stack, findings, complete
+    else:
+        order = resolve_deps(change, deps, repo, corpus, stop)
+        if not failed():
+            with tempfile.TemporaryDirectory(prefix="spec-check-stack-") as tmp:
+                scratch = Scratch(corpus.root, tmp)
+                stack_onto(corpus, stack, order, scratch, stop, repo)
+                if not failed():
+                    stack.settle(scratch, corpus)
+                    stack.refusals = archive_own(change, corpus, Scratch(scratch.root, tmp), stacked=True)
+    error = failed()
+    if error:
+        error.message += ("; duplicate and drift checks did not run for this change, which "
+                          "is checked against main plus every dependency or not at all")
+    return stack, findings, error is None
 
 
 # The refusals `openspec archive` gives for one delta spec (OpenSpec 1.16.1,
@@ -3768,168 +3868,139 @@ def archive_alone(change, corpus):
     return refusals, "refused" if any(f.kind == "archive" for f in refusals) else "passed"
 
 
-def read_dep(repo, dep, corpus):
-    """Reads dep from its pull request (load_dep) and marks it pending when
-    it has merged but the tree still holds its change open. Raises
-    StackError."""
-    dep.info = pr_info(repo, dep)
-    dep.archive = own_change(repo, dep, dep.info)
-    load_dep(repo, dep, dep.info)
+def read_dep(repo: str, dep: Dep, corpus: Corpus, infos: Infos) -> None:
+    """Reads dep from its pull request (load_dep) and notes whether the tree
+    being checked has its change open, archived or neither. infos holds
+    pr_info's result for each pull request read so far. Raises StackError."""
+    pr = (dep.slug.lower(), dep.number)
+    if pr not in infos:
+        infos[pr] = pr_info(repo, dep)
+    dep.archive = own_change(repo, dep, infos[pr])
+    load_dep(repo, dep, infos[pr])
     items, err = read_deltas({cap: (dep.spec_path(cap), text) for cap, text in dep.deltas.items()}, dep)
     if err:
         raise StackError(f"`openspec show` cannot read its deltas: {err}")
     dep.items = items
-    dep.pending = dep.state == "MERGED" and pending_here(dep, corpus)
+    dep.open_here = bool(corpus.files_of(dep.change))
+    mine = {cap: corpus.texts[rel] for cap, rel in change_deltas(corpus, dep.change).items()}
+    dep.differs_here = dep.open_here and mine != dep.deltas and not same_deltas(dep, mine)
+    dep.archived = archived_here(repo, dep, corpus)
+    cap = unreadable_delta(dep)
+    if cap:
+        raise StackError(f"its delta for {cap} holds nothing `openspec show` reads")
 
 
-def stack_onto(change, corpus, repo, deps, findings, stack, complete, blocker, scratch):
-    """build_stack's work, archiving into scratch."""
-    path = f"openspec/changes/{change}/proposal.md"
-    tree = {}  # the tree's requirements, by capability
-    for p, reqs in corpus.specs.items():
-        tree.setdefault(spec_cap(p), []).extend(reqs)
-    listed = []
+APPLIED_TO = "the specs it is applied to (your branch's, plus the dependencies before it)"
 
-    def stop(dep, why, severity="error", kind="stack"):
-        findings.append(Finding(path, dep.line, severity, kind, f"{dep.label}: {why}"))
-        return findings[-1]
 
-    # Every dependency, and every change one builds on, is read first: a
-    # merged one is judged with the merged ones that come after it.
-    unread, pool = {}, {}  # label -> StackError; change name -> Dep
-    for dep in deps:
-        if dep.change == change or not complete:
-            continue
-        try:
-            read_dep(repo, dep, corpus)
-            pool.setdefault(dep.change, dep)
-        except StackError as e:
-            unread[dep.label] = e
-    readable = [d for d in deps if d.change != change and d.label not in unread]
-    own_read = {}
-    for dep in readable:
-        for k, own in enumerate(dep.own_deps):
-            same = next((d for d in readable if d.label == own.label), None) or own_read.get(own.label)
-            if same is not None:
-                dep.own_deps[k] = same
-                continue
-            if own.label in unread:
-                continue
-            try:
-                read_dep(repo, own, corpus)
-                own_read[own.label] = own
-                pool.setdefault(own.change, own)
-            except StackError as e:
-                unread[own.label] = e
+def stack_onto(corpus: Corpus, stack: Stack, order: list[Dep], scratch: Scratch, stop: Stop,
+               repo: str) -> None:
+    """Applies order (resolve_deps's dependencies) to stack, archiving into
+    scratch, and stops at the first error.
 
-    def later(dep):
-        """The merged dependencies after dep: listed after it, or built on
-        it."""
-        after = readable[readable.index(dep) + 1:] if dep in readable else []
-        everyone = list(pool.values())
-        return [d for d in everyone if d is not dep and in_tree(d)
-                and (d in after or dep.change in rests_on(d, everyone))]
+    A dependency the tree has archived (Dep.archived) is not applied,
+    whatever its pull request's state: a `check`-level finding says its
+    `Builds on:` line is stale. A merged one that the tree holds neither
+    archived nor open is an error saying which branch to merge
+    (lacks_result). For that error, the specs are not searched for what the
+    dependency did: a later change may have reworded, renamed or removed any
+    of it.
 
-    put = []  # (Dep, capability, normalized text, description) of each text archived
-    for dep in deps:
-        if dep.change == change:
-            blocker = stop(dep, "a change cannot build on itself")
-            complete = False
-            listed.append(dep.change)
-            continue
-        if not complete:
-            listed.append(dep.change)
-            continue
+    For any other dependency, decide finds the deltas already in effect in
+    the scratch specs, such as an added requirement that is there with the
+    same text. Those are skipped, since archiving them again would do nothing
+    or be refused. One `openspec archive` run archives the rest, except a
+    requirement it adds that the specs hold with another text: that gets a
+    drift check showing both. When all of its deltas are skipped, a `check`
+    says the `Builds on:` line is stale. When only some are, a `check` names
+    each. An inherited dependency, one the change's own proposal does not
+    name, gets neither check when all of its deltas are skipped, since the
+    change has no line to remove.
+
+    When a merged dependency's change is still open in the tree, and its
+    deltas there differ from the pull request's, a `check` says so
+    (copies_differ). It comes first, because the difference may be why
+    `openspec archive` then refuses the pull request's deltas."""
+    # (its dependency, its capability, its content, what the item did) of each text archived
+    put: list[tuple[Dep, str, Any, str]] = []
+    for dep in order:
         d = None
-        try:
-            if dep.label in unread:
-                raise unread[dep.label]
-            check_own(dep, listed, scratch, tree, unread, later)
-            cap = unreadable_delta(dep)
-            if cap:
-                raise StackError(f"its delta for {cap} holds nothing `openspec show` reads")
-            if in_tree(dep):
-                missing = not_shown(dep, tree, later(dep))
-                if missing:
-                    raise StackError(merge_main(f"#{dep.number} has merged", missing))
-            else:
-                d = decide(dep, scratch.caps())
-                refused = scratch.archive(dep.change, d.kept, dep.proposal)
-                if refused:
-                    why = ("its deltas do not fit the tree" +
-                           (" (with the dependencies listed before it applied)" if stack.deps else "") +
-                           f": `openspec archive` refused them: {refused}")
-                    missing = [label for name, label in dep.builds_on if name not in listed]
-                    if missing:
-                        why += (f". {dep.label} builds on " + " and ".join(missing) +
-                                ", which this change does not list before it: if those are not "
-                                f"in the tree, add their `Builds on:` lines before {dep.change}'s")
-                    raise StackError(why)
-        except StackError as e:
-            blocker = stop(dep, str(e))
-            complete = False
-            listed.append(dep.change)
-            continue
-        stack.loaded.append(dep)
+        if in_tree(dep):
+            if not dep.archived:
+                stop(dep.route, lacks_result(dep, default_branch(repo, dep.slug)))
+                return
+        else:
+            if dep.state == "MERGED" and dep.differs_here:
+                stop(dep.route, copies_differ(dep), "check")
+            d = decide(dep, scratch.caps())
+            refused = scratch.archive(dep.change, d.kept, dep.proposal)
+            if refused:
+                stop(dep.route, f"its deltas do not fit {APPLIED_TO}: `openspec archive` refused them: {refused}")
+                return
         for cap, items in items_of(dep).items():
             for i in items:
                 if i.kind == "RENAMED" and i.name != i.new:
                     stack.gone[(cap, i.name)] = (dep, f'renames to "{i.new}"')
                 elif i.kind == "REMOVED":
                     stack.gone[(cap, i.name)] = (dep, "removes")
-        listed.append(dep.change)
+        if dep.inherited and (d is None or not d.kept and not d.third):
+            continue
+        stack.loaded.append(dep)
+        closed = f"#{dep.number} was closed without merging, so its change may never land"
         if d is None:
-            stop(dep, f"#{dep.number} has merged, and its result is already in the tree "
-                      f"checked here: remove the `{dep.declaration}` line", "check")
+            stop(dep.route, (f"#{dep.number} has merged, and its result is already in the tree checked here"
+                             if dep.state == "MERGED" else "the tree checked here has already archived it") +
+                 f": remove the `{dep.declaration}` line", "check")
+            if dep.state == "CLOSED":
+                stop(dep.route, closed, "check")
             continue
         if d.kept:
             stack.deps.append(dep)
-        # When a dependency listed later overwrites a text an earlier one
-        # archived, without building on that earlier one, the earlier
-        # version drops out of the base with no error, so a check says so.
-        # After each archive run, every text archived so far is looked for
-        # in the scratch specs by text, not by name.
+        # When a dependency overwrites a text an earlier one archived,
+        # without building on that earlier one, the earlier version drops
+        # out of the base with no error, so a check says so. After each
+        # archive run, every text archived so far is looked for in the
+        # scratch specs by text, not by name.
         now = scratch.caps()
-        hits = {}  # earlier label -> (earlier Dep, [what it did])
+        hits: dict[str, tuple[Dep, list[str]]] = {}  # earlier label -> (earlier Dep, [what it did])
         for entry in list(put):
             earlier, cap, text, what = entry
             if any(r.content == text for r in now.get(cap, [])):
                 continue
             put.remove(entry)
-            if earlier.change not in rests_on(dep, deps):
+            if earlier.change not in rests_on(dep, order):
                 hits.setdefault(earlier.label, (earlier, []))[1].append(what)
         for earlier, whats in hits.values():
-            stop(earlier, f"{dep.label}, listed after {earlier.label}, sets again what {earlier.change} "
-                          f"did ({'; '.join(whats)}) without building on it, so {earlier.change}'s version "
-                          f"is left out: check that {dep.change}'s text includes what this change needs "
-                          f"from {earlier.change}", "check")
+            stop(dep.route, f"archived after {earlier.label} without building on it, it replaces or removes "
+                            f"what {earlier.change} did ({'; '.join(whats)}), so {earlier.change}'s version "
+                            f"is left out: check that {dep.change}'s text includes what this change needs "
+                            f"from {earlier.change}", "check")
         for i in d.kept:
             if i.kind in ("ADDED", "MODIFIED"):
                 put.append((dep, i.cap, i.text(), i.what))
                 stack.tags.append((i.cap, i.text(), dep, i.req))
         if dep.state == "CLOSED":
-            stop(dep, f"#{dep.number} was closed without merging, so its change may never land", "check")
+            stop(dep.route, closed, "check")
         for item, r in d.third:
-            stop(dep, f'it adds "{item.name}" to {item.cap}, which the tree already holds with another '
-                      f'text, so the tree\'s text is kept. The tree: "{plain(r)}" '
-                      f'{dep.change}: "{plain(item.req)}"', "check", "drift")
+            stop(dep.route, f'it adds "{item.name}" to {item.cap}, but {APPLIED_TO} already hold it with '
+                            f'another text, which is kept. Kept: "{plain(r)}" '
+                            f'{dep.change}: "{plain(item.req)}"', "check", "drift")
         present = [i.what for i in d.present]
         applied = [i.what for i in d.kept]
         if present and not applied and not d.third:
-            stop(dep, f"every delta it holds is already in the tree checked here, so main's specs "
-                      f"hold its result: remove the `{dep.declaration}` line", "check")
+            # The change's line for dep may be its only route to one of dep.own_deps that it also needs.
+            needless = {other.change for other in order if other.archived or not other.inherited}
+            instead = ", ".join(f"`{own.declaration}`" for own in dep.own_deps if own.change not in needless)
+            stop(dep.route, f"every delta it holds is already in {APPLIED_TO}: remove the `{dep.declaration}` line" +
+                 (f", and put in its place any of these that this change needs: {instead}" if instead else ""), "check")
         elif present:
-            stop(dep, "some of its deltas are already in the tree and were skipped (" +
-                      "; ".join(present) + ")" +
-                      ("; the rest were applied (" + "; ".join(applied) + ")" if applied else "") +
-                      ("; the tree holds its own version of " +
-                       "; ".join(f'"{i.name}" in {i.cap}' for i, _ in d.third) + ", which was kept"
-                       if d.third else ""),
+            stop(dep.route, f"some of its deltas are already in {APPLIED_TO} and were skipped (" +
+                 "; ".join(present) + ")" +
+                 ("; the rest were applied (" + "; ".join(applied) + ")" if applied else "") +
+                 ("; those specs have a different version of " +
+                  "; ".join(f'"{i.name}" in {i.cap}' for i, _ in d.third) + ", which was kept"
+                  if d.third else ""),
                  "check")
-    if not complete:
-        blocker.message += ("; duplicate and drift checks did not run for this change, which "
-                            "is checked against main plus every dependency or not at all")
-    return stack, findings, complete
 
 
 def stale_sentences(r, dep, cap, current, repo):
@@ -4136,7 +4207,7 @@ def run_validate(root, change, known=None):
     return found, status
 
 
-def default_base(repo):
+def default_base(repo: str) -> str:
     # origin/HEAD can name a branch a prune deleted, so every candidate must resolve.
     head = git(repo, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD", check=False)
     first = [head.stdout.strip()] if head.returncode == 0 and head.stdout.strip() else []
@@ -4207,7 +4278,7 @@ def run_checks(root, repo, base_ref, targets, validate, base_required=False, cha
                                    "record directly" + at))
         check_evolution(corpus.files_of(change), corpus, own)
         kept += apply_kept(change, corpus, own)
-        stack, problems, complete = build_stack(change, corpus, repo, base)
+        stack, problems, complete = build_stack(change, corpus, repo)
         findings += own + problems
         # The specs the change is checked against, which run_validate uses
         # to advise on a heading it does not recognize, and which give the

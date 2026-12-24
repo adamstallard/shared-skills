@@ -10,6 +10,8 @@ here touches a real repository. Tests that need the OpenSpec CLI skip
 unless OpenSpec 1.16.1 or later is on PATH.
 """
 
+from __future__ import annotations
+
 import json
 import os
 import pathlib
@@ -22,6 +24,8 @@ import tempfile
 import textwrap
 import time
 import unittest
+from collections.abc import Collection
+from typing import Any
 from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -113,7 +117,7 @@ TASKS = "## 1. Build\n\n- [ ] 1.1 Expire records\n"
 class Repo:
     """A throwaway repository with one main spec and a ten-line source file."""
 
-    def __init__(self, test):
+    def __init__(self, test: unittest.TestCase):
         self.path = pathlib.Path(tempfile.mkdtemp(prefix="spec-check-test-")).resolve()
         test.addCleanup(shutil.rmtree, self.path, ignore_errors=True)
         # Reports of consistency reads, outside the repository as SKILL.md
@@ -128,23 +132,25 @@ class Repo:
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "base")
 
-    def git(self, *args, check=True):
+    def git(self, *args: str, check: bool = True) -> str:
         r = subprocess.run(["git", *args], cwd=self.path, capture_output=True, text=True, env=ENV)
         if check and r.returncode != 0:
             raise AssertionError(r.stdout + r.stderr)
         return r.stdout.strip()
 
-    def write(self, rel, text):
+    def write(self, rel: str, text: str) -> None:
         p = self.path / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text)
 
-    def change(self, name, proposal=GOOD_PROPOSAL, delta=GOOD_DELTA, cap="cap"):
+    def change(self, name: str, proposal: str = GOOD_PROPOSAL, delta: str = GOOD_DELTA,
+               cap: str = "cap") -> None:
         self.write(f"openspec/changes/{name}/proposal.md", proposal)
         self.write(f"openspec/changes/{name}/specs/{cap}/spec.md", delta)
         self.write(f"openspec/changes/{name}/tasks.md", TASKS)
 
-    def run(self, *args, cwd=None, stdin=None, env=None, reports=True):
+    def run(self, *args: str, cwd: pathlib.Path | None = None, stdin: str | None = None,
+            env: dict[str, str] | None = None, reports: bool = True) -> subprocess.CompletedProcess[str]:
         """Runs spec_check.py. A sign that refuses for want of a read's
         report (exit 3) runs again with a report holding no finding,
         for each change it names, unless reports is False: most tests are
@@ -153,36 +159,37 @@ class Repo:
         if not (reports and args[:1] == ("sign",) and r.returncode == 3):
             return r
         names = unreported(r.stderr)
-        extra = []
+        extra: list[str] = []
         for name in names:
             path = self.reports / f"{name}.md"
             path.write_text("[1] nothing found\n")
             extra += ["--report", f"{name}={path}"]
         return self.run_script(SCRIPT, *args, *extra, cwd=cwd, stdin=stdin, env=env)
 
-    def report(self, name, text):
+    def report(self, name: str, text: str) -> str:
         """Writes a read's report outside the repository; returns its
         --report argument."""
         path = self.reports / f"{name}-{len(list(self.reports.iterdir()))}.md"
         path.write_text(text)
         return f"{name}={path}"
 
-    def run_script(self, script, *args, cwd=None, stdin=None, env=None):
+    def run_script(self, script: pathlib.Path, *args: str, cwd: pathlib.Path | None = None,
+                   stdin: str | None = None, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         return subprocess.run([sys.executable, str(script), *args], cwd=cwd or self.path,
                               capture_output=True, text=True, env=env or ENV, input=stdin)
 
-    def check(self, *args, env=None):
+    def check(self, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         return self.run("check", "--base", "main", "--no-validate", *args, env=env)
 
 
-def unreported(stderr):
+def unreported(stderr: str) -> list[str]:
     """The changes a sign that exited 3 names as having no report."""
     lines = stderr.split("No --report gives the consistency read of:\n", 1)[1].splitlines()
     return [l.strip() for l in lines[:next((i for i, l in enumerate(lines)
                                             if not l.startswith("  ")), len(lines))]]
 
 
-def kinds(result):
+def kinds(result: subprocess.CompletedProcess[str]) -> list[str]:
     return [line.split("[", 1)[1].split("]", 1)[0]
             for line in result.stdout.splitlines() if ": error [" in line or ": check [" in line]
 
@@ -296,6 +303,20 @@ class CheckTests(unittest.TestCase):
         r = self.repo.check("nope")
         self.assertEqual(r.returncode, 2)
         self.assertIn("no open change named 'nope'", r.stderr)
+
+    def test_an_unknown_base_cannot_run(self):
+        self.repo.change("good")
+        r = self.repo.run("check", "--base", "nope", "--no-validate", "good")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("the base 'nope' does not resolve to a commit", r.stderr)
+
+    def test_a_title_renamed_away_and_added_again_fails(self):
+        self.repo.change("x", delta="## RENAMED Requirements\n\n- FROM: `### Requirement: Records are kept`\n"
+                                    "- TO: `### Requirement: Records are retained`\n\n"
+                                    + GOOD_DELTA.replace("Records expire", "Records are kept"))
+        r = self.repo.check("x")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("openspec/changes/x/specs/cap/spec.md:8: error [title-reuse]", r.stdout)
 
     def test_the_main_specs_can_be_checked(self):
         r = self.repo.check("specs")
@@ -2470,7 +2491,10 @@ with open(os.environ["FAKE_GH"] + ".log", "a") as fh:
 def fields():
     return a[a.index("--json") + 1].split(",")
 if a[:2] == ["repo", "view"]:
-    print(json.dumps({"nameWithOwner": data["repo"]}))
+    if a[2] not in ("--json", data["repo"]):
+        sys.exit("GraphQL: Could not resolve to a Repository with the name '%s'." % a[2])
+    repo = {"nameWithOwner": data["repo"], "defaultBranchRef": data["default"] and {"name": data["default"]}}
+    print(json.dumps({k: repo[k] for k in fields()}))
 elif a[:2] == ["pr", "view"]:
     pr = data.get("prs", {}).get(a[2])
     if pr is None or a[a.index("--repo") + 1] != data["repo"]:
@@ -2503,13 +2527,13 @@ AUDIT = "Every change to a record SHALL be written to the audit log with the sea
 SEARCH = "A search SHALL return the records whose text matches the query, newest first, at most fifty."
 
 
-def modified(name, *sentences):
+def modified(name: str, *sentences: str) -> str:
     return (f"## MODIFIED Requirements\n\n### Requirement: {name}\n\n{' '.join(sentences)}\n\n"
             "#### Scenario: A record survives\n\n- **WHEN** a record is written\n"
             "- **THEN** it can be read for thirty days\n")
 
 
-def renamed(old, new):
+def renamed(old: str, new: str) -> str:
     return (f"## RENAMED Requirements\n\n- FROM: `### Requirement: {old}`\n"
             f"- TO: `### Requirement: {new}`\n\n")
 
@@ -2518,7 +2542,7 @@ def renamed(old, new):
 SEAT_FILES = renamed("Records are kept", "Records are retained") + modified("Records are retained", KEPT, SEAT)
 
 
-def stacked_proposal(*deps):
+def stacked_proposal(*deps: str) -> str:
     lines = "".join(f"Builds on: {d}\n" for d in deps)
     return f"# Lore search\n\n{lines}\n" + GOOD_PROPOSAL
 
@@ -2531,7 +2555,7 @@ class Stack:
 
     SLUG = "acme/widgets"
 
-    def __init__(self, test, openspec=True):
+    def __init__(self, test: unittest.TestCase, openspec: bool = True):
         # A stacked change is checked by archiving its dependencies with the
         # OpenSpec CLI, so a test that gets that far needs it.
         if openspec and not HAS_OPENSPEC:
@@ -2550,19 +2574,20 @@ class Stack:
         self.sh("git", "clone", "-q", str(self.bare), str(self.other))
         self.sh("git", "-C", str(self.other), "config", "commit.gpgsign", "false")
         self.data_path = tmp / "gh.json"
-        self.data = {"repo": self.SLUG, "prs": {}, "list": [], "git": str(self.bare)}
+        self.data: dict[str, Any] = {"repo": self.SLUG, "default": "main", "prs": {}, "list": [], "git": str(self.bare)}
         self.gh = tmp / "gh"
         self.gh.write_text(f"#!{sys.executable}\n" + FAKE_GH)
         self.gh.chmod(0o755)
 
-    def sh(self, *args):
+    def sh(self, *args: str) -> str:
         r = subprocess.run(args, capture_output=True, text=True, env=ENV)
         if r.returncode:
             raise AssertionError(r.stdout + r.stderr)
         return r.stdout.strip()
 
-    def dependency(self, number, change, delta, base="origin/main", proposal=None, cap="cap",
-                   state="OPEN", branch=None):
+    def dependency(self, number: int, change: str, delta: str, base: str = "origin/main",
+                   proposal: str | None = None, cap: str = "cap", state: str = "OPEN",
+                   branch: str | None = None) -> str:
         """Pushes a branch adding `change`, and registers it as pull request
         `number`. Returns the branch name."""
         branch = branch or change
@@ -2576,22 +2601,22 @@ class Stack:
         self.register(number, branch, state)
         return branch
 
-    def put(self, rel, text):
+    def put(self, rel: str, text: str) -> None:
         p = self.other / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text)
 
-    def push(self, branch, message):
+    def push(self, branch: str, message: str) -> None:
         o = str(self.other)
         self.sh("git", "-C", o, "add", "-A")
         self.sh("git", "-C", o, "commit", "-q", "-m", message)
         self.sh("git", "-C", o, "push", "-q", "-f", "origin", branch)
 
-    def register(self, number, branch, state="OPEN"):
+    def register(self, number: int, branch: str, state: str = "OPEN") -> None:
         oid = self.sh("git", "-C", str(self.bare), "rev-parse", f"refs/heads/{branch}")
         files = self.sh("git", "-C", str(self.bare), "diff", "--name-only", "main", oid).splitlines()
         self.data["prs"][str(number)] = {"state": state, "headRefName": branch, "headRefOid": oid,
-                                         "isCrossRepository": False,
+                                         "baseRefName": "main", "isCrossRepository": False,
                                          "files": [{"path": f} for f in files],
                                          "all_files": files}  # what the files API lists
         self.data["list"] = [p for p in self.data["list"] if p["number"] != number]
@@ -2599,28 +2624,41 @@ class Stack:
             self.data["list"].append({"number": number, "headRefOid": oid,
                                       "files": [{"path": f} for f in files]})
 
-    def merge(self, number, oid=None):
-        """Marks pull request number merged. spec-check reads no merge
-        commit, so oid is unused; a caller passes it only to show the reader
-        which commit the test treats as the merge."""
-        self.data["prs"][str(number)]["state"] = "MERGED"
+    def merge(self, number: int, oid: str | None = None, into: str = "main") -> None:
+        """Marks pull request `number` merged, with `into` as its base branch.
+        spec-check reads no merge commit, so oid is unused; a caller passes it
+        only to show the reader which commit the test treats as the merge."""
+        self.data["prs"][str(number)].update(state="MERGED", baseRefName=into)
 
-    def env(self, gh=True):
+    def archive_merged(self) -> None:
+        """Gives the tree the archive of each merged pull request's change, as
+        merging main would, except a change it holds open. The date is far in
+        the future, so it is always later than the deltas, which are written on
+        the day the tests run."""
+        for pr in self.data["prs"].values():
+            files: list[str] = pr["all_files"] if pr["state"] == "MERGED" else []
+            for path in files:
+                m = re.fullmatch(r"openspec/changes/(?!archive/)([^/]+)/(.+)", path)
+                if m and not (self.repo.path / "openspec/changes" / m[1]).exists():
+                    text = self.sh("git", "-C", str(self.bare), "show", f"{pr['headRefOid']}:{path}")
+                    self.repo.write(f"openspec/changes/archive/2099-10-01-{m[1]}/{m[2]}", text + "\n")
+
+    def env(self, gh: bool = True) -> dict[str, str]:
         self.data_path.write_text(json.dumps(self.data))
         return dict(ENV, SPEC_CHECK_GH=str(self.gh), FAKE_GH=str(self.data_path)) if gh else ENV
 
-    def calls(self):
+    def calls(self) -> list[list[str]]:
         log = pathlib.Path(str(self.data_path) + ".log")
         return [json.loads(l) for l in log.read_text().splitlines()] if log.exists() else []
 
-    def stacked(self, delta, *deps, name="lore-search"):
+    def stacked(self, delta: str, *deps: str, name: str = "lore-search") -> None:
         self.repo.change(name, proposal=stacked_proposal(*deps), delta=delta)
 
-    def check(self, *args, gh=True):
+    def check(self, *args: str, gh: bool = True) -> subprocess.CompletedProcess[str]:
         return self.repo.check(*args, env=self.env(gh))
 
 
-def merged_then_archiving(stack, number, change, delta, proposal=GOOD_PROPOSAL, date="2026-10-01"):
+def merged_then_archiving(stack, number, change, delta, proposal=GOOD_PROPOSAL, date="2099-10-01"):
     """Commits change, still open under openspec/changes/, as the merge
     commit of pull request number, then stages the move of change into the
     archive, as `openspec archive` would. The caller writes the archived
@@ -2814,8 +2852,10 @@ class StackedChangeTests(unittest.TestCase):
         self.assertEqual(kinds(r), ["stack"])
         self.assertIn("acme/gadgets", r.stdout)
 
+    # @scenario spec-check: A Builds on line cannot be read
     def test_a_malformed_declaration_is_an_error(self):
         for line in ("**Builds on:** seat-files (acme/widgets#171)", "Builds on: seat-files (#171)",
+                     "builds on: seat-files",
                      "Builds on: seat-files", "- Builds on: seat-files (acme/widgets#171)"):
             with self.subTest(line=line):
                 self.s.repo.change("lore-search", delta=self.lore,
@@ -2835,7 +2875,7 @@ class StackedChangeTests(unittest.TestCase):
         main_spec = MAIN_SPEC.replace("### Requirement: Records are kept\n\n" + KEPT,
                                       "### Requirement: Records are retained\n\n" + KEPT + " " + SEAT)
         self.s.repo.write("openspec/specs/cap/spec.md", main_spec)
-        self.s.repo.write("openspec/changes/archive/2026-10-01-seat-files/proposal.md", GOOD_PROPOSAL)
+        self.s.repo.write("openspec/changes/archive/2099-10-01-seat-files/proposal.md", GOOD_PROPOSAL)
         self.s.repo.git("add", "-A")
         self.s.repo.git("commit", "-q", "-m", "archive seat-files")
         self.s.stacked(self.lore, "seat-files (acme/widgets#171)")
@@ -2849,7 +2889,7 @@ class StackedChangeTests(unittest.TestCase):
     def test_a_dependency_archived_on_the_base_but_not_in_this_tree(self):
         self.s.repo.git("checkout", "-q", "-b", "stale")
         self.s.repo.git("checkout", "-q", "main")
-        self.s.repo.write("openspec/changes/archive/2026-10-01-seat-files/proposal.md", GOOD_PROPOSAL)
+        self.s.repo.write("openspec/changes/archive/2099-10-01-seat-files/proposal.md", GOOD_PROPOSAL)
         self.s.repo.git("add", "-A")
         self.s.repo.git("commit", "-q", "-m", "archive seat-files")
         self.s.repo.git("checkout", "-q", "stale")
@@ -2957,25 +2997,1001 @@ class StackedChainTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(kinds(r), [])
 
-    def test_a_missing_link_names_the_line_to_add_first(self):
+    def test_a_chain_needs_only_the_direct_line(self):
         self.s.stacked(self.lore, "seat-audit (acme/widgets#172)")
         r = self.s.check("lore-search")
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("stack", kinds(r))
-        self.assertIn("seat-audit (acme/widgets#172) builds on seat-files (acme/widgets#171)", r.stdout)
-        self.assertNotIn("duplicate", kinds(r))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(kinds(r), [])
 
-    def test_a_chain_listed_out_of_order_is_an_error(self):
+    def test_a_chain_listed_out_of_order_passes(self):
         self.s.stacked(self.lore, "seat-audit (acme/widgets#172)", "seat-files (acme/widgets#171)")
         r = self.s.check("lore-search")
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("stack", kinds(r))
-        self.assertIn("before", r.stdout)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(kinds(r), [])
 
     def test_the_same_dependency_twice_is_an_error(self):
         self.s.stacked(self.lore, "seat-files (acme/widgets#171)", "seat-files (acme/widgets#171)",
                        "seat-audit (acme/widgets#172)")
         self.assertIn("stack", kinds(self.s.check("lore-search")))
+
+    def test_two_lines_that_give_one_change_two_pull_requests_are_an_error(self):
+        self.s.stacked(self.lore, "seat-files (acme/widgets#171)", "seat-files (acme/widgets#172)")
+        r = self.s.check("lore-search")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("proposal.md:4: error [stack] seat-files (acme/widgets#172): seat-files is listed twice",
+                      r.stdout)
+
+
+def merged_into(spec: str, *deltas: str) -> str:
+    """spec with the requirements of each delta appended, as `openspec
+    archive` would leave it if every delta added them."""
+    return spec + "".join("\n" + d.split("\n", 2)[2] for d in deltas)
+
+
+class BuildsOnChainTests(unittest.TestCase):
+    """search builds on audit, which builds on seats, which may build on
+    rooms: each proposal names only the changes it builds on directly."""
+
+    ON_ROOMS, ON_SEATS = "rooms (acme/widgets#170)", "seats (acme/widgets#171)"
+    ON_AUDIT, ON_SEARCH = "audit (acme/widgets#172)", "search (acme/widgets#173)"
+    ON_SLOTS, ON_BUDGET = "slots (acme/widgets#174)", "budget (acme/widgets#175)"
+    SEAT_REQ = ("## ADDED Requirements\n\n### Requirement: Seat shown\n\n" + SEAT +
+                "\n\n#### Scenario: A record survives\n\n- **WHEN** w\n- **THEN** t\n")
+
+    def setUp(self):
+        self.s = Stack(self)
+
+    def seats(self, *lines: str, delta: str = SEAT_REQ) -> None:
+        self.s.dependency(171, "seats", delta, proposal=stacked_proposal(*lines))
+
+    def audit(self, *lines: str, delta: str = modified("Seat shown", SEAT, AUDIT)) -> None:
+        self.s.dependency(172, "audit", delta, proposal=stacked_proposal(*lines))
+
+    def search(self, *lines: str,
+               delta: str = modified("Seat shown", SEAT, AUDIT, SEARCH)) -> subprocess.CompletedProcess[str]:
+        self.s.stacked(delta, *lines, name="search")
+        return self.s.check("search")
+
+    def assertArchived(self, r: subprocess.CompletedProcess[str], *names: str) -> None:
+        """r archived these dependencies, in this order, then search."""
+        line = next((l for l in r.stdout.splitlines() if l.startswith("search builds on ")), "")
+        self.assertEqual(re.findall(r"(\S+) \(acme/widgets#", line), list(names), r.stdout)
+        self.assertIn("openspec archive (search): passed", r.stdout)
+
+    def archived(self, spec: str, *left_open: str, **deltas: str) -> None:
+        """Gives the tree these specs and an archive holding each of deltas,
+        a change's name and its delta. The branch of each open pull request
+        archives its own change too, except the changes left_open names. The
+        archives' date is far in the future, so it is always later than the
+        deltas, which are written on the day the tests run."""
+        shutil.rmtree(self.s.repo.path / "openspec/changes/archive", ignore_errors=True)
+        self.s.repo.write("openspec/specs/cap/spec.md", spec)
+        for name, delta in deltas.items():
+            home = f"openspec/changes/archive/2099-10-01-{name}"
+            self.s.repo.write(f"{home}/specs/cap/spec.md", delta)
+            for number, pr in list(self.s.data["prs"].items()):
+                if pr["headRefName"] == name and pr["state"] == "OPEN" and name not in left_open:
+                    o = str(self.s.other)
+                    self.s.sh("git", "-C", o, "checkout", "-q", name)
+                    self.s.sh("mkdir", "-p", f"{o}/openspec/changes/archive")
+                    self.s.sh("git", "-C", o, "mv", f"openspec/changes/{name}", home)
+                    self.s.push(name, f"archive {name}")
+                    self.s.register(int(number), name)
+
+    def views(self) -> list[str]:
+        """The number of each pull request read, in order."""
+        return [c[2] for c in self.s.calls() if c[:2] == ["pr", "view"]]
+
+    # @scenario spec-check: A change names only what it builds on directly
+    def test_a_change_names_only_what_it_builds_on_directly(self):
+        self.seats()
+        self.audit(self.ON_SEATS)
+        r = self.search(self.ON_AUDIT)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertArchived(r, "seats", "audit")
+        self.assertEqual(kinds(r), [])
+        r = self.search(self.ON_AUDIT, delta=self.SEAT_REQ.replace("Seat shown", "Seat repeated"))
+        self.assertEqual(kinds(r), ["duplicate"])
+        self.assertIn('also stated in "Seat shown"', r.stdout)
+
+    def test_a_proposal_that_lists_the_whole_chain_still_passes(self):
+        self.seats()
+        self.audit(self.ON_SEATS)
+        r = self.search(self.ON_SEATS, self.ON_AUDIT)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertArchived(r, "seats", "audit")
+        self.assertEqual(kinds(r), [])
+
+    # @scenario spec-check: The checked tree's copy of a dependency is not read
+    def test_a_copy_in_the_checked_tree_is_not_read(self):
+        self.seats()
+        self.audit(self.ON_SEATS)
+        self.s.repo.change("audit", delta=ADDED_AUDIT)
+        r = self.search(self.ON_AUDIT)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertArchived(r, "seats", "audit")
+        self.assertEqual(kinds(r), [])
+
+    def test_a_merged_dependency_s_own_dependency_is_not_read(self):
+        self.seats()
+        self.audit(self.ON_SEATS)
+        self.s.merge(172)
+        self.s.archive_merged()
+        self.s.repo.write("openspec/specs/cap/spec.md", merged_into(MAIN_SPEC, self.SEAT_REQ))
+        r = self.search(self.ON_AUDIT)
+        self.assertEqual(self.views(), ["172"])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stdout.count("[stack]"), 1, r.stdout)
+        self.assertIn(f"proposal.md:3: check [stack] {self.ON_AUDIT}: ", r.stdout)
+        self.assertIn(f"remove the `Builds on: {self.ON_AUDIT}` line", r.stdout)
+
+    # @scenario spec-check: A merged change still open in the tree is followed
+    def test_a_merged_change_still_open_in_the_tree_is_followed(self):
+        self.seats()
+        self.audit(self.ON_SEATS)
+        self.s.merge(172)
+        self.s.repo.change("audit", delta=modified("Seat shown", SEAT, AUDIT))
+        r = self.search(self.ON_AUDIT)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertArchived(r, "seats", "audit")
+        self.assertEqual(kinds(r), [])
+        # Line endings and blank space around the text are not a difference.
+        same = modified("Seat shown", SEAT, AUDIT).replace("\n", "\r\n").encode() + b"\r\n\r\n"
+        (self.s.repo.path / "openspec/changes/audit/specs/cap/spec.md").write_bytes(same)
+        self.assertEqual(kinds(self.s.check("search")), [])
+
+    # @scenario spec-check: Lines out of order are archived in the right one
+    def test_lines_out_of_order_are_archived_in_the_right_one(self):
+        self.seats()
+        self.audit(self.ON_SEATS)
+        r = self.search(self.ON_AUDIT, self.ON_SEATS)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertArchived(r, "seats", "audit")
+        self.assertEqual(kinds(r), [])
+        self.assertEqual(sorted(self.views()), ["171", "172"])  # each once
+
+    def slots_and_budget(self, *budget_lines: str) -> None:
+        """Two changes to one requirement; budget adds a scenario to it that
+        slots leaves out."""
+        self.s.dependency(174, "slots", modified("Records are kept", KEPT, SEAT))
+        self.s.dependency(175, "budget", modified("Records are kept", KEPT, AUDIT) +
+                          "\n#### Scenario: A budget holds\n\n- **WHEN** w\n- **THEN** t\n",
+                          proposal=stacked_proposal(*budget_lines))
+
+    # @scenario spec-check: Line order decides between unrelated dependencies
+    def test_line_order_decides_between_unrelated_dependencies(self):
+        self.slots_and_budget()
+        r = self.search(self.ON_SLOTS, self.ON_BUDGET, delta=SEARCH_REQ)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertArchived(r, "slots", "budget")
+        self.assertNotIn("error [stack]", r.stdout)
+        r = self.search(self.ON_BUDGET, self.ON_SLOTS, delta=SEARCH_REQ)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn(f"proposal.md:4: error [stack] {self.ON_SLOTS}: ", r.stdout)
+        self.assertRegex(r.stdout, "`openspec archive` refused them: .*A budget holds")
+
+    # @scenario spec-check: Unrelated dependencies change one requirement
+    def test_unrelated_dependencies_set_one_requirement(self):
+        self.slots_and_budget()
+        r = self.search(self.ON_SLOTS, self.ON_BUDGET, delta=SEARCH_REQ)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(kinds(r), ["stack"])
+        # at the line of the later one
+        self.assertIn(f"proposal.md:4: check [stack] {self.ON_BUDGET}: archived after {self.ON_SLOTS}", r.stdout)
+        self.assertIn('modifies "Records are kept" in cap', r.stdout)
+        self.s.repo.git("add", "-A")
+        signed = self.s.repo.run("sign", "--read", "deferred", "--base", "main", "--no-validate",
+                                 env=self.s.env())
+        self.assertEqual(signed.returncode, 0, signed.stdout + signed.stderr)
+        self.assertIn("Spec-check: ", signed.stdout)
+        self.slots_and_budget(self.ON_SLOTS)
+        r = self.search(self.ON_SLOTS, self.ON_BUDGET, delta=SEARCH_REQ)
+        self.assertEqual(kinds(r), [], r.stdout)
+        self.s.dependency(175, "budget", removed_delta("Records are kept"))
+        r = self.search(self.ON_SLOTS, self.ON_BUDGET, delta=SEARCH_REQ)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(kinds(r), ["stack"])
+        self.assertIn(f"proposal.md:4: check [stack] {self.ON_BUDGET}: archived after {self.ON_SLOTS}", r.stdout)
+        self.assertIn('modifies "Records are kept" in cap', r.stdout)
+
+    def test_an_inherited_dependency_that_replaces_a_text_is_found_at_the_line_that_led_to_it(self):
+        self.slots_and_budget()
+        self.audit(self.ON_BUDGET, delta=ADDED_SEAT)
+        r = self.search(self.ON_SLOTS, self.ON_AUDIT, delta=SEARCH_REQ)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(f"proposal.md:4: check [stack] {self.ON_AUDIT}, which builds on {self.ON_BUDGET}: "
+                      f"archived after {self.ON_SLOTS}", r.stdout)
+
+    # @scenario spec-check: Two dependencies build on each other
+    def test_two_dependencies_build_on_each_other(self):
+        self.seats(self.ON_AUDIT)
+        self.audit(self.ON_SEATS)
+        r = self.search(self.ON_AUDIT)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertEqual(kinds(r), ["stack"])
+        self.assertIn(f"proposal.md:3: error [stack] {self.ON_AUDIT}: ", r.stdout)
+        self.assertIn("audit -> seats -> audit", r.stdout)
+
+    def test_a_loop_below_a_dependency_names_the_way_to_it(self):
+        self.s.dependency(170, "rooms", ADDED_AUDIT, proposal=stacked_proposal(self.ON_SEATS))
+        self.seats(self.ON_ROOMS)
+        self.audit(self.ON_SEATS)
+        r = self.search(self.ON_AUDIT)
+        self.assertEqual(kinds(r), ["stack"])
+        self.assertIn(f"proposal.md:3: error [stack] {self.ON_AUDIT}, which builds on {self.ON_SEATS}: ", r.stdout)
+        self.assertIn("seats -> rooms -> seats", r.stdout)
+
+    # @scenario spec-check: A dependency builds on the checked change
+    def test_a_dependency_builds_on_the_checked_change(self):
+        self.audit(self.ON_SEARCH, delta=ADDED_AUDIT)
+        r = self.search(self.ON_AUDIT)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertEqual(kinds(r), ["stack"])
+        self.assertIn(f"proposal.md:3: error [stack] {self.ON_AUDIT}: ", r.stdout)
+        self.assertIn("search -> audit -> search", r.stdout)
+
+    def three_levels(self) -> subprocess.CompletedProcess[str]:
+        self.seats(self.ON_ROOMS)
+        self.audit(self.ON_SEATS)
+        r = self.search(self.ON_AUDIT)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertEqual(kinds(r), ["stack"])
+        self.assertIn(f"proposal.md:3: error [stack] {self.ON_AUDIT}, which builds on {self.ON_SEATS}, "
+                      f"which builds on {self.ON_ROOMS}: ", r.stdout)
+        return r
+
+    # @scenario spec-check: A change three levels down cannot be read
+    def test_a_change_three_levels_down_cannot_be_read(self):
+        self.assertIn("Could not resolve to a PullRequest with the number of 170", self.three_levels().stdout)
+
+    # @scenario spec-check: A change three levels down is refused
+    def test_a_change_three_levels_down_does_not_archive(self):
+        self.s.dependency(170, "rooms", modified("Nobody defines this", AUDIT))
+        r = self.three_levels()
+        self.assertIn("`openspec archive` refused them: ", r.stdout)
+        self.assertIn('"### Requirement: Nobody defines this" - not found', r.stdout)
+
+    # @scenario spec-check: A Builds on line cannot be read
+    def test_a_dependency_s_own_line_cannot_be_read(self):
+        self.s.dependency(172, "audit", ADDED_AUDIT, proposal="# Audit\n\n**Builds on:** seats\n\n" + GOOD_PROPOSAL)
+        r = self.search(self.ON_AUDIT)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertEqual(kinds(r), ["stack"])
+        self.assertIn(f"proposal.md:3: error [stack] {self.ON_AUDIT}: cannot read line 3 of its proposal.md, "
+                      "`**Builds on:** seats`", r.stdout)
+
+    # @scenario spec-check: An inherited dependency merges before the direct one
+    def test_an_inherited_dependency_merges_before_the_direct_one(self):
+        self.seats()
+        self.audit(self.ON_SEATS)
+        self.s.merge(171)
+        r = self.search(self.ON_AUDIT)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertEqual(kinds(r), ["stack"])
+        self.assertIn(f"proposal.md:3: error [stack] {self.ON_AUDIT}, which builds on {self.ON_SEATS}: ", r.stdout)
+        self.assertIn("#171 has merged, but this branch does not hold its result: seats is neither open under "
+                      "openspec/changes/ nor archived there since #171's deltas were written. Merge main into "
+                      "your branch. ", r.stdout)
+        self.s.archive_merged()
+        self.s.repo.write("openspec/specs/cap/spec.md", merged_into(MAIN_SPEC, self.SEAT_REQ))
+        r = self.search(self.ON_AUDIT)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(kinds(r), [])
+        self.assertNotIn("seats", r.stdout)
+
+    # @scenario spec-check: A dependency merged into another pull request's branch
+    def test_a_dependency_merged_into_another_pull_request_s_branch(self):
+        self.seats()
+        self.s.dependency(172, "audit", modified("Seat shown", SEAT, AUDIT), base="origin/seats",
+                          proposal=stacked_proposal(self.ON_SEATS))
+        self.s.merge(172, into="seats")
+        r = self.search(self.ON_AUDIT)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertEqual(kinds(r), ["stack"])
+        self.assertIn(f"proposal.md:3: error [stack] {self.ON_AUDIT}: #172 has merged into the branch seats, but "
+                      "this branch does not hold its result: audit is neither open under openspec/changes/ nor "
+                      "archived there since #172's deltas were written. Merge seats into your branch, or merge "
+                      "main once seats has merged into it. ", r.stdout)
+        # merge() above only marked #172 as merged. Merge it into seats, then
+        # do what the error says: merge seats into search's branch.
+        o = str(self.s.other)
+        self.s.sh("git", "-C", o, "checkout", "-q", "seats")
+        self.s.sh("git", "-C", o, "merge", "-q", "audit")
+        self.s.sh("git", "-C", o, "push", "-q", "origin", "seats")
+        self.s.repo.git("fetch", "-q", "origin")
+        self.s.repo.git("merge", "-q", "origin/seats")
+        r = self.s.check("search")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertArchived(r, "seats", "audit")
+
+    def test_the_default_branch_is_the_one_github_names_not_the_clone_s_origin_head(self):
+        self.s.repo.git("remote", "set-head", "origin", "main")
+        self.s.data["default"] = "trunk"
+        self.seats()
+        self.s.merge(171, into="trunk")
+        r = self.search(self.ON_SEATS)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("#171 has merged, but this branch does not hold its result", r.stdout)
+        self.assertIn("Merge trunk into your branch. If ", r.stdout)
+
+    def test_the_error_names_the_branch_merged_into_when_gh_gives_no_default(self):
+        self.seats()
+        self.s.merge(171, into="trunk")
+        for case in ("null", "gh fails"):
+            with self.subTest(case=case):
+                self.s.data["default"] = None
+                if case == "gh fails":
+                    del self.s.data["default"]
+                r = self.search(self.ON_SEATS)
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertEqual(kinds(r), ["stack"])
+                self.assertIn("Merge trunk into your branch. If ", r.stdout)
+
+    # @scenario spec-check: The specs already show an open dependency's deltas
+    def test_only_a_named_open_dependency_the_tree_holds_gets_a_finding(self):
+        self.seats()
+        self.audit(self.ON_SEATS)
+        self.s.repo.write("openspec/specs/cap/spec.md", merged_into(MAIN_SPEC, self.SEAT_REQ))
+        r = self.search(self.ON_SEATS, delta=SEARCH_REQ)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(kinds(r), ["stack"])
+        self.assertIn(f"proposal.md:3: check [stack] {self.ON_SEATS}: every delta it holds is already", r.stdout)
+        self.assertIn(f"remove the `Builds on: {self.ON_SEATS}` line", r.stdout)
+        r = self.search(self.ON_AUDIT)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(kinds(r), [])
+
+    def test_a_merged_dependency_changed_by_a_later_one_through_an_unread_one_is_held(self):
+        # seats, then rooms on it, then slots on rooms have all merged, and
+        # slots renames what seats added. slots has merged, so its line naming
+        # rooms is not followed, and nothing spec-check reads says that slots
+        # came after seats.
+        self.seats()
+        rename = renamed("Seat shown", "Seat named")
+        self.s.dependency(170, "rooms", ADDED_AUDIT, proposal=stacked_proposal(self.ON_SEATS))
+        self.s.dependency(174, "slots", rename, proposal=stacked_proposal(self.ON_ROOMS))
+        for number in (170, 171, 174):
+            self.s.merge(number)
+        self.audit(self.ON_SEATS, delta=SEARCH_REQ)
+        self.archived(merged_into(MAIN_SPEC, self.SEAT_REQ.replace("Seat shown", "Seat named"), ADDED_AUDIT),
+                      seats=self.SEAT_REQ, rooms=ADDED_AUDIT, slots=rename)
+        r = self.search(self.ON_SLOTS, self.ON_AUDIT, delta=GOOD_DELTA)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("seats", r.stdout)
+
+    def test_a_merged_removal_the_branch_lacks_is_an_error_beside_the_addition_it_undid(self):
+        # slots has no line for seats, which merged first and adds what slots
+        # removes. search's branch holds main as it was after seats merged and
+        # before slots did.
+        self.seats()
+        self.s.merge(171)
+        self.s.archive_merged()
+        self.s.repo.write("openspec/specs/cap/spec.md", merged_into(MAIN_SPEC, self.SEAT_REQ))
+        self.s.repo.git("add", "-A")
+        self.s.repo.git("commit", "-q", "-m", "archive seats")
+        self.s.repo.git("push", "-q", "origin", "main")
+        self.s.dependency(174, "slots", removed_delta("Seat shown"))
+        self.s.merge(174)
+        r = self.search(self.ON_SEATS, self.ON_SLOTS, delta=SEARCH_REQ)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn(f"proposal.md:4: error [stack] {self.ON_SLOTS}: #174 has merged, but this branch does not "
+                      "hold its result", r.stdout)
+
+    BUDGET_SCENARIO = "\n#### Scenario: A budget holds\n\n- **WHEN** w\n- **THEN** t\n"
+
+    # @scenario spec-check: An open dependency the tree has archived is not archived again
+    def test_an_open_dependency_the_tree_has_archived_is_not_archived_again(self):
+        self.seats()
+        audit = modified("Seat shown", SEAT, AUDIT)
+        self.audit(self.ON_SEATS, delta=audit)
+        self.archived(merged_into(MAIN_SPEC, audit), seats=self.SEAT_REQ, audit=audit)
+        r = self.search(self.ON_AUDIT)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.views(), ["172"])
+        self.assertEqual(kinds(r), ["stack"])
+        self.assertIn(f"proposal.md:3: check [stack] {self.ON_AUDIT}: the tree checked here has already archived "
+                      f"it: remove the `Builds on: {self.ON_AUDIT}` line", r.stdout)
+
+    def test_an_archived_dependency_is_held_however_a_later_change_left_it(self):
+        # search's branch was cut from the branch of audit, which archived
+        # seats and itself. search has a line for seats alone.
+        cases = {
+            "added, then modified": (self.SEAT_REQ, modified("Seat shown", SEAT, AUDIT),
+                                     merged_into(MAIN_SPEC, modified("Seat shown", SEAT, AUDIT))),
+            "modified twice": (modified("Records are kept", KEPT, SEAT),
+                               modified("Records are kept", KEPT, AUDIT) + self.BUDGET_SCENARIO,
+                               spec_with(KEPT, AUDIT) + self.BUDGET_SCENARIO),
+            "added, then renamed": (
+                self.SEAT_REQ, renamed("Seat shown", "Seat named"),
+                merged_into(MAIN_SPEC, self.SEAT_REQ.replace("Seat shown", "Seat named"))),
+            "added, then removed": (self.SEAT_REQ, removed_delta("Seat shown"), MAIN_SPEC),
+            "renamed and modified, then modified": (
+                SEAT_FILES, modified("Records are retained", KEPT, AUDIT) + self.BUDGET_SCENARIO,
+                spec_named("Records are retained", KEPT, AUDIT) + self.BUDGET_SCENARIO),
+            "modified, then removed": (
+                modified("Records are kept", KEPT, SEAT), removed_delta("Records are kept"),
+                MAIN_SPEC.split("### Requirement:")[0])}
+        for state in ("OPEN", "OPEN, not archived in its own branch", "MERGED"):
+            for case, (seats, audit, spec) in cases.items():
+                with self.subTest(case=case, state=state):
+                    self.seats(delta=seats)
+                    if state == "MERGED":
+                        self.s.merge(171)
+                    self.archived(spec, *(["seats"] if "not archived" in state else []), seats=seats, audit=audit)
+                    r = self.search(self.ON_SEATS, delta=SEARCH_REQ)
+                    self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                    self.assertEqual(kinds(r), ["stack"])
+                    self.assertIn(f"remove the `Builds on: {self.ON_SEATS}` line", r.stdout)
+
+    def test_a_merged_removal_the_branch_lacks_is_found_in_either_line_order(self):
+        # seats, rooms on it and slots on rooms have all merged; the branch
+        # lacks slots, which removes what seats added. check must report slots
+        # without knowing that it came after seats: only rooms' line says so, and
+        # check does not read the lines of a change the tree has archived.
+        self.seats()
+        self.s.dependency(170, "rooms", ADDED_AUDIT, proposal=stacked_proposal(self.ON_SEATS))
+        self.s.dependency(174, "slots", removed_delta("Seat shown"), proposal=stacked_proposal(self.ON_ROOMS))
+        for number in (170, 171, 174):
+            self.s.merge(number)
+        self.audit(self.ON_SEATS, delta=SEARCH_REQ)
+        self.archived(merged_into(MAIN_SPEC, self.SEAT_REQ, ADDED_AUDIT), seats=self.SEAT_REQ, rooms=ADDED_AUDIT)
+        for lines in ((self.ON_SLOTS, self.ON_AUDIT), (self.ON_AUDIT, self.ON_SLOTS)):
+            with self.subTest(lines=lines):
+                r = self.search(*lines, delta=GOOD_DELTA)
+                self.assertEqual(r.returncode, 1, r.stdout)
+                self.assertEqual(kinds(r).count("stack"), 1, r.stdout)
+                self.assertIn(f"error [stack] {self.ON_SLOTS}: #174 has merged, but this branch does not hold its "
+                              "result", r.stdout)
+        self.archived(merged_into(MAIN_SPEC, ADDED_AUDIT), seats=self.SEAT_REQ, rooms=ADDED_AUDIT,
+                      slots=removed_delta("Seat shown"))
+        r = self.search(self.ON_SLOTS, self.ON_AUDIT, delta=GOOD_DELTA)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertArchived(r, "audit")
+
+    # @scenario spec-check: A merged change was edited before it was archived
+    def test_a_merged_change_was_edited_before_it_was_archived(self):
+        self.seats()
+        self.audit(self.ON_SEATS, delta=ADDED_AUDIT)
+        self.s.merge(172)
+        edited = ADDED_AUDIT.replace("Audit trail", "Audit log")
+        self.archived(merged_into(MAIN_SPEC, edited), audit=edited)
+        r = self.search(self.ON_AUDIT, delta=SEARCH_REQ)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.views(), ["172"])
+        self.assertEqual(kinds(r), ["stack"])
+        self.assertIn(f"proposal.md:3: check [stack] {self.ON_AUDIT}: #172 has merged, and its result is already",
+                      r.stdout)
+        self.assertIn(f"remove the `Builds on: {self.ON_AUDIT}` line", r.stdout)
+        self.assertIn("openspec archive (search): passed", r.stdout)
+
+    # @scenario spec-check: The tree's copy of a merged change differs
+    def test_the_tree_s_copy_of_a_merged_change_differs(self):
+        self.seats()
+        self.s.merge(171)
+        note = (f"proposal.md:3: check [stack] {self.ON_SEATS}: #171 has merged, but the deltas in "
+                "openspec/changes/seats/ here differ from #171's, and this check used #171's. If your branch is "
+                "behind the default branch, merge that. If a later pull request edited seats, name that one in "
+                "this change's proposal.md, as `Builds on: seats (acme/widgets#<number>)`")
+        edited = self.SEAT_REQ.replace(SEAT, SEAT_REWORDED)
+        cases = {"reworded": {"cap": edited}, "another capability too": {"cap": self.SEAT_REQ, "new": ADDED_AUDIT},
+                 "no deltas": {}}
+        for case, deltas in cases.items():
+            with self.subTest(case=case):
+                shutil.rmtree(self.s.repo.path / "openspec/changes/seats", ignore_errors=True)
+                self.s.repo.write("openspec/changes/seats/proposal.md", GOOD_PROPOSAL)
+                for cap, delta in deltas.items():
+                    self.s.repo.write(f"openspec/changes/seats/specs/{cap}/spec.md", delta)
+                r = self.search(self.ON_SEATS, delta=modified("Seat shown", SEAT, SEARCH))
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertArchived(r, "seats")
+                self.assertEqual(kinds(r), ["stack"])
+                self.assertIn(note, r.stdout)
+        # The later pull request that edited seats: naming it clears the check.
+        self.s.dependency(175, "seats", edited, branch="seats-again")
+        self.s.merge(175)
+        self.s.repo.change("seats", delta=edited)
+        r = self.search("seats (acme/widgets#175)", delta=modified("Seat shown", SEAT_REWORDED, SEARCH))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertArchived(r, "seats")
+        self.assertEqual(kinds(r), [])
+
+    # @scenario spec-check: The tree's copy of a merged change differs
+    # @scenario spec-check: The checked tree's copy of a dependency is not read
+    def test_an_inherited_merged_change_whose_copy_differs_is_cleared_by_naming_the_later_pull_request(self):
+        self.seats()
+        self.s.merge(171)
+        self.audit(self.ON_SEATS, delta=ADDED_AUDIT)
+        edited = self.SEAT_REQ.replace(SEAT, SEAT_REWORDED)
+        self.s.repo.change("seats", delta=edited)
+        r = self.search(self.ON_AUDIT, delta=SEARCH_REQ)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(kinds(r), ["stack"])
+        self.assertIn(f"proposal.md:3: check [stack] {self.ON_AUDIT}, which builds on {self.ON_SEATS}: #171 has "
+                      "merged, but the deltas in openspec/changes/seats/ here differ", r.stdout)
+        self.s.dependency(175, "seats", edited, branch="seats-again")
+        self.s.merge(175)
+        r = self.search("seats (acme/widgets#175)", self.ON_AUDIT, delta=SEARCH_REQ)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertArchived(r, "seats", "audit")
+        self.assertEqual(kinds(r), [])
+
+    def test_a_refused_merged_change_says_that_the_tree_s_copy_differs(self):
+        self.seats(delta=modified("Nobody defines this", SEAT))
+        self.s.merge(171)
+        self.s.repo.change("seats", delta=self.SEAT_REQ)
+        r = self.search(self.ON_SEATS, delta=SEARCH_REQ)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertEqual(kinds(r), ["stack", "stack"])
+        self.assertIn("here differ from #171's", r.stdout)
+        self.assertIn("`openspec archive` refused them", r.stdout)
+
+    # @scenario spec-check: A merged change was folded into another
+    def test_a_merged_change_was_folded_into_another(self):
+        # The specs hold what seats adds, but nothing in the tree is named seats.
+        self.seats()
+        self.s.merge(171)
+        self.archived(merged_into(MAIN_SPEC, self.SEAT_REQ), rooms=self.SEAT_REQ)
+        r = self.search(self.ON_SEATS, delta=SEARCH_REQ)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertEqual(kinds(r), ["stack"])
+        self.assertIn("Merge main into your branch. If seats was folded into another change or removed without being "
+                      f"archived, delete the `Builds on: {self.ON_SEATS}` line from this change's proposal.md instead",
+                      r.stdout)
+        r = self.search(delta=SEARCH_REQ)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.audit(self.ON_SEATS, delta=ADDED_AUDIT)
+        r = self.search(self.ON_AUDIT, delta=SEARCH_REQ)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn(f"delete the `Builds on: {self.ON_SEATS}` line from audit's proposal.md instead", r.stdout)
+
+    # @scenario spec-check: A merged change was folded into another
+    def test_a_folded_change_three_levels_down_names_the_proposal_that_has_its_line(self):
+        self.seats()
+        self.s.merge(171)
+        self.s.dependency(170, "rooms", ADDED_AUDIT, proposal=stacked_proposal(self.ON_SEATS))
+        self.audit(self.ON_ROOMS, delta=SEARCH_REQ)
+        r = self.search(self.ON_AUDIT)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn(f"delete the `Builds on: {self.ON_SEATS}` line from rooms's proposal.md instead", r.stdout)
+
+    # @scenario spec-check: Two dependencies give one change different pull requests
+    def test_the_first_inherited_line_decides_which_pull_request_is_read(self):
+        self.seats()
+        self.s.dependency(175, "seats", self.SEAT_REQ.replace(SEAT, SEAT_REWORDED), branch="seats-again")
+        self.s.dependency(170, "rooms", ADDED_AUDIT, proposal=stacked_proposal(self.ON_SEATS))
+        self.audit("seats (acme/widgets#175)", delta=SEARCH_REQ)
+        for lines, text in (((self.ON_ROOMS, self.ON_AUDIT), SEAT), ((self.ON_AUDIT, self.ON_ROOMS), SEAT_REWORDED)):
+            with self.subTest(lines=lines):
+                r = self.search(*lines, delta=modified("Seat shown", text, "The map SHALL show the exits."))
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(kinds(r), [])
+
+    # @scenario spec-check: A merged change was folded into another
+    def test_a_folded_change_below_a_merged_one_says_to_name_the_pull_request_that_drops_the_line(self):
+        # check reads audit's lines from the head commit of its merged pull
+        # request, so editing the tree's copy alone would clear nothing.
+        self.seats()
+        self.audit(self.ON_SEATS, delta=ADDED_AUDIT)
+        self.s.merge(171)
+        self.s.merge(172)
+        self.s.repo.change("audit", delta=ADDED_AUDIT)
+        r = self.search(self.ON_AUDIT, delta=SEARCH_REQ)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertEqual(kinds(r), ["stack"])
+        advice = (f"the `Builds on: {self.ON_SEATS}` line must go from audit's proposal.md. #172 is no longer open, so in "
+                  "this change's proposal.md name the pull request that deletes it, as `Builds on: audit "
+                  "(acme/widgets#<number>)`, opening one if there is none")
+        self.assertIn(advice, r.stdout)
+        # The advice also fits a tree where a later pull request deleted the
+        # line and merged, while search still names #172.
+        self.s.dependency(175, "audit", ADDED_AUDIT, branch="audit-again")
+        self.s.merge(175)
+        r = self.search(self.ON_AUDIT, delta=SEARCH_REQ)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn(advice, r.stdout)
+        # Following it clears the error.
+        r = self.search("audit (acme/widgets#175)", delta=SEARCH_REQ)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertArchived(r, "audit")
+
+    def test_a_directory_left_without_its_files_holds_no_change(self):
+        # git leaves a directory behind when a file it does not track is in it.
+        self.seats()
+        self.s.merge(171)
+        for home in ("seats", "archive/2099-10-01-seats"):
+            with self.subTest(home=home):
+                self.s.repo.write(f"openspec/changes/{home}/.DS_Store", "")
+                r = self.search(self.ON_SEATS, delta=SEARCH_REQ)
+                self.assertEqual(r.returncode, 1, r.stdout)
+                self.assertIn("this branch does not hold its result", r.stdout)
+
+    # @scenario spec-check: A proposal names one change twice
+    def test_a_proposal_names_one_change_twice(self):
+        self.seats()
+        r = self.search(self.ON_SEATS, self.ON_SEATS)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertEqual(kinds(r), ["stack"])
+        self.assertIn(f"proposal.md:4: error [stack] {self.ON_SEATS}: seats is listed twice", r.stdout)
+
+    def test_a_closed_dependency_the_tree_has_archived_still_says_it_was_closed(self):
+        self.seats()
+        self.archived(merged_into(MAIN_SPEC, self.SEAT_REQ), seats=self.SEAT_REQ)
+        self.s.data["prs"]["171"]["state"] = "CLOSED"
+        r = self.search(self.ON_SEATS, delta=GOOD_DELTA)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("#171 was closed without merging, so its change may never land", r.stdout)
+        self.assertIn(f"remove the `Builds on: {self.ON_SEATS}` line", r.stdout)
+
+    def test_a_dependency_whose_branch_took_in_its_own_archive_from_main_counts_as_archived(self):
+        # audit's pull request was squashed onto main with seats archived
+        # beneath it. seats' own stayed open, and its branch took in main.
+        seats = modified("Records are kept", KEPT, SEAT)
+        audit = modified("Records are kept", KEPT, AUDIT) + self.BUDGET_SCENARIO
+        self.seats(delta=seats)
+        o = str(self.s.other)
+        self.s.sh("git", "-C", o, "checkout", "-q", "-B", "main", "origin/main")
+        for name, delta in (("seats", seats), ("audit", audit)):
+            self.s.put(f"openspec/changes/archive/2099-10-01-{name}/specs/cap/spec.md", delta)
+        self.s.push("main", "audit, with seats beneath it")
+        self.archived(spec_with(KEPT, AUDIT) + self.BUDGET_SCENARIO, "seats", seats=seats, audit=audit)
+        start = self.s.sh("git", "-C", o, "rev-parse", "seats").strip()
+        for how in (("merge", "-q", "--no-edit", "main"), ("rebase", "-q", "main")):
+            with self.subTest(how=how[0]):
+                self.s.sh("git", "-C", o, "checkout", "-q", "-B", "seats", start)
+                self.s.sh("git", "-C", o, *how)
+                self.s.sh("git", "-C", o, "push", "-q", "-f", "origin", "seats")
+                self.s.register(171, "seats")
+                r = self.search(self.ON_SEATS, delta=SEARCH_REQ)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertIn(f"remove the `Builds on: {self.ON_SEATS}` line", r.stdout)
+
+    def older_seats(self, delta: str) -> None:
+        """Gives main, and the tree, an archived change named seats and the
+        one that undid it."""
+        o = str(self.s.other)
+        self.s.sh("git", "-C", o, "fetch", "-q", "origin")
+        self.s.sh("git", "-C", o, "checkout", "-q", "-B", "main", "origin/main")
+        for rel, text in (("2025-01-01-seats/specs/cap/spec.md", delta),
+                          ("2025-02-01-drop-seats/specs/cap/spec.md", removed_delta("Seat shown"))):
+            self.s.put(f"openspec/changes/archive/{rel}", text)
+            self.s.repo.write(f"openspec/changes/archive/{rel}", text)
+        self.s.push("main", "seats, archived and undone")
+
+    def test_a_change_proposed_again_as_an_archived_one_was_is_archived_again(self):
+        self.older_seats(self.SEAT_REQ)
+        self.seats()
+        for state in ("OPEN", "MERGED, still open in the tree"):
+            with self.subTest(state=state):
+                if state != "OPEN":
+                    self.s.merge(171)
+                    self.s.repo.write("openspec/changes/seats/proposal.md", GOOD_PROPOSAL)
+                    self.s.repo.write("openspec/changes/seats/specs/cap/spec.md", self.SEAT_REQ)
+                r = self.search(self.ON_SEATS, delta=modified("Seat shown", SEAT, SEARCH))
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertArchived(r, "seats")
+                self.assertEqual(kinds(r), [])
+
+    # @scenario spec-check: An older change's archive does not count
+    def test_an_archive_from_two_days_before_the_deltas_does_not_count(self):
+        self.seats()
+        o = str(self.s.other)
+        self.s.sh("git", "-C", o, "commit", "-q", "--amend", "--no-edit", "--date=2026-12-20T12:00:00+00:00")
+        self.s.sh("git", "-C", o, "push", "-q", "-f", "origin", "seats")
+        self.s.register(171, "seats")
+        delta = modified("Seat shown", SEAT, SEARCH)
+        archive = self.s.repo.path / "openspec/changes/archive"
+        self.s.repo.write("openspec/changes/archive/2026-12-18-seats/specs/cap/spec.md", self.SEAT_REQ)
+        r = self.search(self.ON_SEATS, delta=delta)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertArchived(r, "seats")
+        (archive / "2026-12-18-seats").rename(archive / "2026-12-19-seats")
+        path = archive / "2026-12-19-seats/specs/cap/spec.md"
+        path.write_text(self.SEAT_REQ.replace(SEAT, SEAT_REWORDED))
+        r = self.search(self.ON_SEATS, delta=delta)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertArchived(r, "seats")
+        path.write_text(self.SEAT_REQ)
+        r = self.search(self.ON_SEATS, delta=SEARCH_REQ)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("the tree checked here has already archived it", r.stdout)
+
+    def test_a_merged_dependency_is_not_held_by_an_older_change_of_its_name(self):
+        for case, older in (("other deltas", GOOD_DELTA), ("the same deltas, undone since", self.SEAT_REQ)):
+            with self.subTest(case=case):
+                self.older_seats(older)
+                self.seats()
+                self.s.merge(171)
+                r = self.search(self.ON_SEATS)
+                self.assertEqual(r.returncode, 1, r.stdout)
+                self.assertIn("Merge main into your branch", r.stdout)
+
+    def test_a_merged_dependency_that_an_archived_open_one_changed_is_held(self):
+        # seats was edited between its merge and its archiving, so its archive
+        # does not show it is the same change.
+        for case, delta, spec in (
+                ("renamed", renamed("Seat shown", "Seat named"),
+                 merged_into(MAIN_SPEC, self.SEAT_REQ.replace("Seat shown", "Seat named"))),
+                ("removed", removed_delta("Seat shown"), MAIN_SPEC)):
+            with self.subTest(case=case):
+                self.seats()
+                self.s.merge(171)
+                self.audit(self.ON_SEATS, delta=delta)
+                self.archived(spec, seats=self.SEAT_REQ + "\nEdited.\n", audit=delta)
+                r = self.search(self.ON_SEATS, self.ON_AUDIT, delta=SEARCH_REQ)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertIn(f"remove the `Builds on: {self.ON_SEATS}` line", r.stdout)
+
+    def test_an_open_addition_that_the_next_dependency_removes_is_not_called_in_the_tree(self):
+        # The tree holds neither change. Its specs would look the same if it
+        # held both, so check must not say that it holds them.
+        self.seats()
+        self.audit(self.ON_SEATS, delta=removed_delta("Seat shown"))
+        r = self.search(self.ON_AUDIT, delta=SEARCH_REQ)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(kinds(r), [])
+        self.assertArchived(r, "seats", "audit")
+
+    def test_a_dependency_with_an_unreadable_delta_is_an_error(self):
+        self.audit(delta="Seats are shown.\n")
+        r = self.search(self.ON_AUDIT)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn(f"proposal.md:3: error [stack] {self.ON_AUDIT}: its delta for cap holds nothing "
+                      "`openspec show` reads", r.stdout)
+
+    def test_a_missing_merged_result_is_not_excused_by_an_open_change(self):
+        # audit, still open and not in the tree, removes what seats added.
+        self.seats()
+        self.s.merge(171)
+        self.audit(self.ON_SEATS, delta=removed_delta("Seat shown"))
+        r = self.search(self.ON_AUDIT, delta=SEARCH_REQ)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("Merge main into your branch", r.stdout)
+
+    def test_an_inherited_dependency_partly_in_the_tree_says_so(self):
+        self.seats(delta=self.SEAT_REQ + "\n" + ADDED_AUDIT.split("\n", 2)[2])
+        self.audit(self.ON_SEATS, delta=SEARCH_REQ)
+        self.s.repo.write("openspec/specs/cap/spec.md", merged_into(MAIN_SPEC, ADDED_AUDIT))
+        r = self.search(self.ON_AUDIT, delta=GOOD_DELTA)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertArchived(r, "seats", "audit")
+        self.assertIn(f"{self.ON_AUDIT}, which builds on {self.ON_SEATS}: some of its deltas are already in the specs",
+                      r.stdout)
+
+    def test_a_refused_dependency_is_the_only_error(self):
+        # audit modifies what the refused seats would have added.
+        self.seats(delta=self.SEAT_REQ + "\n" + modified("Nobody defines this", AUDIT))
+        self.audit(self.ON_SEATS)
+        r = self.search(self.ON_AUDIT)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertEqual(kinds(r), ["stack"], r.stdout)
+        self.assertIn('"### Requirement: Nobody defines this" - not found', r.stdout)
+
+    def test_a_replaced_text_is_reported_once(self):
+        # rooms, archived last, touches nothing the others set.
+        self.slots_and_budget()
+        self.s.dependency(170, "rooms", self.SEAT_REQ)
+        r = self.search(self.ON_SLOTS, self.ON_BUDGET, self.ON_ROOMS, delta=SEARCH_REQ)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stdout.count("what slots did"), 1, r.stdout)
+        self.assertIn(f"proposal.md:4: check [stack] {self.ON_BUDGET}: archived after {self.ON_SLOTS}", r.stdout)
+
+    def test_a_cli_that_cannot_read_a_dependency_gives_its_own_words(self):
+        bin_dir = fake_openspec(self, "1.16.1", delegate=True)
+        f = bin_dir / "openspec"
+        f.write_text(f.read_text().replace(
+            "exec ", 'case "$*" in *"--type change"*) echo "boom" >&2; exit 1;; esac\nexec ', 1))
+        self.seats()
+        self.s.stacked(GOOD_DELTA, self.ON_SEATS, name="search")
+        env = self.s.env()
+        r = self.s.repo.check("search", env=dict(env, PATH=f"{bin_dir}:{env['PATH']}"))
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn(f"error [stack] {self.ON_SEATS}: `openspec show` cannot read its deltas: boom", r.stdout)
+
+    def test_a_text_replaced_two_changes_up_a_chain_gets_no_finding(self):
+        self.s.dependency(170, "rooms", self.SEAT_REQ)
+        self.seats(self.ON_ROOMS, delta=ADDED_AUDIT)
+        self.audit(self.ON_SEATS, delta=modified("Seat shown", SEAT, SEARCH))
+        r = self.search(self.ON_AUDIT, delta=GOOD_DELTA)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertArchived(r, "rooms", "seats", "audit")
+        self.assertEqual(kinds(r), [])
+
+    def test_two_changes_of_one_pull_request_are_read_with_one_call(self):
+        self.seats()
+        both = self.s.data["prs"]["171"]
+        self.s.sh("git", "-C", str(self.s.other), "checkout", "-q", "seats")
+        self.s.put("openspec/changes/audit/proposal.md", stacked_proposal(self.ON_SEATS))
+        self.s.put("openspec/changes/audit/specs/cap/spec.md", modified("Seat shown", SEAT, AUDIT))
+        self.s.push("seats", "add audit")
+        self.s.register(171, "seats")
+        self.assertNotEqual(both, self.s.data["prs"]["171"])
+        r = self.search("audit (acme/widgets#171)")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertArchived(r, "seats", "audit")
+        self.assertEqual(self.views(), ["171"])
+
+    def leads_to_seats(self, *lines: str) -> None:
+        """With these lines and then one for audit, search passes, with a
+        check that audit's deltas are all in the specs already. search also
+        needs seats, which only audit leads to. So removing the line for
+        audit makes search fail until a line for seats replaces it, and the
+        check must list that line."""
+        delta = modified("Seat shown", SEAT, SEARCH)
+        r = self.search(*lines, self.ON_AUDIT, delta=delta)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(kinds(r), ["stack"])
+        self.assertRegex(r.stdout, f"check \\[stack\\] {re.escape(self.ON_AUDIT)}: every delta it holds is already in ")
+        self.assertIn(f": remove the `Builds on: {self.ON_AUDIT}` line, and put in its place any of these that this "
+                      f"change needs: `Builds on: {self.ON_SEATS}`\n", r.stdout)
+        self.assertEqual(self.search(*lines, delta=delta).returncode, 1)
+        r = self.search(*lines, self.ON_SEATS, delta=delta)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(kinds(r), [])
+
+    # @scenario spec-check: Removing a line would lose a change still needed
+    def test_a_stale_line_whose_dependency_repeats_what_it_builds_on(self):
+        self.seats()
+        self.audit(self.ON_SEATS, delta=self.SEAT_REQ)
+        self.leads_to_seats()
+
+    def test_a_stale_line_whose_edit_an_unrelated_dependency_makes(self):
+        self.seats()
+        self.audit(self.ON_SEATS, delta=ADDED_AUDIT)
+        self.s.dependency(170, "rooms", ADDED_AUDIT)
+        self.leads_to_seats(self.ON_ROOMS)
+
+    def test_a_stale_line_whose_edit_the_branch_has(self):
+        self.seats()
+        self.audit(self.ON_SEATS, delta=ADDED_AUDIT)
+        self.s.repo.write("openspec/specs/cap/spec.md", merged_into(MAIN_SPEC, ADDED_AUDIT))
+        self.leads_to_seats()
+
+    def test_a_stale_line_lists_every_line_its_dependency_has(self):
+        self.seats()
+        self.s.dependency(170, "rooms", GOOD_DELTA)
+        self.audit(self.ON_ROOMS, self.ON_SEATS, delta=self.SEAT_REQ)
+        r = self.search(self.ON_AUDIT, delta=modified("Seat shown", SEAT, SEARCH))
+        self.assertEqual(kinds(r), ["stack"], r.stdout)
+        self.assertIn(f"that this change needs: `Builds on: {self.ON_ROOMS}`, `Builds on: {self.ON_SEATS}`\n", r.stdout)
+
+    def test_a_stale_line_lists_no_change_the_proposal_already_names(self):
+        self.seats()
+        self.audit(self.ON_SEATS, delta=self.SEAT_REQ)
+        r = self.search(self.ON_SEATS, self.ON_AUDIT, delta=modified("Seat shown", SEAT, SEARCH))
+        self.assertEqual(kinds(r), ["stack"], r.stdout)
+        self.assertIn(f": remove the `Builds on: {self.ON_AUDIT}` line\n", r.stdout)
+
+    def test_a_stale_line_lists_no_change_the_branch_has_archived(self):
+        self.seats()
+        self.audit(self.ON_SEATS, delta=self.SEAT_REQ)
+        self.archived(merged_into(MAIN_SPEC, self.SEAT_REQ), seats=self.SEAT_REQ)
+        r = self.search(self.ON_AUDIT, delta=modified("Seat shown", SEAT, SEARCH))
+        self.assertEqual(kinds(r), ["stack"], r.stdout)
+        self.assertIn(f": remove the `Builds on: {self.ON_AUDIT}` line\n", r.stdout)
+
+    def test_messages_do_not_put_an_earlier_dependency_s_text_in_the_tree(self):
+        # slots adds "Seat shown"; the branch's own specs lack it.
+        self.s.dependency(174, "slots", self.SEAT_REQ)
+        other = self.SEAT_REQ.replace(SEAT, AUDIT)
+        specs = "the specs it is applied to (your branch's, plus the dependencies before it)"
+        drift = (f'check [drift] {self.ON_BUDGET}: it adds "Seat shown" to cap, but {specs} already hold it with '
+                 f'another text, which is kept. Kept: "{SEAT}" budget: "{AUDIT}"')
+        for budget, said in {
+            self.SEAT_REQ: [f"check [stack] {self.ON_BUDGET}: every delta it holds is already in {specs}: "
+                            f"remove the `Builds on: {self.ON_BUDGET}` line"],
+            other: [drift],
+            other + removed_delta("Gone already"): [
+                drift, f"check [stack] {self.ON_BUDGET}: some of its deltas are already in {specs} and were skipped "
+                       '(removes "Gone already" from cap); those specs have a different version of "Seat shown" in '
+                       "cap, which was kept"],
+        }.items():
+            with self.subTest(said=said):
+                self.s.dependency(175, "budget", budget)
+                r = self.search(self.ON_SLOTS, self.ON_BUDGET, delta=SEARCH_REQ)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual([l for l in r.stdout.splitlines() if ": check [" in l],
+                                 [f"openspec/changes/search/proposal.md:4: {text}" for text in said])
+
+
+class ResolveDepsPropertyTests(unittest.TestCase):
+    """resolve_deps and stack_onto over random sets of `Builds on:` lines,
+    with each pull request's read and each archive run faked."""
+
+    def run_lines(self, lines: dict[str, list[str]], merged: Collection[str] = ()
+                  ) -> tuple[list[str], list[str], list[tuple[list[str], str]]]:
+        """Checks change c0, where lines gives each change's lines in order.
+        Returns (each change archived, in order, the changes read, in order,
+        [(route, message)] of the errors)."""
+        read: list[str] = []
+        archived: list[str] = []
+        errors: list[tuple[list[str], str]] = []
+
+        def dep(name: str) -> spec_check.Dep:
+            return spec_check.Dep(name, "acme/widgets", name[1:], 1)
+
+        def read_dep(_repo: str, d: spec_check.Dep, _corpus: object, _infos: object) -> None:
+            read.append(d.change)
+            d.state = "MERGED" if d.change in merged else "OPEN"
+            d.archived = d.change in merged
+            d.own_deps = [dep(n) for n in lines[d.change]]
+
+        class Scratch(spec_check.Scratch):
+            def __init__(self) -> None:
+                pass
+
+            def caps(self) -> dict[str, list[spec_check.Req]]:
+                return {}
+
+            def archive(self, name: str, items: object, proposal: object = None) -> None:
+                archived.append(name)
+
+        def stop(route: list[spec_check.Dep], why: str, severity: str = "error", kind: str = "stack") -> None:
+            if severity == "error":
+                errors.append(([d.change for d in route], why))
+
+        corpus = mock.Mock(specs={})
+        with mock.patch.object(spec_check, "read_dep", read_dep):
+            order = spec_check.resolve_deps("c0", [dep(n) for n in lines["c0"]], "", corpus, stop)
+        if not errors:
+            spec_check.stack_onto(corpus, spec_check.Stack(corpus), order, Scratch(), stop, "")
+        return archived, read, errors
+
+    @staticmethod
+    def reached(lines: dict[str, list[str]], merged: Collection[str]) -> set[str]:
+        """The changes c0's lines lead to, following no merged one's."""
+        found: set[str] = set()
+        todo = ["c0"]
+        while todo:
+            for n in lines[todo.pop()]:
+                if n not in found:
+                    found.add(n)
+                    if n not in merged:
+                        todo.append(n)
+        return found
+
+    def test_property_each_dependency_is_archived_once_after_what_it_builds_on(self):
+        rng = random.Random(20261222)
+        for trial in range(500):
+            # Each change builds only on ones with a higher rank, so no
+            # lines loop. Names are shuffled against ranks, so neither the
+            # names nor the order of the lines gives the right order away.
+            names = [f"c{i}" for i in range(1, rng.randint(2, 9))]
+            rng.shuffle(names)
+            ranked = ["c0"] + names
+            lines = {n: rng.sample(ranked[i + 1:], rng.randint(0, len(ranked) - i - 1))
+                     for i, n in enumerate(ranked)}
+            merged = {n for n in names if rng.random() < 0.2}
+            with self.subTest(trial=trial, lines=lines, merged=merged):
+                archived, read, errors = self.run_lines(lines, merged)
+                self.assertEqual(errors, [])
+                expected = self.reached(lines, merged)
+                self.assertEqual(sorted(read), sorted(expected))
+                self.assertEqual(sorted(archived), sorted(expected - merged))
+                for name in archived:
+                    for below in lines[name]:
+                        if below not in merged:
+                            self.assertLess(archived.index(below), archived.index(name))
+
+    def test_property_a_loop_is_an_error_exactly_when_the_lines_hold_one(self):
+        rng = random.Random(20261223)
+        seen = {True: 0, False: 0}
+        for trial in range(500):
+            names = [f"c{i}" for i in range(rng.randint(2, 6))]
+            lines = {n: rng.sample(names, rng.randint(0, 2)) for n in names}
+            nodes = self.reached(lines, ()) | {"c0"}
+            loops = any(n in self.reached({**lines, "c0": lines[n]}, {"c0"} - {n}) for n in nodes)
+            seen[loops] += 1
+            with self.subTest(trial=trial, lines=lines):
+                archived, _, errors = self.run_lines(lines)
+                self.assertEqual(bool(errors), loops)
+                for route, why in errors:
+                    self.assertEqual(archived, [])
+                    self.assertIn(route[0], lines["c0"])
+                    loop = why.split(": ", 2)[-1].split(". ")[0].split(" -> ")
+                    self.assertEqual(loop[0], loop[-1])
+                    for a, b in zip(loop, loop[1:]):
+                        self.assertIn(b, lines[a])
+        self.assertGreater(min(seen.values()), 50)
 
 
 
@@ -3026,7 +4042,7 @@ class FoundByBugHunterStackTests(unittest.TestCase):
         self.assertIn("stack", kinds(r))
 
     def test_only_an_archived_dependency_prints_no_empty_stack_line(self):
-        self.s.repo.write("openspec/changes/archive/2026-10-01-seat-files/proposal.md", GOOD_PROPOSAL)
+        self.s.repo.write("openspec/changes/archive/2099-10-01-seat-files/proposal.md", GOOD_PROPOSAL)
         self.s.repo.git("add", "-A")
         self.s.repo.git("commit", "-q", "-m", "archive seat-files")
         self.s.merge(171)
@@ -3117,7 +4133,7 @@ class FoundByBugHunterRun8StackTests(unittest.TestCase):
             KEPT + "\n", KEPT + '\n\n```json\n{"days": 30, "unit": "day"}\n```\n'))
         s.stacked(GOOD_DELTA, "json-shape (acme/widgets#171)")
         r = s.check("lore-search")
-        self.assertNotIn("already in the tree", r.stdout)
+        self.assertNotRegex(r.stdout, "already in the (tree|specs)")
         self.assertIn("lore-search builds on json-shape (acme/widgets#171", r.stdout)
 
     SC = "#### Scenario: S\n\n- **WHEN** w\n- **THEN** t\n"
@@ -3185,12 +4201,12 @@ class FoundByBugHunterRun8StackTests(unittest.TestCase):
         s.dependency(171, "json-shape", "## MODIFIED Requirements\n\n"
                      + kept.replace("{json}", '{"days": 30, "unit": "day"}'))
         s.stacked(GOOD_DELTA, "json-shape (acme/widgets#171)")
-        self.assertNotIn("already in the tree", s.check("lore-search").stdout)
+        self.assertNotRegex(s.check("lore-search").stdout, "already in the (tree|specs)")
 
     def test_a_fenced_example_under_a_stray_heading_is_compared(self):
         r = self.fenced_dependency('\n### Notes\n\n```json\n{"days": 30}\n```\n',
                                    '\n### Notes\n\n```json\n{"days": 30, "unit": "day"}\n```\n')
-        self.assertNotIn("already in the tree", r.stdout)
+        self.assertNotRegex(r.stdout, "already in the (tree|specs)")
 
     def test_a_nested_capability_gets_the_hint(self):
         s = Stack(self)
@@ -3243,7 +4259,7 @@ class FoundByBugHunterRun2Tests(unittest.TestCase):
     def archive_on_its_branch_and_merge(self):
         s, o = self.s, str(self.s.other)
         (s.other / "openspec/changes/archive").mkdir(parents=True)
-        s.sh("git", "-C", o, "mv", "openspec/changes/seat-files", "openspec/changes/archive/2026-10-01-seat-files")
+        s.sh("git", "-C", o, "mv", "openspec/changes/seat-files", "openspec/changes/archive/2099-10-01-seat-files")
         s.sh("git", "-C", o, "commit", "-q", "-m", "archive")
         s.sh("git", "-C", o, "push", "-q", "origin", "seat-files")
         s.register(171, "seat-files")
@@ -3257,7 +4273,7 @@ class FoundByBugHunterRun2Tests(unittest.TestCase):
         main_spec = MAIN_SPEC.replace("### Requirement: Records are kept\n\n" + KEPT,
                                       "### Requirement: Records are retained\n\n" + KEPT + " " + SEAT_REWORDED)
         self.s.repo.write("openspec/specs/cap/spec.md", main_spec)
-        self.s.repo.write("openspec/changes/archive/2026-10-01-seat-files/proposal.md", GOOD_PROPOSAL)
+        self.s.repo.write("openspec/changes/archive/2099-10-01-seat-files/proposal.md", GOOD_PROPOSAL)
         self.s.repo.git("add", "-A")
         self.s.repo.git("commit", "-q", "-m", "archive seat-files")
         self.s.stacked(self.lore, "seat-files (acme/widgets#171)")
@@ -3296,7 +4312,7 @@ class FoundByBugHunterRun2Iteration2Tests(unittest.TestCase):
     def archive_on_its_branch_and_merge(self):
         s, o = self.s, str(self.s.other)
         (s.other / "openspec/changes/archive").mkdir(parents=True)
-        s.sh("git", "-C", o, "mv", "openspec/changes/seat-files", "openspec/changes/archive/2026-10-01-seat-files")
+        s.sh("git", "-C", o, "mv", "openspec/changes/seat-files", "openspec/changes/archive/2099-10-01-seat-files")
         s.sh("git", "-C", o, "commit", "-q", "-m", "archive")
         s.sh("git", "-C", o, "push", "-q", "origin", "seat-files")
         s.register(171, "seat-files")
@@ -3313,7 +4329,7 @@ class FoundByBugHunterRun2Iteration2Tests(unittest.TestCase):
         main_spec = MAIN_SPEC.replace("### Requirement: Records are kept\n\n" + KEPT,
                                       "### Requirement: Records are retained\n\n" + KEPT + " " + SEAT)
         self.s.repo.write("openspec/specs/cap/spec.md", main_spec)
-        self.s.repo.write("openspec/changes/archive/2026-10-01-seat-files/proposal.md",
+        self.s.repo.write("openspec/changes/archive/2099-10-01-seat-files/proposal.md",
                           "# Seat files\n\n" + GOOD_PROPOSAL)  # the line was removed on main
         self.s.repo.write("openspec/changes/archive/2026-01-01-z-base/proposal.md", GOOD_PROPOSAL)
         self.s.repo.git("add", "-A")
@@ -3331,7 +4347,7 @@ class FoundByBugHunterRun2Iteration2Tests(unittest.TestCase):
             "The store SHALL delete a record ninety days after its last read.", SEAT)
         self.s.stacked(delta, "seat-files (acme/widgets#171)")
         r = self.s.repo.run("check", "--no-validate", "lore-search", env=self.s.env())
-        self.assertIn("openspec/changes/archive/2026-10-01-seat-files/specs/cap/spec.md", r.stdout)
+        self.assertIn("openspec/changes/archive/2099-10-01-seat-files/specs/cap/spec.md", r.stdout)
 
     def test_an_inherited_archive_with_a_stale_base_is_not_called_the_branchs_own(self):
         o = str(self.s.other)
@@ -3351,7 +4367,7 @@ class FoundByBugHunterRun2Iteration2Tests(unittest.TestCase):
         main_spec = MAIN_SPEC.replace("### Requirement: Records are kept\n\n" + KEPT,
                                       "### Requirement: Records are retained\n\n" + KEPT + " " + SEAT)
         self.s.repo.write("openspec/specs/cap/spec.md", main_spec)
-        self.s.repo.write("openspec/changes/archive/2026-10-01-seat-files/proposal.md", GOOD_PROPOSAL)
+        self.s.repo.write("openspec/changes/archive/2099-10-01-seat-files/proposal.md", GOOD_PROPOSAL)
         self.s.repo.git("add", "-A")
         self.s.repo.git("commit", "-q", "-m", "archive seat-files")
         self.s.stacked(modified("Records are kept", KEPT, SEARCH), "seat-files (acme/widgets#171)")
@@ -3372,7 +4388,7 @@ class FoundByBugHunterRun2Iteration2Tests(unittest.TestCase):
         self.s.stacked(modified("Records are kept", KEPT, SEARCH), "seat-files (acme/widgets#171)")
         r = self.s.check("lore-search")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertIn("do not fit the tree", r.stdout)
+        self.assertIn("do not fit the specs it is applied to", r.stdout)
 
 
 class FoundByBugHunterRun2Iteration3Tests(unittest.TestCase):
@@ -3386,7 +4402,7 @@ class FoundByBugHunterRun2Iteration3Tests(unittest.TestCase):
         merged_then_archiving(s, 171, "seat-files", modified("Records are kept", KEPT, SEAT), proposal=prop)
         # main archived seat-files with its proposal edited, then a later change reworded the rule
         s.repo.write("openspec/specs/cap/spec.md", MAIN_SPEC.replace(KEPT, KEPT + " " + AUDIT))
-        s.repo.write("openspec/changes/archive/2026-10-01-seat-files/proposal.md",
+        s.repo.write("openspec/changes/archive/2099-10-01-seat-files/proposal.md",
                      "# Seat files\n\n" + GOOD_PROPOSAL)
         s.repo.write("openspec/changes/archive/2026-01-01-z-base/proposal.md", GOOD_PROPOSAL)
         s.repo.git("add", "-A")
@@ -3394,8 +4410,9 @@ class FoundByBugHunterRun2Iteration3Tests(unittest.TestCase):
         s.stacked("## ADDED Requirements\n\n### Requirement: Audit trail\n\n" + AUDIT +
                   "\n\n#### Scenario: s\n\n- **WHEN** w\n- **THEN** t\n", "seat-files (acme/widgets#171)")
         r = s.check("lore-search")
-        # Merged, and the tree holds "Records are kept" by name, reworded since:
-        # the line is stale, and the duplicate of main's text is reported.
+        # seat-files has merged and been archived, and main has reworded its
+        # requirement since: the line is stale, and the duplicate of main's text
+        # is reported.
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("error [duplicate]", r.stdout)
         self.assertIn("remove the `Builds on: seat-files (acme/widgets#171)` line", r.stdout)
@@ -3438,8 +4455,8 @@ class FoundByBugHunterRun3Tests(unittest.TestCase):
         r.git("checkout", "-q", "main")
         merged_then_archiving(self.s, 171, "seat-files", SEAT_FILES)
         r.write("openspec/specs/cap/spec.md", MERGED_SPEC)
-        r.write("openspec/changes/archive/2026-10-01-seat-files/proposal.md", GOOD_PROPOSAL)
-        r.write("openspec/changes/archive/2026-10-01-seat-files/specs/cap/spec.md", SEAT_FILES)
+        r.write("openspec/changes/archive/2099-10-01-seat-files/proposal.md", GOOD_PROPOSAL)
+        r.write("openspec/changes/archive/2099-10-01-seat-files/specs/cap/spec.md", SEAT_FILES)
         r.git("add", "-A")
         r.git("commit", "-q", "-m", "archive #171")
         r.git("checkout", "-q", "lore")
@@ -3455,7 +4472,7 @@ class FoundByBugHunterRun3Tests(unittest.TestCase):
         r.git("commit", "-q", "-m", "merge #171")
         self.s.merge(171, r.git("rev-parse", "HEAD"))
         (r.path / "openspec/changes/archive").mkdir(parents=True, exist_ok=True)
-        r.git("mv", "openspec/changes/seat-files", "openspec/changes/archive/2026-10-01-seat-files")
+        r.git("mv", "openspec/changes/seat-files", "openspec/changes/archive/2099-10-01-seat-files")
         r.write("openspec/specs/cap/spec.md", MERGED_SPEC)
         r.git("add", "-A")
         r.git("commit", "-q", "-m", "archive seat-files")
@@ -3471,7 +4488,7 @@ class FoundByBugHunterRun3Tests(unittest.TestCase):
     def test_a_large_pull_request_that_archives_its_change_on_its_branch(self):
         s, o = self.s, str(self.s.other)
         (s.other / "openspec/changes/archive").mkdir(parents=True, exist_ok=True)
-        s.sh("git", "-C", o, "mv", "openspec/changes/seat-files", "openspec/changes/archive/2026-10-20-seat-files")
+        s.sh("git", "-C", o, "mv", "openspec/changes/seat-files", "openspec/changes/archive/2099-10-20-seat-files")
         for i in range(110):
             s.put(f"app/gen/f{i:03}.py", f"x = {i}\n")
         s.push("seat-files", "implement and archive")
@@ -3512,7 +4529,7 @@ class FoundByBugHunterRun3Tests(unittest.TestCase):
 class FoundByBugHunterRun3Iteration2Tests(unittest.TestCase):
     """Regressions found by the second iteration of that run."""
 
-    def test_a_reverted_modification_still_shows_by_name(self):
+    def test_a_reverted_modification_is_not_held_by_its_requirement_s_name(self):
         s, r = Stack(self), None
         seat_only = modified("Records are kept", KEPT, SEAT)
         s.dependency(171, "seat-files", seat_only)
@@ -3525,9 +4542,12 @@ class FoundByBugHunterRun3Iteration2Tests(unittest.TestCase):
         r.git("revert", "--no-edit", merge)
         s.stacked(modified("Records are kept", KEPT, SEAT, SEARCH), "seat-files (acme/widgets#171)")
         out = s.check("lore-search")
-        # A merged modification shows by name, whatever the text: the line is stale.
-        self.assertEqual(out.returncode, 0, out.stdout)
-        self.assertIn("remove the `Builds on: seat-files (acme/widgets#171)` line", out.stdout)
+        # The specs still have "Records are kept", which seat-files modifies, but
+        # the tree has no change seat-files, open or archived.
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn("#171 has merged, but this branch does not hold its result", out.stdout)
+        self.assertIn("removed without being archived, delete the `Builds on: seat-files (acme/widgets#171)` line",
+                      out.stdout)
 
     def test_an_archive_that_was_reverted_leaves_the_change_open(self):
         s = Stack(self)
@@ -3538,7 +4558,7 @@ class FoundByBugHunterRun3Iteration2Tests(unittest.TestCase):
         r.git("commit", "-q", "-m", "merge #171")
         s.merge(171, r.git("rev-parse", "HEAD"))
         (r.path / "openspec/changes/archive").mkdir(parents=True, exist_ok=True)
-        r.git("mv", "openspec/changes/seat-files", "openspec/changes/archive/2026-10-01-seat-files")
+        r.git("mv", "openspec/changes/seat-files", "openspec/changes/archive/2099-10-01-seat-files")
         r.write("openspec/specs/cap/spec.md", MAIN_SPEC + "\n" + GOOD_DELTA.split("\n", 2)[2])
         r.git("add", "-A")
         r.git("commit", "-q", "-m", "archive seat-files")
@@ -3578,12 +4598,12 @@ class FoundByBugHunterRun3Iteration3Tests(unittest.TestCase):
         s.dependency(171, "seat-files", GOOD_DELTA)
         o = str(s.other)
         (s.other / "openspec/changes/archive").mkdir(parents=True, exist_ok=True)
-        s.sh("git", "-C", o, "mv", "openspec/changes/seat-files", "openspec/changes/archive/2026-10-20-seat-files")
+        s.sh("git", "-C", o, "mv", "openspec/changes/seat-files", "openspec/changes/archive/2099-10-20-seat-files")
         s.push("seat-files", "archive")
         s.register(171, "seat-files")
         r = s.repo
-        r.write("openspec/changes/archive/2026-10-20-seat-files/proposal.md", GOOD_PROPOSAL)
-        r.write("openspec/changes/archive/2026-10-20-seat-files/specs/cap/spec.md", GOOD_DELTA)
+        r.write("openspec/changes/archive/2099-10-20-seat-files/proposal.md", GOOD_PROPOSAL)
+        r.write("openspec/changes/archive/2099-10-20-seat-files/specs/cap/spec.md", GOOD_DELTA)
         r.write("openspec/specs/cap/spec.md", MAIN_SPEC + "\n" + GOOD_DELTA.split("\n", 2)[2])
         r.git("add", "-A")
         r.git("commit", "-q", "-m", "seat-files (#171)")
@@ -3593,10 +4613,10 @@ class FoundByBugHunterRun3Iteration3Tests(unittest.TestCase):
         s.stacked(GOOD_DELTA.replace("Records expire", "Lore expires").replace("record", "lore entry"),
                   "seat-files (acme/widgets#171)")
         out = s.check("lore-search")
-        self.assertNotIn("already in the tree", out.stdout)
+        self.assertNotRegex(out.stdout, "already in the (tree|specs)")
         # The revert left its addition out, and a merged dependency is never applied.
         self.assertEqual(out.returncode, 1, out.stdout)
-        self.assertIn('does not hold its result ("Records expire" in cap)', out.stdout)
+        self.assertIn("this branch does not hold its result: seat-files is neither open", out.stdout)
 
     def test_a_squash_merge_of_main_in_progress_counts_main_as_merged(self):
         s = Stack(self)
@@ -3625,8 +4645,8 @@ class FoundByBugHunterRun3Iteration3Tests(unittest.TestCase):
         s.sh("git", "-C", o, "push", "-q", "origin", "main")
         s.sh("git", "-C", o, "checkout", "-q", "-b", "impl")
         (s.other / "openspec/changes/archive").mkdir(parents=True, exist_ok=True)
-        s.sh("git", "-C", o, "mv", "openspec/changes/seat-files", "openspec/changes/archive/2026-10-20-seat-files")
-        s.put("openspec/changes/archive/2026-10-20-seat-files/tasks.md",
+        s.sh("git", "-C", o, "mv", "openspec/changes/seat-files", "openspec/changes/archive/2099-10-20-seat-files")
+        s.put("openspec/changes/archive/2099-10-20-seat-files/tasks.md",
               "## 1. Build\n\n- [x] 1.1 Write the seat into each record\n- [x] 1.2 Read seat files\n- [x] 1.3 Migrate\n")
         s.put("openspec/specs/cap/spec.md", MERGED_SPEC)
         s.push("impl", "implement and archive")
@@ -3643,6 +4663,7 @@ class ContentCheckTests(unittest.TestCase):
     def setUp(self):
         self.s = Stack(self)
 
+    # @scenario spec-check: The specs already show some of a dependency's deltas
     def test_a_partial_match_names_what_is_there_and_what_is_not(self):
         both = GOOD_DELTA + "\n### Requirement: Records are tagged\n\nThe store SHALL tag every record it keeps with the day it arrived.\n\n#### Scenario: t\n\n- **WHEN** w\n- **THEN** t\n"
         self.s.dependency(171, "seat-files", both)
@@ -3652,7 +4673,7 @@ class ContentCheckTests(unittest.TestCase):
         self.s.stacked(modified("Records are kept", KEPT, SEARCH), "seat-files (acme/widgets#171)")
         out = self.s.check("lore-search")
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
-        self.assertIn("some of its deltas are already in the tree", out.stdout)
+        self.assertIn("some of its deltas are already in the specs", out.stdout)
         self.assertIn('adds "Records expire"', out.stdout)
         self.assertIn('adds "Records are tagged"', out.stdout)
 
@@ -3705,16 +4726,16 @@ class FoundByBugHunterRun4Tests(unittest.TestCase):
         s.stacked(ADDED_AUDIT, "audit-log (acme/widgets#172)")
         out = s.check("lore-search")
         self.assertIn("duplicate", kinds(out))
-        self.assertNotIn("already in the tree", out.stdout)
+        self.assertNotRegex(out.stdout, "already in the (tree|specs)")
 
     def test_a_dependency_that_edits_its_archive_after_archiving(self):
         s, o = self.s, str(self.s.other)
         s.dependency(171, "seat-files", modified("Records are kept", KEPT, SEAT))
         (s.other / "openspec/changes/archive").mkdir(parents=True, exist_ok=True)
-        s.sh("git", "-C", o, "mv", "openspec/changes/seat-files", "openspec/changes/archive/2026-10-01-seat-files")
+        s.sh("git", "-C", o, "mv", "openspec/changes/seat-files", "openspec/changes/archive/2099-10-01-seat-files")
         s.put("openspec/specs/cap/spec.md", MAIN_SPEC.replace(KEPT, KEPT + " " + SEAT))
         s.push("seat-files", "archive seat-files")
-        s.put("openspec/changes/archive/2026-10-01-seat-files/tasks.md", TASKS + "- [x] 1.2 Done\n")
+        s.put("openspec/changes/archive/2099-10-01-seat-files/tasks.md", TASKS + "- [x] 1.2 Done\n")
         s.push("seat-files", "tick a task in the archived change")
         s.register(171, "seat-files")
         s.stacked(ADDED_SEAT, "seat-files (acme/widgets#171)")
@@ -3763,7 +4784,8 @@ class FoundByBugHunterRun4Tests(unittest.TestCase):
         s.stacked(GOOD_DELTA.replace("Records expire", "Lore"), "audit-log (acme/widgets#172)")
         out = s.check("lore-search")
         self.assertEqual(out.returncode, 1, out.stdout)
-        self.assertIn("builds on seat-files (acme/widgets#171), which this change does not list", out.stdout)
+        self.assertIn("audit-log (acme/widgets#172), which builds on seat-files (acme/widgets#171): `gh pr view` "
+                      "failed", out.stdout)
 
     def test_an_open_dependency_over_a_reworded_requirement_is_not_a_stale_line(self):
         s = self.s
@@ -3825,6 +4847,7 @@ class FoundByBugHunterRun4Iteration2Tests(unittest.TestCase):
         s.register(171, "seat-files")
         s.merge(171)
         s.repo.write("openspec/specs/cap/spec.md", MAIN_SPEC + "\n" + v2.split("\n", 2)[2])
+        s.archive_merged()
         s.repo.git("add", "-A")
         s.repo.git("commit", "-q", "-m", "#171 merged and archived")
         s.stacked(GOOD_DELTA.replace("Records expire", "Lore"), "audit-log (acme/widgets#172)")
@@ -3844,7 +4867,8 @@ class FoundByBugHunterRun4Iteration2Tests(unittest.TestCase):
         s.register(171, "seat-files")
         s.stacked(GOOD_DELTA.replace("Records expire", "Lore"), "audit-log (acme/widgets#172)")
         out = s.check("lore-search")
-        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn("builds on seat-files (acme/widgets#171 at ", out.stdout)
 
 
 def spec_with(*sentences):
@@ -3872,13 +4896,14 @@ class FoundByBugHunterRun4Iteration3Tests(unittest.TestCase):
         s.dependency(171, "a-change", modified("Records are kept", KEPT, SEAT))
         s.merge(171)
         self.remote_main_commit({
-            "openspec/changes/archive/2026-10-01-a-change/proposal.md": GOOD_PROPOSAL,
-            "openspec/changes/archive/2026-10-01-a-change/specs/cap/spec.md": modified("Records are kept", KEPT, SEAT),
+            "openspec/changes/archive/2099-10-01-a-change/proposal.md": GOOD_PROPOSAL,
+            "openspec/changes/archive/2099-10-01-a-change/specs/cap/spec.md": modified("Records are kept", KEPT, SEAT),
             "openspec/specs/cap/spec.md": spec_with(KEPT, SEAT)}, "A merged and archived")
         self.remote_main_commit({"openspec/specs/cap/spec.md": spec_with(KEPT, SEAT_REWORDED)}, "D rewords")
         s.dependency(172, "b-change", modified("Records are kept", KEPT, SEAT_REWORDED, AUDIT),
                      proposal=stacked_proposal("a-change (acme/widgets#171)"))
         s.repo.write("openspec/specs/cap/spec.md", spec_with(KEPT, SEAT))
+        s.archive_merged()
         s.repo.git("add", "-A")
         s.repo.git("commit", "-q", "-m", "A in tree")
         s.stacked(modified("Records are kept", KEPT, SEAT_REWORDED, AUDIT, SEARCH), "b-change (acme/widgets#172)")
@@ -3897,6 +4922,7 @@ class FoundByBugHunterRun4Iteration3Tests(unittest.TestCase):
         s.merge(171)
         s.merge(172)
         s.repo.write("openspec/specs/cap/spec.md", spec_with(KEPT, SEAT, AUDIT))
+        s.archive_merged()
         s.repo.git("add", "-A")
         s.repo.git("commit", "-q", "-m", "A and B merged and archived")
         s.stacked(modified("Records are kept", KEPT, SEAT, AUDIT, SEARCH), "b-change (acme/widgets#172)")
@@ -3925,6 +4951,7 @@ class FoundByBugHunterRun4Iteration3Tests(unittest.TestCase):
         s.dependency(172, "b-change", modified("Records are kept", KEPT, SEAT, AUDIT),
                      proposal=stacked_proposal("a-change (acme/widgets#171)"))
         s.repo.write("openspec/specs/cap/spec.md", spec_with(KEPT, SEAT))
+        s.archive_merged()
         s.repo.git("add", "-A")
         s.repo.git("commit", "-q", "-m", "A in tree")
         s.stacked(modified("Records are kept", KEPT, SEAT, AUDIT, SEARCH), "b-change (acme/widgets#172)")
@@ -3948,7 +4975,9 @@ class PullRequestStateTests(unittest.TestCase):
     def test_a_merged_pull_request_whose_text_main_holds_passes(self):
         self.s.merge(171)
         self.s.repo.write("openspec/specs/cap/spec.md", spec_with(KEPT, SEAT))
-        self.s.repo.git("commit", "-qam", "merged and archived")
+        self.s.archive_merged()
+        self.s.repo.git("add", "-A")
+        self.s.repo.git("commit", "-q", "-m", "merged and archived")
         self.s.stacked(GOOD_DELTA, "seat-files (acme/widgets#171)")
         out = self.s.check("lore-search")
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
@@ -3957,7 +4986,9 @@ class PullRequestStateTests(unittest.TestCase):
     def test_a_merged_pull_request_whose_text_main_reworded_is_a_stale_line(self):
         self.s.merge(171)
         self.s.repo.write("openspec/specs/cap/spec.md", spec_with(KEPT, AUDIT))
-        self.s.repo.git("commit", "-qam", "main reworded it")
+        self.s.archive_merged()
+        self.s.repo.git("add", "-A")
+        self.s.repo.git("commit", "-q", "-m", "main reworded it")
         self.s.stacked(GOOD_DELTA, "seat-files (acme/widgets#171)")
         out = self.s.check("lore-search")
         self.assertEqual(out.returncode, 0, out.stdout)
@@ -3997,6 +5028,7 @@ class FoundByBugHunterRun5Tests(unittest.TestCase):
 
     def tree(self, text):
         self.s.repo.write("openspec/specs/cap/spec.md", text)
+        self.s.archive_merged()
         self.s.repo.git("add", "-A")
         self.s.repo.git("commit", "-q", "-m", "merged and archived")
 
@@ -4047,7 +5079,7 @@ class FoundByBugHunterRun5Tests(unittest.TestCase):
         s.stacked(modified("Records are kept", KEPT, SEAT, AUDIT, SEARCH),
                   "a-change (acme/widgets#171)", "b-change (acme/widgets#172)")
         out = s.check("lore-search")
-        self.assertNotIn("already in the tree", out.stdout)
+        self.assertNotRegex(out.stdout, "already in the (tree|specs)")
 
 
 class FoundByBugHunterRun5Iteration2Tests(unittest.TestCase):
@@ -4061,18 +5093,19 @@ class FoundByBugHunterRun5Iteration2Tests(unittest.TestCase):
         s.dependency(171, "a-change", modified("Records are kept", KEPT, SEAT))
         s.dependency(172, "b-change", renamed("Records are kept", "Records are retained"), base="origin/a-change",
                      proposal=stacked_proposal("a-change (acme/widgets#171)"))
-        for deps, expect in ((["b-change (acme/widgets#172)"], "error [stack]"),
-                             (["a-change (acme/widgets#171)", "b-change (acme/widgets#172)"], "error [duplicate]")):
+        for deps in (["b-change (acme/widgets#172)"],
+                     ["a-change (acme/widgets#171)", "b-change (acme/widgets#172)"]):
             with self.subTest(deps=deps):
                 s.stacked(ADDED_SEAT, *deps)
                 out = s.check("lore-search")
-                self.assertIn(expect, out.stdout)
+                self.assertEqual(kinds(out), ["duplicate"])
 
     def test_a_merged_dependencys_dependency_is_judged_against_the_tree_not_the_stack(self):
         s = self.s
         s.dependency(171, "a-change", modified("Records are kept", KEPT, SEAT))
         s.merge(171)
         s.repo.write("openspec/specs/cap/spec.md", spec_named("Records are kept", KEPT, SEAT))
+        s.archive_merged()
         s.repo.git("add", "-A")
         s.repo.git("commit", "-q", "-m", "archive A")
         s.dependency(173, "l-change", modified("Records are kept", KEPT, SEAT, AUDIT))
@@ -4100,6 +5133,7 @@ class RenamedSupersessionTests(unittest.TestCase):
 
     def tree(self, text):
         self.s.repo.write("openspec/specs/cap/spec.md", text)
+        self.s.archive_merged()
         self.s.repo.git("add", "-A")
         self.s.repo.git("commit", "-q", "-m", "merged and archived")
 
@@ -4176,7 +5210,8 @@ class RenamedSupersessionTests(unittest.TestCase):
         self.s.stacked(SEARCH_REQ, self.A, self.B)
         out = self.s.check("lore-search")
         self.assertEqual(out.returncode, 1, out.stdout)
-        self.assertIn("error [stack] a-change (acme/widgets#171): its deltas do not fit the tree", out.stdout)
+        self.assertIn("error [stack] a-change (acme/widgets#171): its deltas do not fit the specs it is applied to",
+                      out.stdout)
         self.assertIn('"### Requirement: Records are kept" - not found', out.stdout)
 
     def test_a_change_modifying_what_seat_files_renames_and_rewords(self):
@@ -4264,6 +5299,7 @@ class RenameChainTests(unittest.TestCase):
 
     def tree(self, text):
         self.s.repo.write("openspec/specs/cap/spec.md", text)
+        self.s.archive_merged()
         self.s.repo.git("add", "-A")
         self.s.repo.git("commit", "-q", "-m", "tree")
 
@@ -4339,6 +5375,7 @@ class RealArchiveTests(unittest.TestCase):
 
     def tree(self, text):
         self.s.repo.write("openspec/specs/cap/spec.md", text)
+        self.s.archive_merged()
         self.s.repo.git("add", "-A")
         self.s.repo.git("commit", "-q", "-m", "tree")
 
@@ -4419,11 +5456,11 @@ class RealArchiveTests(unittest.TestCase):
 
 
 class MergedNotReplayedTests(unittest.TestCase):
-    """A merged dependency is judged by the requirement names the tree
-    holds; its delta is never archived onto the base. Each open dependency
-    is archived once, with the real `openspec` CLI. Renames apply in order.
-    A requirement block's header is read whatever its case (Adam,
-    2026-10-24). Found by bug-hunter."""
+    """A merged dependency is judged by where the tree holds its change. When
+    the tree has it under openspec/changes/archive/, check does not archive it
+    again. Each open dependency is archived once, with the real `openspec` CLI.
+    Renames apply in order. A requirement block's header is read whatever its
+    case."""
 
     A, B, C = "a-change (acme/widgets#171)", "b-change (acme/widgets#172)", "c-change (acme/widgets#173)"
     X, Y, Z, T = "Records are kept", "Records are retained", "Records are stored", "Records are swapping"
@@ -4435,6 +5472,7 @@ class MergedNotReplayedTests(unittest.TestCase):
 
     def tree(self, text):
         self.s.repo.write("openspec/specs/cap/spec.md", text)
+        self.s.archive_merged()
         self.s.repo.git("add", "-A")
         self.s.repo.git("commit", "-q", "-m", "tree")
 
@@ -4465,7 +5503,7 @@ class MergedNotReplayedTests(unittest.TestCase):
         s.stacked(SEARCH_REQ.replace("Search works", "Cold again").replace(SEARCH, self.COLD), self.A)
         out = s.check("lore-search")
         self.assertIn('also stated in "Records are kept"', out.stdout)  # the swap applied
-        self.assertNotIn("already in the tree", out.stdout)
+        self.assertNotRegex(out.stdout, "already in the (tree|specs)")
 
     def test_lowercase_requirement_headers_are_read(self):
         # OpenSpec reads `### requirement:` as a requirement header.
@@ -4588,7 +5626,6 @@ class MergedNotReplayedTests(unittest.TestCase):
         self.assertEqual(out.returncode, 1, out.stdout)
         self.assertIn("has merged, but this branch does not hold its result", out.stdout)
         self.assertIn("Merge main into your branch", out.stdout)
-        self.assertIn(f'"{self.Z}"', out.stdout)
 
     def test_sentence_drift_survives_a_later_rename(self):
         # A rewords X; B, on A, renames X to Y.
@@ -4623,6 +5660,7 @@ class OpenSpecGrammarTests(unittest.TestCase):
 
     def tree(self, text):
         self.s.repo.write("openspec/specs/cap/spec.md", text)
+        self.s.archive_merged()
         self.s.repo.git("add", "-A")
         self.s.repo.git("commit", "-q", "-m", "tree")
         self.s.repo.git("push", "-q", "origin", "main")
@@ -4646,7 +5684,7 @@ class OpenSpecGrammarTests(unittest.TestCase):
         s.stacked(SEARCH_REQ, self.A)
         out = s.check("lore-search")
         self.assertEqual(out.returncode, 0, out.stdout)
-        self.assertIn("already in the tree and were skipped", out.stdout)
+        self.assertIn("and were skipped", out.stdout)
 
     def test_the_stacked_change_renames_a_name_ending_in_a_hash(self):
         s = self.s
@@ -4690,7 +5728,6 @@ class OpenSpecGrammarTests(unittest.TestCase):
         out = s.check("lore-search")
         self.assertEqual(out.returncode, 1, out.stdout)
         self.assertIn("Merge main into your branch", out.stdout)
-        self.assertIn('its removal of "Audit trail" from cap', out.stdout)
 
     # (3) OpenSpec reads `###Requirement:` with no space as a header.
 
@@ -4739,13 +5776,14 @@ class ExactComparisonTests(unittest.TestCase):
     2026-10-24)."""
 
     A = "a-change (acme/widgets#171)"
-    STALE = "every delta it holds is already in the tree"
+    STALE = "every delta it holds is already in the specs it is applied to"
 
     def setUp(self):
         self.s = Stack(self)
 
     def tree(self, text):
         self.s.repo.write("openspec/specs/cap/spec.md", text)
+        self.s.archive_merged()
         self.s.repo.git("add", "-A")
         self.s.repo.git("commit", "-q", "-m", "tree")
         self.s.repo.git("push", "-q", "origin", "main")
