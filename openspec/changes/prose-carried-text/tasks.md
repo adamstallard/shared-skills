@@ -65,24 +65,24 @@
 
 ## 1. prose
 
-- [ ] 1.1 In `.agents/skills/prose/scripts/prose.py`, split a doc and its
-      source into sentences and mark the carried ones. Drop an item whose
-      added lines hold only carried text.
-- [ ] 1.2 Add the `base-specs` command to `spec_check.py`, and describe it
+- [x] 1.1 In prose's scripts, split a doc and its source into sentences and
+      mark the carried ones. Drop an item whose added lines hold only carried
+      text.
+- [x] 1.2 Add the `base-specs` command to `spec_check.py`, and describe it
       in spec-check's `SKILL.md`. In prose, find a delta's base specs: the
       default branch's or, for a stacked change, those the command prints.
-- [ ] 1.3 Mark carried text in the saved brief, and record it with the pass
+- [x] 1.3 Mark carried text in the saved brief, and record it with the pass
       token, so that the call that checks the report uses the comparison
       the brief was made with.
-- [ ] 1.4 Drop findings that quote only carried text before asking for
+- [x] 1.4 Drop findings that quote only carried text before asking for
       answers, ignoring the marks inside a quote.
-- [ ] 1.5 Add `sign --edits <URL>`, reading the body with `gh`.
-- [ ] 1.6 Refuse verbatim markers in an open change's delta spec.
-- [ ] 1.7 In `cold-read.md`, say what the marks mean. In `SKILL.md`,
+- [x] 1.5 Add `sign --edits <URL>`, reading the body with `gh`.
+- [x] 1.6 Refuse verbatim markers in an open change's delta spec.
+- [x] 1.7 In `cold-read.md`, say what the marks mean. In `SKILL.md`,
       `reference.md` and `README.md`, describe carried text, `--edits` for
       an edit of an issue or pull request body but not for replacing it with
       one written afresh, and where verbatim markers are refused.
-- [ ] 1.8 When a commit archives a change, compare the text that the commit
+- [x] 1.8 When a commit archives a change, compare the text that the commit
       adds to each spec in force with the archived delta.
 
 ## 2. The post reader

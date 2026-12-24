@@ -56,6 +56,7 @@ item, heading, table row or line of code ends.
 
 - **WHEN** a copy breaks a source's sentence across lines at other words
 - **THEN** that sentence is carried text
+- **AND** so is a list item's sentence when only the item's marker differs
 
 #### Scenario: A sentence with one changed word is judged whole
 

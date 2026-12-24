@@ -50,6 +50,15 @@ unsigned, and hands each finding or understood line it would keep back to its
 caller. Nothing proves a fresh agent wrote the report, or that the person was
 asked.
 
+**Copied text is left out of the cold read.** In a repository that uses
+OpenSpec, a change that modifies a requirement repeats, in its own spec file,
+the sentences it keeps, and archiving a change copies its text into the specs. The fresh agent sees those sentences
+as context and reports nothing about them, so your agent has no reason to
+reword text that must match its source. When your agent edits an issue's or a
+pull request's body and signs the new body with `--edits <URL>`, only the
+sentences it changed are judged, so it does not rewrite what others wrote
+there.
+
 To install it, ask your agent to install the `prose` skill; the
 `manage-skills` skill does the rest, hooks included.
 
@@ -104,7 +113,9 @@ verbatim and prose skips it, so nothing is asked:
 - a whole file, by a `prose-verbatim` line in `.gitattributes`:
   `chats/** prose-verbatim`;
 - part of a doc, between lines holding `prose:verbatim begin` and
-  `prose:verbatim end`, in any comment syntax, such as an HTML comment.
+  `prose:verbatim end`, in any comment syntax, such as an HTML comment. In an
+  open OpenSpec change's delta spec, prose refuses these lines, since
+  archiving the change would copy them into the spec in force.
 
 Both the `.gitattributes` line and the markers are committed, so a reviewer
 sees them in the diff, and the commit's
@@ -235,6 +246,7 @@ Or run one file, such as `python3 .agents/skills/prose/scripts/test_compact.py`:
 | `test_check.py` | `prose check` and `prose sign`: the rules file, signatures, pass tokens |
 | `test_hooks.py` | the posting hook, the commit hook and commit script, the first-call gate |
 | `test_cold_read.py` | the cold read: briefs, reports, findings, saved brief files |
+| `test_carried.py` | text the cold read leaves out because it was copied unchanged |
 | `test_compact_triggers.py` | which docs are due for compaction, and the bloat detectors |
 | `test_compact.py` | compaction itself: `prose compact`, `--verify`, the gate on signing |
 | `test_reading_cost.py` | the reading cost: sections to move out, skill descriptions, `prose cost` |
