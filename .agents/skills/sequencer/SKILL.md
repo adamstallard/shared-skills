@@ -80,8 +80,11 @@ capability's name or a description in prose. The model step, below, adds only
 code calls between changes. So state each dependency in one of the forms
 above. When A's change relies on a requirement B's change adds, use the second
 form: name the requirement's full title, on one line. When A's deltas modify,
-remove or rename B's requirement, the script already reads that link, but add
-a `Builds on:` line too: the spec-check skill needs it to check those deltas.
+remove or rename B's requirement, the script already reads that link, but also put a
+`Builds on:` line naming B's change in A's `proposal.md`. Without it, the
+spec-check skill fails A's deltas, because the specs it applies them to lack
+B's requirement. spec-check follows such lines from change to change, so A
+needs no line for B's change when A's lines already lead to it through others.
 
 ## The model step in a session
 
@@ -139,6 +142,37 @@ trusts. To stop trusting an App, edit the list by hand.
 
 Write `Part of #<n>` in its body. Use `Closes #<n>` only in the pull
 request that finishes the issue.
+
+## Two changes to one requirement
+
+The line and block of a pull request may hold the report `` this and #82
+both change the requirement `Retries back off` ``. This means that an
+OpenSpec change in each of the two pull requests modifies, removes or
+renames that requirement, and that neither change's `Builds on:` lines lead
+to the other, directly or through the changes of other open pull requests.
+The report is there even when another rule, such as a `Depends on` line,
+already orders the two. Only the later of the two in the order carries it,
+and it moves neither.
+
+`openspec archive` replaces the whole text of a requirement that a change
+modifies. So a change that modifies the requirement and is archived second
+must take the first change into account. Otherwise:
+
+- If the first modified the requirement, archiving the second erases the
+  first one's text without a warning, or is refused because the second
+  lacks a scenario that the first added.
+- If the first removed or renamed the requirement, archiving the second is
+  refused.
+
+Ask a person which of the two should go second. In that change:
+
+1. Add the line `Builds on: <change> (<owner>/<repo>#<number>)` to its
+   `proposal.md`, naming the other change and its pull request.
+2. Update its delta to fit the spec as the other change leaves it. If both
+   modify the requirement, include the other change's text.
+
+At the next run, the order puts that pull request after the other, with
+the reason `builds on it`, in place of the report.
 
 ## A person's choice in a cycle
 
