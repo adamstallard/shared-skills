@@ -57,9 +57,9 @@ anywhere after it, a `<key>=<value>` given to `-f`, `-F`, `--field` or
 ### Requirement: A gh api write to a git data endpoint is no post
 
 As an exception to *A gh api call clearly posts when it sends text*, a call
-in a line the reader splits SHALL send no post when its endpoint is
-`repos/<owner>/<repo>/git/` and then `blobs`, `commits`, `refs`, `tags` or
-`trees`, since it writes on no issue or pull request. The endpoint may start
+in a line the reader splits SHALL send no post when no unquoted `$(…)` comes
+before its endpoint, and the endpoint is `repos/<owner>/<repo>/git/` and then
+`blobs`, `commits`, `refs`, `tags` or `trees`. The endpoint may start
 with a `/`, stand in quotes, and go on after a `/` or `?`. A variable may
 stand for the owner, the repository or both, and gh's `{owner}` and `{repo}`
 for each.
@@ -82,3 +82,9 @@ for each.
   `gh api repos/git/blobs/issues -f title=x`, whose owner is `git` and
   whose repository is `blobs`
 - **THEN** the reader reports each as unreadable
+
+#### Scenario: A git data write with a substitution before its endpoint is unreadable
+
+- **WHEN** a hook asks about `gh api -f sha=$(git rev-parse HEAD)
+  repos/o/r/git/refs/heads/x`
+- **THEN** the reader reports it as unreadable

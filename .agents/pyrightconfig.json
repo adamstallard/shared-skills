@@ -2,6 +2,7 @@
   "include": [
     "skills/inquisitor/scripts",
     "lib/gh-shell/post_reader.py",
+    "lib/gh-shell/test_post_reader.py",
     "lib/config-home",
     "skills/linear-app/scripts/linear_app.py",
     "skills/sequencer/scripts",

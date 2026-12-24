@@ -210,9 +210,9 @@ git commit --amend -F msg.txt --trailer "<the Prose: line>"
 Run `gh` as the whole command, with the body as `--body-file <file>` or
 `--body '<text>'`; a heredoc is not accepted. A hook blocks any other shape of
 `gh` post, and any post whose footer does not match. A command that only
-mentions a `gh` post, or a `gh` command that sends no text (a label edit), may
-run inside a longer command; [README.md](README.md#posting-through-gh) says
-what the hook reads. Any edit after signing breaks the footer, so sign again.
+mentions a `gh` post, a `gh` command that sends no text (a label edit, a
+`gh api` read), or a `gh api` write to GitHub's git data endpoints, such as
+`git/refs`, may run inside a longer command; [README.md](README.md#posting-through-gh) says what the hook reads. Any edit after signing breaks the footer, so sign again.
 
 ## Revising existing text
 

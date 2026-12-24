@@ -53,6 +53,15 @@
       after archive.` In a spec that existed, the only text of its own
       was the heading with a renamed requirement's new title, which the
       delta holds on a `TO:` line.
+- [x] 0.7 How often a git data write holds an unquoted `$(…)` before its
+      endpoint, and what letting it through costs, measured on 2026-12-24:
+      - No agent had run such a write in 88,359 distinct Bash commands from
+        one machine's Claude Code transcripts. The only commands holding one
+        were scripts testing this reader.
+      - The splitter cuts such a call at the `$(`, and the part before it
+        looks like a post. Code that let such a call through went through three
+        bug-hunter iterations. One version let real posts through, and the
+        last still blocked two shapes of git data write.
 
 ## 1. prose
 
@@ -78,12 +87,13 @@
 
 ## 2. The post reader
 
-- [ ] 2.1 In `.agents/lib/gh-shell/post_reader.py`, let git data writes
-      through in a line the reader splits. In a line it cannot split, count
-      an `api` only when a field or `--input` follows it.
-- [ ] 2.2 In prose's `README.md` and `reference.md`, update what its
-      posting hook lets through.
-- [ ] 2.3 Check that the inquisitor's post hook, which uses the same reader,
+- [x] 2.1 In `.agents/lib/gh-shell/post_reader.py`, let git data writes
+      through in a line the reader splits, unless a `$(…)` comes before the
+      endpoint. In a line it cannot split, count an `api` only when a field
+      or `--input` follows it.
+- [x] 2.2 In prose's `README.md` and `reference.md`, describe what
+      its posting hook lets through now.
+- [x] 2.3 Check that the inquisitor's post hook, which uses the same reader,
       still passes its tests.
 
 ## 3. Tests

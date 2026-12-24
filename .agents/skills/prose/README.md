@@ -185,34 +185,39 @@ prose` and report it as an issue on this repository.
 
 ## Posting through `gh`
 
-The posting hook reads the body only when `gh` is the whole command and the
-body is `--body '<text>'` or `--body-file <existing file>`. For longer text,
-sign it into a file and pass that. `gh api` calls are not checked.
+The posting hook reads the body only when one `gh` call is the whole command:
 
-A `gh` post in any other shape is blocked: inside a longer command, after `cd`,
-in a heredoc, or through `bash -c`. So are `--fill`, `--editor`, `--web` and
-`--template`, since the hook cannot read the text they post. The block message
-lists the forms that work.
+- `gh pr` or `gh issue` with `--body '<text>'` or `--body-file <existing file>`,
+  or `--comment '<text>'` for a close or reopen;
+- `gh api` with `--input <file.json>`, posting to an issue, pull request,
+  comment or review.
 
-A command passes when the shell runs no `gh` post in it:
+For longer text, sign it into a file and pass that. A `--title` is not checked.
 
-- one that only mentions a post: in a comment with no quotes or `;&|()<>`
-  in it, or in quotes or a quoted heredoc given to a command that treats them
-  as data (`echo`, `cat`, `grep`, `git`, `python3` and a few others), such as
-  `grep "gh pr create"` or a Python script that writes the phrase to a file;
-- a `gh` command that sends no text, anywhere in a longer command: a label,
-  assignee or milestone edit, `gh pr ready`, a close without `--comment`. A
-  `--title` is not checked. An edit or close fed by a pipe or `<` is still
-  blocked, since those verbs can take a body.
+A `gh` command that sends text in any other shape is blocked: beside another
+command, such as after `cd`; with `--fill`, `--editor`, `--web` or
+`--template`, whose text the hook cannot read; or as a `gh api` call with a
+field, such as `-f body=hi`. The block message lists the forms that work.
 
-The hook still blocks a command it cannot read to the end, such as one with
-backticks or an unterminated quote. It also blocks a mention given to any other
-command, since that command might run it (`sh -c`, `eval`, `xargs`). A command
-that reads a pipe or an input redirection must be one of those data commands
-or a `gh` subcommand that takes no body, such as `gh pr view`; when the input reaches a group, loop or
-subshell, every command in it must be a data command. To run one that only
-mentions a post, put it in a script file,
-run it in your own terminal, or, as a last resort, turn the hooks off as in
+These pass, in a command line the hook can split into commands:
+
+- a `gh` command that sends no text: a label, assignee or milestone edit,
+  `gh pr ready`, a close without `--comment`, a `gh api` read;
+- a `gh api` write to `blobs`, `commits`, `refs`, `tags` or `trees` under
+  `repos/<owner>/<repo>/git/`, since it posts on no issue or pull request.
+  With a `$(…)` before the endpoint, though, the hook blocks it, so put the
+  endpoint first;
+- a command that only mentions a post, such as `grep "gh pr create"`;
+- a post that another program runs, as in `bash -c` or `xargs`. The hook does
+  not see it, so its text goes unchecked.
+
+The hook cannot split some command lines, such as one with a backtick, or
+with `$(…)` inside double quotes. It blocks such a line when its
+text holds the words of a post in order, such as `gh`, `pr` and `create`, even
+if it only mentions them. `gh` and `api` count only when a field or `--input`
+follows them, so a loop of `gh api` reads passes. To run a blocked line that
+posts nothing, put the text that mentions the post in a file or, as a last
+resort, turn the hooks off as in
 [What is enforced where](#what-is-enforced-where).
 
 ## Tests
