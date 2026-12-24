@@ -304,6 +304,20 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn("no open change named 'nope'", r.stderr)
 
+    def test_an_unknown_base_cannot_run(self):
+        self.repo.change("good")
+        r = self.repo.run("check", "--base", "nope", "--no-validate", "good")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("the base 'nope' does not resolve to a commit", r.stderr)
+
+    def test_a_title_renamed_away_and_added_again_fails(self):
+        self.repo.change("x", delta="## RENAMED Requirements\n\n- FROM: `### Requirement: Records are kept`\n"
+                                    "- TO: `### Requirement: Records are retained`\n\n"
+                                    + GOOD_DELTA.replace("Records expire", "Records are kept"))
+        r = self.repo.check("x")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("openspec/changes/x/specs/cap/spec.md:8: error [title-reuse]", r.stdout)
+
     def test_the_main_specs_can_be_checked(self):
         r = self.repo.check("specs")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
