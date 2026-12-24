@@ -278,6 +278,15 @@ class Splitting(Reader):
             f"(cat <<'EOF'\nx\nEOF\n); {post}", f"cat <<EOF\n$(date)\nEOF\n{post}",
             f"{post} 12>/dev/null", f"{post} # it's", f"{post} # a; b")
 
+    # The shell runs a `$(…)` in a heredoc's text only when the heredoc's
+    # delimiter holds no quote or backslash.
+    # @scenario gh-post: A form the reader can't split exactly is unreadable
+    def test_a_substitution_in_a_heredoc(self):
+        text = "u=$(gh pr comment 5 --body hi)\nEOF"
+        self.assert_no_post(*[f"cat > n.py <<{quoted}\n{text}" for quoted in (
+            "'EOF'", '"EOF"', "\\EOF")])
+        self.assert_unreadable(f"cat > n.py <<EOF\n{text}")
+
 
 class NoPostLines(Reader):
     # @scenario gh-post: A command that sends no body is no post

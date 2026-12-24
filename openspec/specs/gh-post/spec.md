@@ -609,8 +609,9 @@ holding a form its last scenario lists.
 - **WHEN** a hook asks about a line that mentions a post command and holds
   a backtick, `<(…)`, `$'…'`, `${…}` holding more than a name, `$(…)`
   inside double quotes, an unterminated quote, a heredoc inside
-  parentheses or holding `$(`, a file descriptor of two or more digits, or
-  a comment holding a quote or a control operator
+  parentheses, a heredoc whose text holds `$(` and whose delimiter holds no
+  quote or backslash (`<<EOF`, not `<<'EOF'`), a file descriptor of two or
+  more digits, or a comment holding a quote or a control operator
 - **THEN** the reader reports the line as unreadable
 
 ### Requirement: The reader reads posts sent through the github-app skill
