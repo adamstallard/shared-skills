@@ -260,6 +260,13 @@ The change itself is archived last, and every check runs against the
 result. An archive refusal on a line where a `drift` error sits is not reported,
 since the `drift` error covers it.
 
+**The specs a change applies to.** `spec_check.py base-specs <change>` prints
+them as a JSON object that maps each capability to the text of its spec.
+These are the specs `sign` checks the change against: the staged tree's, with
+the change's dependencies archived into them, but not the change itself. When
+a `stack` error (below) stops spec-check from building them, the command
+prints that error on stderr and no specs, and exits 1.
+
 **`stack` errors.** Each is an error, never a check skipped as not run,
 so `check` exits 1 and `sign` refuses:
 - a `Builds on:` line that cannot be read, in your proposal or in an open

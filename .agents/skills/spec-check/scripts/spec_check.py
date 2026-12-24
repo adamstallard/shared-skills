@@ -10,6 +10,7 @@
     spec_check.py ci [--event FILE] [--repo DIR]
     spec_check.py setup-ci [--repo DIR] [--sha SHA] [--force]
     spec_check.py records <change> [--repo DIR] [--ref REF] [--base REF]
+    spec_check.py base-specs <change> [--repo DIR]
     spec_check.py evidence [--repo DIR] [--ref REF] [--capability NAME]
                            [--entry TITLE] [--publish]
 
@@ -22,7 +23,8 @@ A change whose proposal.md has `Builds on: <change> (<owner>/<repo>#<number>)`
 lines is checked against a scratch copy of the tree's specs, into which
 `openspec archive` has archived each dependency not already archived in the
 tree. Its dependencies are the changes its lines name and, in turn, those
-named by the lines in each such dependency's own proposal.md. When a
+named by the lines in the proposal.md of each dependency that the tree has
+not archived. When a
 dependency's pull request has merged but its change is neither open nor
 archived in the tree, an error says which branch to merge into yours to get
 it. Each dependency is read from its pull request with gh and git, which
@@ -67,8 +69,8 @@ design.md.
 A read of a change ends with its mechanism findings. A mechanism is a set of
 requirements that serve one purpose, and a mechanism finding names one that
 explains 3 or more of the read's findings. With `--read subagent` or `self`,
-sign takes each due change's report as `--report <change>=<file>`. It exits
-3, naming each due change that has no report. It refuses (exit 1) a report
+sign takes each due change's report as `--report <change>=<file>`. When a due
+change has no report, it exits 3 and names the change. It refuses (exit 1) a report
 line that strays from consistency-read.md's layout. It also refuses a
 mechanism finding that lacks a part, names fewer than 3 findings, or names a
 finding the report does not hold. A read's value counts the mechanism
@@ -128,8 +130,8 @@ named, check reports both kinds only for the changes the branch edits.
 
 The `evolution` check flags a line that records history instead of what
 holds now, in a change's files and among the lines a branch changes in a
-record. A person keeps such a line by listing it in a committed
-`.spec-check-kept` file, in the change's folder or beside the record
+record. When a person chooses to keep such a line, the agent lists it in a
+committed `.spec-check-kept` file, in the change's folder or beside the record
 holding the line; check and sign both stop reporting what it lists. The
 file holds one entry per kept line, `<file>: «<line text>» kept (asked):
 <reason>`, with `kept (asked):` written as shown, recording that a person
@@ -151,6 +153,13 @@ given:
 - every spec, and every record at the default path, of each referenced
   store.
 
+The base-specs command prints the specs that sign applies a change's deltas
+to: the staged tree's, with the change's dependencies archived into them. The
+output is a JSON object that maps each capability to the text of its spec.
+When a dependency cannot be read or archived, or a `Builds on:` line is
+wrong, the command prints the `stack` error that check gives for it on
+stderr and nothing on stdout, and exits 1.
+
 The evidence command checks each piece of evidence in the decision
 records, as the record format separates them: each Evidence line of a
 Rationale entry, each semicolon-separated part of a Constraint's Evidence
@@ -167,8 +176,9 @@ also needs a read when its file is gone today.
 Each piece goes in the first group that fits: failed, needs a read, not
 checked, holding. A piece is not checked when its links fail in any other
 way; when it holds a link in another form; when it links to the
-repository's root, to a submodule, or to a file whose name git may print in
-quotes; or when it has no link. The report lists the failed, needs-a-read and not-checked pieces
+repository's root, to a submodule, or to a file whose name holds a double
+quote, a backslash or a control character, or ends in a space; or when it
+has no link. The report lists the failed, needs-a-read and not-checked pieces
 one by one, and gives only a count of the holding pieces. It also lists each piece that contains a date, for someone to
 recheck by hand, since the command reruns nothing. It exits 0 once it has
 checked, whatever it found; 1 when `--publish` cannot write the issue; and 2
@@ -3111,17 +3121,22 @@ class Scratch:
             elif os.path.isfile(p):
                 shutil.copyfile(p, os.path.join(there, name))
 
-    def caps(self) -> dict[str, list[Req]]:
-        """{capability: [Req]} of its specs, as `openspec show` reads them
-        (read_spec). A spec it cannot read has none."""
-        found, specs = {}, os.path.join(self.root, "openspec", "specs")
+    def texts(self) -> dict[str, str]:
+        """{capability: text} of its specs."""
+        found: dict[str, str] = {}
+        specs = os.path.join(self.root, "openspec", "specs")
         for dirpath, dirnames, filenames in os.walk(specs):
             dirnames.sort()
             if "spec.md" in filenames and dirpath != specs:
-                rel = os.path.relpath(os.path.join(dirpath, "spec.md"), self.root).replace(os.sep, "/")
                 with open(os.path.join(dirpath, "spec.md"), encoding="utf-8", errors="replace") as fh:
-                    found[spec_cap(rel)], _ = read_spec(rel, fh.read(), spec_cap(rel))
+                    found[os.path.relpath(dirpath, specs).replace(os.sep, "/")] = fh.read()
         return found
+
+    def caps(self) -> dict[str, list[Req]]:
+        """{capability: [Req]} of its specs, as `openspec show` reads them
+        (read_spec). A spec it cannot read has none."""
+        return {cap: read_spec(f"openspec/specs/{cap}/spec.md", text, cap)[0]
+                for cap, text in self.texts().items()}
 
     def archive(self, name: str, items: list[Item], proposal: str | None = None) -> str | None:
         """Archives items as change name with `openspec archive`. None when
@@ -3323,6 +3338,8 @@ class Stack:
         self.caps: dict[str, list[Req]] = {}  # capability -> [Req]
         for path, reqs in corpus.specs.items():
             self.caps.setdefault(spec_cap(path), []).extend(reqs)
+        # capability -> its spec's text
+        self.texts: dict[str, str] = {cast(str, spec_cap(path)): corpus.texts[path] for path in corpus.specs}
         self.gone: dict[tuple[str, str], tuple[Dep, str]] = {}  # (capability, name) -> (Dep, what it did)
         self.deps: list[Dep] = []  # the dependencies with at least one item archived
         # The dependencies archived or already in the tree. An inherited one
@@ -3347,6 +3364,7 @@ class Stack:
                 tree.setdefault((spec_cap(path), r.content), r)
         tags = {(cap, text): (dep, r) for cap, text, dep, r in self.tags}
         self.caps = {}
+        self.texts = scratch.texts()
         for cap, reqs in scratch.caps().items():
             out = self.caps.setdefault(cap, [])
             for r in reqs:
@@ -5668,6 +5686,24 @@ def cmd_records(args):
     return run(repo)
 
 
+def cmd_base_specs(args: argparse.Namespace) -> int:
+    """Print the specs `sign` applies a change's deltas to, as JSON."""
+    repo = repo_root(args.repo)
+    with tempfile.TemporaryDirectory(prefix="spec-check-") as tmp:
+        materialize(repo, git(repo, "write-tree").stdout.strip(), tmp)
+        corpus = Corpus(tmp)
+        if args.change not in corpus.changes:
+            raise Fatal(f"no open change named {args.change!r} under openspec/changes/")
+        stack, findings, complete = build_stack(args.change, corpus, repo)
+    if not complete:
+        for f in findings:
+            if f.severity == "error":
+                print(f.text(), file=sys.stderr)
+        return 1
+    print(json.dumps((stack or Stack(corpus)).texts, indent=2))
+    return 0
+
+
 # -- evidence: whether decision records' evidence still holds -----------------------
 
 # The evidence command checks each piece of evidence in the decision
@@ -6247,6 +6283,11 @@ def main(argv=None):
     r.add_argument("--ref", help="read openspec/ from this git ref, not the working tree")
     r.add_argument("--base", help="the branch the change targets (default: origin/HEAD, origin/main, main)")
     r.set_defaults(fn=cmd_records)
+
+    bs = sub.add_parser("base-specs", help="the specs sign applies a change's deltas to, as JSON")
+    bs.add_argument("change")
+    bs.add_argument("--repo")
+    bs.set_defaults(fn=cmd_base_specs)
 
     ev = sub.add_parser("evidence", help="check that the evidence in decision records still holds")
     ev.add_argument("--repo")
