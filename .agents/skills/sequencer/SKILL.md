@@ -80,8 +80,11 @@ capability's name or a description in prose. The model step, below, adds only
 code calls between changes. So state each dependency in one of the forms
 above. When A's change relies on a requirement B's change adds, use the second
 form: name the requirement's full title, on one line. When A's deltas modify,
-remove or rename B's requirement, the script already reads that link, but add
-a `Builds on:` line too: the spec-check skill needs it to check those deltas.
+remove or rename B's requirement, the script already reads that link, but also put a
+`Builds on:` line naming B's change in A's `proposal.md`. Without it, the
+spec-check skill fails A's deltas, because the specs it applies them to lack
+B's requirement. spec-check follows such lines from change to change, so A
+needs no line for B's change when A's lines already lead to it through others.
 
 ## The model step in a session
 
