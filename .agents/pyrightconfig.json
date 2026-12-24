@@ -5,6 +5,7 @@
     "lib/config-home",
     "skills/linear-app/scripts/linear_app.py",
     "skills/sequencer/scripts",
+    "skills/reach/scripts",
     "lib/gh-shell/handbacks.py",
     "skills/spec-check/scripts/handback.py",
     "lib/gh-shell/test_gh_shell.py"
@@ -42,6 +43,14 @@
     },
     {
       "root": "skills/sequencer/scripts"
+    },
+    {
+      "root": "skills/reach/scripts",
+      "extraPaths": [
+        "skills/inquisitor/scripts",
+        "lib/gh-shell",
+        "lib/config-home"
+      ]
     }
   ]
 }
