@@ -3890,6 +3890,9 @@ def read_dep(repo: str, dep: Dep, corpus: Corpus, infos: Infos) -> None:
         raise StackError(f"its delta for {cap} holds nothing `openspec show` reads")
 
 
+APPLIED_TO = "the specs it is applied to (your branch's, plus the dependencies before it)"
+
+
 def stack_onto(corpus: Corpus, stack: Stack, order: list[Dep], scratch: Scratch, stop: Stop,
                repo: str) -> None:
     """Applies order (resolve_deps's dependencies) to stack, archiving into
@@ -3932,9 +3935,7 @@ def stack_onto(corpus: Corpus, stack: Stack, order: list[Dep], scratch: Scratch,
             d = decide(dep, scratch.caps())
             refused = scratch.archive(dep.change, d.kept, dep.proposal)
             if refused:
-                stop(dep.route, "its deltas do not fit the tree" +
-                     (" (with the dependencies archived before it applied)" if stack.deps else "") +
-                     f": `openspec archive` refused them: {refused}")
+                stop(dep.route, f"its deltas do not fit {APPLIED_TO}: `openspec archive` refused them: {refused}")
                 return
         for cap, items in items_of(dep).items():
             for i in items:
@@ -3981,19 +3982,19 @@ def stack_onto(corpus: Corpus, stack: Stack, order: list[Dep], scratch: Scratch,
         if dep.state == "CLOSED":
             stop(dep.route, closed, "check")
         for item, r in d.third:
-            stop(dep.route, f'it adds "{item.name}" to {item.cap}, which the tree already holds with another '
-                            f'text, so the tree\'s text is kept. The tree: "{plain(r)}" '
+            stop(dep.route, f'it adds "{item.name}" to {item.cap}, but {APPLIED_TO} already hold it with '
+                            f'another text, which is kept. Kept: "{plain(r)}" '
                             f'{dep.change}: "{plain(item.req)}"', "check", "drift")
         present = [i.what for i in d.present]
         applied = [i.what for i in d.kept]
         if present and not applied and not d.third:
-            stop(dep.route, f"every delta it holds is already in the tree checked here, so main's specs "
-                            f"hold its result: remove the `{dep.declaration}` line", "check")
+            stop(dep.route, f"every delta it holds is already in {APPLIED_TO}: "
+                            f"remove the `{dep.declaration}` line", "check")
         elif present:
-            stop(dep.route, "some of its deltas are already in the tree and were skipped (" +
+            stop(dep.route, f"some of its deltas are already in {APPLIED_TO} and were skipped (" +
                  "; ".join(present) + ")" +
                  ("; the rest were applied (" + "; ".join(applied) + ")" if applied else "") +
-                 ("; the tree holds its own version of " +
+                 ("; those specs have a different version of " +
                   "; ".join(f'"{i.name}" in {i.cap}' for i, _ in d.third) + ", which was kept"
                   if d.third else ""),
                  "check")

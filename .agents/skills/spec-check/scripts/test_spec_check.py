@@ -3739,7 +3739,7 @@ class BuildsOnChainTests(unittest.TestCase):
         r = self.search(self.ON_AUDIT, delta=GOOD_DELTA)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertArchived(r, "seats", "audit")
-        self.assertIn(f"{self.ON_AUDIT}, which builds on {self.ON_SEATS}: some of its deltas are already in the tree",
+        self.assertIn(f"{self.ON_AUDIT}, which builds on {self.ON_SEATS}: some of its deltas are already in the specs",
                       r.stdout)
 
     def test_a_refused_dependency_is_the_only_error(self):
@@ -3794,6 +3794,29 @@ class BuildsOnChainTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertArchived(r, "seats", "audit")
         self.assertEqual(self.views(), ["171"])
+
+    def test_messages_do_not_put_an_earlier_dependency_s_text_in_the_tree(self):
+        # slots adds "Seat shown"; the branch's own specs lack it.
+        self.s.dependency(174, "slots", self.SEAT_REQ)
+        other = self.SEAT_REQ.replace(SEAT, AUDIT)
+        specs = "the specs it is applied to (your branch's, plus the dependencies before it)"
+        drift = (f'check [drift] {self.ON_BUDGET}: it adds "Seat shown" to cap, but {specs} already hold it with '
+                 f'another text, which is kept. Kept: "{SEAT}" budget: "{AUDIT}"')
+        for budget, said in {
+            self.SEAT_REQ: [f"check [stack] {self.ON_BUDGET}: every delta it holds is already in {specs}: "
+                            f"remove the `Builds on: {self.ON_BUDGET}` line"],
+            other: [drift],
+            other + removed_delta("Gone already"): [
+                drift, f"check [stack] {self.ON_BUDGET}: some of its deltas are already in {specs} and were skipped "
+                       '(removes "Gone already" from cap); those specs have a different version of "Seat shown" in '
+                       "cap, which was kept"],
+        }.items():
+            with self.subTest(said=said):
+                self.s.dependency(175, "budget", budget)
+                r = self.search(self.ON_SLOTS, self.ON_BUDGET, delta=SEARCH_REQ)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual([l for l in r.stdout.splitlines() if ": check [" in l],
+                                 [f"openspec/changes/search/proposal.md:4: {text}" for text in said])
 
 
 class ResolveDepsPropertyTests(unittest.TestCase):
@@ -4036,7 +4059,7 @@ class FoundByBugHunterRun8StackTests(unittest.TestCase):
             KEPT + "\n", KEPT + '\n\n```json\n{"days": 30, "unit": "day"}\n```\n'))
         s.stacked(GOOD_DELTA, "json-shape (acme/widgets#171)")
         r = s.check("lore-search")
-        self.assertNotIn("already in the tree", r.stdout)
+        self.assertNotRegex(r.stdout, "already in the (tree|specs)")
         self.assertIn("lore-search builds on json-shape (acme/widgets#171", r.stdout)
 
     SC = "#### Scenario: S\n\n- **WHEN** w\n- **THEN** t\n"
@@ -4104,12 +4127,12 @@ class FoundByBugHunterRun8StackTests(unittest.TestCase):
         s.dependency(171, "json-shape", "## MODIFIED Requirements\n\n"
                      + kept.replace("{json}", '{"days": 30, "unit": "day"}'))
         s.stacked(GOOD_DELTA, "json-shape (acme/widgets#171)")
-        self.assertNotIn("already in the tree", s.check("lore-search").stdout)
+        self.assertNotRegex(s.check("lore-search").stdout, "already in the (tree|specs)")
 
     def test_a_fenced_example_under_a_stray_heading_is_compared(self):
         r = self.fenced_dependency('\n### Notes\n\n```json\n{"days": 30}\n```\n',
                                    '\n### Notes\n\n```json\n{"days": 30, "unit": "day"}\n```\n')
-        self.assertNotIn("already in the tree", r.stdout)
+        self.assertNotRegex(r.stdout, "already in the (tree|specs)")
 
     def test_a_nested_capability_gets_the_hint(self):
         s = Stack(self)
@@ -4291,7 +4314,7 @@ class FoundByBugHunterRun2Iteration2Tests(unittest.TestCase):
         self.s.stacked(modified("Records are kept", KEPT, SEARCH), "seat-files (acme/widgets#171)")
         r = self.s.check("lore-search")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertIn("do not fit the tree", r.stdout)
+        self.assertIn("do not fit the specs it is applied to", r.stdout)
 
 
 class FoundByBugHunterRun2Iteration3Tests(unittest.TestCase):
@@ -4516,7 +4539,7 @@ class FoundByBugHunterRun3Iteration3Tests(unittest.TestCase):
         s.stacked(GOOD_DELTA.replace("Records expire", "Lore expires").replace("record", "lore entry"),
                   "seat-files (acme/widgets#171)")
         out = s.check("lore-search")
-        self.assertNotIn("already in the tree", out.stdout)
+        self.assertNotRegex(out.stdout, "already in the (tree|specs)")
         # The revert left its addition out, and a merged dependency is never applied.
         self.assertEqual(out.returncode, 1, out.stdout)
         self.assertIn("this branch does not hold its result: seat-files is neither open", out.stdout)
@@ -4575,7 +4598,7 @@ class ContentCheckTests(unittest.TestCase):
         self.s.stacked(modified("Records are kept", KEPT, SEARCH), "seat-files (acme/widgets#171)")
         out = self.s.check("lore-search")
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
-        self.assertIn("some of its deltas are already in the tree", out.stdout)
+        self.assertIn("some of its deltas are already in the specs", out.stdout)
         self.assertIn('adds "Records expire"', out.stdout)
         self.assertIn('adds "Records are tagged"', out.stdout)
 
@@ -4628,7 +4651,7 @@ class FoundByBugHunterRun4Tests(unittest.TestCase):
         s.stacked(ADDED_AUDIT, "audit-log (acme/widgets#172)")
         out = s.check("lore-search")
         self.assertIn("duplicate", kinds(out))
-        self.assertNotIn("already in the tree", out.stdout)
+        self.assertNotRegex(out.stdout, "already in the (tree|specs)")
 
     def test_a_dependency_that_edits_its_archive_after_archiving(self):
         s, o = self.s, str(self.s.other)
@@ -4981,7 +5004,7 @@ class FoundByBugHunterRun5Tests(unittest.TestCase):
         s.stacked(modified("Records are kept", KEPT, SEAT, AUDIT, SEARCH),
                   "a-change (acme/widgets#171)", "b-change (acme/widgets#172)")
         out = s.check("lore-search")
-        self.assertNotIn("already in the tree", out.stdout)
+        self.assertNotRegex(out.stdout, "already in the (tree|specs)")
 
 
 class FoundByBugHunterRun5Iteration2Tests(unittest.TestCase):
@@ -5112,7 +5135,8 @@ class RenamedSupersessionTests(unittest.TestCase):
         self.s.stacked(SEARCH_REQ, self.A, self.B)
         out = self.s.check("lore-search")
         self.assertEqual(out.returncode, 1, out.stdout)
-        self.assertIn("error [stack] a-change (acme/widgets#171): its deltas do not fit the tree", out.stdout)
+        self.assertIn("error [stack] a-change (acme/widgets#171): its deltas do not fit the specs it is applied to",
+                      out.stdout)
         self.assertIn('"### Requirement: Records are kept" - not found', out.stdout)
 
     def test_a_change_modifying_what_seat_files_renames_and_rewords(self):
@@ -5404,7 +5428,7 @@ class MergedNotReplayedTests(unittest.TestCase):
         s.stacked(SEARCH_REQ.replace("Search works", "Cold again").replace(SEARCH, self.COLD), self.A)
         out = s.check("lore-search")
         self.assertIn('also stated in "Records are kept"', out.stdout)  # the swap applied
-        self.assertNotIn("already in the tree", out.stdout)
+        self.assertNotRegex(out.stdout, "already in the (tree|specs)")
 
     def test_lowercase_requirement_headers_are_read(self):
         # OpenSpec reads `### requirement:` as a requirement header.
@@ -5585,7 +5609,7 @@ class OpenSpecGrammarTests(unittest.TestCase):
         s.stacked(SEARCH_REQ, self.A)
         out = s.check("lore-search")
         self.assertEqual(out.returncode, 0, out.stdout)
-        self.assertIn("already in the tree and were skipped", out.stdout)
+        self.assertIn("and were skipped", out.stdout)
 
     def test_the_stacked_change_renames_a_name_ending_in_a_hash(self):
         s = self.s
@@ -5677,7 +5701,7 @@ class ExactComparisonTests(unittest.TestCase):
     2026-10-24)."""
 
     A = "a-change (acme/widgets#171)"
-    STALE = "every delta it holds is already in the tree"
+    STALE = "every delta it holds is already in the specs it is applied to"
 
     def setUp(self):
         self.s = Stack(self)

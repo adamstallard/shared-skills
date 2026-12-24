@@ -392,9 +392,10 @@ the whole file, discarding any local edit.
   already archived the dependency.** This is a check, and does not
   fail the run. Your branch's specs already hold the dependency's result:
   remove its `Builds on:` line.
-- **`check` says some of an open dependency's deltas are already in the
-  tree.** It archived the rest and names each. Usually another change has
-  landed part of the same edit.
+- **`check` says some of a dependency's deltas are already in the specs it
+  is applied to.** `check` skipped those and applied the others; the
+  message lists both. This does not fail the run. Usually there is nothing
+  to do: another change has made part of the same edit.
 - **A `stack` error says that following `Builds on:` lines leads back to a
   change.** The changes it names build on each other in a loop, so no order
   fits them. One of them must drop its line for the next.
