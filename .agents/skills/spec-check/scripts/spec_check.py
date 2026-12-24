@@ -3209,10 +3209,10 @@ def renames_done(renames, names):
 
 
 class Decision:
-    """How an open dependency's items stand against the specs so far:
-    present (already there), kept (to archive), and third: additions the
-    specs already hold with another text, a third version beside the
-    tree's and the dependency's, as (item, the specs' requirement)."""
+    """How a dependency's items stand against the specs so far: present
+    (already in effect there), kept (to archive), and third: additions whose
+    name the specs already hold with another text, as (item, the specs'
+    requirement)."""
 
     def __init__(self):
         self.present: list[Item] = []
@@ -3221,15 +3221,20 @@ class Decision:
 
 
 def decide(dep: Dep, caps: dict[str, list[Req]]) -> Decision:
-    """Splits an open dependency's items by whether caps ({capability:
-    [Req]}, the specs so far) already shows them, by content:
-    an addition is there when the requirement is, with the same text, and
-    goes in d.third when the specs hold that name with another text; a removal
-    is there when the requirement is absent; a modification when the text
-    is the same; one delta's renames when renames_done says so. Names match
-    exactly, as OpenSpec matches them. Renames the specs don't show yet (in
-    d.kept, still to be applied) move their names before the other items
-    are read, as the archive applies renames first."""
+    """Sorts a dependency's items into a Decision, by comparing them with
+    caps ({capability: [Req]}, the specs so far). The dependency's pull
+    request may be open, closed or merged.
+
+    An addition is already in effect when the requirement is there with the
+    same text, and goes in d.third when the specs hold that name with another
+    text. A removal is in effect when the requirement is absent. A
+    modification is in effect when the specs hold the requirement with the
+    modification's text. One delta's renames are in effect when renames_done
+    says so. Names match exactly, as OpenSpec matches them.
+
+    The archive applies renames first, so the other items are compared with
+    the names as they are after any renames still to be applied (in d.kept).
+    caps itself is not changed."""
     d = Decision()
     for cap, items in items_of(dep).items():
         names = {r.name: r for r in caps.get(cap, [])}
@@ -3311,10 +3316,10 @@ def copies_differ(dep: Dep) -> str:
 
 
 class Stack:
-    """The base a stacked change is checked against: the specs of the tree
-    being checked, with each open dependency's change archived into a
-    scratch copy of them by `openspec archive`, after dropping what they
-    already show."""
+    """The base a stacked change is checked against: the requirements of the
+    tree's specs, as they read once stack_onto has archived the change's
+    dependencies into a scratch copy of those specs. stack_onto skips the
+    deltas already in effect there."""
 
     def __init__(self, corpus: Corpus):
         self.caps: dict[str, list[Req]] = {}  # capability -> [Req]
@@ -3892,24 +3897,28 @@ def stack_onto(corpus: Corpus, stack: Stack, order: list[Dep], scratch: Scratch,
     scratch, and stops at the first error.
 
     A dependency the tree has archived (Dep.archived) is not applied,
-    whatever its pull request's state: a `check` says its line is stale. A
-    merged one that the tree holds neither archived nor open is an error
-    saying which branch to merge (lacks_result). The specs are never searched
-    for what it did: a later change may have reworded, renamed or removed any
+    whatever its pull request's state: a `check`-level finding says its
+    `Builds on:` line is stale. A merged one that the tree holds neither
+    archived nor open is an error saying which branch to merge
+    (lacks_result). For that error, the specs are not searched for what the
+    dependency did: a later change may have reworded, renamed or removed any
     of it.
 
-    An open or closed one, or a merged one the tree still holds open, is compared
-    with the scratch specs (decide): what they already show is dropped, and
-    the rest is archived into them by one `openspec archive` run. When they
-    show all of its deltas, a `check` says the `Builds on:` line is stale.
-    When they show only some, a `check` names each. A requirement it adds
-    that the specs hold with another text is a drift check showing both. An
-    inherited dependency already there gets no finding, since the change has
-    no line to remove.
+    For any other dependency, decide finds the deltas already in effect in
+    the scratch specs, such as an added requirement that is there with the
+    same text. Those are skipped, since archiving them again would do nothing
+    or be refused. One `openspec archive` run archives the rest, except a
+    requirement it adds that the specs hold with another text: that gets a
+    drift check showing both. When all of its deltas are skipped, a `check`
+    says the `Builds on:` line is stale. When only some are, a `check` names
+    each. An inherited dependency, one the change's own proposal does not
+    name, gets neither check when all of its deltas are skipped, since the
+    change has no line to remove.
 
-    A merged one that the tree holds open with other deltas also gets a
-    `check` saying so (copies_differ). It comes first, because the difference
-    may be why `openspec archive` then refuses the pull request's deltas."""
+    When a merged dependency's change is still open in the tree, and its
+    deltas there differ from the pull request's, a `check` says so
+    (copies_differ). It comes first, because the difference may be why
+    `openspec archive` then refuses the pull request's deltas."""
     # (its dependency, its capability, its content, what the item did) of each text archived
     put: list[tuple[Dep, str, Any, str]] = []
     for dep in order:
