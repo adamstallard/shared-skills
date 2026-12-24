@@ -5,9 +5,10 @@
 `check` and `sign` SHALL check a change on top of its **dependencies**: the
 changes that the `Builds on:` lines in its `proposal.md` name, then those
 that the lines of these changes name, and so on. They SHALL NOT follow the
-lines of a dependency that is held or missing (defined below). The **checked
-tree** is the one that `check` reads (the working tree or `--ref`'s commit)
-or `sign` reads (the staged tree).
+lines of a dependency that is held or missing (*A dependency is archived
+unless it is held or missing*). The **checked tree** is the one a command
+reads: the staged tree for `sign`, and the working tree or `--ref`'s commit
+for every other command.
 
 #### Scenario: A change names only what it builds on directly
 
@@ -43,8 +44,8 @@ checked change that names the same change as an earlier line.
 ### Requirement: A dependency is read from its pull request
 
 spec-check SHALL read a dependency's `Builds on:` lines and deltas from the
-head commit of the pull request that the line naming it gives. When several
-lines name it, the checked change's own line decides or, without one, the
+head commit of its pull request, whose number is in the `Builds on:` line
+that names the dependency. When several lines name it, the checked change's own line decides or, without one, the
 line that spec-check reaches first in the order that *A dependency is
 archived after what it builds on* sets.
 
@@ -88,9 +89,10 @@ pull request has merged, and the tree does not have it open under
 ### Requirement: A dependency that the checked tree has archived is held
 
 A dependency SHALL count as held when the checked tree's
-`openspec/changes/archive/` has the change in a directory dated no more than
-a day before the pull request's deltas were written: the latest author date
-of a commit that created one of its delta files. Unless the pull request has
+`openspec/changes/archive/` has the change in a directory dated at most a day
+before the pull request's deltas were written, or later. The day allows for
+time zones. The deltas count as written at the latest author date of a commit
+that added one of their files; later edits do not count. Unless the pull request has
 merged, the archived deltas must also have the same text as its own.
 
 #### Scenario: A merged change was edited before it was archived
@@ -113,7 +115,8 @@ merged, the archived deltas must also have the same text as its own.
 
 - **WHEN** `search`'s line names `seats`, whose open pull request's deltas
   were written on 2026-12-20, and the checked tree's archive has
-  `2026-12-18-seats`, an older change with the same deltas, undone since
+  `2026-12-18-seats`, an older change with the same deltas, whose
+  requirements were later taken out of the specs
 - **THEN** `check` archives `seats`, then `search`
 - **AND** were it `2026-12-19-seats`, `seats` would be held, unless the
   archived deltas differed from the pull request's
@@ -123,8 +126,8 @@ merged, the archived deltas must also have the same text as its own.
 When spec-check archives a merged change that the checked tree has open with
 other deltas than the pull request's, it SHALL report a `stack` check that
 they differ and that it used the pull request's. The check says to merge the
-default branch into a branch that is behind it, or to name the later pull
-request that edited the change.
+default branch if the checked change's branch is behind it, and to name the
+later pull request in the line if one edited the change.
 
 #### Scenario: The tree's copy of a merged change differs
 
@@ -224,11 +227,10 @@ and for one whose deltas `openspec archive` refuses.
 
 ### Requirement: A line that is no longer needed gets a check
 
-When a line of the checked change names a dependency that is held (archived
-in the checked tree), or whose deltas are all in spec-check's copy of the
-specs already, spec-check SHALL report a `stack` check that says to remove
-that line. It SHALL report none for an inherited dependency, which no such
-line names.
+When a line of the checked change names a dependency that is held, or whose
+deltas spec-check's copy of the specs all shows before it archives that
+dependency, spec-check SHALL report a `stack` check that says to remove that
+line. It SHALL report none for an inherited dependency.
 
 #### Scenario: An inherited dependency merges before the direct one
 
@@ -255,19 +257,20 @@ spec-check may no longer find the changes they name.
 
 #### Scenario: Removing a line would lose a change still needed
 
-- **WHEN** `search`'s line names `audit`, whose line names `seats`, both
-  dependencies add the same requirement with the same text, and `search`
-  modifies it
-- **THEN** `check` reports one `stack` check, which says to remove `search`'s
+- **WHEN** `search`'s line names `audit`, whose line names `seats`, each of
+  the two only adds one requirement, the same in both, and `search` modifies it
+- **THEN** `check`, which archives `seats` first and then finds nothing left
+  to archive from `audit`, reports one `stack` check, which says to remove `search`'s
   line for `audit` and gives `audit`'s line for `seats` to put in its place
 
 ### Requirement: The error for a missing result says what to do
 
 When a dependency is missing, spec-check SHALL report a `stack` error. The
-error SHALL say to merge the branch that the pull request merged into, or
-GitHub's default branch once that branch has merged into it. If the change
-was folded into another or removed without being archived, the error SHALL
-also say to delete the line naming it, or to name a pull request that does.
+error SHALL say to merge the branch that the pull request merged into or,
+once that branch has merged into GitHub's default branch, the default branch.
+It SHALL also say what to do if the change was folded into another or removed
+without being archived: delete the line that names the change or, when that
+line's own pull request is no longer open, name a pull request that deletes it.
 
 #### Scenario: A dependency merged into another pull request's branch
 
@@ -282,5 +285,6 @@ also say to delete the line naming it, or to name a pull request that does.
   checked tree's specs have the requirement it adds
 - **THEN** `check` reports a `stack` error that says to merge the default
   branch, or to delete the line for `seats` if it was folded into another
-- **AND** when the line is in the proposal of `audit`, merged but still open
-  in the tree, it says to name the pull request that deletes the line
+- **AND** when the line for `seats` is instead in the proposal of `audit`,
+  which has merged but is still open in the tree, it says that `search`'s line
+  for `audit` should give the pull request that deletes the line for `seats`
