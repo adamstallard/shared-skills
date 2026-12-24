@@ -59,9 +59,13 @@ after B when A has one of these links to B:
 
 - **A delta:** A's OpenSpec change modifies, removes or renames a requirement
   that B's change adds and no spec on the default branch holds.
-- **A requirement's full title:** A's change names such a requirement of B's,
-  anywhere in its files except its own deltas' `### Requirement:` headers.
-  The title must match exactly, so one wrapped over two lines is not read.
+- **A requirement's full title:** A's change holds the title of a requirement
+  that B's change adds and no spec on the default branch holds. The title counts
+  anywhere in the files of A's change except two places in its deltas: the
+  `### Requirement:` headers, and the `FROM:` and `TO:` lines of renames. The
+  two titles must match character for character, except that each run of
+  whitespace, line breaks included, counts as one space. So a title wrapped over
+  several lines is read.
 - **`Builds on: <change> (<owner>/<repo>#<number>)`**, starting a line of the
   `proposal.md` in A's change. Only the reference in parentheses is read, and
   B must be a pull request in this repository, not an issue.
@@ -79,12 +83,13 @@ The script cannot see a dependency stated any other way, such as by a term, a
 capability's name or a description in prose. The model step, below, adds only
 code calls between changes. So state each dependency in one of the forms
 above. When A's change relies on a requirement B's change adds, use the second
-form: name the requirement's full title, on one line. When A's deltas modify,
-remove or rename B's requirement, the script already reads that link, but also put a
-`Builds on:` line naming B's change in A's `proposal.md`. Without it, the
-spec-check skill fails A's deltas, because the specs it applies them to lack
-B's requirement. spec-check follows such lines from change to change, so A
-needs no line for B's change when A's lines already lead to it through others.
+form: name the requirement's full title. When A's deltas modify, remove or
+rename B's requirement, the script already reads that link, but also put a
+`Builds on:` line naming B's change in A's `proposal.md`. Without that line,
+the spec-check skill applies A's deltas to specs that lack B's requirement,
+and fails them. spec-check follows such lines from change to change. So A
+needs no line for B's change when A already names a change whose own lines
+lead to B's.
 
 ## The model step in a session
 
@@ -182,9 +187,11 @@ says the first comes after the second. The mark on each member's line says how t
 the cycle:
 
 - `ordered by fewest broken rules`, for up to 20 members: a citation, where
-  one change only names another's requirement, counts least. The script
-  takes the orders that break the fewest pairs through any other rule, even
-  if they break more citations. Of those, it takes the ones that break the
+  one change only names another's requirement by its full title, counts
+  least. A title wrapped over several lines is still a citation; one whose
+  letter case, markup or wording differs is not. The script
+  takes the orders that break the fewest pairs through rules other than
+  citations, even if they break more citations. Of those, it takes the ones that break the
   fewest pairs in all, and of those, the one that puts the earliest opened
   first.
 - `ordered by rules except citations, then age`, for more than 20 members:
