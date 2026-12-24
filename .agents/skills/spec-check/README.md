@@ -172,11 +172,11 @@ checks ran on, so staging anything afterwards breaks it. The end names the
 changes, and any record read on its own, that the round's read covered at
 that tree; a change is read again only
 once it differs from that tree. The open count adds the open questions in
-the changes' design.md files to the read's mechanism findings: sets of
-requirements serving one purpose that the read found behind 3 or more of
-its findings. Each mechanism finding stays open until a read no longer
-reports it: the change was simplified, or a person kept the mechanism and
-a decision record entry now tells reads to skip it. A commit inside a round ends `read deferred to the round's end`
+the changes' design.md files to the read's mechanism findings. A mechanism
+is a set of requirements serving one purpose, reported when the read finds
+it behind 3 or more of its findings. Later reads report it again until the
+change is simplified or a decision record entry gives evidence for keeping
+the mechanism. A person's choice to keep it is not evidence. A commit inside a round ends `read deferred to the round's end`
 instead, followed by the open counts of the last reads of the changes the
 branch touches, added together, such as `; 2 open (1 mechanism)`, when
 they are not 0. "read by its author, no subagent" means no fresh reader was
