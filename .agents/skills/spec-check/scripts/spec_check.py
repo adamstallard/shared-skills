@@ -3988,8 +3988,11 @@ def stack_onto(corpus: Corpus, stack: Stack, order: list[Dep], scratch: Scratch,
         present = [i.what for i in d.present]
         applied = [i.what for i in d.kept]
         if present and not applied and not d.third:
-            stop(dep.route, f"every delta it holds is already in {APPLIED_TO}: "
-                            f"remove the `{dep.declaration}` line", "check")
+            # The change's line for dep may be its only route to one of dep.own_deps that it also needs.
+            needless = {other.change for other in order if other.archived or not other.inherited}
+            instead = ", ".join(f"`{own.declaration}`" for own in dep.own_deps if own.change not in needless)
+            stop(dep.route, f"every delta it holds is already in {APPLIED_TO}: remove the `{dep.declaration}` line" +
+                 (f", and put in its place any of these that this change needs: {instead}" if instead else ""), "check")
         elif present:
             stop(dep.route, f"some of its deltas are already in {APPLIED_TO} and were skipped (" +
                  "; ".join(present) + ")" +

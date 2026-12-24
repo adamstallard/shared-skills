@@ -285,9 +285,11 @@ change, and the error says so. The `store` findings on deltas skip it too,
 since what the dependencies create is unknown. The other checks still run.
 
 **`stack` checks:**
-- a dependency you name whose result your tree already holds: remove your
-  line for it. One you don't name gets no finding, since you have no line
-  to remove;
+- a dependency you name that your tree has archived, or whose deltas are
+  all in the specs it is applied to: remove your line for it. If the check
+  lists that dependency's own `Builds on:` lines, put any that your change
+  needs in its place. A dependency you don't name never gets this check,
+  since you have no line to remove;
 - a merged dependency still open in your tree with other deltas than its
   pull request's. `check` used the pull request's. If your branch is behind
   the default branch, merge that. If a later pull request edited the change,

@@ -388,10 +388,14 @@ the whole file, discarding any local edit.
   lines led to it; fix a wrong line in the proposal that holds it. Until a
   run can read every dependency, it does not check the change for duplicates
   or drift.
-- **`check` says your tree already holds a dependency's result, or has
-  already archived the dependency.** This is a check, and does not
-  fail the run. Your branch's specs already hold the dependency's result:
-  remove its `Builds on:` line.
+- **`check` says every delta a dependency holds is already in the specs it
+  is applied to, or that your tree has already archived the dependency.**
+  Those specs are your branch's, plus the dependencies before this one.
+  This does not fail the run. Delete the line in your proposal that names
+  the dependency. If the message lists `Builds on:` lines from the
+  dependency's own proposal, add to yours each one that leads, directly or
+  through other changes, to a requirement yours modifies, removes or renames:
+  without the deleted line, `check` may no longer find it.
 - **`check` says some of a dependency's deltas are already in the specs it
   is applied to.** `check` skipped those and applied the others; the
   message lists both. This does not fail the run. Usually there is nothing

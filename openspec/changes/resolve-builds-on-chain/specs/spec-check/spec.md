@@ -225,6 +225,22 @@ line names.
 - **AND** it reports nothing about `seats` when `search`'s line names
   `audit` instead, whose line names `seats`
 
+### Requirement: A line to remove may lead to a change still needed
+
+When spec-check says to remove a line whose dependency is not held, the same
+check SHALL list that dependency's own `Builds on:` lines, except for changes
+that are held or that the checked change names itself. It SHALL say to put those that the
+checked change needs in the removed line's place, since without that line
+spec-check may no longer find the changes they name.
+
+#### Scenario: Removing a line would lose a change still needed
+
+- **WHEN** `search`'s line names `audit`, whose line names `seats`, both
+  dependencies add the same requirement with the same text, and `search`
+  modifies it
+- **THEN** `check` reports one `stack` check, which says to remove `search`'s
+  line for `audit` and gives `audit`'s line for `seats` to put in its place
+
 ### Requirement: The error for a missing result says what to do
 
 When a dependency is missing, spec-check SHALL report a `stack` error. The

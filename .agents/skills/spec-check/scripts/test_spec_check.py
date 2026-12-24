@@ -3795,6 +3795,65 @@ class BuildsOnChainTests(unittest.TestCase):
         self.assertArchived(r, "seats", "audit")
         self.assertEqual(self.views(), ["171"])
 
+    def leads_to_seats(self, *lines: str) -> None:
+        """With these lines and then one for audit, search passes, with a
+        check that audit's deltas are all in the specs already. search also
+        needs seats, which only audit leads to. So removing the line for
+        audit makes search fail until a line for seats replaces it, and the
+        check must list that line."""
+        delta = modified("Seat shown", SEAT, SEARCH)
+        r = self.search(*lines, self.ON_AUDIT, delta=delta)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(kinds(r), ["stack"])
+        self.assertRegex(r.stdout, f"check \\[stack\\] {re.escape(self.ON_AUDIT)}: every delta it holds is already in ")
+        self.assertIn(f": remove the `Builds on: {self.ON_AUDIT}` line, and put in its place any of these that this "
+                      f"change needs: `Builds on: {self.ON_SEATS}`\n", r.stdout)
+        self.assertEqual(self.search(*lines, delta=delta).returncode, 1)
+        r = self.search(*lines, self.ON_SEATS, delta=delta)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(kinds(r), [])
+
+    # @scenario spec-check: Removing a line would lose a change still needed
+    def test_a_stale_line_whose_dependency_repeats_what_it_builds_on(self):
+        self.seats()
+        self.audit(self.ON_SEATS, delta=self.SEAT_REQ)
+        self.leads_to_seats()
+
+    def test_a_stale_line_whose_edit_an_unrelated_dependency_makes(self):
+        self.seats()
+        self.audit(self.ON_SEATS, delta=ADDED_AUDIT)
+        self.s.dependency(170, "rooms", ADDED_AUDIT)
+        self.leads_to_seats(self.ON_ROOMS)
+
+    def test_a_stale_line_whose_edit_the_branch_has(self):
+        self.seats()
+        self.audit(self.ON_SEATS, delta=ADDED_AUDIT)
+        self.s.repo.write("openspec/specs/cap/spec.md", merged_into(MAIN_SPEC, ADDED_AUDIT))
+        self.leads_to_seats()
+
+    def test_a_stale_line_lists_every_line_its_dependency_has(self):
+        self.seats()
+        self.s.dependency(170, "rooms", GOOD_DELTA)
+        self.audit(self.ON_ROOMS, self.ON_SEATS, delta=self.SEAT_REQ)
+        r = self.search(self.ON_AUDIT, delta=modified("Seat shown", SEAT, SEARCH))
+        self.assertEqual(kinds(r), ["stack"], r.stdout)
+        self.assertIn(f"that this change needs: `Builds on: {self.ON_ROOMS}`, `Builds on: {self.ON_SEATS}`\n", r.stdout)
+
+    def test_a_stale_line_lists_no_change_the_proposal_already_names(self):
+        self.seats()
+        self.audit(self.ON_SEATS, delta=self.SEAT_REQ)
+        r = self.search(self.ON_SEATS, self.ON_AUDIT, delta=modified("Seat shown", SEAT, SEARCH))
+        self.assertEqual(kinds(r), ["stack"], r.stdout)
+        self.assertIn(f": remove the `Builds on: {self.ON_AUDIT}` line\n", r.stdout)
+
+    def test_a_stale_line_lists_no_change_the_branch_has_archived(self):
+        self.seats()
+        self.audit(self.ON_SEATS, delta=self.SEAT_REQ)
+        self.archived(merged_into(MAIN_SPEC, self.SEAT_REQ), seats=self.SEAT_REQ)
+        r = self.search(self.ON_AUDIT, delta=modified("Seat shown", SEAT, SEARCH))
+        self.assertEqual(kinds(r), ["stack"], r.stdout)
+        self.assertIn(f": remove the `Builds on: {self.ON_AUDIT}` line\n", r.stdout)
+
     def test_messages_do_not_put_an_earlier_dependency_s_text_in_the_tree(self):
         # slots adds "Seat shown"; the branch's own specs lack it.
         self.s.dependency(174, "slots", self.SEAT_REQ)
