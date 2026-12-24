@@ -226,7 +226,8 @@ stacked changes need `gh`, the network and OpenSpec 1.16.1 or later.
 takes a change, it takes the ones named by that change's own lines. It
 takes each change once. So the order of your lines matters only between two
 dependencies neither of which builds on the other. To choose the order of
-two such changes beneath the ones you name, list both.
+two such changes beneath the ones you name, list both, the one exception to
+naming only the changes yours builds on directly.
 
 What `check` does with a dependency depends on its pull request's state and
 on where your tree holds its change:
@@ -492,8 +493,9 @@ enforced, not why it is needed. Every *Evidence* and *Lost because* line
 holds a link for each piece of evidence it names, and ends in a link: a URL,
 an issue or pull request, a commit, or a markdown link to a file.
 Reasoning without evidence, however sound, is not an entry, and no file of
-the change holds it beyond a requirement's one *because* sentence: it would protect nothing,
-since whoever later reverses the decision finds no evidence to answer. For
+the change holds it beyond a requirement's one *because* sentence, which only
+helps a reader. Such reasoning protects no decision, since whoever later
+reverses the decision finds no evidence to rebut. For
 the same reason, removing a requirement or scenario without evidence needs
 no entry; its commit message gives a one-line reason.
 
@@ -691,10 +693,10 @@ interface the other must provide, goes in the body of the GitHub issue that trac
 the other change, opened if it has none: the other change reads its issue body before its work
 starts, and never reads this change's design.md.
 
-**proposal.md is a stub, written once and never regenerated:** a *Why* of
-at least 50 characters, a *What Changes* of one bullet, and any `Builds
-on:` lines. That is the least that keeps `openspec show`, `status` and
-`archive` quiet.
+**proposal.md is a stub:** a *Why* of at least 50 characters, a *What
+Changes* of one bullet, and any `Builds on:` lines. The *Why* and *What
+Changes* are the least that keeps `openspec show`, `status` and `archive`
+from warning, and are written once and never regenerated.
 
 **No agent builds a spec or code from proposal.md, from anything in
 design.md but its open questions, or from a pull request body,** since
@@ -741,8 +743,8 @@ and leaves more for its reader to guess.
   check): each requirement citing a title spends its own characters on it.
 - **Combinations that would pass the limit go in a model.** When a
   requirement's states or paths would crowd it past the limit, split it
-  into one requirement per path, and write one TLA+ model that covers
-  every combination of their states and paths. [When to write a TLA+ model](#when-to-write-a-tla-model) gives
+  into one requirement per path, and write one TLA+ model that they all
+  share, covering every combination of states and paths. [When to write a TLA+ model](#when-to-write-a-tla-model) gives
   the other cases that need one.
 
 ## When to write a TLA+ model
