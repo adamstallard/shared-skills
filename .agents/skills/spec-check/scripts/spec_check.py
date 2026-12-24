@@ -3484,8 +3484,8 @@ def resolve_deps(change: str, deps: list[Dep], repo: str, corpus: Corpus, stop: 
     return order
 
 
-def build_stack(change: str, corpus: Corpus, repo: str,
-                base: Base) -> tuple[Stack | None, list[Finding], bool]:
+def build_stack(change: str, corpus: Corpus,
+                repo: str) -> tuple[Stack | None, list[Finding], bool]:
     """(Stack or None, [Finding], complete) for one change. The stack is None
     only when the proposal has no `Builds on:` line at all, readable or not.
 
@@ -4266,7 +4266,7 @@ def run_checks(root, repo, base_ref, targets, validate, base_required=False, cha
                                    "record directly" + at))
         check_evolution(corpus.files_of(change), corpus, own)
         kept += apply_kept(change, corpus, own)
-        stack, problems, complete = build_stack(change, corpus, repo, base)
+        stack, problems, complete = build_stack(change, corpus, repo)
         findings += own + problems
         # The specs the change is checked against, which run_validate uses
         # to advise on a heading it does not recognize, and which give the
