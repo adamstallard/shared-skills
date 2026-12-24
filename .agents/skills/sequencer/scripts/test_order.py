@@ -15,6 +15,7 @@ from typing import Any
 from unittest import mock
 
 import changes
+import record
 import sequencer
 from data import Blocker, Comment
 from fake_github import FakeRepo, FileValue, REPO, FakeCli, Symlink, at, bot, change_files, person
@@ -864,6 +865,267 @@ class MergeWaits(unittest.TestCase):
         r.add_pull(33, files={"README.md": "b"})
         o, _ = order_of(r)
         self.assertEqual(line(o, 33).block, [])
+
+    def test_only_an_outside_authors_wait_lists_ten_files(self) -> None:
+        files: dict[str, FileValue] = {f"src/f{n:02d}.py": "a" for n in range(12)}
+        for login, shown in (("li", 12), ("zed", 10)):
+            with self.subTest(login=login):
+                r = make_repo()
+                r.add_pull(30, files=files)
+                r.add_pull(33, files=files, author=person(login))
+                wait = text_of(order_of(r)[0], 33)
+                self.assertEqual(re.findall(r"src/f(\d+)\.py", wait), [f"{n:02d}" for n in range(shown)])
+                self.assertEqual("and 2 more" in wait, shown == 10)
+
+
+R = "Retries back off"
+
+
+def builds_on(name: str, number: int) -> str:
+    """A proposal.md whose `Builds on:` line gives this change name and pull request number."""
+    return f"# p\nBuilds on: {name} ({REPO}#{number})\n\n## Why\n\nx\n\n## What Changes\n\n- y\n"
+
+
+def shared_entry(other: int, *titles: str) -> str:
+    """The entry that names pull request #other and the requirements with these titles."""
+    what = f"requirement {titles[0]}" if len(titles) == 1 else "requirements " + join_and(list(titles))
+    return (f"this and #{other} both change the {what}; whichever is archived second needs a "
+            "`Builds on:` line naming the other")
+
+
+class SharedRequirements(unittest.TestCase):
+    def entries(self, o: Order, n: int) -> list[str]:
+        """The entries on #n's line that report a pair, which its block must hold too."""
+        ln = line(o, n)
+        found = [s for s in ln.segments if s.startswith("this and #")]
+        self.assertEqual(found, [s for s in ln.block if s.startswith("this and #")])
+        return found
+
+    def test_both_modify(self) -> None:
+        # @scenario sequencer: Two changes that modify one requirement are reported
+        r = make_repo()
+        r.default_files["openspec/specs/cap/spec.md"] = f"## Requirements\n\n### Requirement: {R}\n"
+        r.add_pull(82, files=change_files("a", modified=(R,)))
+        r.add_pull(90, files=change_files("b", modified=(R,)))
+        ctx = sequencer.gather(r, FakeCli(), strict=False, now=None)
+        o = compute(ctx.inputs)
+        self.assertLess(index(o, 82), index(o, 90))
+        entry = ("this and #82 both change the requirement `Retries back off`; whichever is archived "
+                 "second needs a `Builds on:` line naming the other")
+        self.assertEqual(self.entries(o, 90), [entry])
+        self.assertEqual(self.entries(o, 82), [])
+        lines = {i["number"]: i["line"] for i in sequencer.order_json(ctx, o, "")["items"]}
+        self.assertIn(entry, lines[90])
+        self.assertNotIn("both change the requirement", " ".join(lines[82]))
+
+    def test_builds_on_line_replaces_report(self) -> None:
+        # @scenario sequencer: A Builds on line replaces the report
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", modified=(R,), proposal=builds_on("b", 90)))
+        r.add_pull(90, files=change_files("b", modified=(R,)))
+        o, text = order_of(r)
+        self.assertLess(index(o, 90), index(o, 82))
+        self.assertIn("after #90: builds on it", line(o, 82).block)
+        self.assertNotIn("both change the requirement", text)
+
+    def test_another_edge_does_not_stop_the_report(self) -> None:
+        # @scenario sequencer: Another edge does not stop the report
+        def two(body: str = "", base: str = "main", tasks: str = "") -> FakeRepo:
+            r = make_repo()
+            r.add_pull(82, head_ref="a", files=change_files("a", added=("Claims expire",), modified=(R,)))
+            r.add_pull(90, body, base=base, files=change_files("b", modified=(R,), tasks=tasks))
+            return r
+
+        coded = two()
+        order_issue(coded, 40)
+        ctx = sequencer.gather(coded, FakeCli(), strict=False, now=None)
+        hashes = {c.id: c.hash or "" for c in ctx.inputs.changes}
+        a, b = (REPO, "a"), (REPO, "b")
+        publish(coded, edges=record.edges_file_text(hashes, [frozenset((a, b))], [(b, a, "calls claim()")]))
+        moved = two("Closes #43")
+        moved.add_issue(43, "Depends on #82")
+        for reason, r in (("depends on it", two("Depends on #82")),
+                          ("cites its `Claims expire`", two(tasks="- [ ] 1.1 keep *Claims expire*\n")),
+                          ("builds on its branch", two(base="a")),
+                          ("the model step found: `calls claim()`", coded),
+                          ("#43 depends on it", moved)):
+            with self.subTest(reason=reason):
+                o, _ = order_of(r)
+                self.assertIn(f"after #82: {reason}", line(o, 90).block)
+                self.assertEqual(self.entries(o, 90), [shared_entry(82, f"`{R}`")])
+
+    def test_chain_of_builds_on_lines(self) -> None:
+        # @scenario sequencer: A chain of Builds on lines stops the report
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", modified=(R,)))
+        r.add_pull(90, files=change_files("b", modified=(R,), proposal=builds_on("a", 82)))
+        r.add_pull(95, files=change_files("c", modified=(R,), proposal=builds_on("b", 90)))
+        o, _ = order_of(r)
+        self.assertEqual([self.entries(o, n) for n in (82, 90, 95)], [[], [], []])
+
+    def test_chain_through_a_change_that_does_not_count(self) -> None:
+        # @scenario sequencer: A chain counts only through writers' open pull requests
+        middle = change_files("b", modified=("Claims expire",), proposal=builds_on("a", 82))
+        for how in ("closed", "merged", "outside"):
+            with self.subTest(how=how):
+                r = make_repo()
+                r.add_pull(82, files=change_files("a", modified=(R,)))
+                if how == "outside":
+                    r.add_pull(90, files=middle, author=person("zed"))
+                elif how == "merged":
+                    r.default_files.update(middle)
+                r.add_pull(95, files=change_files("c", modified=(R,), proposal=builds_on("b", 90)))
+                o, _ = order_of(r)
+                self.assertEqual(self.entries(o, 95), [shared_entry(82, f"`{R}`")])
+
+    def test_chain_follows_only_the_change_each_line_names(self) -> None:
+        # #90 holds b1, which #95 builds on, and b2, which builds on #82.
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", modified=(R,)))
+        r.add_pull(90, files={**change_files("b1"), **change_files("b2", proposal=builds_on("a", 82))})
+        r.add_pull(95, files=change_files("c", modified=(R,), proposal=builds_on("b1", 90)))
+        o, _ = order_of(r)
+        self.assertEqual(self.entries(o, 95), [shared_entry(82, f"`{R}`")])
+
+    def test_chain_through_a_change_named_with_a_stacked_pull_request(self) -> None:
+        # #90 and #91, stacked on it, both hold b. #95's line names b with #91.
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", modified=(R,)))
+        b = change_files("b", proposal=builds_on("a", 82))
+        r.add_pull(90, files=b, head_ref="b")
+        r.add_pull(91, files={**b, **change_files("b", proposal=builds_on("a", 82), tasks="- [x] 1.1 do it\n")},
+                   base="b")
+        r.add_pull(95, files=change_files("c", modified=(R,), proposal=builds_on("b", 91)))
+        o, _ = order_of(r)
+        self.assertEqual(self.entries(o, 95), [])
+
+    def test_line_naming_the_other_change_with_a_stacked_pull_request(self) -> None:
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", modified=(R,)), head_ref="a")
+        r.add_pull(83, files=change_files("a", modified=(R,), tasks="- [x] 1.1 do it\n"), base="a")
+        r.add_pull(90, files=change_files("b", modified=(R,), proposal=builds_on("a", 83)))
+        self.assertNotIn("both change the requirement", order_of(r)[1])
+
+    def test_line_naming_another_change_of_the_same_pull_request(self) -> None:
+        r = make_repo()
+        r.add_pull(82, files={**change_files("a", modified=(R,)), **change_files("a2")})
+        r.add_pull(90, files=change_files("b", modified=(R,), proposal=builds_on("a2", 82)))
+        o, _ = order_of(r)
+        self.assertEqual(self.entries(o, 90), [shared_entry(82, f"`{R}`")])
+
+    def test_only_a_builds_on_line_stops_the_report(self) -> None:
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", modified=(R,)))
+        prose = "# b\n\n## Why\n\nSee the lease rule (#82).\n\n## What Changes\n\n- y\n"
+        r.add_pull(90, files=change_files("b", modified=(R,), proposal=prose))
+        o, _ = order_of(r)
+        self.assertEqual(line(o, 90).block, [shared_entry(82, f"`{R}`")])
+
+    def test_loop_of_builds_on_lines(self) -> None:
+        r = make_repo()
+        for n, name, to, m in ((82, "a", "b", 90), (90, "b", "c", 95), (95, "c", "a", 82), (97, "d", "a", 82)):
+            r.add_pull(n, files=change_files(name, modified=(R,), proposal=builds_on(to, m)))
+        r.add_pull(99, files=change_files("e", modified=(R,)))
+        o, _ = order_of(r)
+        self.assertEqual([self.entries(o, n) for n in (82, 90, 95, 97)], [[]] * 4)
+        self.assertEqual(len(self.entries(o, 99)), 4)
+
+    def test_builds_on_line_in_another_repository(self) -> None:
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", modified=(R,)))
+        r.add_pull(90, files=change_files("b", modified=(R,), proposal=builds_on("a", 82).replace(REPO, "octo/lib")))
+        o, _ = order_of(r)
+        self.assertEqual(self.entries(o, 90), [shared_entry(82, f"`{R}`")])
+
+    def test_builds_on_line_speaks_for_its_own_change_only(self) -> None:
+        r = make_repo()
+        r.add_pull(82, files={**change_files("a", modified=(R,)),
+                              **change_files("a2", modified=("Claims expire",), proposal=builds_on("b", 90))})
+        r.add_pull(90, files=change_files("b", modified=(R, "Claims expire")))
+        o, _ = order_of(r)
+        self.assertLess(index(o, 90), index(o, 82))
+        self.assertEqual(self.entries(o, 82), [shared_entry(90, f"`{R}`")])
+
+    def test_one_title_in_two_capabilities(self) -> None:
+        # @scenario sequencer: One title in two capabilities is not one requirement
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", modified=(R,), cap="claims"))
+        r.add_pull(90, files=change_files("b", modified=(R,), cap="uploads"))
+        self.assertNotIn("both change the requirement", order_of(r)[1])
+
+    def test_outside_authors_change(self) -> None:
+        # @scenario sequencer: An outside author's change is in no reported pair
+        for outsider in (82, 121):    # the outsider's pull request is the earlier, then the later
+            with self.subTest(outsider=outsider):
+                r = make_repo()
+                for n, name in ((82, "a"), (121, "b")):
+                    r.add_pull(n, files=change_files(name, modified=(R,)),
+                               author=person("zed" if n == outsider else "li"))
+                self.assertNotIn("both change the requirement", order_of(r)[1])
+
+    def test_one_entry_names_every_requirement(self) -> None:
+        # @scenario sequencer: One entry names every requirement both changes touch
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", modified=(R,), removed=("Claims expire",)))
+        r.add_pull(90, files=change_files("b", modified=(R,), renamed=(("Claims expire", "Claims lapse"),)))
+        o, _ = order_of(r)
+        self.assertEqual(self.entries(o, 90), [shared_entry(82, "`Claims expire`", f"`{R}`")])
+
+    def test_requirements_are_named_alphabetically_in_any_letter_case(self) -> None:
+        r = make_repo()
+        titles = ("publish says why", "The order is kept", "A claim expires")
+        r.add_pull(82, files=change_files("a", modified=titles))
+        r.add_pull(90, files=change_files("b", modified=titles))
+        o, _ = order_of(r)
+        self.assertEqual(self.entries(o, 90),
+                         [shared_entry(82, "`A claim expires`", "`publish says why`", "`The order is kept`")])
+
+    def test_every_change_of_a_pull_request_counts(self) -> None:
+        r = make_repo()
+        r.add_pull(82, files={**change_files("a", modified=(R,)), **change_files("a2", modified=("Claims expire",))})
+        r.add_pull(90, files=change_files("b", modified=(R, "Claims expire")))
+        o, _ = order_of(r)
+        self.assertEqual(self.entries(o, 82), [])
+        reported = " ".join(self.entries(o, 90))
+        for title in (R, "Claims expire"):
+            self.assertIn(f"`{title}`", reported)
+
+    def test_later_in_a_cycle_gets_the_entry(self) -> None:
+        # The override puts #90, opened last, before #82.
+        r = make_repo()
+        r.add_pull(82, "Depends on #85", files=change_files("a", modified=(R,)))
+        r.add_pull(85, "Depends on #90")
+        r.add_pull(86, "Depends on #82")
+        r.add_pull(90, "Depends on #86", files=change_files("b", modified=(R,)))
+        order_issue(r, 40)
+        publish(r)
+        r.comments_of[40] = [Comment(person("li"), "2099-01-01T00:00:00Z", "#90 first", "u")]
+        o, _ = order_of(r)
+        self.assertLess(index(o, 90), index(o, 82))
+        self.assertEqual(self.entries(o, 90), [])
+        self.assertEqual(self.entries(o, 82), [shared_entry(90, f"`{R}`")])
+
+    def test_cli_gives_each_deltas_capability(self) -> None:
+        # The deltas as `openspec show --json` of OpenSpec 2.0.0 prints them.
+        # The last two name no requirement. The CLI prints such deltas, from the
+        # bullets in proposal.md, only for a change with no delta spec, so no
+        # one change gives this whole list.
+        deltas = [{"spec": "claims", "operation": "ADDED", "requirement": {"name": "Added"}},
+                  {"spec": "claims", "operation": "MODIFIED", "requirement": {"name": R}},
+                  {"spec": "up/loads", "operation": "REMOVED", "requirement": {"name": R}},
+                  {"spec": "uploads", "operation": "RENAMED", "rename": {"from": "Old", "to": "New"}},
+                  {"spec": "claims", "operation": "RENAMED", "description": "Rename the lease rule"},
+                  {"spec": "claims", "operation": "MODIFIED", "description": "Modify the retry rule"}]
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = os.path.join(tmp, "openspec")
+            with open(exe, "w") as f:
+                f.write(f"#!{sys.executable}\nprint({json.dumps(json.dumps({'deltas': deltas}))})\n")
+            os.chmod(exe, 0o755)
+            got = changes.Cli(exe).deltas("a", {"proposal.md": "x"}, {})
+        assert isinstance(got, changes.Deltas)
+        self.assertEqual(got.targets, {("claims", R), ("up/loads", R), ("uploads", "Old")})
+        self.assertEqual((got.added, got.modified, got.removed, got.renamed),
+                         (["Added"], [R], [R], [("Old", "New"), ("", "")]))
 
 
 class OpenedOrder(unittest.TestCase):

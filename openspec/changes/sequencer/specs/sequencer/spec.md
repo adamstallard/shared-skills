@@ -976,6 +976,84 @@ and never for a rebase.
   waits on #30
 - **THEN** the order's issue names #28 as that reviewer's next review
 
+### Requirement: Two changes to one requirement are reported
+
+Where two open changes modify, remove or rename one requirement of the same
+capability, and belong to different pull requests that writers opened, the
+order SHALL report the pair, unless one change's `Builds on:` lines lead to
+the other: they name it, or they name other changes whose lines, followed as
+far as they go, name it. The report SHALL move neither pull request, since a
+person decides which goes second.
+
+#### Scenario: Two changes that modify one requirement are reported
+
+- **WHEN** #82's and #90's changes both modify *Retries back off*, which the
+  default branch's specs hold, writers opened both pull requests, #82 the
+  earlier, and nothing else connects them
+- **THEN** #90 stays after #82, and #90's line and block say
+  `` this and #82 both change the requirement `Retries back off`; whichever
+  is archived second needs a `Builds on:` line naming the other ``
+- **AND** `order --json` gives the same text for #90, and #82's line and
+  block do not report the pair
+
+#### Scenario: A Builds on line replaces the report
+
+- **WHEN** #82's and #90's changes both modify *Retries back off*, and
+  #82's `proposal.md` has a `Builds on:` line naming #90
+- **THEN** #82 comes after #90, with the reason `after #90: builds on it`,
+  and neither one's line or block reports the pair
+
+#### Scenario: Another edge does not stop the report
+
+- **WHEN** #82's and #90's changes both modify *Retries back off*, no
+  `Builds on:` lines lead from either to the other, and #90 comes
+  after #82 through another edge: a `Depends on` line, a citation, a stacked
+  base branch or a code edge
+- **THEN** #90's line gives that edge's reason and also reports the pair
+
+#### Scenario: A chain of Builds on lines stops the report
+
+- **WHEN** #82's, #90's and #95's changes all modify *Retries back off*,
+  #90's only `Builds on:` line names #82, and #95's only one names #90
+- **THEN** the order reports no pair among the three
+
+#### Scenario: A chain counts only through writers' open pull requests
+
+- **WHEN** #82's and #95's changes both modify *Retries back off*, #95's
+  only `Builds on:` line names #90, and #90's only one names #82, but #90 is
+  closed or merged, or `zed`, without write access, opened it
+- **THEN** #95's line reports its pair with #82, since `Builds on:` lines are
+  read only in open pull requests, and only those writers set count
+
+#### Scenario: One title in two capabilities is not one requirement
+
+- **WHEN** #82's change modifies *Retries back off* in the capability
+  `claims`, and #90's modifies a requirement of that title in `uploads`
+- **THEN** neither one's line reports the pair
+
+#### Scenario: An outside author's change is in no reported pair
+
+- **WHEN** `zed`, without write access, opens #121, whose change modifies
+  *Retries back off*, as #82's change does
+- **THEN** neither one's line reports the pair, since no writer opened #121
+
+### Requirement: A reported pair has one entry, on the later pull request
+
+Where *Two changes to one requirement are reported* reports changes of two
+pull requests, the later pull request in the order SHALL have one entry for
+the other. The entry SHALL appear on its line, in its block and in
+`order --json`. The entry SHALL name the other pull request and, in
+alphabetical order, each requirement the reported changes share, and say
+that whichever is archived second needs a `Builds on:` line.
+
+#### Scenario: One entry names every requirement both changes touch
+
+- **WHEN** #82's change modifies *Retries back off* and removes *Claims
+  expire*, #90's modifies *Retries back off* and renames *Claims expire*, and
+  the order reports the two and places #82 before #90
+- **THEN** #90's line has one entry for #82, which says `` both change the
+  requirements `Claims expire` and `Retries back off` ``
+
 ### Requirement: Items no rule orders keep the order they were opened in
 
 Among the items that come after no unplaced item through an edge, the one

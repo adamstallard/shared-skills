@@ -265,8 +265,9 @@ it.
 
 - [x] 11.1 `order.py` and `changes.py`: find citations as *A change that
       names another change's requirement comes after it* says. Leave out the
-      change's own delta header lines before turning line breaks into
-      spaces, since the script recognises a header by the start of its line
+      change's own delta header lines first, and only then turn line breaks
+      into spaces, since the script recognises a header by the start of its
+      line
 - [x] 11.2 A tagged test in `test_order.py` for each of *A title wrapped
       over two lines is a citation*, *A title that differs in more than
       whitespace is no citation* and *A change's own delta header is no
@@ -277,8 +278,26 @@ it.
 - [x] 11.4 `changes.py`: leave out the FROM and TO lines of the change's own
       renames along with its header lines, with tagged tests in
       `test_order.py` for *A rename's own lines are no citation*. SKILL.md's
-      *The links the script reads* names those lines among the ones left out
+      *The links the script reads* names those lines among the ones not
+      searched for citations
 - [ ] 11.5 Once 11.1 and 11.4 are on main, regenerate
-      `.github/workflows/sequencer.yml` as task 9.4 says. The workflow runs
+      `.github/workflows/sequencer.yml` by the method in task 9.4. The workflow runs
       the script at a pinned commit, so it gets 11.1 and 11.4 only when the
       file is regenerated
+
+## 12. Two changes to one requirement
+
+- [x] 12.1 `changes.py` and `order.py`: report each pair of changes that the
+      requirement *Two changes to one requirement are reported* describes, in
+      the form that the requirement *A reported pair has one entry, on the
+      later pull request* gives.
+      Match requirements by capability and title, taking the capability from
+      the `spec` field of each delta in `openspec show --json`
+- [x] 12.2 A tagged test in `test_order.py` for each scenario of the two
+      requirements that 12.1 names
+- [x] 12.3 SKILL.md and `.agents/skills/sequencer/README.md` say what the
+      report means, and that a `Builds on:` line in the change that should go
+      second replaces the report with an order
+- [ ] 12.4 Once 12.1 is on main, regenerate
+      `.github/workflows/sequencer.yml` by the method in task 9.4, so that the
+      workflow runs the script as 12.1 leaves it

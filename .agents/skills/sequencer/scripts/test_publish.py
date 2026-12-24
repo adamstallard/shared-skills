@@ -7,6 +7,7 @@ import os
 import re
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -14,7 +15,7 @@ import record
 import render
 import sequencer
 from data import Comment, ReadRefused
-from fake_github import FakeRepo, FakeCli, at, bot, change_files, person, requested, review
+from fake_github import FakeRepo, FakeCli, FileValue, at, bot, change_files, person, requested, review
 from seq_test_support import (no_sleep, body_of, line, make_repo, order_issue, order_of, publish, text_of,
                               with_workflow)
 
@@ -252,6 +253,29 @@ class Blocks(unittest.TestCase):
         with mock.patch.object(sequencer, "utc_now", lambda: sequencer.datetime(2026, 11, 25, 4, 17, tzinfo=sequencer.timezone.utc)):
             publish(r)
         self.assertEqual(r.edits, [])
+
+    def test_unchanged_reported_pair_edits_nothing(self) -> None:
+        # @scenario sequencer: An unchanged order edits nothing
+        # #82 and #90, which modify one requirement, are in a cycle. The second
+        # publish must read the cycle's `since` time back from #90's line, which
+        # also holds the entry that reports the two.
+        shared: dict[str, FileValue] = {"src/a.py": "x"}
+        title = "Retries ` · back off, ordered by age"
+        r = make_repo()
+        order_issue(r, 40)
+        r.add_pull(82, "Depends on #85", files={**shared, **change_files("a", modified=(title,))})
+        r.add_pull(85, "Depends on #90")
+        r.add_pull(90, "Depends on #91", files={**shared, **change_files("b", modified=(title,))})
+        r.add_pull(91, "Depends on #82")
+        for minute, edits in ((datetime(2026, 11, 24, 10, 0, tzinfo=timezone.utc), True),
+                              (datetime(2026, 11, 25, 4, 17, tzinfo=timezone.utc), False)):
+            r.edits.clear()
+            with mock.patch.object(sequencer, "utc_now", lambda minute=minute: minute):
+                self.assertEqual(publish(r)[0], 0)
+            self.assertEqual(bool(r.edits), edits)
+        for n in (40, 82, 90):
+            self.assertEqual(body_of(r, n).count("this and #82 both change"), {40: 1, 82: 0, 90: 1}[n], n)
+            self.assertIn("since 2026-11-24 10:00 UTC", body_of(r, n))
 
     def test_merged_pull_requests_block_removed(self) -> None:
         # @scenario sequencer: A merged pull request's block is removed
