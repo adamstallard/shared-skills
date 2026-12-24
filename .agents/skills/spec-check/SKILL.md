@@ -184,11 +184,20 @@ reads the files there as they stand. It fetches nothing.
 ## Stacked changes
 
 A change is **stacked** when it applies on top of another open change, not on
-main alone. Declare it when the change modifies, removes, renames or relies on
-a requirement that another open change adds, renames or rewrites.
+main alone. It needs a `Builds on:` line for another open change in two
+cases, unless a change it already names builds on that one, directly or
+through others:
 
-Write one line per dependency in `proposal.md`, right after its `#` title and
-before `## Why`:
+- It modifies, removes or renames a requirement that the other change adds,
+  renames or rewrites. When each change edits what the other does, only the
+  one to be archived second needs the line, since two lines naming each
+  other are a loop. A change that only cites the requirement needs no line.
+- A `duplicate` error suggests the line, because the change repeats a
+  sentence of a requirement that the other change removes or renames (see
+  *The hint*, below).
+
+Write the lines in `proposal.md`, right after its `#` title and before
+`## Why`:
 
 ```markdown
 # Lore search
@@ -201,31 +210,51 @@ Builds on: seat-files (adamstallard/igor#171)
 
 The syntax is exactly `Builds on: <change> (<owner>/<repo>#<number>)`, alone
 on its line with no markup: the change's directory name under
-`openspec/changes/`, then its pull request in the same repository. When this
-change builds on B and B on C, list C's line first, then B's, the order they
-apply to main. You may delete C's line only once your tree holds C's result, as it
-does after C merges and you merge main.
+`openspec/changes/`, then its pull request in the same repository. Name only
+the changes this one builds on directly, not the ones beneath them: `check`
+finds those by following each named change's own lines to their end. You may
+delete a line once your branch holds the result of the change it names. To
+get the result, wait for that change's pull request to merge, then merge its
+base branch into yours.
 
-`check` and `sign` read each dependency from its pull request's head commit
-(`gh pr view` and `git fetch`; nothing is checked out), so stacked changes
-need `gh`, the network and OpenSpec 1.16.1 or later. By the pull request's
-state:
+The change's **dependencies** are all the changes found this way. `check` and
+`sign` read each one's `Builds on:` lines and deltas from its pull request's
+head commit (`gh pr view` and `git fetch`; nothing is checked out), so
+stacked changes need `gh`, the network and OpenSpec 1.16.1 or later.
 
-- **Open, or closed without merging.** In line order, `check` archives each
-  into a temporary copy of your tree's specs with the real `openspec
-  archive`, first dropping deltas the copy already shows: an addition or
-  modification with the same text, a removal already absent, and a delta's
-  renames only when, read in order, every one of them is done. An addition already in your tree with another
-  text keeps your tree's text, with a `drift` check.
-- **Merged.** `check` does not archive it again but looks for its result in
-  your tree by requirement name: each requirement it adds or modifies
-  present, with any text since main may have reworded it, each it removes
-  absent, and its renames, read in order, done. Where a
-  later merged dependency (listed after it or building on it) removes or
-  renames away one of those requirement names, it need not be present;
-  where the later one adds or renames onto a name, it need not be absent. A merged dependency
-  whose change directory is still in your tree's `openspec/changes/` with the
-  same deltas is handled as an open one.
+**The order.** `check` takes your lines in the order written. Before it
+takes a change, it takes the ones named by that change's own lines. It
+takes each change once. So the order of your lines matters only between two
+dependencies neither of which builds on the other. To choose the order of
+two such changes beneath the ones you name, list both, the one exception to
+naming only the changes yours builds on directly.
+
+What `check` does with a dependency depends on its pull request's state and
+on where your tree holds its change:
+
+- **Already archived in your tree**, whatever its pull request's state.
+  `check` does not archive it again or follow its lines. The change counts
+  as archived when `openspec/changes/archive/` has it in a directory dated
+  no more than a day before the pull request's deltas were written. An
+  earlier directory holds an older change of the same name. While the pull
+  request has not merged, the archived deltas must also be the same as its
+  own. Your tree can hold an unmerged change's archive when your branch was
+  cut from a pull request that archives its own change.
+- **Open, or closed without merging.** `check` archives it into a
+  temporary copy of your tree's specs with the real `openspec
+  archive`. First it drops the deltas the copy already shows: an addition or
+  modification with the same text, and a removal already absent. It drops a
+  delta's renames together, and only when every one of them, read in order,
+  is done. An addition
+  already in your tree with another text keeps your tree's text, with a
+  `drift` check.
+- **Merged, and still open in your tree** under `openspec/changes/`. `check`
+  handles it as an open one: it archives the pull request's copy and
+  follows its lines. When your tree's copy has other deltas, a `stack`
+  check says so.
+- **Merged, and neither archived nor open in your tree.** This is a `stack`
+  error, even when your specs have the requirements it adds, since another
+  change may have added requirements of those names.
 
 The change itself is archived last, and every check runs against the
 result. An archive refusal on a line where a `drift` error sits is not reported,
@@ -233,31 +262,50 @@ since the `drift` error covers it.
 
 **`stack` errors.** Each is an error, never a check skipped as not run,
 so `check` exits 1 and `sign` refuses:
-- a `Builds on:` line that cannot be read or is listed twice, or a change
-  that names itself;
+- a `Builds on:` line that cannot be read, in your proposal or in an open
+  dependency's, or two lines of yours that name one change;
+- lines that lead from a change back to itself, where the error names the
+  changes of the loop in order;
 - the OpenSpec CLI missing from PATH, or older than 1.16.1;
 - a dependency that cannot be read, or a delta in it where `openspec show`
   reads nothing;
 - a pull request that holds no change of the name on the line;
 - deltas `openspec archive` refuses, where the error quotes the CLI and
   names the dependency;
-- a merged dependency whose result your tree lacks, naming what is missing:
-  merge main into your branch;
-- a dependency that builds on a change this one does not list before it,
-  whose result your tree lacks.
+- a merged dependency that your tree holds neither archived nor open. Merge
+  the branch the error names into yours. When the dependency's pull
+  request merged into another pull request's branch, the error names that
+  branch, and gives a second choice: once that branch has merged into the
+  default branch, you can merge the default branch instead. If the change
+  was folded into another or removed without being archived, delete the
+  `Builds on:` line that the error quotes instead, from the proposal it
+  names.
 
 After any `stack` error, the `duplicate` and `drift` checks skip the
 change, and the error says so. The `store` findings on deltas skip it too,
 since what the dependencies create is unknown. The other checks still run.
 
 **`stack` checks:**
-- a dependency whose result your tree already holds: remove its line;
+- a dependency you name that your tree has archived, or whose deltas are
+  all in the specs it is applied to: remove your line for it. If the check
+  lists that dependency's own `Builds on:` lines, put any that your change
+  needs in its place. A dependency you don't name never gets this check,
+  since you have no line to remove;
+- a merged dependency still open in your tree with other deltas than its
+  pull request's. `check` used the pull request's. If your branch is behind
+  the default branch, merge that. If a later pull request edited the change,
+  name that one in your line;
 - an open or closed dependency only partly there, naming which deltas were
   there and which were archived;
-- two dependencies that set the same requirement, where the later, whose
-  version wins, does not build on the earlier: make sure the later text
-  includes what your change needs;
+- a dependency that replaces or removes requirement text from an earlier
+  one, without building on it: make sure the
+  later text includes what your change needs;
 - a pull request closed without merging, since its change may never land.
+
+A finding about a dependency is at your line that names it. When none does,
+it is at your line that first led `check` to the dependency, and it names
+each change on the way: `seat-audit (…#172), which builds on seat-files
+(…#171): …`.
 
 **`drift`.** An error when your change modifies, removes or renames a
 requirement that main plus its dependencies no longer define. A check,
@@ -445,8 +493,9 @@ enforced, not why it is needed. Every *Evidence* and *Lost because* line
 holds a link for each piece of evidence it names, and ends in a link: a URL,
 an issue or pull request, a commit, or a markdown link to a file.
 Reasoning without evidence, however sound, is not an entry, and no file of
-the change holds it beyond a requirement's one *because* sentence: it would protect nothing,
-since whoever later reverses the decision finds no evidence to answer. For
+the change holds it beyond a requirement's one *because* sentence, which only
+helps a reader. Such reasoning protects no decision, since whoever later
+reverses the decision finds no evidence to rebut. For
 the same reason, removing a requirement or scenario without evidence needs
 no entry; its commit message gives a one-line reason.
 
@@ -644,10 +693,10 @@ interface the other must provide, goes in the body of the GitHub issue that trac
 the other change, opened if it has none: the other change reads its issue body before its work
 starts, and never reads this change's design.md.
 
-**proposal.md is a stub, written once and never regenerated:** a *Why* of
-at least 50 characters, a *What Changes* of one bullet, and any `Builds
-on:` lines. That is the least that keeps `openspec show`, `status` and
-`archive` quiet.
+**proposal.md is a stub:** a *Why* of at least 50 characters, a *What
+Changes* of one bullet, and any `Builds on:` lines. The *Why* and *What
+Changes* are the least that keeps `openspec show`, `status` and `archive`
+from warning, and are written once and never regenerated.
 
 **No agent builds a spec or code from proposal.md, from anything in
 design.md but its open questions, or from a pull request body,** since
@@ -694,8 +743,8 @@ and leaves more for its reader to guess.
   check): each requirement citing a title spends its own characters on it.
 - **Combinations that would pass the limit go in a model.** When a
   requirement's states or paths would crowd it past the limit, split it
-  into one requirement per path, and write one TLA+ model that covers
-  every combination of their states and paths. [When to write a TLA+ model](#when-to-write-a-tla-model) gives
+  into one requirement per path, and write one TLA+ model that they all
+  share, covering every combination of states and paths. [When to write a TLA+ model](#when-to-write-a-tla-model) gives
   the other cases that need one.
 
 ## When to write a TLA+ model
