@@ -280,10 +280,11 @@ it.
       `test_order.py` for *A rename's own lines are no citation*. SKILL.md's
       *The links the script reads* names those lines among the ones not
       searched for citations
-- [ ] 11.5 Once 11.1 and 11.4 are on main, regenerate
-      `.github/workflows/sequencer.yml` by the method in task 9.4. The workflow runs
-      the script at a pinned commit, so it gets 11.1 and 11.4 only when the
-      file is regenerated
+- [x] 11.5 Once 11.1 and 11.4 are on main, run `setup-ci --force` from a
+      checkout of main, under the owner's gh login. It rewrites
+      `.github/workflows/sequencer.yml`, pinning the newest commit on main
+      that changes the sequencer. The workflow runs the sequencer's scripts
+      from the pinned commit, so it gets 11.1 and 11.4 only when the pin moves
 
 ## 12. Two changes to one requirement
 
@@ -298,6 +299,5 @@ it.
 - [x] 12.3 SKILL.md and `.agents/skills/sequencer/README.md` say what the
       report means, and that a `Builds on:` line in the change that should go
       second replaces the report with an order
-- [ ] 12.4 Once 12.1 is on main, regenerate
-      `.github/workflows/sequencer.yml` by the method in task 9.4, so that the
-      workflow runs the script as 12.1 leaves it
+- [x] 12.4 Once 12.1 is on main, move the workflow's pin as task 11.5 does,
+      so that the workflow runs the sequencer's scripts with 12.1 in them
