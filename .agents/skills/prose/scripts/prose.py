@@ -4132,15 +4132,12 @@ def main(argv=None):
             text = _read_stdin()
             # Signed first, so an empty text is refused before any brief.
             signed = sign(text, args.defer_cold_read)
-            # The call with the report uses the comparison its brief was made
-            # with, so it does not fetch the old body from GitHub.
-            source = edited_body(args.edits) if args.edits and not args.report else ""
             if args.defer_cold_read:
                 pass  # the posting hook accepts this footer only inside a round
             elif args.report:
                 check_cold_read(args.token, pass_record(args.token), args.report,
                                 args.dispositions, lambda _: split_footer(text)[0])
-            elif cold := cold_post(text, goals, args.token, source):
+            elif cold := cold_post(text, goals, args.token, edited_body(args.edits) if args.edits else ""):
                 record_brief(args.token, cold, {"": split_footer(text)[0]})
                 print_cold_read(args.token, cold,
                                 next_sign(args.token, REPORT_FILE, DISPOSITIONS_FILE), sys.stderr)
