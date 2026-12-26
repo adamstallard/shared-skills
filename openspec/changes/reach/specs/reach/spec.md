@@ -9,7 +9,10 @@ in to help. Its terms:
   GitHub repository, by one kind of approach, such as a referral badge.
 - **reach's repository**: a public GitHub repository someone set up to
   run reach in. It holds the issues that track that repository's own
-  attempts, and their kind files.
+  attempts, and their kind files. Whoever sets reach up keeps attempts in
+  one repository when the people those attempts reach would see them as
+  coming from one source, and in separate repositories when they would
+  seem to come from different sources.
 - **Kind file**: `reach/kinds/<kind>.md` on the default branch of
   reach's repository, describing one kind; a copy in an open pull
   request is not one. Its fields are its lines that
@@ -398,8 +401,8 @@ in a listed community.
 #### Scenario: A public stop applies to every attempt
 
 - **WHEN** a person replied in public to one attempt's post asking reach
-  to stop posting to them, and another agent's attempt plans to post to
-  them
+  to stop posting to them, and another agent's attempt in the same
+  repository plans to post to them
 - **THEN** reach refuses that post
 
 #### Scenario: A community that opted out gets no post
@@ -417,6 +420,20 @@ in a listed community.
 - **THEN** the newest open `reach-opt-outs` issue gains a comment naming their
   login without an `@`, so as to mention no one, and a link to their
   reply
+
+### Requirement: An opt-out covers one of reach's repositories
+
+reach SHALL refuse a post because of an opt-out only when that opt-out is
+on the list in the repository reach runs in, because reach reads no
+other list.
+
+#### Scenario: Another repository's opt-out list stops no post
+
+- **WHEN** a person is on the opt-out list of `maya/reach` but not on
+  that of `li/reach`, and an agent running reach in `li/reach` plans a
+  post to them
+- **THEN** reach does not refuse the post because of the opt-out in
+  `maya/reach`
 
 ### Requirement: The opt-out list is found by its label's events
 

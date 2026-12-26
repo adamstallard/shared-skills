@@ -22,11 +22,30 @@ Anyone may join in to help. reach keeps a `reach-join` issue. When someone
 says there that they want to help, reach answers with the quickest way to
 help. It turns their ideas into `reach-idea` issues and credits their
 work. Anyone who asks reach to stop, or complains about it, goes on a
-public opt-out list that every reach agent honors for good. The list is
-kept in issues of reach's repository. If someone deletes one of those
-issues, reach stops making any post, reply or new attempt, for good: it
-can no longer tell who opted out, so it posts to no one rather than
-risk posting to them, and it cannot restore a deleted issue.
+public opt-out list, kept in issues of your reach repository. No agent
+running reach in your repository ever posts to them again. Another reach
+repository keeps its own list, and agents there do not read yours, so
+they may still post to that person. If someone deletes one of your
+list's issues, reach in your repository stops making any post, reply or
+new attempt, for good: it can no longer tell who opted out, so it posts
+to no one rather than risk posting to them, and it cannot restore a
+deleted issue.
+
+## One reach repository or several
+
+Keep attempts in one reach repository when outsiders would see them as
+coming from one source. For example, if you run reach for three projects
+that people see as yours, use one repository, so that one "stop" covers
+all three. Start another repository for attempts that would seem to come
+from a different source. Each repository has its own opt-out list and
+kinds, and reach refuses a duplicate attempt only when the same
+repository has the first one open.
+
+Use an agent's GitHub account in only one reach repository. People see
+the account's name on a post before they see which repository it came
+from. If one account posted from two repositories,
+someone who told it to stop in one could still hear from it in the
+other, and would see one source ignoring them.
 
 ## Setup
 
