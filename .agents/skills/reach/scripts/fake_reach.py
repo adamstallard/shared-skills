@@ -64,7 +64,7 @@ class FakeGitHub:
 
     def __post_init__(self) -> None:
         if self.join_issue:
-            self.add_issue(REACH, 1, join_body(AGENT), ("reach-join",))
+            self.add_issue(REACH, 1, join_body(AGENT, REACH), ("reach-join",))
             self.files[(REACH, "README.md")] = f"Join: https://github.com/{REACH}/issues/1\n"
 
     # -- setting up a test's issues and comments

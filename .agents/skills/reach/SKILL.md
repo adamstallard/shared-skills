@@ -102,8 +102,9 @@ you run that step, the comment leaves the list. One you skip, or answer by hand,
 - A link to work someone did for an attempt: `credit`.
 - A reply complaining about a post of reach's: `harm`, then `opt-out` for
   the person who complained.
-- Anyone asking reach to stop posting to them, or maintainers asking it to
-  stop posting in their repository: `opt-out`.
+- Anyone asking reach to stop posting to them, as by replying "stop" to a
+  post, or maintainers asking it to stop posting in their repository:
+  `opt-out`.
 - Any other comment, which needs nothing from reach, such as a thanks or
   talk between others under a post: `dismiss`, with every such comment in
   one command.
@@ -125,7 +126,7 @@ Each is `python3 -I $R [--identity <name>] <command> …`.
 | `run` | The run above |
 | `propose --thing T --why W --kind K --community owner/repo --assumption A --way H…` | A new attempt's issue, started if `K`'s kind file is approved, else waiting. `A` is the assumption the attempt tests. Each `H` is a way to help: its task, time and skills in one quoted argument, split by vertical bars |
 | `kind-pr --attempt N --description-file F [--reward R] [--window D]` | Pushing a branch holding the kind file of #N's kind, built from `F`, `R` and `D` (30 by default), and its pull request, which says `Part of #N` |
-| `post --attempt N --to <issue or pull request URL> --file F [--to-account L]… [--reward R]` | A comment in the attempt's community, saying an AI agent wrote it and naming any reward. `L` is each login the post addresses |
+| `post --attempt N --to <issue or pull request URL> --file F [--to-account L]… [--reward R]` | A comment in the attempt's community, saying an AI agent wrote it for your reach repository, how to opt out, and any reward. `L` is each login the post addresses |
 | `record-post --attempt N --url U` | Linking a post in the attempt's issue; run it after each `post` |
 | `link-rules --attempt N` | Linking the community's code of conduct and contributing guide |
 | `evidence --attempt N --count V --what D --url U` | A public count, such as downloads, read with no credentials |

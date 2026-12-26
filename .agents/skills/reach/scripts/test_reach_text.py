@@ -52,7 +52,7 @@ class Model(unittest.TestCase):
         self.assertEqual(all_way.task, "plugin")
 
     def test_opt_out_drops_at(self) -> None:
-        self.assertTrue(opt_out_comment("@dana", "https://x").startswith("Opted out: dana\n"))
+        self.assertTrue(opt_out_comment("@dana", "https://x", "o/reach").startswith("Opted out: dana\n"))
 
 
 if __name__ == "__main__":

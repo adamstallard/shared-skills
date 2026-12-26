@@ -5,7 +5,7 @@ reach's issues."""
 import unittest
 
 from fake_reach import AGENT, COMMUNITY, REACH, FakeGitHub, FakeWeb, add_attempt, hook_problems, run
-from reach_model import DISCLOSURE, opt_out_comment, parse_attempt, url_text
+from reach_model import disclosure, opt_out_comment, parse_attempt, url_text
 from reach_text import NOT_A_QUESTION, section_lines
 
 
@@ -86,7 +86,7 @@ class Links(unittest.TestCase):
         for given in (url.replace("https://", "http://"), url.replace("https://", "https://www."),
                       url.replace("https://github.com", "HTTP://WWW.GITHUB.COM")):
             with self.subTest(given=given):
-                self.assertIn(f"Link: `{url}`", opt_out_comment("dee", given))
+                self.assertIn(f"Link: `{url}`", opt_out_comment("dee", given, REACH))
         self.assertEqual(url_text("http://example.org/a"), "http://example.org/a")
         # A GitHub link that is not to a thread is kept as written.
         self.assertEqual(url_text("http://www.github.com/o/r"), "http://www.github.com/o/r")
@@ -105,7 +105,7 @@ class Links(unittest.TestCase):
         self.assertEqual(text.count(thanks.url), 1)
         self.assertIn(f"`{thanks.url}`", text)
         self.assertEqual(hook_problems(r, r.command("issue", "comment")), [])
-        self.assertIn(DISCLOSURE, text)
+        self.assertIn(disclosure(REACH), text)
         gh.add_comment(REACH, 1, AGENT, text)
         self.assertNotIn(thanks.url, run(gh, "run").out)
 

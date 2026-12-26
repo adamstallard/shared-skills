@@ -405,8 +405,54 @@ class Posting(unittest.TestCase):
         r = run(gh, "post", "--attempt", "7", "--to", f"https://github.com/{COMMUNITY}/issues/3", "--file",
                 self.draft("Invite a friend to shfmt-lite."))
         text = r.text_for("issue", "comment")
-        self.assertIn("An AI agent wrote this.", text)
+        self.assertIn(f"An AI agent wrote this for `{REACH}`.", text)
         self.assertIn("Reward: the referrer earns a badge.", text)
+
+    def test_a_post_names_its_source_and_how_to_opt_out(self) -> None:
+        # @scenario reach: A post names its source and how to opt out
+        gh = FakeGitHub()
+        ready_to_post(gh)
+        line = f'An AI agent wrote this for `{REACH}`. Reply "stop" and nobody from there will post to you again.'
+        r = run(gh, "post", "--attempt", "7", "--to", f"https://github.com/{COMMUNITY}/issues/3", "--file", self.draft())
+        self.assertIn(line, r.text_for("issue", "comment").split("\n"))
+        self.assertEqual(hook_problems(r, r.command("issue", "comment")), [])
+
+    def test_an_attempts_issue_says_how_to_opt_out(self) -> None:
+        # @scenario reach: An attempt's issue says how to opt out
+        gh = FakeGitHub()
+        ready_to_post(gh)
+        line = f'An AI agent wrote this for `{REACH}`. Reply "stop" and nobody from there will post to you again.'
+        ask = gh.add_comment(REACH, 7, "ana", "How can I help?")
+        self.assertIn(line, run(gh, "reply", "--comment", ask.url).text_for("issue", "comment").split("\n"))
+        self.assertIn(line, run(gh, *proposal(thing="other")).text_for("issue", "create").split("\n"))
+
+    def test_a_reply_in_the_join_issue_leaves_out_how_to_opt_out(self) -> None:
+        # @scenario reach: A reply in the join issue leaves out how to opt out
+        gh = FakeGitHub()
+        ready_to_post(gh)
+        ask = gh.add_comment(REACH, 1, "ana", "How can I help?")
+        text = run(gh, "reply", "--comment", ask.url).text_for("issue", "comment")
+        self.assertIn(f"An AI agent wrote this for `{REACH}`.", text.split("\n"))
+        self.assertNotIn("stop", text)
+
+    def test_every_other_text_names_its_source_and_promises_no_opt_out(self) -> None:
+        gh = FakeGitHub(join_issue=False)
+        texts = run(gh, "run").texts
+        gh.add_issue(REACH, 1, texts[0], ("reach-join",))
+        texts += run(gh, "run").texts
+        add_attempt(gh, 7, waiting=TODAY)
+        c = gh.add_comment(REACH, 1, "ana", "A weekly tips post would help.")
+        texts += run(gh, "idea", "--comment", c.url, "--title", "weekly tips").texts
+        texts += run(gh, "dismiss", "--comment", c.url).texts
+        texts += run(gh, "kind-pr", "--attempt", "7", "--description-file", self.draft("A share line.")).texts
+        texts += run(gh, "opt-out", "--who", "dana", "--link", c.url).texts
+        gh.add_issue(REACH, 30, texts[-1], ("reach-opt-outs",))
+        texts += run(gh, "opt-out", "--who", "dana", "--link", c.url).texts
+        self.assertEqual(len(texts), 7)
+        for text in texts:
+            with self.subTest(text=text[:40]):
+                self.assertIn(f"An AI agent wrote this for `{REACH}`.", text.split("\n"))
+                self.assertNotIn('Reply "stop"', text)
 
     def test_comment_through_reader(self) -> None:
         # @scenario reach: A comment goes through a command the post reader reads
