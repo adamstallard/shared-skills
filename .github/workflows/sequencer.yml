@@ -45,7 +45,7 @@ permissions:
 env:
   SEQUENCER_ORDER_ISSUE: 146
   SEQUENCER_TRUSTED_APPS: "adam-personal-agent igor-generalist"
-  SEQUENCER_SKILLS_COMMIT: 6e04bea59913db0055b1b96059bc56cdc181ef11
+  SEQUENCER_SKILLS_COMMIT: 81dd5980b20824c4eeff396b5d46f1753659f813
   SEQUENCER_MODEL: none
 jobs:
   publish:

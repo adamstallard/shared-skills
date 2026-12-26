@@ -339,6 +339,7 @@ it.
       in `test_publish.py` for each scenario of those three requirements.
       SKILL.md and `.agents/skills/sequencer/README.md` no longer say
       that a block gives its item's place
-- [ ] 13.6 Once 13.1, 13.2 and 13.5 are on main, pin the workflow to a
-      commit of the sequencer's scripts that holds them, as task 11.5
-      does, so that the workflow publishes the shorter lines and blocks
+- [x] 13.6 Once 13.1, 13.2 and 13.5 are on main, run `setup-ci --force`
+      from a checkout of main. It pins the workflow to the newest commit on
+      main that changes the sequencer, so that the workflow publishes the
+      lines as 13.1 leaves them and the blocks as 13.5 leaves them
