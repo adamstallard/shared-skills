@@ -102,7 +102,6 @@
       `report --include-changes` shows none untagged.
 - [x] 3.2 Run strict pyright on each Python file edited, as `AGENTS.md`
       says.
-- [ ] 3.3 Archive the change, point the links to this file in
-      `openspec/specs/prose/decisions.md` and
-      `openspec/specs/gh-post/decisions.md` at its archived path, and run
-      spec-trace's `check`.
+- [x] 3.3 Archive the change. In `openspec/specs/prose/decisions.md` and
+      `openspec/specs/gh-post/decisions.md`, make each link to this file
+      lead to its archived path. Run spec-trace's `check`.
