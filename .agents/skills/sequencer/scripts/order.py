@@ -163,8 +163,7 @@ class Line:
 
     @property
     def segments(self) -> list[str]:
-        """The line in full, as `order` prints it and as the order's issue
-        holds it for an item with no block."""
+        """The line in full, as the `order` command prints it."""
         return [e.text for e in self.entries]
 
     @property
@@ -174,13 +173,14 @@ class Line:
 
     @property
     def short(self) -> list[str]:
-        """The line as the order's issue holds it for an item with a block
-        (spec: *An item's line names what it waits on by number*; *A line
-        names the pull requests it shares a requirement with*): the kept
-        entries its block holds too, then one entry for each of AFTER, MERGES
-        and SHARES that names every number with those words, lowest first,
-        then the kept entries only the line holds. It gives no
-        reason."""
+        """The line as the order's issue holds it (spec: *An item's line names
+        what it waits on by number*; *A line names the pull requests it shares
+        a requirement with*). First come the entries marked `kept` that the
+        block holds too, as written. Then, for each of AFTER, MERGES and
+        SHARES that some entry has as its `waits`, comes one entry: those
+        words, then the numbers of all such entries, lowest first. Last come
+        the entries marked `kept` that only the line holds. No entry marked
+        `kept` holds a reason, so the line gives none."""
         kept = [e for e in self.entries if e.kept]
         out = [e.text for e in kept if e.block]
         for words in (AFTER, MERGES, SHARES):

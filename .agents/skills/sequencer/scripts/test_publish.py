@@ -526,34 +526,30 @@ class Lines(unittest.TestCase):
         self.assertEqual(issue_line(r, 43), "closed by #50")
         self.assertIn("- closed by #50", r.issues[43].body)
 
-    def test_item_with_no_block_keeps_reasons(self) -> None:
-        # @scenario sequencer: An item with no block keeps its reasons on its line
+    def test_line_of_item_with_no_block_holds_no_reason(self) -> None:
+        # @scenario sequencer: The line of an item with no block holds no reason either
         r = make_repo()
         order_issue(r, 40)
         r.add_pull(82, TIED)
-        r.add_pull(90, f"Depends on #82\n{TIED}")
         r.add_pull(95, f"Depends on #82\n{TIED}")
         r.refuse_edits = {95}
         for _ in range(2):      # the second publish reads #95 back from `No block:`
             publish(r)
             self.assertIn("No block:\n- #95: the edit was refused", r.issues[40].body)
-            self.assertEqual(issue_line(r, 95), "after #82: depends on it")
-            self.assertEqual(issue_line(r, 90), "after #82")
-        r.refuse_edits = set()
-        publish(r)
-        self.assertNotIn("No block:", r.issues[40].body)
-        self.assertEqual(issue_line(r, 95), "after #82")
-        self.assertIn("- after #82: depends on it", r.pulls[95].body)
+            self.assertEqual(issue_line(r, 95), "after #82")
+        self.assertNotIn("depends on it", r.pulls[95].body)
+        self.assertIn("- 2\\. #95 — after #82: depends on it", run_main(r, "order")[1].split("\n"))
 
-    def test_unmatched_markers_keep_reasons(self) -> None:
-        # Unmatched markers are seen before any edit, so the first edit of the order's issue names the item.
+    def test_line_of_item_with_unmatched_markers_holds_no_reason(self) -> None:
+        # The run finds unmatched markers before its first edit of the order's issue, so that edit already
+        # names #91 under `No block:`. It finds a refused edit only afterwards.
         r = make_repo()
         order_issue(r, 40)
         r.add_pull(82, TIED)
         r.add_pull(91, f"Depends on #82\n{TIED}\n{render.BEGIN}")
         publish(r)
-        self.assertEqual(issue_line(r, 91), "after #82: depends on it")
-        self.assertEqual(len(r.edited(40)), 1)
+        self.assertIn("No block:\n- #91: its markers are unmatched", r.issues[40].body)
+        self.assertEqual(issue_line(r, 91), "after #82")
 
     def test_order_prints_reasons(self) -> None:
         # @scenario sequencer: order prints the reasons the order's issue leaves out
@@ -609,17 +605,6 @@ class Lines(unittest.TestCase):
         self.assertIn("- this and #90 both change the requirement `Leases renew`;", block)
         self.assertEqual(issue_line(r, 95), "shares a requirement with #82, #90")
 
-    def test_full_line_has_no_short_entry(self) -> None:
-        # @scenario sequencer: A line that holds the report in full has no short entry
-        r = self.reported()
-        r.refuse_edits = {90}
-        publish(r)
-        self.assertIn("No block:\n- #90: the edit was refused", r.issues[40].body)
-        line90 = issue_line(r, 90)
-        self.assertIn(f"this and #82 both change the requirement `{R}`; whichever is archived second needs a "
-                      "`Builds on:` line naming the other", line90)
-        self.assertNotIn("shares a requirement with", line90)
-
     def test_cycle_time_read_from_line_with_reasons(self) -> None:
         # @scenario sequencer: A cycle keeps its time when a member's line holds reasons
         # The requirement's title holds the words and the separator the script looks for when it reads a cycle's mark.
@@ -628,18 +613,22 @@ class Lines(unittest.TestCase):
         order_issue(r, 40)
         r.add_pull(82, f"Depends on #85\n{TIED}", files=change_files("a", modified=(title,)))
         r.add_pull(85, f"Depends on #82\n{TIED}", files=change_files("b", modified=(title,)))
-        r.refuse_edits = {82, 85}
         with mock.patch.object(sequencer, "utc_now", lambda: at_minute(24, 9)):
             publish(r)
+        # Rewrite the order's issue as an earlier version of the script published it, with each
+        # member's reasons on its line, which is the line the `order` command prints.
+        printed = order_of(r)[1].split("\n")
+        r.issues[40].body = "\n".join(
+            next((p for p in printed if p.startswith(ln.split(" — ")[0] + " — ")), ln) if " — " in ln else ln
+            for ln in r.issues[40].body.split("\n"))
         mark = "ordered by fewest broken rules since 2026-11-24 09:00 UTC"
         self.assertEqual(issue_line(r, 82), f"in a cycle with #85, {mark} · before #85, though it depends on #85")
         self.assertTrue(issue_line(r, 85).startswith(f"in a cycle with #82, {mark} · after #82: depends on it · "
                                                      "this and #82 both change the requirement"))
         with mock.patch.object(sequencer, "utc_now", lambda: at_minute(25, 10)):
             publish(r)
-        for n in (82, 85):
-            self.assertIn(mark, issue_line(r, n))
-            self.assertNotIn("2026-11-25", issue_line(r, n))
+        self.assertEqual(issue_line(r, 82), f"in a cycle with #85, {mark}")
+        self.assertEqual(issue_line(r, 85), f"in a cycle with #82, {mark} · after #82 · shares a requirement with #82")
 
 
 class Place(unittest.TestCase):
@@ -738,6 +727,23 @@ class Full(unittest.TestCase):
                 publish(r2)
                 self.assertEqual(r2.edits, [])
                 self.assertEqual(r2.issues[40].body, first)
+
+    def test_items_with_no_block_are_named_when_the_out_of_date_line_just_fits(self) -> None:
+        def refused() -> FakeRepo:
+            r = make_repo()
+            order_issue(r, 40)
+            r.add_pull(82)
+            r.add_pull(95)
+            r.refuse_edits = {95}
+            return r
+        r = refused()
+        publish(r)
+        named = r.issues[40].body
+        self.assertIn("No block:\n- #95: the edit was refused", named)
+        r = refused()
+        with mock.patch.object(render, "LIMIT", len(named) + len(render.OUT_OF_DATE) + 1):
+            publish(r)
+        self.assertEqual(r.issues[40].body, named)
 
     def test_full_with_no_order(self) -> None:
         # @scenario sequencer: A full order's issue with no order publishes nothing

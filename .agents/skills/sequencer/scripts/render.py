@@ -29,21 +29,21 @@ _REFUSED = re.compile(r"^- #([0-9]+): (the edit was refused|its body could not b
 
 def issue_text(order: Order, extra: list[str], refused: dict[int, str], full: bool = False) -> str:
     """The order's issue's text between its markers: `# Order`, then the
-    statements, one line per item, the edges not counted, each reviewer's
-    next review, the items with no block, and the record of checked pairs.
+    order's statements and the caller's, in extra, one line per item, the
+    edges not counted, each reviewer's next review, the items with no
+    block, and the record of checked pairs.
 
-    Where an item has a block, its line names what it
-    waits on by number and gives no reason, since its block gives the
-    reasons. The line is in full, reasons included, for each item in
-    refused, which has no block, and for every item where full is set, as
-    `order` prints it (spec: *`order` and items with no block keep reasons
-    on the line*)."""
+    Each item's line names what it waits on by number and gives no reason.
+    That holds for an item in refused too, though it has no block to give
+    its reasons. Where full is set, each line holds its reasons, as the
+    `order` command prints it (spec: *`order` prints every line in
+    full*)."""
     parts: list[str] = ["# Order", ""]
     statements = order.statements + extra
     if statements:
         parts += statements + [""]
     for ln in order.lines:
-        entries = ln.segments if full or ln.number in refused else ln.short
+        entries = ln.segments if full else ln.short
         tail = (" — " + " · ".join(entries)) if entries else ""
         parts.append(f"- {ln.place}\\. #{ln.number}{tail}")
     if not order.lines:

@@ -1125,10 +1125,10 @@ has the same members.
 
 #### Scenario: A cycle keeps its time when a member's line holds reasons
 
-- **WHEN** #82's line in the order's issue holds its reasons, as the line
-  of an item with no block does: first the cycle's mark, `ordered by
-  fewest broken rules since 2026-11-24 09:00 UTC`, then `before #85,
-  though it depends on #85`
+- **WHEN** the order's issue holds an order that an earlier version of
+  the script published, with reasons on its lines, so #82's line holds
+  first the cycle's mark, `ordered by fewest broken rules since
+  2026-11-24 09:00 UTC`, then `before #85, though it depends on #85`
 - **AND** a publish runs with #82 and #85 still the cycle's members
 - **THEN** that publish reads the cycle's time from that line as it does
   from a line with no reason, and marks the cycle
@@ -1841,9 +1841,9 @@ In the order's issue, an item's line SHALL name by number alone, lowest
 first, the items it is placed after through an edge and the pull requests
 it has a merge wait on, worded as the first scenario shows. The line of
 an item that is an issue SHALL name the pull request whose place it
-shares, in its block's words. Except where the next requirement applies,
-a line SHALL hold no reason, because the order's issue has room for
-65,536 characters and no run reads a reason back.
+shares, in its block's words. A line SHALL hold no reason, because
+reasons would fill the 65,536 characters an issue's body may hold, and
+no run reads a reason back.
 
 #### Scenario: A line names what its item waits on, without the reasons
 
@@ -1865,19 +1865,19 @@ a line SHALL hold no reason, because the order's issue has room for
 - **WHEN** open pull request #50 closes issue #43
 - **THEN** #43's line in the order's issue says `closed by #50`
 
-### Requirement: `order` and items with no block keep reasons on the line
+#### Scenario: The line of an item with no block holds no reason either
 
-The line of an item that the order's issue names as having no block, and
-every item's line in what `order` prints, SHALL hold in full each
-bulleted entry the item's block would hold, since the first has no block
-and a caller of `order` reads no body.
-
-#### Scenario: An item with no block keeps its reasons on its line
-
-- **WHEN** #95 comes after #82 with the reason `after #82: depends on
-  it`, and editing #95's body is refused
+- **WHEN** #95 comes after #82 with the reason `depends on it`, and
+  editing #95's body is refused
 - **THEN** the order's issue names #95 as having no block, and #95's line
-  there says `after #82: depends on it`
+  there says `after #82`
+
+### Requirement: `order` prints every line in full
+
+Every item's line in what `order` prints SHALL hold in full each entry
+that the item's block holds, or would hold where it could not be
+written, because `order` is how a caller learns the reasons without
+reading each item's body.
 
 #### Scenario: order prints the reasons the order's issue leaves out
 
@@ -1889,10 +1889,10 @@ and a caller of `order` reads no body.
 
 ### Requirement: A line names the pull requests it shares a requirement with
 
-In the order's issue, where a pull request has entries under *A reported
-pair has one entry, on the later pull request* and its line does not hold
-them in full, the line SHALL hold one short entry, because no other page
-on GitHub shows every reported pair. The short entry SHALL come after the
+In the order's issue, where *A reported pair has one entry, on the later
+pull request* gives a pull request's block one entry or more, its line
+SHALL hold one short entry, because no other page on GitHub shows every
+reported pair. The short entry SHALL come after the
 line's `after` and `merges after` entries and name by number alone,
 lowest first, each pull request the full entries name.
 
@@ -1913,17 +1913,12 @@ lowest first, each pull request the full entries name.
 - **THEN** #95's line in the order's issue has one short entry,
   `shares a requirement with #82, #90`
 
-#### Scenario: A line that holds the report in full has no short entry
-
-- **WHEN** #90's block would have an entry for its reported pair with
-  #82, and the order's issue names #90 as having no block
-- **THEN** #90's line there holds that entry in full, and no
-  `shares a requirement with #82`
-
 ### Requirement: Each item's body carries a block saying what it waits on
 
 Each item SHALL carry, in its own body, one block that holds a link to
-the order's issue and what the item waits on, with each reason. The block
+the order's issue and, below it, a list of entries: one for each thing
+the item waits on, with its reason, and those that other requirements
+put in a block. The block
 SHALL NOT give the item's place in the order, because each earlier item
 that merges, closes or joins would then change the body of every item
 after it.

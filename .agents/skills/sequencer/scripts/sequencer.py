@@ -451,9 +451,10 @@ def publish(repo: Repo, cli: OpenSpec, step: ModelStep, out: Callable[[str], Non
             out(note)
         changed = True
     bodies = {i.number: i.body for i in ctx.inputs.issues} | {p.number: p.body for p in ctx.inputs.pulls}
-    # The lines of the items already known to have no block hold their
-    # reasons. That length counts when deciding, before any model is called,
-    # whether the order's issue is full.
+    # Some items are known to have no block before any edit, from their
+    # bodies and from the last order. Their `No block:` rows are part of the
+    # text whose length decides, before any model is called, whether the
+    # order's issue is full.
     text0 = render.issue_text(order, extra, blocks_and_refused(ctx, order, bodies)[1])
     full0 = len(render.place(repo.body(issue.number), render.mark_out_of_date(text0))) > render.LIMIT
     if step.mode == "api" and not full0:

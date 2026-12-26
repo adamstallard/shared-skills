@@ -269,27 +269,42 @@ class Modes(unittest.TestCase):
             api_publish(r, api)
         self.assertEqual(api.bodies, [])
 
-    def test_issue_full_only_with_a_line_in_full_makes_no_call(self) -> None:
-        # #90's markers are unmatched, so it has no block and its line holds its
-        # reasons. Those reasons alone take the order's issue past the limit.
-        shared = {f"src/a_long_file_name_number_{w}.py": "1" for w in ("one", "two", "three")}
-
-        def two() -> FakeRepo:
+    def test_issue_full_only_with_its_no_block_rows_makes_no_call(self) -> None:
+        # Five bodies have unmatched markers, which the run sees before it
+        # calls any model. The limit is set so that the order fits without
+        # their `No block:` rows and is full with them.
+        def five() -> FakeRepo:
             r = make_repo()
             order_issue(r, 40)
-            r.add_pull(82, files={**shared, **change_files("a", tasks="- [ ] add `claim_item()`\n")})
+            r.add_pull(82, files=change_files("a", tasks="- [ ] add `claim_item()`\n"))
             r.add_pull(90, f"Depends on #82\n{sequencer.render.BEGIN}",
-                       files={**shared, **change_files("b", tasks="- [ ] call `claim_item()`\n")})
+                       files=change_files("b", tasks="- [ ] call `claim_item()`\n"))
+            for n in range(91, 95):
+                r.add_pull(n, f"text\n{sequencer.render.BEGIN}")
             return r
-        r = two()
-        publish(r)
+        r = five()
+        api_publish(r, FakeApi((200, edges_reply(r, []))))
         whole = len(r.issues[40].body)
-        r = two()
+        r = five()
         api = FakeApi((200, edges_reply(r, [])))
-        with mock.patch.object(sequencer.render, "LIMIT", whole - 100):
+        with mock.patch.object(sequencer.render, "LIMIT", whole + len(sequencer.render.OUT_OF_DATE)):
             _, out, _ = api_publish(r, api)
         self.assertTrue(any("is full" in line for line in out), out)
         self.assertEqual(api.bodies, [])
+
+    def test_call_is_made_only_when_the_out_of_date_line_would_fit(self) -> None:
+        # Before any model is called, the order's text is what a publish with
+        # no model step writes.
+        r = two_changes()
+        publish(r)
+        fits = len(r.issues[40].body)
+        marked = fits + len(sequencer.render.OUT_OF_DATE) + 1
+        for limit, calls in ((marked, 1), (marked - 1, 0), (fits, 0)):
+            r = two_changes()
+            api = FakeApi((200, edges_reply(r, [])))
+            with mock.patch.object(sequencer.render, "LIMIT", limit):
+                api_publish(r, api)
+            self.assertEqual(len(api.bodies), calls, limit)
 
 
 class Script(unittest.TestCase):

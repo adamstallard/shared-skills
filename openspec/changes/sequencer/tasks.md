@@ -312,8 +312,7 @@ it.
       member's line, `tied to no issue` and the line's `not counted:`
       entries, each as its own requirement says
 - [x] 13.2 `render.py` and `sequencer.py`: write the line in full, as
-      *`order` and items with no block keep reasons on the line* says,
-      for each item named under `No block:` and for every item in what
+      *`order` prints every line in full* says, for every item in what
       `order` prints. In `order --json`, that is each item's `line` field
       and the order's text in the `text` field
 - [x] 13.3 Tagged tests in `test_order.py` and `test_publish.py` for
