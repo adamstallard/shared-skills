@@ -17,7 +17,7 @@ from unittest import mock
 
 import reach
 from reach_gh import Access, Comment, FileEdit, Issue, Pull, RepoInfo
-from reach_model import Proposal, attempt_body, attempt_title, kind_path, parse_way, rules_wanted, window_of
+from reach_model import Proposal, attempt_body, attempt_title, join_body, kind_path, parse_way, rules_wanted, window_of
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "inquisitor" / "scripts"))
@@ -41,6 +41,7 @@ class FakeIssue:
 
 @dataclass
 class FakeGitHub:
+    join_issue: bool = True
     repos: dict[str, RepoInfo] = field(default_factory=lambda: {
         REACH: RepoInfo(REACH, True, "main"), COMMUNITY: RepoInfo(COMMUNITY, True, "main")})
     who: Access = field(default_factory=lambda: Access(AGENT, (), (AGENT, "1+reach-agent[bot]@users.noreply.github.com")))
@@ -52,20 +53,27 @@ class FakeGitHub:
     # Issues whose comments the fake reads as gone, standing in for GitHub's
     # 404 or 410 for an issue a person deleted.
     gone: set[tuple[str, int]] = field(default_factory=lambda: set())
-    events: list[tuple[str, int, str]] = field(default_factory=lambda: [])
+    # Each `labeled` event: repository, issue, label, and the account that
+    # added the label.
+    events: list[tuple[str, int, str, str]] = field(default_factory=lambda: [])
     pulls: dict[tuple[str, str], list[Pull]] = field(default_factory=lambda: {})
     files: dict[tuple[str, str], str] = field(default_factory=lambda: {})
     rules: dict[str, list[tuple[str, str]]] = field(default_factory=lambda: {COMMUNITY: [
         ("Code of conduct", f"https://github.com/{COMMUNITY}/blob/main/CODE_OF_CONDUCT.md")]})
     _next_comment: int = 1000
 
+    def __post_init__(self) -> None:
+        if self.join_issue:
+            self.add_issue(REACH, 1, join_body(AGENT), ("reach-join",))
+            self.files[(REACH, "README.md")] = f"Join: https://github.com/{REACH}/issues/1\n"
+
     # -- setting up a test's issues and comments
 
     def add_issue(self, repo: str, n: int, body: str = "", labels: tuple[str, ...] = (), is_open: bool = True,
-                  author: str = "li", title: str = "") -> FakeIssue:
+                  author: str = "li", title: str = "", labelled_by: str | None = None) -> FakeIssue:
         issue = FakeIssue(title or f"Issue {n}", body, is_open, author, list(labels))
         self.items[(repo, n)] = issue
-        self.events += [(repo, n, lb) for lb in labels]
+        self.events += [(repo, n, lb, labelled_by or author) for lb in labels]
         return issue
 
     def add_comment(self, repo: str, n: int, author: str, body: str) -> Comment:
@@ -116,7 +124,11 @@ class FakeGitHub:
         return None if i is None else i.locked
 
     def labelled_ever(self, repository: str, label: str) -> list[int]:
-        return sorted({n for r, n, lb in self.events if r == repository and lb == label})
+        return sorted({n for r, n, lb, _ in self.events if r == repository and lb == label})
+
+    def labelled_by_opener(self, repository: str, label: str) -> list[int]:
+        return sorted({n for r, n, lb, by in self.events if r == repository and lb == label
+                       and ((r, n) not in self.items or self.items[(r, n)].author == by)})
 
     def pulls_from(self, repository: str, branch: str) -> list[Pull]:
         return list(self.pulls.get((repository, branch), []))
@@ -231,7 +243,7 @@ def add_attempt(gh: FakeGitHub, n: int, started: date | None = TODAY, waiting: d
     kind file is also put on the default branch."""
     p = Proposal(thing, "it formats shell scripts in one step", kind, COMMUNITY,
                  "people there will use the tool if its output offers a way to share it",
-                 tuple(parse_way(w) for w in ways), agent)
+                 tuple(parse_way(w) for w in ways))
     if waiting is None:
         gh.files.setdefault((REACH, kind_path(kind)), f"# {kind}\n\nWindow: 30\n")
     rules = rules_wanted(gh.community_rules(COMMUNITY))

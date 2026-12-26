@@ -29,8 +29,8 @@ from reach_model import (DEFAULT_WINDOW, DISCLOSURE, IDEA_LABEL, JOIN_LABEL, LAB
                          THREAD_URL, Attempt, Proposal, Refused, attempt_body, attempt_title, close_reason,
                          dismiss_text, easiest_way, join_body, kind_path, lesson, lock_harm, hide_harm, missing_rules,
                          opt_out_comment, opt_out_name, opt_outs_body, url_text, opted_out, parse_attempt, parse_day, parse_way,
-                         post_text, idea_body, idea_title, repo_of, reply_text, reward_of, rules_wanted,
-                         started, kind_file, window_of, with_contribution, with_count, with_harm, with_lesson,
+                         post_text, idea_body, idea_title, listed_agents, repo_of, reply_text, reward_of, rules_wanted,
+                         started, kind_file, window_of, with_agent, with_contribution, with_count, with_harm, with_lesson,
                          with_post, with_pull, with_rules, with_statement)
 from reach_text import TextRefused, check_no_at, close_sections, fence, outside_fences  # noqa: E402
 
@@ -117,17 +117,19 @@ class Ctx:
     today: date
     _opt: set[str] | None = None
     _attempts: list[Attempt] | None = None
+    _joins: list[Issue] | None = None
 
     def attempts(self) -> list[Attempt]:
         if self._attempts is None:
-            self._attempts = [parse_attempt(i.number, i.open, i.body) for i in self.gh.issues(self.repository, LABEL)]
+            self._attempts = [parse_attempt(i.number, i.open, i.body, i.author)
+                              for i in self.gh.issues(self.repository, LABEL)]
         return self._attempts
 
     def attempt(self, number: int) -> tuple[Attempt, Issue]:
         issue = self.gh.issue(self.repository, number)
         if issue is None:
             raise Refused(f"#{number} is no issue in {self.repository}")
-        a = parse_attempt(number, issue.open, issue.body)
+        a = parse_attempt(number, issue.open, issue.body, issue.author)
         if not a.kind or not a.status:
             raise Refused(f"#{number} is no attempt's issue")
         return a, issue
@@ -148,7 +150,12 @@ class Ctx:
         return self._opt
 
     def agents(self) -> set[str]:
-        return {x.lower() for a in self.attempts() for x in a.agents} | {self.access.login.lower()}
+        """Every reach agent, lowercased: the accounts any join issue lists,
+        open or closed, and the one running now."""
+        return self.listed() | {self.access.login.lower()}
+
+    def listed(self) -> set[str]:
+        return {x for j in self.join_issues() for x in listed_agents(j.body)}
 
     def url(self, number: int) -> str:
         return f"https://github.com/{self.repository}/issues/{number}"
@@ -175,13 +182,24 @@ class Ctx:
                     text, f"issue-{number}", checked=True)
 
     def join_issues(self) -> list[Issue]:
-        return sorted((i for i in self.gh.issues(self.repository, JOIN_LABEL) if i.open), key=lambda i: i.number)
+        """Every join issue, open or closed, lowest number first. It leaves
+        out an issue labelled `reach-join` by anyone but its opener: such an
+        opener may be a stranger, who could edit the list of agents in the
+        issue's body."""
+        if self._joins is None:
+            found = [self.gh.issue(self.repository, n)
+                     for n in self.gh.labelled_by_opener(self.repository, JOIN_LABEL)]
+            self._joins = [i for i in found if i is not None]
+        return self._joins
+
+    def open_joins(self) -> list[Issue]:
+        return [j for j in self.join_issues() if j.open]
 
     def watched_places(self) -> set[tuple[str, int]]:
         """The issues where reach watches for newcomers, all in its own
         repository: each open join issue, and every attempt's issue, open or
         closed."""
-        numbers = {a.number for a in self.attempts()} | {j.number for j in self.join_issues()}
+        numbers = {a.number for a in self.attempts()} | {j.number for j in self.open_joins()}
         return {(self.repository.lower(), n) for n in numbers}
 
 
@@ -234,7 +252,7 @@ def cmd_propose(ctx: Ctx, args: argparse.Namespace) -> Plan:
     if not args.way:
         raise Refused("list a few ways to help with --way `<task> | <time> | <skills>`, so newcomers find one")
     p = Proposal(args.thing.strip(), args.why.strip(), args.kind, community, args.assumption.strip(),
-                 tuple(parse_way(str(w)) for w in cast(list[str], args.way or [])), ctx.access.login)
+                 tuple(parse_way(str(w)) for w in cast(list[str], args.way or [])))
     for a in ctx.attempts():
         if a.open and a.key() == (p.thing.lower(), p.kind, p.community.lower()):
             raise Refused(f"an open attempt already brings {p.thing} by {p.kind} to {p.community}: {ctx.url(a.number)}")
@@ -331,11 +349,10 @@ def cmd_run(ctx: Ctx, args: argparse.Namespace) -> Plan:
             bodies[n] = body
             whats.setdefault(n, []).append(what)
 
-    # Record each harm in every open attempt whose Agents section lists the
-    # account that made the post.
+    # Record each harm in every open attempt that the post's account works on.
     for what, url, account in harm_found(ctx):
         for a in ctx.attempts():
-            if a.open and account.lower() in {x.lower() for x in a.agents}:
+            if a.open and account.lower() in a.accounts():
                 current = parse_attempt(a.number, True, bodies[a.number])
                 if not any(h[0] == what and h[2] == url for h in current.harm):
                     change(a.number, with_harm(bodies[a.number], what, url, ctx.today), f"record harm ({what})")
@@ -386,7 +403,7 @@ def cmd_run(ctx: Ctx, args: argparse.Namespace) -> Plan:
         plan.steps.append(ctx.edit(n, originals[n], bodies[n], f"Edit #{n}: {'; '.join(what)}."))
     for n in closing:
         plan.steps.append(Step(f"Close #{n}.", ["gh", "issue", "close", str(n), "--repo", ctx.repository]))
-    join_steps(ctx, plan)
+    readme_steps(ctx, plan)
     ideas = ctx.gh.issues(ctx.repository, IDEA_LABEL)
     judge(ctx, plan, ideas)
     plan.ideas = [f"- {i.url} {i.title}" for i in ideas if i.open]
@@ -405,13 +422,35 @@ def window_of_attempt(ctx: Ctx, a: Attempt) -> int:
         return DEFAULT_WINDOW
 
 
-def join_steps(ctx: Ctx, plan: Plan) -> None:
-    joins_open = ctx.join_issues()
-    if not joins_open:
-        plan.steps += ctx.label_steps(JOIN_LABEL)
-        plan.steps.append(Step("Open the join issue.", [
+def add_joining(ctx: Ctx, plan: Plan, command: str) -> None:
+    """Put the steps for the join issue before the plan's own. When no join
+    issue lists the account, they add it to an open one, or open one that
+    lists it. The `run` command also opens one whenever none is open. If two
+    accounts add themselves at once, one edit may overwrite the other; the
+    lost account's next plan adds it again."""
+    listed = ctx.access.login.lower() in ctx.listed()
+    joins = ctx.open_joins()
+    if not joins and (command == "run" or not listed):
+        plan.steps[:0] = [*ctx.label_steps(JOIN_LABEL), Step("Open the join issue.", [
             "gh", "issue", "create", "--repo", ctx.repository, "--title", "Join reach", "--label", JOIN_LABEL,
-            "--body-file", BODY], join_body(), "join"))
+            "--body-file", BODY], join_body(ctx.access.login), "join")]
+    elif not listed:
+        j = joins[0]
+        body = with_agent(j.body, ctx.access.login)
+        if ctx.access.login.lower() not in listed_agents(body):
+            why = (f"#{j.number}'s body holds a code fence that never closes, so reach cannot list {ctx.access.login} "
+                   "there as a reach agent: close the fence, then run this again")
+            if command != "run":
+                raise Refused(why)
+            plan.notes.append(why)
+            return
+        plan.steps.insert(0, ctx.edit(j.number, j.body, body,
+                                      f"List {ctx.access.login} in #{j.number} as a reach agent."))
+
+
+def readme_steps(ctx: Ctx, plan: Plan) -> None:
+    joins_open = ctx.open_joins()
+    if not joins_open:
         plan.notes.append("the next run opens a pull request linking the join issue from the README.")
         return
     j = joins_open[0]
@@ -466,10 +505,11 @@ def judge(ctx: Ctx, plan: Plan, ideas: list[Issue]) -> None:
             threads.append((comments[at + 1:], f" (a reply to {url}: a complaint is harm and an opt-out)"))
     texts = [a.body for a in ctx.attempts()]
     texts += [i.body for i in ideas]
-    # Every issue ever labelled as the opt-out list or a join issue, open or
-    # closed: a dismissal on a join issue a person later closed still counts.
+    # Every issue of the opt-out list and every join issue, open or closed, so
+    # that a comment dismissed on a join issue stays off the list to judge once
+    # a person closes that issue.
     for n in sorted({*ctx.gh.labelled_ever(ctx.repository, OPT_OUT_LABEL),
-                     *ctx.gh.labelled_ever(ctx.repository, JOIN_LABEL)}):
+                     *(j.number for j in ctx.join_issues())}):
         texts += [c.body for c in ctx.gh.comments(ctx.repository, n) or [] if c.author.lower() in agents]
     texts += [c.body for comments, _ in threads for c in comments if c.author.lower() in agents]
     linked = {int(x) for text in texts for x in LINKED.findall(unfenced(text))}
@@ -589,7 +629,7 @@ def cmd_harm(ctx: Ctx, args: argparse.Namespace) -> Plan:
     # against /pull/.
     reply = c.url
     for a in ctx.attempts():
-        if a.open and account.lower() in {x.lower() for x in a.agents}:
+        if a.open and account.lower() in a.accounts():
             if not any(h[0] == "Complaining reply" and h[2].endswith(f"#issuecomment-{c.id}") for h in a.harm):
                 plan.steps.append(ctx.edit(a.number, a.body, with_harm(a.body, "Complaining reply", reply, ctx.today),
                                            f"Record harm in #{a.number}."))
@@ -656,7 +696,7 @@ def cmd_dismiss(ctx: Ctx, args: argparse.Namespace) -> Plan:
     """One comment on the lowest-numbered open join issue linking each
     comment the agent judged as needing nothing, so no later run lists them (reach spec: *A comment
     stays listed until reach's text links it*)."""
-    joins = ctx.join_issues()
+    joins = ctx.open_joins()
     if not joins:
         raise Refused("no join issue is open to hold the dismissal: run `run`, which opens one")
     urls: list[str] = []
@@ -776,6 +816,8 @@ def main(argv: list[str], gh: GitHub | None = None, web: Web | None = None, git:
         ctx = Ctx(gh, web or reach_gh.NoCredentialsWeb(), git or reach_gh.LocalGit(), info.name or repository,
                   info, access, today or reach_gh.today())
         plan = COMMANDS[args.command](ctx, args)
+        if plan.steps or args.command == "run":
+            add_joining(ctx, plan, args.command)
         target = out or Path(args.out or tempfile.mkdtemp(prefix="reach-"))
         target.mkdir(parents=True, exist_ok=True)
         text = plan.render(target, args.identity)

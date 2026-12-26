@@ -32,7 +32,6 @@ class Attempts(unittest.TestCase):
         text = r.text_for("issue", "create")
         self.assertIn("Thing: shfmt-lite", text)
         self.assertIn("Why it helps: it formats shell scripts in one step", text)
-        self.assertEqual(section_lines(text, "Agents"), [f"- {AGENT}"])
         self.assertIn(f"https://github.com/{REACH}/blob/main/reach/kinds/sharing-built-in.md", text)
         self.assertIn(f"Repository: https://github.com/{COMMUNITY}", text)
         self.assertIn("Assumption: people there will use the tool if its output offers a way to share it", text)
@@ -80,9 +79,6 @@ class Attempts(unittest.TestCase):
     def test_person_closed_attempt_gets_lesson(self) -> None:
         # @scenario reach: An attempt a person closed gets its lesson
         gh = FakeGitHub()
-        gh.label_names[REACH].add("reach-join")
-        gh.add_issue(REACH, 1, "# Join reach\n", ("reach-join",))
-        gh.files[(REACH, "README.md")] = f"https://github.com/{REACH}/issues/1"
         add_attempt(gh, 7, is_open=False)
         gh.who = Access("another-agent[bot]", ())
         r = run(gh, "run")
@@ -275,20 +271,21 @@ def posted(gh: FakeGitHub, n: int, author: str = AGENT, thread: int = 3) -> str:
     return c.url
 
 
-def join_ready(gh: FakeGitHub) -> None:
-    gh.add_issue(REACH, 1, "# Join reach\n\n(not a question)\n", ("reach-join",))
-    gh.files[(REACH, "README.md")] = f"Join: https://github.com/{REACH}/issues/1\n"
-
-
 class Harm(unittest.TestCase):
     def setUp(self) -> None:
         self.gh = FakeGitHub()
-        join_ready(self.gh)
         self.gh.add_issue(COMMUNITY, 3, "a thread", author="maint")
         add_attempt(self.gh, 7)
         add_attempt(self.gh, 8, thing="other-tool", waiting=TODAY, kind="unapproved-kind")
         add_attempt(self.gh, 9, thing="third-tool", agent="someone-else[bot]")
         self.url = posted(self.gh, 7)
+
+    def test_harm_reaches_an_attempt_the_account_only_posted_for(self) -> None:
+        posted(self.gh, 9)
+        self.gh.deleted.add(int(self.url.rsplit("-", 1)[1]))
+        r = run(self.gh, "run")
+        self.assertEqual(section_lines(r.text_for("issue", "edit", " 9 "), "Harm"),
+                         [f"- Deleted comment, seen 2026-12-17: `{self.url}`"])
 
     def test_removed_post(self) -> None:
         # @scenario reach: A removed post is recorded as harm
@@ -334,7 +331,6 @@ class Harm(unittest.TestCase):
 class Closing(unittest.TestCase):
     def setUp(self) -> None:
         self.gh = FakeGitHub()
-        join_ready(self.gh)
 
     def test_window_ends_without_statement(self) -> None:
         # @scenario reach: An attempt whose window ends with no statement of benefit closes
@@ -565,7 +561,6 @@ class OptOutList(unittest.TestCase):
         r = run(gh, *proposal())
         self.assertEqual(r.code, 1)
         self.assertIn("#30, an issue of the opt-out list, is gone", r.err)
-        join_ready(gh)
         ask = gh.add_comment(REACH, 1, "ana", "How can I help?")
         r = run(gh, "reply", "--comment", ask.url)
         self.assertEqual(r.code, 1)
@@ -575,7 +570,7 @@ class OptOutList(unittest.TestCase):
 class Joining(unittest.TestCase):
     def test_no_join_issue_gets_one(self) -> None:
         # @scenario reach: A repository with no join issue gets one
-        gh = FakeGitHub()
+        gh = FakeGitHub(join_issue=False)
         gh.label_names[REACH] = set()
         r = run(gh, "run")
         self.assertIn("--label reach-join", r.command("issue", "create"))
@@ -590,7 +585,7 @@ class Joining(unittest.TestCase):
     def test_closed_readme_pull_request_is_not_opened_again(self) -> None:
         # @scenario reach: A closed README pull request is not opened again
         gh = FakeGitHub()
-        gh.add_issue(REACH, 1, "# Join reach\n", ("reach-join",))
+        del gh.files[(REACH, "README.md")]
         gh.pulls[(REACH, "reach/join-link-1")] = [Pull(5, f"https://github.com/{REACH}/pull/5", "closed", False)]
         git = FakeGit(old={"README.md": "# octo/reach\n"})
         r = run(gh, "run", git=git)
@@ -600,7 +595,6 @@ class Joining(unittest.TestCase):
 
     def setUpJoin(self) -> FakeGitHub:
         gh = FakeGitHub()
-        join_ready(gh)
         add_attempt(gh, 7, ways=("write a getting-started page | 1 hour | writing, docs",
                                  "build a plugin | 2 days | Python"))
         return gh
@@ -654,7 +648,6 @@ class Joining(unittest.TestCase):
         # No listed way fits "cooking", so the reply offers the way that takes
         # the least time among every open attempt's ways.
         gh = FakeGitHub()
-        join_ready(gh)
         add_attempt(gh, 7, ways=("write docs | 2 hours | writing",))
         add_attempt(gh, 8, thing="other", ways=("build a plugin | 5 minutes | Python",))
         c = gh.add_comment(REACH, 1, "ana", "I cook, and I would like to help.")
@@ -666,7 +659,6 @@ class Joining(unittest.TestCase):
         # @scenario reach: A newcomer before any way to help is told so
         # No attempt lists a way to help yet, and the reply says so.
         gh = FakeGitHub()
-        join_ready(gh)
         c = gh.add_comment(REACH, 1, "ana", "I would like to help.")
         text = run(gh, "reply", "--comment", c.url).text_for("issue", "comment")
         self.assertIn("No attempt lists a way to help yet", text)
@@ -719,7 +711,6 @@ class Joining(unittest.TestCase):
 class Ideas(unittest.TestCase):
     def setUp(self) -> None:
         self.gh = FakeGitHub()
-        join_ready(self.gh)
 
     def test_idea_starts_nothing(self) -> None:
         # @scenario reach: An idea starts nothing on its own
@@ -792,7 +783,6 @@ class Credit(unittest.TestCase):
     def test_contribution_credited(self) -> None:
         # @scenario reach: A contribution is credited
         gh = FakeGitHub()
-        join_ready(gh)
         add_attempt(gh, 7)
         page = "https://example.org/shfmt-lite/getting-started"
         c = gh.add_comment(REACH, 7, "ana", f"I wrote the getting-started page: {page}")
@@ -806,7 +796,6 @@ class HookRules(unittest.TestCase):
     def test_reply_ends_with_not_a_question(self) -> None:
         # @scenario reach: A reply with no heading ends with a `(not a question)` line
         gh = FakeGitHub()
-        join_ready(gh)
         add_attempt(gh, 7, ways=("try the tool | 10 minutes | shell",))
         c = gh.add_comment(REACH, 1, "ana", "how can I help?")
         r = run(gh, "reply", "--comment", c.url)

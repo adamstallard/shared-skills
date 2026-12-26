@@ -37,9 +37,11 @@ HIDE_HARM = {"abuse", "spam", "off-topic", "low-quality"}
 LOCK_HARM = {"too heated", "off-topic", "spam"}
 
 # Section names of an attempt's issue body.
-THING, AGENTS, KIND, COMMUNITY, RULES = "Thing", "Agents", "Kind", "Community", "Rules"
+THING, KIND, COMMUNITY, RULES = "Thing", "Kind", "Community", "Rules"
 EXPECTATION, STATE, HELP, EVIDENCE = "Expectation", "State", "Ways to help", "Evidence"
 HARM, POSTS, CONTRIBUTIONS, LESSON = "Harm", "Posts", "Contributions", "Lesson"
+# The section of a join issue's body that lists the accounts running reach.
+AGENTS = "Agents"
 
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 REPO = re.compile(r"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$")
@@ -55,7 +57,7 @@ _PULL_LINE = re.compile(r"^Pull request: (https://github\.com/\S+/pull/([0-9]+))
 _WAITS = re.compile(r"^Its kind file waits")
 _THING_LINE = re.compile(r"^Thing: (.+)$")
 _COMMUNITY_LINE = re.compile(r"^Repository: https://github\.com/(\S+)$")
-_ITEM = re.compile(r"^- (.+)$")
+_AGENT = re.compile(r"^- (\S+)\s*$")
 # _POST, _STATEMENT and _HARM_ITEM read a URL bare or in backticks: url_text
 # writes a link to an issue or pull request, or to a comment in one, in
 # backticks, and any other link bare, as bodies older than that hold every
@@ -283,7 +285,8 @@ class Statement:
 
 @dataclass
 class Attempt:
-    """An attempt as its issue's body states it."""
+    """An attempt as its issue's body states it, and the account that opened
+    the issue."""
 
     number: int
     open: bool
@@ -294,7 +297,6 @@ class Attempt:
     status: str = ""
     since: date | None = None
     pull: int | None = None
-    agents: list[str] = field(default_factory=lambda: [])
     posts: list[tuple[str, str]] = field(default_factory=lambda: [])
     statements: list[Statement] = field(default_factory=lambda: [])
     harm: list[tuple[str, date, str]] = field(default_factory=lambda: [])
@@ -302,13 +304,15 @@ class Attempt:
     rules: list[str] = field(default_factory=lambda: [])
     has_lesson: bool = False
     window: int | None = None
+    author: str = ""
+
+    def accounts(self) -> set[str]:
+        """The accounts that work on the attempt, lowercased: the one that
+        opened its issue, and each one with a post the issue lists."""
+        return {x.lower() for x in (self.author, *(account for _, account in self.posts))}
 
     def key(self) -> tuple[str, str, str]:
         return (self.thing.lower(), self.kind, self.community.lower())
-
-
-def _items(body: str, name: str) -> list[str]:
-    return [m.group(1) for line in section_lines(body, name) or [] if (m := _ITEM.match(line))]
 
 
 def _date(text: str) -> date | None:
@@ -321,10 +325,10 @@ def _date(text: str) -> date | None:
         return None
 
 
-def parse_attempt(number: int, is_open: bool, body: str) -> Attempt:
+def parse_attempt(number: int, is_open: bool, body: str, author: str = "") -> Attempt:
     """An attempt as its body states it. A line that fails to parse, such as
     one holding an impossible date, counts as absent."""
-    a = Attempt(number, is_open, body)
+    a = Attempt(number, is_open, body, author=author)
     for line in section_lines(body, THING) or []:
         if m := _THING_LINE.match(line):
             a.thing = m.group(1).strip()
@@ -339,7 +343,6 @@ def parse_attempt(number: int, is_open: bool, body: str) -> Attempt:
     for line in section_lines(body, STATE) or []:
         if (m := _STATUS.match(line)) and (since := _date(m.group(2))):
             a.status, a.since = m.group(1), since
-    a.agents = [i.strip() for i in _items(body, AGENTS)]
     for line in section_lines(body, POSTS) or []:
         if m := _POST.match(line):
             a.posts.append((m.group(1), m.group(2)))
@@ -369,7 +372,6 @@ class Proposal:
     community: str
     assumption: str
     ways: tuple[Way, ...]
-    agent: str
 
 
 def attempt_title(p: Proposal) -> str:
@@ -393,7 +395,6 @@ def attempt_body(p: Proposal, repository: str, default_branch: str, approved: bo
     lines = [f"# {attempt_title(p)}", "",
              "One approach to bringing one thing to one community, run by reach.", "", DISCLOSURE, "",
              f"## {THING}", "", f"Thing: {p.thing}", "", f"Why it helps: {p.why}", "",
-             f"## {AGENTS}", "", f"- {p.agent}", "",
              f"## {KIND}", "", *kind, "",
              f"## {COMMUNITY}", "", f"Repository: https://github.com/{p.community}", "",
              f"## {RULES}", "", *[f"- {name}: {url}" for name, url in rules], "",
@@ -454,10 +455,7 @@ def with_harm(body: str, what: str, url: str, today: date) -> str:
 
 
 def with_post(body: str, url: str, agent: str) -> str:
-    body = add_to_section(body, POSTS, [f"- {url_text(url)} by {agent}"])
-    if agent not in _items(body, AGENTS):
-        body = add_to_section(body, AGENTS, [f"- {agent}"])
-    return body
+    return add_to_section(body, POSTS, [f"- {url_text(url)} by {agent}"])
 
 
 def with_contribution(body: str, handle: str, when: date, link: str, comment: str) -> str:
@@ -558,12 +556,23 @@ def lock_harm(reason: str) -> str | None:
 # -- the join issue, opt-outs and ideas -----------------------------------------
 
 
-def join_body() -> str:
+def join_body(agent: str) -> str:
     return close_sections("\n".join([
         "# Join reach", "",
         "reach runs public experiments that bring valuable things to the people they can help. "
         "Anyone may help. Say here that you would like to help, or ask how you can, and an agent "
-        "will reply with an easy way to start.", "", DISCLOSURE, ""]))
+        "will reply with an easy way to start.", "", DISCLOSURE, "",
+        f"## {AGENTS}", "", "The accounts that run reach here:", "", f"- {agent}", ""]))
+
+
+def listed_agents(body: str) -> set[str]:
+    """The accounts a join issue's body lists, lowercased. A line that
+    is not `- <account>`, as after a hand edit, lists no one."""
+    return {m.group(1).lower() for line in section_lines(body, AGENTS) or [] if (m := _AGENT.match(line))}
+
+
+def with_agent(body: str, agent: str) -> str:
+    return add_to_section(body, AGENTS, [f"- {agent}"])
 
 
 def opt_outs_body() -> str:

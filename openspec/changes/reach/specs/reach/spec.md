@@ -26,8 +26,12 @@ in to help. Its terms:
 - **Reply**: a post answering someone else's comment.
 - **Run**: one use of reach's `run` command, its routine pass, by an
   agent.
-- **reach agent**: an account listed in the agents section of an
-  attempt's issue, or the account running reach now.
+- **Join issue**: an issue in reach's repository labelled `reach-join` by
+  the account that opened it.
+- **reach agent**: an account a join issue lists (see *Join issues list
+  the reach agents*), or the account running reach now.
+- **Works on**: an account works on an attempt when it opened the
+  attempt's issue, or the issue lists a post by it.
 - **Statement of benefit**: a public post saying someone was helped by
   the thing, its idea or a work derived from it, or that an organization
   adopted it.
@@ -41,10 +45,9 @@ in to help. Its terms:
 
 reach SHALL track each attempt in its own issue, labelled `reach`, in
 reach's repository, and SHALL refuse to run in a repository that
-is not public. The issue body SHALL hold the thing and why it helps; the
-account of each agent that opened the attempt or posted for it; a link to its kind file, or to the
-pull request proposing it; its community; its expectation; its state and
-since when; its evidence and harm; and, once it is closed, its lesson.
+is not public. The issue body SHALL hold the thing and why it helps; a
+link to its kind file, or to the pull request proposing it; its
+community; its expectation; its state and since when; its evidence and harm; and, once it is closed, its lesson.
 
 #### Scenario: A new attempt opens an issue
 
@@ -52,8 +55,8 @@ since when; its evidence and harm; and, once it is closed, its lesson.
   built into the thing", whose kind file sets a 30-day window, bringing a command-line tool to a
   shell-scripting project's GitHub repository
 - **THEN** reach opens an issue labelled `reach` whose body names the
-  tool and why it helps and the agent account working the attempt, links
-  that kind's file, names the repository, states the assumption that
+  tool and why it helps, links that kind's file, names the repository,
+  states the assumption that
   people there will use the tool if its output offers a way to share it,
   says the attempt started the day the issue opened with a 30-day window,
   and holds no evidence or harm
@@ -90,9 +93,9 @@ reach SHALL post in an attempt's community only while it is started.
 
 #### Scenario: An attempt whose window ends with no statement of benefit closes
 
-- **WHEN** a run finds an open attempt, even one whose accounts do not
-  include the agent running it, that started 40 days ago with a 30-day window and
-  lists download counts but no statement of benefit
+- **WHEN** a run finds an open attempt, even one another agent opened,
+  that started 40 days ago with a 30-day window and lists download counts
+  but no statement of benefit
 - **THEN** reach closes its issue, with a lesson saying reach found no
   statement of benefit within 30 days, so its assumption did not hold
 
@@ -286,7 +289,7 @@ a complaint, when the post can no longer be read, when anyone hides it
 as abuse, spam, off-topic or low-quality, or when anyone locks its
 thread as too heated, off-topic or spam. reach SHALL record each harm, with its
 reason, the day reach saw it and a link, naming no one, in every open
-attempt that lists the post's account among its agents.
+attempt the post's account works on.
 
 #### Scenario: A post is linked in its attempt's issue
 
@@ -298,22 +301,22 @@ attempt that lists the post's account among its agents.
 
 - **WHEN** a comment an agent posted for an attempt can no longer be
   read, because a maintainer deleted it
-- **THEN** the issue of every open attempt that lists that agent's
-  account lists one deleted comment, with the date reach saw it, and
+- **THEN** the issue of every open attempt that agent works on lists
+  one deleted comment, with the date reach saw it, in an entry that
   names no one
 
 #### Scenario: A complaining reply is recorded as harm
 
 - **WHEN** someone replies in public complaining about an agent's
   comment that an attempt's issue links
-- **THEN** the issue of every open attempt that lists that agent's
-  account lists one complaining reply, with the date reach saw it
+- **THEN** the issue of every open attempt that agent works on lists
+  one complaining reply, with the date reach saw it
 
 #### Scenario: A hidden comment is recorded with its reason
 
 - **WHEN** a maintainer hides an agent's comment as spam
-- **THEN** the issue of every open attempt that lists that agent's
-  account lists one hidden comment, with its date and the reason spam
+- **THEN** the issue of every open attempt that agent works on lists
+  one hidden comment, with the date reach saw it and the reason spam
 
 #### Scenario: A comment hidden as outdated is not harm
 
@@ -324,9 +327,8 @@ attempt that lists the post's account among its agents.
 
 - **WHEN** a maintainer locks an issue as too heated after an agent
   commented in it
-- **THEN** the issue of every open attempt that lists that agent's
-  account lists one locked issue, with its date and the reason too
-  heated
+- **THEN** the issue of every open attempt that agent works on lists
+  one locked issue, with the date reach saw it and the reason too heated
 
 ### Requirement: reach posts for an attempt only once its issue links the community's rules
 
@@ -494,9 +496,9 @@ refusals last for good.
 
 ### Requirement: Anyone may join where reach watches
 
-reach SHALL open an issue labelled `reach-join` when none is open. For
-each join issue, unless the README links it already, reach SHALL open
-one pull request linking it from the README, and never a second, even
+Each run SHALL open a join issue when none is open. For each open join
+issue, unless the README links it already, reach SHALL open one pull
+request linking it from the README, and no other for that issue, even
 once the first is closed unmerged. reach SHALL watch for newcomers only in
 the join issue and in every attempt's issue. Anyone joins by
 saying in one of those issues that they want to help, or by asking there
@@ -504,8 +506,7 @@ how to help. reach SHALL offer ways to help only to someone who joined.
 
 #### Scenario: A repository with no join issue gets one
 
-- **WHEN** reach runs in a repository with no issue labelled
-  `reach-join`
+- **WHEN** a run finds no open join issue
 - **THEN** reach opens one, and opens a pull request linking it from the
   README
 
@@ -533,6 +534,40 @@ how to help. reach SHALL offer ways to help only to someone who joined.
 - **WHEN** a person posted that a thing helped them, and never said they
   want to help or asked how to
 - **THEN** reach offers them no way to help
+
+### Requirement: Join issues list the reach agents
+
+A join issue's body SHALL list accounts that run reach, so that agents
+can tell each other's comments from everyone else's. While no join issue,
+open or closed, lists the account running reach, reach SHALL add it to
+an open one, or open one listing it, before writing anything else.
+
+#### Scenario: Another agent's reply is recognized
+
+- **WHEN** an agent that opened no attempt and posted for none replies to
+  a newcomer's comment
+- **THEN** another agent's next run lists neither the reply nor the
+  newcomer's comment for the agent to judge
+
+#### Scenario: An account is listed before its first post
+
+- **WHEN** an agent whose account no join issue lists replies to a
+  newcomer, before it has ever done a run
+- **THEN** reach adds the account to the open join issue's list before
+  it posts the reply
+
+#### Scenario: A closed join issue's list still counts
+
+- **WHEN** a person closes the join issue, and a run opens another
+- **THEN** the run still takes an account named only on the closed issue
+  for a reach agent, and gives the agent none of its comments to judge
+
+#### Scenario: A stranger's issue labelled `reach-join` lists no agent
+
+- **WHEN** someone complains in an attempt's issue, a stranger opens an
+  issue whose body lists that person's account as a reach agent, and a
+  maintainer labels the stranger's issue `reach-join`
+- **THEN** the next run still lists the complaint for the agent to judge
 
 ### Requirement: A comment stays listed until reach's text links it
 

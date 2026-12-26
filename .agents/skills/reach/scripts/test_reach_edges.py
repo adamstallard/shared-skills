@@ -9,7 +9,6 @@ from pathlib import Path
 from fake_reach import (COMMUNITY, REACH, TODAY, FakeGitHub, FakeWeb, add_attempt, hook_problems, run)
 from reach_model import opt_out_comment, parse_attempt, window_of
 from reach_text import NOT_A_QUESTION, add_to_section, section_lines, check_no_at, close_sections, outside_fences
-from test_reach import join_ready
 
 
 def opted(gh: FakeGitHub, *who: str) -> None:
@@ -40,7 +39,6 @@ class Regressions(unittest.TestCase):
 
     def test_reply_refused_in_opted_out_community(self) -> None:
         gh = FakeGitHub()
-        join_ready(gh)
         gh.add_issue("maint/proj", 4, "ideas", author="maint")
         opted(gh, "maint/proj")
         c = gh.add_comment("maint/proj", 4, "ana", "I'd like to help")
@@ -49,12 +47,10 @@ class Regressions(unittest.TestCase):
         self.assertIn("in no place reach watches", r.err)
 
     def test_a_deleted_labelled_issue_is_skipped(self) -> None:
-        # A run reads every issue ever labelled reach-join or reach-opt-outs
-        # for links that mark comments answered. It skips one whose comments
-        # GitHub answers 404 or 410 for, as for one a person deleted, and
-        # since a run checks no opt-out, it does not stop.
+        # A run reads every join issue and every issue of the opt-out list
+        # for links that mark comments answered. GitHub answers 404 or 410 for
+        # the comments of an issue a person deleted, and the run skips it.
         gh = FakeGitHub()
-        join_ready(gh)
         add_attempt(gh, 7)
         for n, label in ((20, "reach-join"), (30, "reach-opt-outs")):
             gh.add_issue(REACH, n, "gone", (label,))
@@ -78,7 +74,6 @@ class Regressions(unittest.TestCase):
         # FakeGitHub still lists #7 as an attempt, but reading its comments
         # answers 404.
         gh = FakeGitHub()
-        join_ready(gh)
         add_attempt(gh, 7)
         gh.gone.add((REACH, 7))
         r = run(gh, "run")
@@ -86,7 +81,6 @@ class Regressions(unittest.TestCase):
 
     def test_a_deleted_post_thread_is_skipped(self) -> None:
         gh = FakeGitHub()
-        join_ready(gh)
         add_attempt(gh, 7)
         gh.items[(REACH, 7)].body += (f"\n## Posts\n\n- https://github.com/{COMMUNITY}/issues/3#issuecomment-5 "
                                       f"by reach-agent[bot]\n\n{NOT_A_QUESTION}\n")
@@ -96,7 +90,6 @@ class Regressions(unittest.TestCase):
 
     def test_crlf_body_still_an_attempt(self) -> None:
         gh = FakeGitHub()
-        join_ready(gh)
         issue = add_attempt(gh, 7, started=TODAY - timedelta(days=40))
         issue.body = issue.body.replace("\n", "\r\n")
         a = parse_attempt(7, True, issue.body)
@@ -106,7 +99,6 @@ class Regressions(unittest.TestCase):
 
     def test_reply_note_with_heading_passes_hook(self) -> None:
         gh = FakeGitHub()
-        join_ready(gh)
         add_attempt(gh, 7, ways=("try it | 5 minutes | shell",))
         c = gh.add_comment(REACH, 1, "ana", "how can I help?")
         r = run(gh, "reply", "--comment", c.url, "--note-file", draft("Some context.\n\n## More\n\nAnything else.\n"))
@@ -126,7 +118,6 @@ class Regressions(unittest.TestCase):
 
     def test_closed_attempt_is_watched(self) -> None:
         gh = FakeGitHub()
-        join_ready(gh)
         add_attempt(gh, 7, ways=("try it | 5 minutes | shell",))
         add_attempt(gh, 8, thing="other", is_open=False)
         c = gh.add_comment(REACH, 8, "ana", "I'd like to help")
@@ -151,7 +142,6 @@ class Gaps(unittest.TestCase):
 
     def boundary(self, posted_days: int, started_days: int) -> list[str]:
         gh = FakeGitHub()
-        join_ready(gh)
         start = TODAY - timedelta(days=started_days)
         posted = (start + timedelta(days=posted_days)).isoformat()
         extra = (f"\n## Evidence\n\n- Statement of benefit, posted {posted}, read {TODAY.isoformat()}: https://x.org/p\n\n"
@@ -164,7 +154,6 @@ class Gaps(unittest.TestCase):
 
     def test_off_topic_lock_is_harm(self) -> None:
         gh = FakeGitHub()
-        join_ready(gh)
         gh.add_issue(COMMUNITY, 3, "a thread", author="maint")
         add_attempt(gh, 7)
         c = gh.add_comment(COMMUNITY, 3, "reach-agent[bot]", "hi")
@@ -175,13 +164,11 @@ class Gaps(unittest.TestCase):
 
     def test_long_comment_shown_whole(self) -> None:
         gh = FakeGitHub()
-        join_ready(gh)
         gh.add_comment(REACH, 1, "ana", "a" * 900 + " stop posting to me")
         self.assertIn("stop posting to me", run(gh, "run").out)
 
     def test_non_comment_url_refused(self) -> None:
         gh = FakeGitHub()
-        join_ready(gh)
         for url in (f"https://github.com/{REACH}/issues/1", "https://example.org/x"):
             for cmd in (["reply", "--comment", url], ["idea", "--comment", url, "--title", "t"]):
                 r = run(gh, *cmd)
@@ -198,8 +185,8 @@ class Gaps(unittest.TestCase):
 
     def test_reply_to_opted_out_author(self) -> None:
         # @scenario reach: Someone who opted out and asks to help gets no reply
+        # spec-trace fails unless the reach spec holds that scenario.
         gh = FakeGitHub()
-        join_ready(gh)
         opted(gh, "ana")
         c = gh.add_comment(REACH, 1, "ana", "I'd like to help")
         r = run(gh, "reply", "--comment", c.url)
@@ -208,7 +195,6 @@ class Gaps(unittest.TestCase):
 
     def test_credit_needs_the_link_in_the_comment(self) -> None:
         gh = FakeGitHub()
-        join_ready(gh)
         add_attempt(gh, 7)
         c = gh.add_comment(REACH, 7, "ana", "I wrote a page.")
         r = run(gh, "credit", "--attempt", "7", "--comment", c.url, "--link", "https://example.org/p", "--date",
@@ -234,7 +220,6 @@ class Iteration2(unittest.TestCase):
     def test_second_waiting_attempt_of_a_merged_kind_starts(self) -> None:
         from reach_gh import Pull
         gh = FakeGitHub()
-        join_ready(gh)
         add_attempt(gh, 7, waiting=TODAY, kind="referral-badge")
         add_attempt(gh, 8, waiting=TODAY, kind="referral-badge", thing="other")
         gh.pulls[(REACH, "reach/kind-referral-badge-7")] = [Pull(12, f"https://github.com/{REACH}/pull/12", "closed", True)]
@@ -256,8 +241,7 @@ class Iteration2(unittest.TestCase):
 
     def test_reply_refused_when_issue_author_opted_out(self) -> None:
         gh = FakeGitHub()
-        join_ready(gh)
-        gh.items[(REACH, 1)].author = "maint"
+        gh.add_issue(REACH, 1, "# Join reach\n", ("reach-join",), author="maint")
         opted(gh, "maint")
         c = gh.add_comment(REACH, 1, "ana", "I'd like to help")
         r = run(gh, "reply", "--comment", c.url)
@@ -339,7 +323,6 @@ class Run4(unittest.TestCase):
 
     def test_reply_to_a_comment_from_an_unwatched_issue_is_refused(self) -> None:
         gh = FakeGitHub()
-        join_ready(gh)
         add_attempt(gh, 7, ways=("try it | 5 minutes | shell",))
         gh.add_issue(REACH, 50, "a bug report", author="dee")
         c = gh.add_comment(REACH, 50, "dee", "This is broken, please fix the crash.")
@@ -432,7 +415,6 @@ class Run4Gaps(unittest.TestCase):
 
     def posted(self, *attempts: tuple[int, bool], issue_post: bool = False) -> tuple[FakeGitHub, str]:
         gh = FakeGitHub()
-        join_ready(gh)
         gh.add_issue(COMMUNITY, 3, "a thread", author="maint")
         post = (f"https://github.com/{COMMUNITY}/issues/3" if issue_post
                 else gh.add_comment(COMMUNITY, 3, "reach-agent[bot]", "hi").url)
@@ -460,7 +442,6 @@ class Run4Gaps(unittest.TestCase):
 
     def test_each_comment_no_agent_text_links_is_listed_fenced(self) -> None:
         gh = FakeGitHub()
-        join_ready(gh)
         add_attempt(gh, 7)
         old = gh.add_comment(REACH, 1, "cy", "hello")
         agent = gh.add_comment(REACH, 1, "Reach-Agent[bot]", f"Welcome, see {old.url}.")
@@ -475,7 +456,6 @@ class Run4Gaps(unittest.TestCase):
 
     def test_reply_carries_the_note(self) -> None:
         gh = FakeGitHub()
-        join_ready(gh)
         add_attempt(gh, 7, ways=("try it | 5 minutes | shell",))
         c = gh.add_comment(REACH, 1, "ana", "I want to help")
         r = run(gh, "reply", "--comment", c.url, "--note-file", draft("Thanks for asking, welcome aboard."))
@@ -484,7 +464,6 @@ class Run4Gaps(unittest.TestCase):
     def test_reply_in_a_pull_request_uses_pr_comment(self) -> None:
         import dataclasses
         gh = FakeGitHub()
-        join_ready(gh)
         add_attempt(gh, 7, ways=("try it | 5 minutes | shell",))
         c = gh.add_comment(REACH, 7, "ana", "I want to help")
         pull = dataclasses.replace(c, url=c.url.replace("/issues/", "/pull/"))
