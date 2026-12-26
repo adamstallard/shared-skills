@@ -2,15 +2,18 @@
 
 kind_fields reads a field only from a line that is exactly
 `Window: <days>` or `Reward: <text>`, and refuses a file without exactly
-one `Window:` line. kind-pr builds the kind file from its arguments."""
+one `Window:` line. kind-pr builds the kind file from its arguments.
+
+An `@scenario` comment names the scenario of the reach spec that its test
+checks; spec-trace fails when no scenario has that name."""
 
 import unittest
 from pathlib import Path
 
-from fake_reach import REACH, TODAY, FakeGit, FakeGitHub, add_attempt, run
+from fake_reach import COMMUNITY, REACH, TODAY, FakeGit, FakeGitHub, add_attempt, proposal, run
 from reach_gh import Pull
 from reach_model import MAX_DAYS, Refused, kind_fields
-from test_reach import join_ready
+from test_reach import join_ready, ready_to_post
 
 MALFORMED = {
     "no Window line": "# k\n\nOffer a badge.\n",
@@ -187,6 +190,28 @@ class KindGate(unittest.TestCase):
         self.assertIn("#7 keeps waiting", r.out)
         self.assertIn("`Window: <days>`", r.out)
         self.assertNotIn("Status: started", "".join(r.texts))
+
+    def test_a_malformed_kind_file_lets_no_attempt_open_or_post(self) -> None:
+        # @scenario reach: A malformed kind file lets no attempt open or post
+        for text, says in (
+                ("Window: 45\n\udcff\n", "save it as UTF-8"),
+                ("# k\x85Window: 45\n", "use only plain line breaks"),
+                ("Window: 45\nWindow: 60\n", "keep one"),
+                ("Window: 45\nReward: a badge\nReward: a mug\n", "keep one"),
+                ("Window: 45\nReward: \u200b\n", "name the reward")):
+            gh = FakeGitHub()
+            ready_to_post(gh)
+            f = Path(run(gh, "check").dir / "post.md")
+            f.write_text("Hello.\n")
+            for argv in (proposal(thing="another tool"),
+                         ["post", "--attempt", "7", "--to", f"https://github.com/{COMMUNITY}/issues/3", "--file", str(f)]):
+                with self.subTest(text=text, command=argv[0]):
+                    gh.files[(REACH, "reach/kinds/share-line.md")] = "Window: 45\n"
+                    self.assertEqual(run(gh, *argv).code, 0)
+                    gh.files[(REACH, "reach/kinds/share-line.md")] = text
+                    r = run(gh, *argv)
+                    self.assertEqual((r.code, r.commands), (1, []))
+                    self.assertIn(says, r.err)
 
 
 if __name__ == "__main__":

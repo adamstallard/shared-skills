@@ -217,6 +217,14 @@ tell the agent what to fix.
   tells the agent running it to add or fix the file's `Window: <days>`
   line
 
+#### Scenario: A malformed kind file lets no attempt open or post
+
+- **WHEN** a merged kind file is not UTF-8, breaks a line with NEL
+  (U+0085), has two `Window:` fields or two `Reward:` fields, or names a
+  zero-width space as its reward, and an agent proposes an attempt of the
+  kind or tries to post for a started attempt of it
+- **THEN** reach refuses, and tells the agent what to fix in the file
+
 ### Requirement: reach never pushes to the default branch or merges
 
 reach SHALL change a kind file only by opening a pull request, and SHALL
