@@ -108,7 +108,7 @@ class OwnThreads(unittest.TestCase):
         self.assertTrue(listed(self.gh, stop.url))
 
     def test_a_newcomer_in_a_closed_join_issue_gets_no_offer(self) -> None:
-        # @scenario reach: A newcomer in a closed join issue gets no offer
+        # @scenario reach: A newcomer in a closed join issue gets no reply
         add_attempt(self.gh, 7, ways=("try it | 5 minutes | shell",))
         self.gh.add_issue(REACH, 8, "# Join reach\n", ("reach-join",), is_open=False)
         c = self.gh.add_comment(REACH, 8, "ana", "I would like to help")
@@ -190,7 +190,7 @@ class CommunityThreads(unittest.TestCase):
                         self.assertEqual(len(run(self.gh, *argv, c.url).commands), 0)
                     else:
                         self.gh.add_comment(REACH, 1 if argv[0] == "dismiss" else 30, AGENT, r.text_for("issue", "comment"))
-                    self.assertFalse(listed(self.gh, c.url))
+                    self.assertEqual(listed(self.gh, c.url), argv[0] == "harm")
 
     def test_a_comments_id_marks_no_review_handled(self) -> None:
         # GitHub numbers comments and reviews separately, so two may share an id.

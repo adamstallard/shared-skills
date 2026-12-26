@@ -20,7 +20,7 @@
 - **Rationale: A run reads every thread reach posted in.**
   When a run read only some threads, a "stop" in any other was never seen, so posts there could not promise that replying "stop" works. GitHub keeps a pull request's conversation, its reviews and its comments on lines of code apart, so reading the conversation alone misses the other two.
   Evidence: at 9ef7f6f0, `judge` read neither closed join issues, `reach-idea` issues, reach's pull requests nor any review, and `disclosure` left the way to opt out off the posts there, https://github.com/adamstallard/shared-skills/blob/9ef7f6f0/.agents/skills/reach/scripts/reach.py#L483-L521 and https://github.com/adamstallard/shared-skills/blob/9ef7f6f0/.agents/skills/reach/scripts/reach_model.py#L92-L99
-  Evidence: GitHub's REST API serves the three kinds of pull request comment from separate endpoints, https://docs.github.com/en/rest/guides/working-with-comments
+  Evidence: GitHub's REST API serves the three from separate endpoints: the conversation, https://docs.github.com/en/rest/issues/comments, reviews, https://docs.github.com/en/rest/pulls/reviews, and comments on lines, https://docs.github.com/en/rest/pulls/comments
 
 - **Rationale: reach never pushes to the default branch or merges.**
   Pushing a pull request's branch and merging the pull request both need the Contents permission at write, so an agent able to propose a kind could merge it unless reach forbids it.
@@ -71,7 +71,7 @@
   Evidence: the sequencer's record measures the post hook blocking an edit of a body whose sequencer block holds a `?`, and passing it with a `(not a question)` line below the block, [openspec/specs/sequencer/decisions.md](../sequencer/decisions.md)
 
 - **Rationale: An opt-out is honored for good.**
-  US law requires senders of commercial email to stop within 10 business days of an opt-out; reach goes further: once someone opts out, every attempt and agent in the reach repository that listed them stops posting to them at once. They share one list, since an attempt or agent that did not know of an opt-out could post to the person again.
+  US law requires senders of commercial email to stop within 10 business days of an opt-out; reach goes further: once an opt-out is on the list, every attempt and agent in the repository that holds the list stops posting to that person or community at once. They share one list, since an attempt or agent that did not know of an opt-out could post to them again.
   Evidence: the CAN-SPAM Act makes it unlawful to send commercial email to a recipient more than 10 business days after they asked not to receive it, 15 U.S.C. 7704(a)(4), https://www.law.cornell.edu/uscode/text/15/7704
 
 - **Rationale: Every opt-out is listed where each run finds it.**
@@ -79,13 +79,17 @@
   Evidence: GitHub's REST API lists every account in the order it signed up, paged by its numeric id, https://docs.github.com/en/rest/users/users
   Evidence: a measurement on 2026-12-14: this repository's issue events, read through `GET /repos/{owner}/{repo}/issues/events`, listed each `labeled` event with its label's name, and the issue events of `octocat/Hello-World`, created in 2011, reached back to 2011-05-09, while the issues list filtered by label returns only issues that hold the label now, https://docs.github.com/en/rest/issues/events
 
+- **Rationale: A run finds an opt-out again after its entry is deleted.**
+  reach cannot tell when an issue of the list is deleted, and so cannot stop posting until the opt-outs are restored: GitHub drops the issue's events with it, and they are how reach finds the list. A "stop" in another thread is still there, though, and once the entry that linked it is gone, a run lists it as unanswered.
+  Evidence: a measurement on 2026-12-26: DiscordSRV/DiscordSRV's issues #1213 and #1598 answered 410, "This issue was deleted", and none of the 7,019 events that `GET /repos/DiscordSRV/DiscordSRV/issues/events` returned was for them, https://github.com/DiscordSRV/DiscordSRV/issues/1213
+
 - **Rationale: An opt-out entry counts only from someone entitled to make it.**
   Anyone with a GitHub account can comment on a public repository's issues, so if every comment counted, a stranger could stop reach from ever posting to someone else or in a whole community. `author_association`, which GitHub gives with each comment, does not show who can write: a collaborator in an organization's repository may hold read access only. So reach asks GitHub for the writer's permission. That does not settle two writers who may have been reach agents. GitHub shows a deleted account's comments under the user `ghost`, so an agent's entry then looks the same as a stranger's; and an App that runs reach is known only by a join issue, whose deletion reach cannot notice, since GitHub drops a deleted issue's events. Counting their entries for good would let a stranger who deletes their account block a community, and not counting them would drop a real opt-out until a run listed it, so they count until an agent judges them. A stranger's App cannot comment on the list, since an App acts only in repositories where it is installed.
   Evidence: GitHub documents that only people with access to the repository can comment on a conversation while it is locked, so others can comment on one that is not, https://docs.github.com/en/communities/moderating-comments-and-conversations/locking-conversations
   Evidence: the sequencer's record shows where counting writers by `author_association` goes wrong, [openspec/specs/sequencer/decisions.md](../sequencer/decisions.md)
   Evidence: GitHub's endpoint for a user's repository permission, https://docs.github.com/en/rest/collaborators/collaborators#get-repository-permissions-for-a-user
   Evidence: GitHub documents that a deleted account's comments are attributed to the ghost user, https://docs.github.com/en/account-and-profile/concepts/account-management
-  Evidence: a measurement on 2026-12-26: `GET /repos/DiscordSRV/DiscordSRV/issues/events` returned 7,019 events, and none of them was for #1213 or #1598, which are deleted issues, https://github.com/DiscordSRV/DiscordSRV/issues/1213
+  Evidence: the measurement of a deleted issue's events under *A run finds an opt-out again after its entry is deleted*, https://github.com/DiscordSRV/DiscordSRV/issues/1213
   Evidence: the sequencer's record shows that only a repository's owner or an admin can install an App there, [openspec/specs/sequencer/decisions.md](../sequencer/decisions.md)
 
 - **Rationale: Join issues list the reach agents.**

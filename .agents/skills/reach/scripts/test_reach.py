@@ -628,27 +628,6 @@ class OptOutList(unittest.TestCase):
         self.assertEqual(r.code, 1)
         self.assertIn("dana opted out", r.err)
 
-    def test_a_deleted_opt_out_issue_stops_posts(self) -> None:
-        # @scenario reach: A deleted opt-out issue stops posts, replies and new attempts
-        gh = FakeGitHub()
-        ready_to_post(gh)
-        gh.add_issue(REACH, 30, "# reach opt-outs\n", ("reach-opt-outs",))
-        del gh.items[(REACH, 30)]
-        gh.gone.add((REACH, 30))
-        p = Path(run(gh, "check").dir / "d.md")
-        p.write_text("Hello.")
-        r = run(gh, "post", "--attempt", "7", "--to", f"https://github.com/{COMMUNITY}/issues/3", "--file", str(p))
-        self.assertEqual(r.code, 1)
-        self.assertIn("#30, an issue of the opt-out list, is gone", r.err)
-        from fake_reach import proposal
-        r = run(gh, *proposal())
-        self.assertEqual(r.code, 1)
-        self.assertIn("#30, an issue of the opt-out list, is gone", r.err)
-        ask = gh.add_comment(REACH, 1, "ana", "How can I help?")
-        r = run(gh, "reply", "--comment", ask.url)
-        self.assertEqual(r.code, 1)
-        self.assertIn("#30, an issue of the opt-out list, is gone", r.err)
-
 
 class Joining(unittest.TestCase):
     def test_no_join_issue_gets_one(self) -> None:
@@ -844,7 +823,6 @@ class Ideas(unittest.TestCase):
         self.assertIn(f"````text\n{quote}\n````\n", text)
 
     def test_mention_fenced(self) -> None:
-        # @scenario reach: A mention in a quoted idea notifies no one
         c = self.gh.add_comment(REACH, 1, "ana", "Ask @someone about a ``` weekly post.")
         r = run(self.gh, "idea", "--comment", c.url, "--title", "a weekly post")
         text = r.text_for("issue", "create")

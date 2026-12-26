@@ -4,9 +4,9 @@ import json
 import unittest
 from dataclasses import replace
 
-from fake_reach import AGENT, COMMUNITY, REACH, FakeGitHub, add_attempt, run
+from fake_reach import AGENT, COMMUNITY, REACH, TODAY, FakeGitHub, add_attempt, run
 from reach_gh import Access
-from reach_model import join_body, opt_out_comment
+from reach_model import join_body, opt_out_comment, with_contribution, with_harm, with_post
 from test_reach_gh import Canned
 
 ENTRY = "Opted out: {}\n\nLink: https://github.com/x/y/issues/1#issuecomment-2\n"
@@ -119,7 +119,7 @@ class Entries(unittest.TestCase):
         # Found by bug-hunter: it stopped posts in every thread a deleted
         # account opened, and could not be undone.
         c = self.gh.add_comment(REACH, 1, "ghost", "stop")
-        r = run(self.gh, "opt-out", "--who", "Ghost", "--link", c.url)
+        r = run(self.gh, "opt-out", "--who", "@Ghost", "--link", c.url)
         self.assertEqual(r.code, 1)
         self.assertIn(f"`dismiss` {c.url}", r.err)
 
@@ -145,9 +145,92 @@ class Entries(unittest.TestCase):
         self.enter("Old-Agent[bot]")
         self.gh.who = Access("new-agent[bot]", ())
         self.assertTrue(self.refused())
-        r = run(self.gh, "opt-out", "--who", "dana", "--link", "https://github.com/x/y/issues/1#issuecomment-9")
-        self.assertEqual(r.commands, [])
-        self.assertIn("`dismiss` https://github.com/x/y/issues/1#issuecomment-9", r.out)
+
+    def delete_list(self) -> None:
+        """Deletes the list's issue #30. GitHub drops the issue's events with it."""
+        del self.gh.items[(REACH, 30)]
+        del self.gh.threads[(REACH, 30)]
+        self.gh.gone.add((REACH, 30))
+        self.gh.events = [e for e in self.gh.events if e[1] != 30]
+
+    def test_a_stop_is_listed_again_once_its_entry_is_deleted(self) -> None:
+        # @scenario reach: A stop is listed again after its entry is deleted
+        stop = self.gh.add_comment(REACH, 7, "dana", "stop").url
+        self.act("opt-out", stop, "--who", "dana")
+        self.assertNotIn(stop, run(self.gh, "run").out)
+        self.assertTrue(self.refused())
+        self.delete_list()
+        self.assertIn(f"- {stop} by dana", run(self.gh, "run").out)
+        self.gh.add_issue(REACH, 31, "# reach opt-outs\n", ("reach-opt-outs",))
+        text = run(self.gh, "opt-out", "--who", "dana", "--link", stop).text_for("issue", "comment", " 31 ")
+        self.gh.add_comment(REACH, 31, AGENT, text)
+        self.assertTrue(self.refused())
+
+    def test_a_complaint_recorded_as_harm_is_listed_until_entered(self) -> None:
+        # @scenario reach: A complaint recorded as harm stays listed until an entry links it
+        post = self.gh.add_comment(COMMUNITY, 3, AGENT, "hi").url
+        self.gh.items[(REACH, 7)].body = with_post(self.gh.items[(REACH, 7)].body, post, AGENT)
+        stop = self.gh.add_comment(COMMUNITY, 3, "dana", "stop, this is spam").url
+        r = run(self.gh, "harm", "--post", post, "--reply", stop)
+        self.gh.items[(REACH, 7)].body = r.text_for("issue", "edit", " 7 ")
+        self.assertIn(f"- {stop} by dana", run(self.gh, "run").out)
+        self.act("opt-out", stop, "--who", "dana")
+        self.assertNotIn(f"- {stop} by dana", run(self.gh, "run").out)
+        self.delete_list()
+        self.assertIn(f"- {stop} by dana", run(self.gh, "run").out)
+
+    def test_a_harm_link_answers_nothing_in_a_body_edited_on_github(self) -> None:
+        # Found by bug-hunter, two bugs. In a body with CRLF, which GitHub's
+        # web editor saves, a link under Harm kept runs from listing a complaint.
+        # And with a code fence under Harm, reach missed its links in other
+        # sections, so runs listed comments it had answered.
+        post = self.gh.add_comment(COMMUNITY, 3, AGENT, "hi").url
+        stop = self.gh.add_comment(COMMUNITY, 3, "dana", "stop, this is spam").url
+        work = self.gh.add_comment(REACH, 7, "eve", "see https://example.org/p").url
+        body = self.gh.items[(REACH, 7)].body.replace("## Thing", "```text\nnote\n```\n\n## Thing")
+        body = with_harm(with_post(body, post, AGENT), "Complaining reply", stop, TODAY)
+        body = with_contribution(body.replace("## Harm\n", "## Harm\n\n```\nnote\n```\n"), "eve", TODAY,
+                                 "https://example.org/p", work)
+        for text in (body, body.replace("\n", "\r\n")):
+            self.gh.items[(REACH, 7)].body = text
+            out = run(self.gh, "run").out
+            self.assertIn(f"- {stop} by dana", out)
+            self.assertNotIn(f"- {work} by eve", out)
+
+    def test_entries_in_every_issue_of_the_list_count(self) -> None:
+        self.enter(AGENT)
+        self.gh.items[(REACH, 30)].open = False
+        self.gh.add_issue(REACH, 31, "# reach opt-outs\n", ("reach-opt-outs",))
+        self.assertTrue(self.refused())
+
+    def test_no_post_while_the_list_cannot_be_read(self) -> None:
+        # @scenario reach: A post waits while the opt-out list cannot be read
+        self.gh.refused.add((REACH, 30))
+        draft = run(self.gh, "check").dir / "d.md"
+        draft.write_text("Hello.")
+        r = run(self.gh, "post", "--attempt", "7", "--to", f"https://github.com/{COMMUNITY}/issues/3", "--file", str(draft))
+        self.assertEqual((r.code, r.commands), (1, []))
+
+    def test_each_stop_gets_an_entry(self) -> None:
+        # @scenario reach: A second stop by one person gets its own entry
+        first = self.gh.add_comment(REACH, 7, "dana", "stop")
+        second = self.gh.add_comment(REACH, 1, "dana", "I said stop")
+        for c in (first, second):
+            self.act("opt-out", c.url, "--who", "dana")
+        self.delete_list()
+        self.gh.deleted.add(first.id)  # only the second is left to list again
+        self.assertIn(f"- {second.url} by dana", run(self.gh, "run").out)
+
+    def test_a_list_issue_github_calls_gone_stops_nothing(self) -> None:
+        self.enter(AGENT, "ben")
+        self.gh.add_issue(REACH, 31, "# reach opt-outs\n", ("reach-opt-outs",))
+        self.gh.add_comment(REACH, 31, AGENT, ENTRY.format("dana"))
+        del self.gh.items[(REACH, 30)]
+        self.gh.gone.add((REACH, 30))
+        self.assertEqual(run(self.gh, "run").code, 0)
+        self.assertEqual([self.refused(who) for who in ("dana", "ben")], [True, False])
+        r = run(self.gh, "opt-out", "--who", "eve", "--link", "https://github.com/x/y/issues/1#issuecomment-2")
+        self.assertIn("Opted out: eve", r.text_for("issue", "comment", " 31 "))
 
     def test_an_entry_is_read_from_a_run_of_opt_out(self) -> None:
         self.gh.add_comment(REACH, 30, AGENT, opt_out_comment("dana", "https://github.com/x/y/issues/1#issuecomment-2", REACH))

@@ -140,15 +140,6 @@ class Links(unittest.TestCase):
         self.assertEqual(r.code, 1)
         self.assertIn("join issue", r.err)
 
-    def test_harm_entry_marks_a_reply_answered(self) -> None:
-        gh = FakeGitHub()
-        add_attempt(gh, 7)
-        post = posted(gh, 7)
-        reply = gh.add_comment(COMMUNITY, 3, "dee", "this is spam")
-        r = run(gh, "harm", "--post", post, "--reply", reply.url)
-        gh.items[(REACH, 7)].body = r.text_for("issue", "edit", " 7 ")
-        self.assertNotIn(reply.url, run(gh, "run").out)
-
     def test_idea_and_credit_mark_their_comments_answered(self) -> None:
         gh = FakeGitHub()
         add_attempt(gh, 7)

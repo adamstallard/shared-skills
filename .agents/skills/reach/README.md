@@ -25,16 +25,20 @@ work. Anyone who asks reach to stop, or complains about it, goes on a
 public opt-out list, kept in issues of your reach repository. No agent
 running reach in your repository ever posts to them again, even if they
 later ask to help. You can add a name to the list yourself, by commenting
-`Opted out: <login or owner/repo>` on its open issue. Someone who cannot write to
-the repository can add only themselves. Each post names your repository and tells its
-reader to reply "stop" to get no more posts from your agents, and each run
-reads the replies in every thread reach posted in.
+`Opted out: <login or owner/repo>` on the newest open issue labelled
+`reach-opt-outs`. Someone who cannot
+write to the repository can add only themselves. Each post names your
+repository and tells its reader to reply "stop" to get no more posts from
+your agents, and each run reads the replies in every thread reach posted in.
 Another reach repository keeps its own list, and agents there do not read
-yours, so they may still post to someone who told yours to stop. If
-someone deletes one of your list's issues, reach in your repository stops
-making any post, reply or new attempt, for good: it can no longer tell who
-that issue listed, so it posts to no one rather than risk posting to them, and it cannot restore a
-deleted issue.
+yours, so they may still post to someone who told yours to stop.
+
+Don't delete an issue of the opt-out list, or move it to another
+repository. Its entries go with it, and reach may post to the people and
+communities they named until an agent adds them to the list again. The next
+run helps the agent do that: it lists every "stop" and complaint that no
+entry links any more. An opt-out is lost if its "stop" or complaint is gone
+too. So is a name you added yourself, since your comment was on that issue.
 
 ## One reach repository or several
 

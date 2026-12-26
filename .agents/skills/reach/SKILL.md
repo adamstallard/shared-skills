@@ -92,8 +92,10 @@ each comment by anyone but a reach agent that no text by one links yet,
 from every thread reach posted in: its own issues and pull requests, open or closed, and the
 thread after each post that any attempt lists, reviews and comments on
 lines of code included. `reply`, `opt-out`, `harm`, `idea`, `credit` and
-`dismiss` each plan a step that links the comment they handle, so once
-you run that step, the comment leaves the list. One you skip, or answer by hand, comes back next run.
+`dismiss` each plan a step that links the comment they handle. Once you
+run that step, the comment leaves the list, except after `harm`, since a
+complaint also needs `opt-out`. A comment you skip, or answer by hand,
+comes back next run.
 
 - A person who says they want to help, or asks how to: `reply`. Only you
   judge whether a comment says so. `dismiss` it instead when its writer is
@@ -102,12 +104,15 @@ you run that step, the comment leaves the list. One you skip, or answer by hand,
 - An idea or feedback from someone who joined: `idea`.
 - A link to work someone did for an attempt: `credit`.
 - A complaint about reach: `opt-out` for the person who complained, after
-  `harm` when it answers a post that an attempt lists.
+  `harm` when it answers a post that an attempt lists. Skip `harm` when
+  an attempt lists that complaint as harm already.
 - A review asking for a change to a pull request reach opened is no
   complaint: tell the person you work for, then `dismiss` it.
 - Anyone asking reach to stop posting to them, as by replying "stop" to a
   post, or maintainers asking it to stop posting in their repository:
-  `opt-out`.
+  `opt-out`, even for someone on the list already. Besides `harm`, for a
+  complaint, use no other command on that comment: if the entry is ever deleted, a link by any of
+  the others would keep the comment from being listed again.
 - An `Opted out: <name>` comment on the opt-out list: `opt-out`, which
   enters it again under your account, if its writer can write to the
   repository or is the one named, or if the one named asked to stop or

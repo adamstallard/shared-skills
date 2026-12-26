@@ -59,17 +59,6 @@ class Regressions(unittest.TestCase):
         r = run(gh, "run")
         self.assertEqual(r.code, 0, r.err)
 
-    def test_an_opt_out_is_listed_while_an_issue_of_the_list_is_gone(self) -> None:
-        # @scenario reach: A new opt-out is listed after an opt-out issue is deleted
-        gh = FakeGitHub()
-        gh.add_issue(REACH, 30, "gone", ("reach-opt-outs",))
-        del gh.items[(REACH, 30)]
-        gh.gone.add((REACH, 30))
-        gh.add_issue(REACH, 31, "# reach opt-outs\n", ("reach-opt-outs",))
-        r = run(gh, "opt-out", "--who", "dana", "--link", "https://github.com/x/y/issues/1#issuecomment-2")
-        self.assertEqual(r.code, 0, r.err)
-        self.assertIn("Opted out: dana", r.text_for("issue", "comment", "31"))
-
     def test_an_attempt_issue_deleted_after_it_was_listed_is_skipped(self) -> None:
         # FakeGitHub still lists #7 as an attempt, but reading its comments
         # answers 404.

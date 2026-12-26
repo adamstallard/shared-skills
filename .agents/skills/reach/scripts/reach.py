@@ -26,14 +26,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import reach_gh  # noqa: E402
 from reach_gh import DELETED, GITHUB_APP, Access, Comment, Git, GitHub, Issue, Pull, ReadFailed, RepoInfo, Web  # noqa: E402
-from reach_model import (DEFAULT_WINDOW, IDEA_LABEL, JOIN_LABEL, LABEL, OPT_OUT_LABEL, REF, SLUG,  # noqa: E402
+from reach_model import (DEFAULT_WINDOW, HARM, IDEA_LABEL, JOIN_LABEL, LABEL, OPT_OUT_LABEL, REF, SLUG,  # noqa: E402
                          THREAD_URL, Attempt, Proposal, Refused, attempt_body, attempt_title, close_reason,
                          disclosure, dismiss_text, easiest_way, join_body, kind_path, lesson, lock_harm, hide_harm, missing_rules,
                          opt_out_comment, opt_out_name, opt_outs_body, url_text, opted_out, parse_attempt, parse_day, parse_way,
                          post_text, idea_body, idea_title, listed_agents, repo_of, reply_text, reward_of, rules_wanted,
                          started, kind_file, window_of, with_agent, with_contribution, with_count, with_harm, with_lesson,
                          with_post, with_pull, with_rules, with_statement)
-from reach_text import TextRefused, check_no_at, close_sections, fence, outside_fences  # noqa: E402
+from reach_text import TextRefused, check_no_at, close_sections, fence, heading_of, outside_fences, split_sections  # noqa: E402
 
 BODY = "{signed}"
 # What the branch names of reach's pull requests start with.
@@ -157,24 +157,12 @@ class Ctx:
             raise Refused(f"#{number} is no attempt's issue")
         return a, issue
 
-    def opt_out_list(self) -> list[Comment]:
-        """Every comment on the opt-out list. It refuses when an issue of the
-        list is gone, as when someone deleted it: the opt-outs it held can no
-        longer be read, so no post can be checked against them."""
-        out: list[Comment] = []
-        for n in self.gh.labelled_ever(self.repository, OPT_OUT_LABEL):
-            comments = self.gh.comments(self.repository, n)
-            if comments is None:
-                raise Refused(f"#{n}, an issue of the opt-out list, is gone, so reach cannot tell who opted out "
-                              "there, and posts nothing")
-            out += comments
-        return out
-
     def opt_outs(self) -> set[str]:
         """Everyone named by an entry that counts (reach spec: *An opt-out entry
         counts only from someone entitled to make it*)."""
         if self._opt is None:
-            entries = self.opt_out_list()
+            entries = [c for n in self.gh.labelled_ever(self.repository, OPT_OUT_LABEL)
+                       for c in self.gh.comments(self.repository, n) or []]
             judged: set[str] | None = None
             opt: set[str] = set()
             for c in entries:
@@ -608,7 +596,7 @@ def judge(ctx: Ctx, plan: Plan, ideas: list[Issue]) -> None:
     # A stranger's issue may be labelled by mistake, and a link in it must
     # not hide a comment. An attempt's issue names a kind; an idea's has a
     # reach agent as its author.
-    texts = [a.body for a in ctx.attempts() if a.kind]
+    texts = [without_harm(a.body) for a in ctx.attempts() if a.kind]
     texts += [i.body for i in ideas if i.author.lower() in agents]
     texts += [c.body for comments, _ in threads for c in comments if c.author.lower() in agents]
     handled = linked(texts)
@@ -617,6 +605,13 @@ def judge(ctx: Ctx, plan: Plan, ideas: list[Issue]) -> None:
             if c.author.lower() not in agents and c.ref not in handled:
                 handled.add(c.ref)
                 plan.judge.append(_show(c, hint))
+
+
+def without_harm(body: str) -> str:
+    """An attempt's body without its Harm section. A link in that section
+    shows only that a complaint was recorded, not that its writer was
+    entered as opted out."""
+    return "\n".join(line for s in split_sections(body) if heading_of(s) != HARM for line in s)
 
 
 def linked(texts: Iterable[str]) -> set[str]:
@@ -744,17 +739,8 @@ def cmd_harm(ctx: Ctx, args: argparse.Namespace) -> Plan:
 
 def cmd_opt_out(ctx: Ctx, args: argparse.Namespace) -> Plan:
     text = opt_out_comment(args.who, args.link, ctx.repository)
-    who = opt_out_name(args.who).lower()
-    if who == DELETED:
+    if opt_out_name(args.who).lower() == DELETED:
         raise Refused(f"`{DELETED}` stands for every deleted account, so an opt-out cannot name it: `dismiss` {args.link}")
-    try:
-        entries = ctx.opt_out_list()
-    except Refused:  # a gone issue of the list stops posts and new attempts, not this listing
-        entries = []
-    # A person's entry stops counting once they lose their access, so it
-    # does not replace an agent's.
-    if any(who in opted_out(c.body) and c.author.lower() in ctx.agents() for c in entries):
-        return Plan(notes=[f"{who} is on the opt-out list already: `dismiss` {args.link}."])
     issues = [ctx.gh.issue(ctx.repository, n) for n in ctx.gh.labelled_ever(ctx.repository, OPT_OUT_LABEL)]
     open_ = [i for i in issues if i is not None and i.open]
     if not open_:
