@@ -9,11 +9,6 @@ from reach_model import DISCLOSURE, opt_out_comment, parse_attempt, url_text
 from reach_text import NOT_A_QUESTION, section_lines
 
 
-def joined(gh: FakeGitHub) -> None:
-    gh.add_issue(REACH, 1, "# Join reach\n\n(not a question)\n", ("reach-join",))
-    gh.files[(REACH, "README.md")] = f"Join: https://github.com/{REACH}/issues/1\n"
-
-
 def posted(gh: FakeGitHub, n: int) -> str:
     gh.add_issue(COMMUNITY, 3, "a thread", author="maint")
     post = gh.add_comment(COMMUNITY, 3, AGENT, "hi").url
@@ -32,7 +27,6 @@ class Links(unittest.TestCase):
 
     def test_opt_out_comment_marks_a_reply_answered(self) -> None:
         gh = FakeGitHub()
-        joined(gh)
         add_attempt(gh, 7)
         posted(gh, 7)
         reply = gh.add_comment(COMMUNITY, 3, "dee", "stop posting to me")
@@ -47,7 +41,6 @@ class Links(unittest.TestCase):
         # The post, in the community's issue 3, is listed in inline code, the
         # form GitHub adds no reference from, and its replies are still read.
         gh = FakeGitHub()
-        joined(gh)
         add_attempt(gh, 7)
         gh.add_issue(COMMUNITY, 3, "a thread", author="maint")
         post = gh.add_comment(COMMUNITY, 3, AGENT, "hi").url
@@ -77,7 +70,6 @@ class Links(unittest.TestCase):
         # @scenario reach: An opt-out's inline link answers the reply
         # The link marks the reply handled, so the next run no longer lists it.
         gh = FakeGitHub()
-        joined(gh)
         add_attempt(gh, 7)
         posted(gh, 7)
         reply = gh.add_comment(COMMUNITY, 3, "dee", "stop posting to me")
@@ -102,7 +94,6 @@ class Links(unittest.TestCase):
     def test_a_comment_that_needs_nothing_is_dismissed(self) -> None:
         # @scenario reach: A comment that needs nothing is dismissed
         gh = FakeGitHub()
-        joined(gh)
         add_attempt(gh, 7)
         posted(gh, 7)
         thanks = gh.add_comment(COMMUNITY, 3, "dee", "thanks")
@@ -122,7 +113,6 @@ class Links(unittest.TestCase):
         # Found by bug-hunter: once a person closed the join issue holding
         # a dismissal, no run read it, and the dismissed comment came back.
         gh = FakeGitHub()
-        joined(gh)
         add_attempt(gh, 7)
         posted(gh, 7)
         thanks = gh.add_comment(COMMUNITY, 3, "dee", "thanks")
@@ -133,14 +123,13 @@ class Links(unittest.TestCase):
 
     def test_dismiss_refuses_what_is_no_readable_comment(self) -> None:
         gh = FakeGitHub()
-        joined(gh)
         gh.add_issue(COMMUNITY, 3, "a thread", author="maint")
         for url in (f"https://github.com/{COMMUNITY}/issues/3", f"https://github.com/{COMMUNITY}/issues/3#issuecomment-9"):
             r = run(gh, "dismiss", "--comment", url)
             self.assertEqual(r.code, 1, url)
 
     def test_dismiss_needs_an_open_join_issue(self) -> None:
-        gh = FakeGitHub()
+        gh = FakeGitHub(join_issue=False)
         gh.add_issue(COMMUNITY, 3, "a thread", author="maint")
         c = gh.add_comment(COMMUNITY, 3, "dee", "thanks")
         r = run(gh, "dismiss", "--comment", c.url)
@@ -149,7 +138,6 @@ class Links(unittest.TestCase):
 
     def test_harm_entry_marks_a_reply_answered(self) -> None:
         gh = FakeGitHub()
-        joined(gh)
         add_attempt(gh, 7)
         post = posted(gh, 7)
         reply = gh.add_comment(COMMUNITY, 3, "dee", "this is spam")
@@ -159,7 +147,6 @@ class Links(unittest.TestCase):
 
     def test_idea_and_credit_mark_their_comments_answered(self) -> None:
         gh = FakeGitHub()
-        joined(gh)
         add_attempt(gh, 7)
         idea = gh.add_comment(REACH, 1, "ana", "a weekly tips post would spread it")
         r = run(gh, "idea", "--comment", idea.url, "--title", "weekly tips post")
@@ -175,7 +162,6 @@ class Links(unittest.TestCase):
 
     def test_a_longer_id_is_not_a_link_to_a_shorter_one(self) -> None:
         gh = FakeGitHub()
-        joined(gh)
         c = gh.add_comment(REACH, 1, "ana", "How can I help")
         gh.add_comment(REACH, 1, AGENT, f"see https://github.com/{REACH}/issues/1#issuecomment-{c.id}0")
         self.assertIn(c.url, run(gh, "run").out)
@@ -185,7 +171,6 @@ class Links(unittest.TestCase):
         # The reply to ben quotes his comment, so ana's link sits only inside
         # its fence: ana stays listed, and the reply's own link handles ben.
         gh = FakeGitHub()
-        joined(gh)
         add_attempt(gh, 7, ways=("try it | 5 minutes | shell",))
         ana = gh.add_comment(REACH, 1, "ana", "How can I help")
         ben = gh.add_comment(REACH, 1, "ben", f"Me too, same as {ana.url}")
@@ -197,7 +182,6 @@ class Links(unittest.TestCase):
 
     def test_a_strangers_comment_on_the_opt_out_list_answers_nothing(self) -> None:
         gh = FakeGitHub()
-        joined(gh)
         add_attempt(gh, 7)
         posted(gh, 7)
         reply = gh.add_comment(COMMUNITY, 3, "dee", "this bot is spam, stop")
@@ -208,7 +192,6 @@ class Links(unittest.TestCase):
 
     def test_a_reply_after_two_posts_in_one_thread_is_listed_once(self) -> None:
         gh = FakeGitHub()
-        joined(gh)
         add_attempt(gh, 7)
         first = posted(gh, 7)
         second = gh.add_comment(COMMUNITY, 3, AGENT, "again").url
@@ -219,7 +202,6 @@ class Links(unittest.TestCase):
 
     def test_a_hand_edited_post_line_that_is_no_thread_is_skipped(self) -> None:
         gh = FakeGitHub()
-        joined(gh)
         add_attempt(gh, 7)
         gh.items[(REACH, 7)].body += f"\n## Posts\n\n- https://github.com/foo by {AGENT}\n\n{NOT_A_QUESTION}\n"
         r = run(gh, "run")
@@ -229,7 +211,6 @@ class Links(unittest.TestCase):
 class Dates(unittest.TestCase):
     def test_an_impossible_date_argument_is_refused(self) -> None:
         gh = FakeGitHub()
-        joined(gh)
         add_attempt(gh, 7)
         page = "https://example.org/page"
         c = gh.add_comment(REACH, 7, "ben", f"I wrote {page}")
@@ -250,7 +231,6 @@ class Windows(unittest.TestCase):
     def test_a_waiting_attempt_with_an_unreadable_window_keeps_waiting(self) -> None:
         from datetime import date
         gh = FakeGitHub()
-        joined(gh)
         add_attempt(gh, 7, started=None, waiting=date(2026, 12, 1))
         gh.files[(REACH, "reach/kinds/share-line.md")] = "# Share line\n\nWindow: 6 months\n"
         r = run(gh, "run")
@@ -284,7 +264,6 @@ class Bodies(unittest.TestCase):
 
     def test_impossible_dates_do_not_stop_the_run(self) -> None:
         gh = FakeGitHub()
-        joined(gh)
         add_attempt(gh, 7)
         gh.items[(REACH, 7)].body = gh.items[(REACH, 7)].body.replace("Status: started 2026-12-17",
                                                                        "Status: started 2026-13-45")
@@ -304,7 +283,6 @@ class Bodies(unittest.TestCase):
 class Emails(unittest.TestCase):
     def test_reply_and_idea_leave_out_an_email_address(self) -> None:
         gh = FakeGitHub()
-        joined(gh)
         gh.label_names[REACH].add("reach-idea")
         add_attempt(gh, 7, ways=("try it | 5 minutes | shell",))
         c = gh.add_comment(REACH, 1, "ana", "I want to help, mail me at ana.b@example.com")
@@ -318,7 +296,6 @@ class Titles(unittest.TestCase):
         for identity in (None, "reach"):
             for title in ("costs $5", "use `x`", "back\\slash", "it's good"):
                 gh = FakeGitHub()
-                joined(gh)
                 gh.label_names[REACH].add("reach-idea")
                 c = gh.add_comment(REACH, 1, "ana", "an idea")
                 r = run(gh, "idea", "--comment", c.url, "--title", title, identity=identity)

@@ -41,6 +41,7 @@ class FakeIssue:
 
 @dataclass
 class FakeGitHub:
+    join_issue: bool = True
     repos: dict[str, RepoInfo] = field(default_factory=lambda: {
         REACH: RepoInfo(REACH, True, "main"), COMMUNITY: RepoInfo(COMMUNITY, True, "main")})
     who: Access = field(default_factory=lambda: Access(AGENT, (), (AGENT, "1+reach-agent[bot]@users.noreply.github.com")))
@@ -58,6 +59,11 @@ class FakeGitHub:
     rules: dict[str, list[tuple[str, str]]] = field(default_factory=lambda: {COMMUNITY: [
         ("Code of conduct", f"https://github.com/{COMMUNITY}/blob/main/CODE_OF_CONDUCT.md")]})
     _next_comment: int = 1000
+
+    def __post_init__(self) -> None:
+        if self.join_issue:
+            self.add_issue(REACH, 1, "# Join reach\n\n(not a question)\n", ("reach-join",))
+            self.files[(REACH, "README.md")] = f"Join: https://github.com/{REACH}/issues/1\n"
 
     # -- setting up a test's issues and comments
 

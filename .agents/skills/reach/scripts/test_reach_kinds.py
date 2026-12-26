@@ -10,7 +10,6 @@ from pathlib import Path
 from fake_reach import REACH, TODAY, FakeGit, FakeGitHub, add_attempt, run
 from reach_gh import Pull
 from reach_model import MAX_DAYS, Refused, kind_fields
-from test_reach import join_ready
 
 MALFORMED = {
     "no Window line": "# k\n\nOffer a badge.\n",
@@ -179,7 +178,6 @@ class KindGate(unittest.TestCase):
         # The kind file's `Window:` line has a space before its colon: the run
         # starts nothing and says to add or fix the line.
         gh = FakeGitHub()
-        join_ready(gh)
         add_attempt(gh, 7, waiting=TODAY, kind="referral-badge")
         gh.files[(REACH, "reach/kinds/referral-badge.md")] = "# referral-badge\n\nWindow : 45\n"
         r = run(gh, "run")
