@@ -217,6 +217,25 @@ class Blocks(unittest.TestCase):
         self.assertIn("- 4\\. #90 —", r.issues[40].body)
         self.assertEqual(sorted({n for n, _ in r.edits}), [40, 77])
 
+    def test_body_not_edited_when_the_items_it_waits_on_swap(self) -> None:
+        # @scenario sequencer: An item's body is not edited when two items it waits on swap places
+        r = make_repo()
+        order_issue(r, 40)
+        r.add_pull(81)
+        r.add_pull(82)
+        r.add_pull(90, "Depends on #81\nDepends on #82")
+        publish(r)
+        self.assertLess(r.issues[40].body.index("#81 —"), r.issues[40].body.index("#82 —"))
+        block = r.pulls[90].body
+        self.assertLess(block.index("after #81: depends on it"), block.index("after #82: depends on it"))
+        r.edits.clear()
+        r.pulls[81].body = "Depends on #82\n" + r.pulls[81].body
+        publish(r)
+        self.assertLess(r.issues[40].body.index("#82 —"), r.issues[40].body.index("#81 —"))
+        self.assertEqual(sorted({n for n, _ in r.edits}), [40, 81])
+        self.assertEqual(r.pulls[90].body, block)
+        self.assertIn("- 3\\. #90 — after #81: depends on it · after #82: depends on it", run_main(r, "order")[1])
+
     def test_joining_at_end(self) -> None:
         r = make_repo()
         order_issue(r, 40)

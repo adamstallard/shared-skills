@@ -516,14 +516,20 @@ def compute(inp: Inputs) -> Order:
                 groups.setdefault(e.before, []).append(edge_reason(e))
             else:
                 early.setdefault(e.before, []).append(phrase(e, f"#{e.before}", "it"))
-        for b in sorted(early, key=lambda b: position[b]):
+        # These entries make the item's block as well as its line. The
+        # `before` entries, then the `after` entries, then each kind of pair
+        # note are listed in the order of the numbers of the items they name,
+        # never of those items' places in the order. A block then changes
+        # only when what its item waits on changes (spec: *A block lists its
+        # entries by the numbers they name*).
+        for b in sorted(early):
             reasons = early[b]
             segs.append(Entry(f"before #{b}, though " + "; ".join(_uniq(reasons))))
-        for b in sorted(groups, key=lambda b: position[b]):
+        for b in sorted(groups):
             segs.append(Entry(f"{AFTER} #{b}: " + "; ".join(_uniq(groups[b])), AFTER, b))
         if n in chosen:
             segs.append(Entry(f"chosen at {chosen[n]}"))
-        segs += pair_notes.get(n, [])
+        segs += sorted(pair_notes.get(n, []), key=lambda e: (e.waits != MERGES, e.number))
         segs += [Entry(note) for note in closing_notes.get(n, [])]
         if n in pulls and n not in has_tie:
             segs.append(Entry("tied to no issue", block=False, kept=True))

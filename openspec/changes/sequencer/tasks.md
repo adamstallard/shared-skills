@@ -332,8 +332,10 @@ it.
       pull request's line in the order's issue names the other pull
       request by number
 - [x] 13.5 `render.py`: an item's block gives no place, as *Each item's
-      body carries a block saying what it waits on* says, with a tagged
-      test in `test_publish.py` for each of that requirement's scenarios.
+      body carries a block saying what it waits on* says, and `order.py`
+      lists the block's entries as *A block lists its entries by the
+      numbers they name* says, with a tagged test in `test_publish.py`
+      for each scenario of those two requirements.
       SKILL.md and `.agents/skills/sequencer/README.md` no longer say
       that a block gives its item's place
 - [ ] 13.6 Once 13.1, 13.2 and 13.5 are on main, pin the workflow to a

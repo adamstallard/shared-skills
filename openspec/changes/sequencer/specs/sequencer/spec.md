@@ -1935,6 +1935,20 @@ after it.
   on #77, moves from fifth to fourth
 - **THEN** the next publish does not edit #90's body
 
+### Requirement: A block lists its entries by the numbers they name
+
+A block's entries that open with the same words before a number, such
+as `after`, SHALL be listed by that number, lowest first, because
+listing them by the places of the items they name would change the
+block whenever two of those items swap places in the order.
+
+#### Scenario: An item's body is not edited when two items it waits on swap places
+
+- **WHEN** #90's block says `after #81: depends on it`, then
+  `after #82: depends on it`, and #81, which came before #82, gains
+  `Depends on #82` and so comes after it
+- **THEN** the next publish does not edit #90's body
+
 ### Requirement: The script edits only the text between its markers
 
 The order's issue body and each block SHALL lie between the lines

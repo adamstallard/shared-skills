@@ -206,6 +206,20 @@ class Untied(unittest.TestCase):
         self.assertIn("#123 is not among GitHub's closing references: write `Closes` before it", line(o, 108).block)
         self.assertNotIn("#10 is not", " ".join(line(o, 108).block))
 
+    def test_closing_note_names_another_repositorys_issue_plainly(self) -> None:
+        r = make_repo()
+        r.add_pull(90, "Closes octo/lib#7")
+        o, _ = order_of(r)
+        self.assertEqual(line(o, 90).block,
+                         ["octo/lib#7 is not among GitHub's closing references: write `Closes` before it"])
+
+    def test_tie_to_another_repository_ties_no_local_issue(self) -> None:
+        r = make_repo()
+        r.add_issue(7)
+        r.add_pull(90, "Part of octo/lib#7")
+        o, _ = order_of(r)
+        self.assertEqual([ln.number for ln in o.lines], [90])
+
     def test_stacked_gets_no_note(self) -> None:
         # @scenario sequencer: A stacked pull request gets no closing note
         r = make_repo()
@@ -633,6 +647,17 @@ class Links(unittest.TestCase):
         r.relations[14] = ([Blocker(REPO, 11, True, "PUBLIC")], 1)
         o, _ = order_of(r)
         self.assertIn("after #11: blocked by it", text_of(o, 14))
+
+    def test_blocked_by_the_orders_issue_orders_nothing(self) -> None:
+        r = make_repo()
+        order_issue(r, 40)
+        r.add_issue(11)
+        r.add_issue(14)
+        r.relations[14] = ([Blocker(REPO, 11, True, "PUBLIC"), Blocker(REPO, 40, True, "PUBLIC")], 2)
+        code, _, _ = publish(r)
+        self.assertEqual(code, 0)
+        o, _ = order_of(r)
+        self.assertEqual(line(o, 14).block, ["after #11: blocked by it"])
 
     def test_closed_item(self) -> None:
         # @scenario sequencer: A link to a closed item orders nothing
@@ -1134,6 +1159,27 @@ class SharedRequirements(unittest.TestCase):
         self.assertEqual(got.targets, {("claims", R), ("up/loads", R), ("uploads", "Old")})
         self.assertEqual((got.added, got.modified, got.removed, got.renamed),
                          (["Added"], [R], [R], [("Old", "New"), ("", "")]))
+
+
+    def test_pair_entries_of_one_kind_are_listed_by_number(self) -> None:
+        r = make_repo()
+        r.add_pull(81, "Depends on #82", files={"src/a.py": "1", **change_files("a", modified=(R,))})
+        r.add_pull(82, files={"src/a.py": "2", **change_files("b", modified=(R,))})
+        r.add_pull(90, files={"src/a.py": "3", **change_files("c", modified=(R,))})
+        o, _ = order_of(r)
+        self.assertLess(index(o, 82), index(o, 81))
+        block = line(o, 90).block
+        self.assertEqual([e.split(":")[0] for e in block if e.startswith("merges after")],
+                         ["merges after #81", "merges after #82"])
+        self.assertEqual([e.split(" both")[0] for e in block if e.startswith("this and")],
+                         ["this and #81", "this and #82"])
+
+    def test_outside_authors_change_is_in_no_pair(self) -> None:
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", added=("A holds",)))
+        r.add_pull(90, author=person("zed"), files=change_files("b", added=("B holds",)))
+        o, _ = order_of(r)
+        self.assertEqual(o.pairs, set())
 
 
 class OpenedOrder(unittest.TestCase):
