@@ -11,8 +11,8 @@ in to help. Its terms:
   run reach in. It holds the issues that track that repository's own
   attempts, and their kind files. Whoever sets reach up keeps attempts in
   one repository when the people those attempts reach would see them as
-  coming from one source, and in separate repositories when they would
-  seem to come from different sources.
+  coming from one source, such as one person or project, and in separate
+  ones otherwise.
 - **Kind file**: `reach/kinds/<kind>.md` on the default branch of
   reach's repository, describing one kind; a copy in an open pull
   request is not one. Its fields are its lines that
@@ -630,16 +630,15 @@ does, once its kind is approved.
 ### Requirement: Each run lists the open ideas
 
 Each run SHALL list the URL and title of every open `reach-idea` issue,
-so that no idea is forgotten. The run itself SHALL start no attempt from
-an idea and write nothing on its issue. With none open, a run SHALL NOT
-mention ideas.
+so that no idea is forgotten. A run SHALL neither edit nor
+comment on a `reach-idea` issue. With none open, it SHALL NOT mention
+ideas.
 
 #### Scenario: An open idea is listed on each run
 
 - **WHEN** one `reach-idea` issue is open and another is closed
 - **THEN** each run lists the open issue's URL and title, does not list
-  the closed one, starts no attempt from either idea, and writes nothing
-  on either issue
+  the closed one, and neither edits nor comments on either
 
 #### Scenario: A run with no open idea says nothing about ideas
 
@@ -708,11 +707,12 @@ There the text notifies no one, links nothing, and cannot be taken for a
 ### Requirement: A link into another repository's thread is inline code
 
 reach SHALL write each link to an issue, pull request or comment in
-another repository as inline code, with any backtick in it
-percent-encoded, so GitHub adds no reference to reach's text in the
-linked thread. When reach lists comments for the agent to judge (see
-*A comment stays listed until reach's text links it*), it SHALL count an inline-code link as it counts a bare one, and SHALL
-count no link inside a code fence, where only others' text goes.
+another repository as inline code, so GitHub adds no reference to
+reach's text in the linked thread. When reach lists comments for the
+agent to judge (see *A comment stays listed until reach's text links
+it*), an inline-code link SHALL mark the comment it links as handled,
+just as a bare link does. A link inside a code fence, where only others'
+text goes, SHALL mark none.
 
 #### Scenario: A listed post adds no reference to its thread
 
