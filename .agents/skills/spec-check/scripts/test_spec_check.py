@@ -3893,6 +3893,76 @@ class BuildsOnChainTests(unittest.TestCase):
                                  [f"openspec/changes/search/proposal.md:4: {text}" for text in said])
 
 
+class BaseSpecsTests(unittest.TestCase):
+    """search builds on audit (PR 172), which adds a requirement to log, a
+    capability with no spec in the test repository."""
+
+    ON_AUDIT = "audit (acme/widgets#172)"
+
+    def setUp(self):
+        self.s = Stack(self)
+        self.repo = self.s.repo
+
+    def base_specs(self, change: str) -> subprocess.CompletedProcess[str]:
+        return self.repo.run("base-specs", change, env=self.s.env())
+
+    def search(self) -> None:
+        self.repo.change("search", stacked_proposal(self.ON_AUDIT),
+                         modified("Changes are logged", AUDIT, SEARCH), cap="log")
+        self.repo.git("add", "-A")
+
+    # @scenario spec-check: The printed specs hold what the change builds on
+    def test_the_specs_hold_what_the_change_builds_on(self):
+        added = modified("Changes are logged", AUDIT).replace("MODIFIED", "ADDED")
+        self.s.dependency(172, "audit", added, cap="log")
+        self.search()
+        r = self.base_specs("search")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        specs = json.loads(r.stdout)
+        self.assertEqual(sorted(specs), ["cap", "log"])
+        self.assertEqual(specs["cap"], MAIN_SPEC)
+        self.assertIn(f"### Requirement: Changes are logged\n\n{AUDIT}\n", specs["log"])
+        self.assertNotIn(SEARCH, specs["log"])
+
+    # The scenario's last line: a change that builds on no other.
+    # @scenario spec-check: The printed specs hold what the change builds on
+    def test_a_change_that_builds_on_no_other_gets_the_staged_tree_s_specs(self):
+        staged = MAIN_SPEC.replace("thirty", "sixty")
+        self.repo.change("plain")
+        self.repo.write("openspec/specs/cap/spec.md", staged)
+        self.repo.write("openspec/specs/cap/decisions.md", "# cap\n")
+        self.repo.git("add", "-A")
+        self.repo.write("openspec/specs/cap/spec.md", MAIN_SPEC.replace("thirty", "ninety"))
+        r = self.base_specs("plain")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(json.loads(r.stdout), {"cap": staged})
+
+    def test_nested_capabilities_are_printed_in_name_order(self):
+        self.s.dependency(172, "audit", modified("Changes are logged", AUDIT).replace("MODIFIED", "ADDED"), cap="log")
+        for cap in ("area/two", "area/one", "yak", "beta", "zeta"):
+            self.repo.write(f"openspec/specs/{cap}/spec.md", MAIN_SPEC)
+        self.search()
+        r = self.base_specs("search")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(list(json.loads(r.stdout)), ["area/one", "area/two", "beta", "cap", "log", "yak", "zeta"])
+
+    # @scenario spec-check: A change that is not staged is only in the working tree
+    def test_a_change_the_staged_tree_lacks_is_refused(self):
+        self.repo.change("unstaged")
+        r = self.repo.run("check", "unstaged", env=self.s.env())
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = self.base_specs("unstaged")
+        self.assertEqual((r.returncode, r.stdout), (2, ""), r.stderr)
+        self.assertIn("no open change named 'unstaged'", r.stderr)
+
+    # @scenario spec-check: A change it builds on cannot be read
+    def test_a_change_it_builds_on_cannot_be_read(self):
+        self.search()
+        r = self.base_specs("search")
+        self.assertEqual((r.returncode, r.stdout), (1, ""), r.stderr)
+        self.assertIn(f"error [stack] {self.ON_AUDIT}: ", r.stderr)
+
+
 class ResolveDepsPropertyTests(unittest.TestCase):
     """resolve_deps and stack_onto over random sets of `Builds on:` lines,
     with each pull request's read and each archive run faked."""

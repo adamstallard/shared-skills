@@ -2,12 +2,14 @@
   "include": [
     "skills/inquisitor/scripts",
     "lib/gh-shell/post_reader.py",
+    "lib/gh-shell/test_post_reader.py",
     "lib/config-home",
     "skills/linear-app/scripts/linear_app.py",
     "skills/sequencer/scripts",
     "lib/gh-shell/handbacks.py",
     "skills/spec-check/scripts/handback.py",
-    "lib/gh-shell/test_gh_shell.py"
+    "lib/gh-shell/test_gh_shell.py",
+    "skills/prose/scripts/carried.py"
   ],
   "typeCheckingMode": "strict",
   "pythonVersion": "3.12",
@@ -42,6 +44,9 @@
     },
     {
       "root": "skills/sequencer/scripts"
+    },
+    {
+      "root": "skills/prose/scripts"
     }
   ]
 }

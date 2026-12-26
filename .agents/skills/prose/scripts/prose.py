@@ -23,9 +23,10 @@ Both calls of `check` run the repository's pre-commit hook first, if it has one.
     prose.py check -F <message file, or - for stdin> --pass <token> [--amend]
             [--cold-read <report> [--dispositions <file>]]
         Second call. Prints the Prose: trailer. --amend: before `git commit --amend`.
-        When it lists a changed comment or doc passage and no --cold-read is
-        given, it prints a cold-read brief instead, signs nothing and exits 5.
-        A report with findings needs --dispositions, answering each one.
+        When it lists a comment or doc passage with text to read cold and no
+        --cold-read is given, it prints a cold-read brief instead, signs
+        nothing and exits 5. --cold-read needs --dispositions, which answers
+        each of the report's findings and understood lines.
     prose.py sign --goals <goals> | --goals-file <file>
         Before posting, first call. Prints the rules and a token; reads no stdin.
         For start and sign, the goals file holds the same goals --goals
@@ -34,6 +35,10 @@ Both calls of `check` run the repository's pre-commit hook first, if it has one.
     prose.py sign --pass <token> [--cold-read <report> [--dispositions <file>]] < text > signed
         Second call. Prints stdin's text with a signed footer, or, as check
         does, a cold-read brief on stderr, exiting 5.
+    prose.py sign --pass <token> --edits <URL> < text > signed
+        The same, for an edit of the body of the issue or pull request at
+        URL: the cold read judges only what differs from the body GitHub
+        holds, and an edit that only cuts gets none.
     prose.py sign --pass <token> --defer-cold-read < text > signed
         For a pull request body posted between two hand-backs for review
         (see hook-handback): signs with no
@@ -67,9 +72,9 @@ Both calls of `check` run the repository's pre-commit hook first, if it has one.
                                               --add-reviewer), prints that the
                                               current-state pass is due: fix any doc
                                               or title that still describes work as
-                                              unfinished. When the call created one
-                                              whose body has no link line, says to
-                                              add link lines
+                                              unfinished. When the call created a pull
+                                              request whose body has no link line,
+                                              says to add link lines
     prose.py hook-gate                        the first-write gate
 
 Standard library only. Changing what is hashed into a trailer or footer (the
@@ -192,6 +197,15 @@ def scanner():
     return comment_scan
 
 
+def carrier():
+    """carried.py, imported only by the calls that may print a cold-read
+    brief or check a report."""
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(HERE))
+    import carried
+    return carried
+
+
 def git_env():
     """This process's environment without the variables that change what a
     diff reads, and with GIT_ATTR_NOSYSTEM set, as comment_scan.git_env
@@ -202,7 +216,7 @@ def git_env():
     return env
 
 
-def git(args, cwd=None):
+def git(args: "list[str]", cwd: Optional[str] = None) -> str:
     """git with the reads pinned the way the commit-trailer library pins them."""
     result = subprocess.run(
         ["git", "-c", "log.showSignature=false", "-c", "trailer.separators=:",
@@ -417,7 +431,7 @@ def snapshot(message, root):
 # What counts as prose
 # ---------------------------------------------------------------------------
 
-def is_doc(path):
+def is_doc(path: str) -> bool:
     # Trailing blanks come off first: a reader sees `notes.md ` as a .md file,
     # though pathlib does not.
     pure = pathlib.PurePosixPath(path.rstrip())
@@ -564,7 +578,8 @@ def _block_deletions(path, hunks, old_text, blocks):
     return labels, outside, freed
 
 
-def _changed_docs(root, base, source=None):
+def _changed_docs(root: str, base: str,
+                  source: Optional[str] = None) -> "dict[str, tuple[bool, bool]]":
     """{path: (deleted, link)} for each doc or spec whose content the staged
     change alters, or, with source, the change from base to that commit.
     link is True when what is staged there is a symlink or a submodule,
@@ -749,7 +764,7 @@ def merge_changes(scan, root, parents, binary=None, written=None):
     return touched, entries
 
 
-def merge_paths(root, parents):
+def merge_paths(root: str, parents: "list[str]") -> "list[str]":
     """The paths a merge itself changed, as merge_changes finds them,
     deletions left out: the compaction trigger's input for a merge."""
     _, entries = merge_changes(scanner(), root, parents)
@@ -968,7 +983,26 @@ def verbatim_blocks(path, text):
     return blocks
 
 
-def mask_verbatim(path, text):
+def refuse_delta_markers(root: str, parents: "list[str]") -> None:
+    """Refused when the commit changes a delta spec of an open change, and that
+    delta spec holds a prose:verbatim marker line outside a code fence."""
+    if len(parents) > 1:
+        paths = merge_paths(root, parents)
+    else:
+        docs = _changed_docs(root, parents[0] if parents else _empty_tree(root))
+        paths = [path for path, (deleted, link) in docs.items() if not deleted and not link]
+    for path in sorted(paths):
+        if not carrier().is_open_delta(path):
+            continue
+        lines = [line.removesuffix("\r") for line in read_staged(path, root).split("\n")]
+        for number, (line, fenced) in enumerate(zip(lines, compactor()._fenced(lines)), start=1):
+            if not fenced and VERBATIM_MARKER.match(line.strip()):
+                raise Refused(f"{path}:{number}: a prose:verbatim marker in an open change's delta "
+                              "spec; archiving the change would copy the line into the spec in "
+                              "force, so remove it")
+
+
+def mask_verbatim(path: str, text: str) -> str:
     """text with each marked block's lines blanked, so what a cold reader is
     shown never holds verbatim text and every line keeps its number. Only a
     doc has blocks."""
@@ -1249,11 +1283,11 @@ def print_rules(stream=None):
 # check / verify-commit
 # ---------------------------------------------------------------------------
 
-def _empty_tree(root):
+def _empty_tree(root: str) -> str:
     return git(["hash-object", "-t", "tree", "/dev/null"], root).strip()
 
 
-def _revision(spec, root):
+def _revision(spec: str, root: str) -> Optional[str]:
     """The commit spec names, or None when there is none (an unborn branch,
     the parent of a root commit)."""
     try:
@@ -1440,6 +1474,7 @@ def check(message, root, amend=False, signing=False, verbatim=None):
         raise Refused("the commit message is empty; write it first, then run the check on it")
     parents = commit_parents(root, amend)
     run_pre_commit(root, signing)
+    refuse_delta_markers(root, parents)
     items, flags = prose_in(root, parents, lambda path: read_staged(path, root), verbatim)
     return items, flags, snapshot(message, root)
 
@@ -1625,13 +1660,13 @@ def _footer(text):
     return "\n".join(lines), (hit.group(1) if hit else None), bool(deferred)
 
 
-def split_footer(text):
+def split_footer(text: str) -> "tuple[str, Optional[str]]":
     """(body, footer hash or None), as _footer reads them."""
     body, found, _ = _footer(text)
     return body, found
 
 
-def deferred_footer(text):
+def deferred_footer(text: str) -> bool:
     """Whether the text ends with a footer that defers its cold read."""
     return _footer(text)[2]
 
@@ -2333,12 +2368,15 @@ DISPOSITIONS_FILE = "dispositions.txt"
 class ColdItem(NamedTuple):
     """One text in a cold-read brief: where the reader finds it, its reader's
     goals, the file it is in ("" for a post), the text itself when it is in
-    no file, and its (first, last) line pairs in the file (none for a post)."""
+    no file, its (first, last) line pairs in the file (none for a post), and
+    the runs of carried text in the whole file or post, as (start, end)
+    offsets."""
     where: str
-    goals: tuple
+    goals: "tuple[str, ...]"
     path: str = ""
     text: str = ""
-    spans: tuple = ()
+    spans: "tuple[tuple[int, int], ...]" = ()
+    carried: "tuple[tuple[int, int], ...]" = ()
 
 
 def _nonblank(text):
@@ -2375,13 +2413,112 @@ def cold_items(assigned):
     return found
 
 
-def cold_post(text, goals):
-    """The post as a cold-read item."""
+def leave_out_carried(items: "list[ColdItem]", root: str, parents: "list[str]",
+                      bases: "dict[str, str]") -> "list[ColdItem]":
+    """The cold items that hold text to judge, each with the carried runs of
+    its file. An item in a file with a source (carried.py's Sources) is left
+    out when its lines hold only carried text. bases, {delta path: base spec},
+    gives what an earlier call compared each delta with; this call adds what
+    it compares the others with."""
+    if not items:
+        return []
+    carried = carrier()
+
+    def show(treeish: str, path: str) -> Optional[str]:
+        try:
+            return read_staged(path, root) if not treeish else git(
+                ["-c", "core.precomposeUnicode=false", "show", f"{treeish}:{path}"], root)
+        except Refused:
+            return None
+
+    def names(treeish: str) -> "list[str]":
+        args = ["ls-tree", "-r", "--name-only", treeish] if treeish else ["ls-files"]
+        return list(filter(None, git(args + ["-z", "--", "openspec/"], root).split("\0")))
+
+    sources = carried.Sources(root, parents, default_branch(root), show, names, bases,
+                              lambda why: print(f"prose: {why}", file=sys.stderr))
+    runs: "dict[str, Optional[list[tuple[int, int]]]]" = {}
+    texts: "dict[str, str]" = {}
+    to_judge: "dict[str, list[tuple[int, int]]]" = {}
+    found: "list[ColdItem]" = []
+    for item in items:
+        if item.path not in runs:
+            texts[item.path] = staged_text(item.path, root)
+            runs[item.path] = sources.runs(item.path, texts[item.path])
+            to_judge[item.path] = carried.written(texts[item.path], runs[item.path] or [])
+        held = runs[item.path]
+        if held is None:
+            found.append(item)
+            continue
+        if any(carried.within(texts[item.path], first, last, to_judge[item.path])
+               for first, last in item.spans):
+            found.append(item._replace(carried=tuple(held)))
+    return found
+
+
+def default_branch(root: str) -> str:
+    """The first of origin/HEAD, origin/main, origin/master, main and master
+    that the clone has, or ""."""
+    for name in ("refs/remotes/origin/HEAD", "refs/remotes/origin/main",
+                 "refs/remotes/origin/master", "refs/heads/main", "refs/heads/master"):
+        if _revision(name, root) is not None:
+            return name
+    return ""
+
+
+def cold_post(text: str, goals: "list[str]", token: str = "",
+              source: str = "") -> "list[ColdItem]":
+    """The post as cold-read items: one, or none when source, the body it
+    replaces, holds each of its sentences. With carried text, the item shows
+    only the sections that hold text to judge, the carried runs between
+    token's marks."""
     body, _ = split_footer(text)
-    return [ColdItem("The post below.", tuple(goals), "", body)]
+    carried = carrier()
+    runs = carried.body_runs(body, source)
+    if not runs:
+        return [ColdItem("The post below.", tuple(goals), "", body)]
+    sections = carried.changed_sections(body, runs)
+    if not sections:
+        return []
+    shown = ["\n".join(carried.marked_lines(body, runs, token, first, last)).strip("\n")
+             for first, last in sections]
+    return [ColdItem("The post below: the sections that an edit of it changed.", tuple(goals),
+                     "", "\n\n(sections that did not change are left out here)\n\n".join(shown),
+                     carried=tuple(runs))]
 
 
-def cold_read_header(token):
+EDITED_URL = re.compile(r"https://([\w.-]+)/([\w.-]+/[\w.-]+)/(?:issues|pull)/([0-9]+)/?")
+
+
+def edited_body(url: str) -> str:
+    """The source an edited body is compared with: the body GitHub holds for
+    the issue or pull request at url, without its footer; "" when its cold
+    read is deferred, since none has covered it. Refused when it cannot be
+    read."""
+    instead = ("Nothing is signed, and the token is kept. Signing without --edits has the whole "
+               "body judged")
+    found = EDITED_URL.fullmatch(url)
+    if not found:
+        raise Refused(f"--edits takes the URL of an issue or a pull request, such as "
+                      f"https://github.com/<owner>/<repo>/issues/<number>, not {url}. {instead}")
+    host, repo, number = found.groups()
+    try:
+        # An issue's endpoint serves a pull request's body too.
+        out = subprocess.run([GH, "api", "--hostname", host, f"repos/{repo}/issues/{number}"],
+                             capture_output=True, timeout=GH_TIMEOUT, check=False)
+        why = out.stderr.decode("utf-8", errors="replace").strip() or f"gh exited {out.returncode}"
+        body = json.loads(out.stdout)["body"] if out.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError) as error:
+        raise Refused(f"cannot read the body of {url}: {error}. {instead}")
+    except (ValueError, KeyError, TypeError):
+        raise Refused(f"cannot read the body of {url}: gh's answer holds none. {instead}")
+    if out.returncode != 0:
+        raise Refused(f"cannot read the body of {url}: {why}. {instead}")
+    # GitHub gives null for an empty body.
+    return "" if not body or deferred_footer(body) else split_footer(body)[0]
+
+
+def cold_read_header(token: str) -> str:
     """The line a cold reader's report starts with, binding it to one pass."""
     return f"cold-read {token}"
 
@@ -2541,16 +2678,24 @@ def _merged(ranges):
     return merged
 
 
-def brief_files(items, texts, blocks=None):
+def _brief_lines(text: str) -> "list[str]":
+    """text's lines as a brief shows them. Split at "\n" only, as git
+    numbers lines, so a bare CR does not shift the numbers the items give."""
+    shown = text.encode("utf-8", TEXT_ERRORS).decode("utf-8", errors="replace")
+    return [line.replace("\r", "") for line in shown.split("\n")]
+
+
+def brief_files(items, texts, blocks=None, token=""):
     """The part of a saved cold-read brief after the items: for each file an
     item names, once, in the order first named, the staged lines its items
     need, with their numbers, so the reader needs nothing but the brief. A
-    doc passage gets its section, a comment the code it sits on; the lines
-    between are said to be left out. Bytes that are not UTF-8 show as U+FFFD.
+    doc passage gets its section, a comment the code it sits on; a
+    "(lines x-y left out)" line stands for each gap between them. Bytes that are not UTF-8 show as U+FFFD.
     blocks maps a path to its verbatim blocks' (first, last) lines. A block
     that the lines shown for an item reach is replaced, all of it, by one
     placeholder line numbered with the lines it stands for, so the reader
-    knows text is there and every other line keeps its number."""
+    knows text is there and every other line keeps its number.
+    Each run of an item's carried text is put between token's marks."""
     blocks = blocks or {}
     paths = list(dict.fromkeys(item.path for item in items if item.path))
     if not paths:
@@ -2558,13 +2703,11 @@ def brief_files(items, texts, blocks=None):
     out = ["", "From each named file, as staged, the lines its items need, each after "
                "its number:"]
     for path in paths:
-        raw = texts.get(path, "").encode("utf-8", TEXT_ERRORS)
-        # Split at "\n" only, as git numbers lines, so a bare CR does not
-        # shift the numbers the items give.
-        lines = [line.replace("\r", "") for line in
-                 raw.decode("utf-8", errors="replace").split("\n")]
+        text = texts.get(path, "")
+        lines = _brief_lines(text)
         if lines and lines[-1] == "":
             lines.pop()
+        runs = next(item.carried for item in items if item.path == path)
         window = _sits_on if kind_of(path) == "comment" else _section
         ranges = []
         for item in items:
@@ -2589,6 +2732,8 @@ def brief_files(items, texts, blocks=None):
             if first > shown + 1:
                 out.append(f"(lines {shown + 1}-{first - 1} left out)")
             number = first
+            marked = lines[first - 1:last] if not runs else _brief_lines(
+                "\n".join(carrier().marked_lines(text, runs, token, first, last)))
             while number <= last:
                 if number in starts:
                     end = starts[number]
@@ -2597,7 +2742,7 @@ def brief_files(items, texts, blocks=None):
                                f"line{'' if count == 1 else 's'} not shown]")
                     number = end + 1
                     continue
-                out.append(f"{number:>{width}}  {lines[number - 1]}".rstrip())
+                out.append(f"{number:>{width}}  {marked[number - first]}".rstrip())
                 number += 1
             shown = last
         if shown < len(lines):
@@ -2636,7 +2781,7 @@ def print_cold_read(token, items, next_command, stream=None, root=None, texts=No
     call wrote the texts and needs no copy. blocks maps each path to its
     verbatim blocks, which the saved brief shows as placeholders."""
     brief = cold_read_brief(token, items, root)
-    files = brief_files(items, texts or {}, blocks)
+    files = brief_files(items, texts or {}, blocks, token)
     saved = brief + "\n" + files if files else None
     if files:
         brief += "\n\n" + BRIEF_FILES_NOTE
@@ -2655,6 +2800,12 @@ def print_cold_read(token, items, next_command, stream=None, root=None, texts=No
           "'Item <n>: kept (asked): <why>' once a person chose to keep it. Then run:\n",
           file=stream)
     print(f"  {next_command}\n", file=stream)
+    opening, closing = carrier().mark(token)
+    if opening in (saved or brief):
+        print(f"The brief shows text copied unchanged from its source between {opening} and "
+              f"{closing}, for context. Do not reword what is between the marks: a reworded copy "
+              "no longer matches its source. The signing call drops a finding about that text "
+              "alone, so it needs no answer.\n", file=stream)
     # The directory compact.brief_dir names too: prose/briefs beside the
     # pass tokens, in the repository's git directory, or in prose's state
     # home outside a repository. Any agent in the repository can read it.
@@ -2714,7 +2865,8 @@ def item_changed(old, new, spans, above=True):
     return False
 
 
-def read_in(path, text, spans):
+def read_in(path: str, text: str,
+            spans: "list[tuple[int, int]]") -> "list[tuple[int, int, bool]]":
     """The (first, last, above) triples of text that an item with these spans
     is judged in. For a doc passage, they are the lines the brief copies with
     it, so a fix anywhere there counts, such as on another line of a
@@ -2734,7 +2886,7 @@ def read_in(path, text, spans):
                                                max(1, min(last, len(lines)))), path)]
 
 
-def quote_removed(quote, old, new):
+def quote_removed(quote: str, old: str, new: str) -> bool:
     """Whether a finding's quoted words were in old, the item's file when
     its brief was printed, and are gone from new, the file as it is
     signed. The brief shows each
@@ -2743,13 +2895,43 @@ def quote_removed(quote, old, new):
     Runs of whitespace match any run, so a quote may cross a line break,
     and a quote that starts or ends with a letter or digit matches only
     whole words: «x» is not found in "text"."""
+    pattern = _quote_pattern(quote)
+    return bool(re.search(pattern, old)) and not re.search(pattern, new)
+
+
+def _quote_pattern(quote: str) -> str:
+    """The pattern that finds a finding's quote in a text. Runs of
+    whitespace match any run, so a quote may cross a line break, and a quote
+    that starts or ends with a letter or digit matches only whole words."""
     words = quote.split()
-    pattern = r"\s+".join(map(re.escape, words))
+    # A quote may leave out the `>` that starts each line of a block quote.
+    pattern = r"\s+(?:>\s*)*".join(map(re.escape, words))
     if re.match(r"\w", words[0]):
         pattern = r"(?<!\w)" + pattern
     if re.search(r"\w$", words[-1]):
         pattern += r"(?!\w)"
-    return bool(re.search(pattern, old)) and not re.search(pattern, new)
+    return pattern
+
+
+def quotes_only_carried(quote: str, text: str, runs: "list[tuple[int, int]]", path: str,
+                        spans: "list[tuple[int, int]]") -> bool:
+    """Whether a finding's quoted words are in its item's carried text and
+    not in the text the item has to judge. text is the item's file, or its
+    post, as the brief showed it, and runs its carried runs. The item's
+    carried text is what the brief copied with it (read_in)."""
+    if not runs:
+        return False
+    carried = carrier()
+    ranges = read_in(path, text, spans) or [(1, text.count("\n") + 1, True)]
+    beside = [run for first, last, _ in ranges for run in carried.within(text, first, last, runs)]
+    to_judge = carried.written(text, runs)
+    if spans:
+        to_judge = [span for first, last in spans
+                    for span in carried.within(text, first, last, to_judge)]
+    found = [match.span() for match in re.finditer(_quote_pattern(quote), text)]
+    return any(start <= first and last <= end for first, last in found for start, end in beside) \
+        and not any(first < end and last > start for first, last in found
+                    for start, end in to_judge)
 
 
 def _read_text(path, what):
@@ -2793,6 +2975,9 @@ def read_cold_report(path, token, count):
         saw = UNDERSTOOD.fullmatch(line.strip())
         if found:
             number, item, _, quote, missing = found.groups()
+            # A quote may take in the marks the brief put around carried text.
+            for mark in carrier().mark(token):
+                quote = quote.replace(mark, "")
             findings.append(Finding(int(number), int(item), quote, missing.strip()))
             last = "finding"
         elif through:
@@ -2850,11 +3035,12 @@ class Kept(NamedTuple):
     asked: bool
 
 
-def read_dispositions(path, token, findings, items):
+def read_dispositions(path, token, findings, items, dropped=()):
     """({finding number: None for fixed, or Kept}, {item number: "matches",
     "fixed" or Kept}): an answer to each finding, and to the understood line
     of each item number in items. Refused unless the file at path starts with this token's
-    dispositions header and answers each of them exactly once."""
+    dispositions header and answers each of them exactly once. An answer to a
+    finding whose number is in dropped is ignored."""
     lines = _nonblank(_read_text(path, "dispositions file"))
     header = dispositions_header(token)
     if not lines or lines[0].strip() != header:
@@ -2884,6 +3070,8 @@ def read_dispositions(path, token, findings, items):
                           f"{line.strip()!r}. {DISPOSITIONS_FORM} {KEPT}")
         number, fixed, asked, reason = (int(found.group(1)), found.group(2), found.group(3),
                                         found.group(4))
+        if number in dropped:
+            continue
         if number not in numbers:
             raise Refused(f"the dispositions file {path} answers finding {number}, which the "
                           f"report does not have. {KEPT}")
@@ -2914,7 +3102,8 @@ def check_cold_read(token, record, report, dispositions, current):
     one marked fixed is in an item that has changed since the brief (for a
     doc passage, anywhere in the section it is read in), or, for a finding,
     its quoted words are gone from the item's file; and each one kept says
-    a person was asked.
+    a person was asked. A finding about carried text alone is dropped, by
+    the runs the brief was made with.
     current(path) gives a file's text as it is signed; a post's path is "",
     and current gives the post's text. Returns a ColdResult."""
     brief = record.get("cold")
@@ -2923,13 +3112,19 @@ def check_cold_read(token, record, report, dispositions, current):
                       "report to check. Run the signing call without --cold-read to print one. "
                       + KEPT)
     paths, texts, spans = brief["items"], brief["texts"], brief["spans"]
-    findings, understood = read_cold_report(report, token, len(paths))
+    reported, understood = read_cold_report(report, token, len(paths))
+    # A version of prose that knew no carried text recorded no runs.
+    runs = brief.get("carried", {})
+    findings = [finding for finding in reported if not quotes_only_carried(
+        finding.quote, texts[paths[finding.item - 1]], runs.get(paths[finding.item - 1], []),
+        paths[finding.item - 1], spans[finding.item - 1])]
+    dropped = {finding.number for finding in reported} - {finding.number for finding in findings}
     if not dispositions:
         raise Refused(f"the cold-read report has {len(findings)} finding(s) and "
                       f"{len(understood)} understood line(s), and each needs an answer: pass "
                       f"--dispositions <file>. {DISPOSITIONS_FORM} Its first line is "
                       f"'{dispositions_header(token)}'. {KEPT}")
-    answers, said = read_dispositions(dispositions, token, findings, understood)
+    answers, said = read_dispositions(dispositions, token, findings, understood, dropped)
     now = {}
 
     def current_text(item):
@@ -3014,29 +3209,34 @@ def unasked_refusal(token, unasked, paths, answers, report, dispositions, items=
     return "\n".join(lines)
 
 
-def record_brief(token, items, texts, root=None):
+def record_brief(token, items, texts, root=None, bases=None):
     """Add the brief just printed to the token's record: each item's file ("" for
-    a post) and line spans, and each file's text as the cold reader was given
-    it, which a fixed finding's item is compared with. A brief printed again
+    a post) and line spans; each file's text as the cold reader was given
+    it, which a fixed finding's item is compared with; its carried runs; and
+    bases, the base spec each delta was compared with, so that the call that
+    checks the report uses the same comparison. A brief printed again
     replaces it."""
     path = pass_dir(root) / token
     record = json.loads(path.read_text(encoding="utf-8"))
     record["cold"] = {"items": [item.path for item in items], "texts": texts,
-                      "spans": [[list(span) for span in item.spans] for item in items]}
+                      "spans": [[list(span) for span in item.spans] for item in items],
+                      "carried": {item.path: [list(run) for run in item.carried]
+                                  for item in items},
+                      "bases": bases or {}}
     draft = path.parent / f".{token}.{os.getpid()}"
     with open(draft, "w", encoding="utf-8") as handle:
         json.dump(record, handle)
     os.replace(draft, path)
 
 
-def read_staged(path, root):
+def read_staged(path: str, root: str) -> str:
     """The staged text of the file at path. The path is matched as the index
     spells it, whatever core.precomposeUnicode says: on, git would rewrite a
     decomposed name the diff printed, and find no such entry."""
     return git(["-c", "core.precomposeUnicode=false", "show", f":0:{path}"], root)
 
 
-def staged_text(path, root):
+def staged_text(path: str, root: str) -> str:
     """The staged text of the file at path, or "" when none is staged. A
     doc's verbatim blocks are blanked: the cold reader never sees them."""
     try:
@@ -3106,8 +3306,10 @@ def staged_tree(root):
 
 def _items_record(items):
     """ColdItems as a result records them, in JSON's types: each item's
-    description, goals, file and line spans."""
+    description, goals, file and line spans, and its file's carried runs when
+    it has any."""
     return [[item.where, list(item.goals), item.path, [list(span) for span in item.spans]]
+            + ([[list(run) for run in item.carried]] if item.carried else [])
             for item in items]
 
 
@@ -3218,7 +3420,7 @@ KIND_ROWS = {"comment": "Code comment", "string": "YAML prose string", "readme":
              "spec": "Spec", "doc": "Other doc"}
 
 
-def kind_of(path):
+def kind_of(path: str) -> str:
     """The reader-table kind of a listed file: a spec, a README, another doc,
     or code, whose listed prose is its comments."""
     if not is_doc(path):
@@ -3614,6 +3816,10 @@ def main(argv=None):
                         help="with --pass, for a pull request body posted inside a review "
                              "round: sign after the rules pass alone; its cold read is due "
                              "at the hand-back")
+    p_sign.add_argument("--edits", default="", metavar="URL",
+                        help="with --pass: the issue or pull request whose body the text "
+                             "replaces; the cold read judges only what differs from the body "
+                             "GitHub holds")
     sub.add_parser("verify-post", help="exit 0 when stdin's footer matches its text")
     p_hook = sub.add_parser("hook-post", help="the posting hook: payload on stdin")
     p_hook.add_argument("--host", default="")
@@ -3727,7 +3933,11 @@ def main(argv=None):
             pending = compact.unverified(root, args.amend, pass_dir(args.repo))
 
             if args.token:
-                cold, result = cold_items(assigned), None
+                record = pass_record(args.token, args.repo)
+                bases = dict((record.get("cold") or {}).get("bases", {})) if args.report else {}
+                cold = leave_out_carried(cold_items(assigned), root,
+                                         commit_parents(root, args.amend), bases)
+                result = None
                 # A tree an earlier signing call signed after its cold read,
                 # listed with the same items and goals, is signed again with
                 # that read's result, as when only the message changed.
@@ -3747,7 +3957,6 @@ def main(argv=None):
                     trailer += (f"; cold read: {cold_counts(result.fixed, result.kept)}"
                                 f"; understood: {understood}")
                 elif args.report:
-                    record = pass_record(args.token, args.repo)
                     refuse_unbriefed(cold, record)
                     result = check_cold_read(args.token, record,
                                              args.report, args.dispositions,
@@ -3759,7 +3968,7 @@ def main(argv=None):
                 elif cold:
                     texts = {item.path: staged_text(item.path, args.repo) for item in cold}
                     blocks = {item.path: staged_blocks(item.path, args.repo) for item in cold}
-                    record_brief(args.token, cold, texts, args.repo)
+                    record_brief(args.token, cold, texts, args.repo, bases)
                     if pending:
                         print("prose: the signing call with --cold-read will refuse until each "
                               "of these is done; fix what the cold reader finds first, so the "
@@ -3907,6 +4116,8 @@ def main(argv=None):
             if not args.token:
                 if args.defer_cold_read:
                     raise Refused("--defer-cold-read goes with --pass, on the signing call")
+                if args.edits:
+                    raise Refused("--edits goes with --pass, on the signing call")
                 require_goals(goals, "pass token")
                 read_rules()
                 print_goals(goals, sys.stderr)
@@ -3926,9 +4137,8 @@ def main(argv=None):
             elif args.report:
                 check_cold_read(args.token, pass_record(args.token), args.report,
                                 args.dispositions, lambda _: split_footer(text)[0])
-            else:
-                cold = cold_post(text, goals)
-                record_brief(args.token, cold, {"": cold[0].text})
+            elif cold := cold_post(text, goals, args.token, edited_body(args.edits) if args.edits else ""):
+                record_brief(args.token, cold, {"": split_footer(text)[0]})
                 print_cold_read(args.token, cold,
                                 next_sign(args.token, REPORT_FILE, DISPOSITIONS_FILE), sys.stderr)
                 return COLD_READ_NEEDED

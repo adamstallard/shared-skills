@@ -7,6 +7,9 @@ would post. Each test checks one scenario of the gh-post spec
     python3 test_post_reader.py
 """
 
+# The tests reach into the module they check.
+# pyright: reportPrivateUsage=false
+
 import json
 import os
 import pathlib
@@ -33,27 +36,27 @@ class Reader(unittest.TestCase):
         (self.dir / "r.json").write_text(json.dumps(
             {"body": "ok", "comments": [{"path": "a.py", "body": "Why?"}]}))
 
-    def read(self, command):
+    def read(self, command: str) -> post_reader.Result:
         return post_reader.read_command(command, str(self.dir))
 
-    def posts(self, command):
+    def posts(self, command: str) -> list[Post]:
         found = self.read(command)
         self.assertIsInstance(found, list, f"{command!r} gave {found!r}")
         assert isinstance(found, list)
         return found
 
-    def bodies(self, command):
+    def bodies(self, command: str) -> list[str]:
         return [post.body for post in self.posts(command) if not post.title]
 
-    def titles(self, command):
+    def titles(self, command: str) -> list[str]:
         return [post.body for post in self.posts(command) if post.title]
 
-    def assert_no_post(self, *commands):
+    def assert_no_post(self, *commands: str) -> None:
         for command in commands:
             with self.subTest(command=command):
                 self.assertEqual(self.read(command), NoPost())
 
-    def assert_unreadable(self, *commands):
+    def assert_unreadable(self, *commands: str) -> None:
         for command in commands:
             with self.subTest(command=command):
                 found = self.read(command)
@@ -61,7 +64,7 @@ class Reader(unittest.TestCase):
                 assert isinstance(found, Unreadable)
                 self.assertIn(post_reader.CANONICAL_FORMS, found.why)
 
-    def payload(self, tool, tool_input):
+    def payload(self, tool: str, tool_input: object) -> post_reader.Result:
         return post_reader.read_posts({"tool_name": tool, "tool_input": tool_input}, "claude")
 
 
@@ -104,10 +107,12 @@ class Linear(Reader):
                          {"title": "Retries?", "description": "Should retries back off?"}),
             [Post("description", "Should retries back off?", "linear", summary_text=True),
              Post("title", "Retries?", "linear", title=True)])
-        for given in ({"id": "A-1", "patch": [{"op": "append", "text": "x"}]},
-                      {"id": "A-1", "patch": [], "description": "x"},
-                      {"team": "T", "template": "Bug"},
-                      {"team": "T", "template": "Bug", "description": ""}):
+        unread: list[dict[str, object]] = [
+            {"id": "A-1", "patch": [{"op": "append", "text": "x"}]},
+            {"id": "A-1", "patch": [], "description": "x"},
+            {"team": "T", "template": "Bug"},
+            {"team": "T", "template": "Bug", "description": ""}]
+        for given in unread:
             with self.subTest(given=given):
                 self.assertIsInstance(self.payload("mcp__linear__save_issue", given),
                                       Unreadable)
@@ -559,19 +564,20 @@ class GithubAppApi(Reader):
 
     # @scenario gh-post: The gh post verbs are a closed list
     # @scenario gh-post: A line the reader can't split is judged by what it mentions
-    # The closed list of sequences includes a github-app api call's words
+    # The word sequences that mention a post include github-app's api command
     # (gh-post spec: *A command mentions a gh post verb by a skill's
     # sequence*). _api_word_text, the text check for a line the reader cannot
     # split, finds those words. A line the reader can split is judged exactly
     # instead, so a read, or a commit message that only names the words, is no
-    # post; a line it cannot split that holds them is unreadable.
+    # post; a line it cannot split that holds them, then a field or --input,
+    # is unreadable.
     def test_an_api_word_mentions_a_post_verb_unless_its_call_is_a_read(self):
         self.assertTrue(post_reader._api_word_text("python3 /abs/github_app.py api x"))
         self.assertFalse(post_reader._api_word_text("echo the api is down; python3 x.py"))
         self.assert_no_post("git commit -m 'github_app api'", "python3 -m github_app api repos/o/r/pulls/5")
         # A line the splitter cannot read is matched coarsely, as a gh api line is.
-        self.assertIsNone(post_reader._split("python3 /abs/github_app.py api repos/o/r/pulls/`x`"))
-        self.assert_unreadable("python3 /abs/github_app.py api repos/o/r/pulls/`x`")
+        self.assertIsNone(post_reader._split("python3 /abs/github_app.py api repos/o/r/pulls/`x` -f body=x"))
+        self.assert_unreadable("python3 /abs/github_app.py api repos/o/r/pulls/`x` -f body=x")
         self.assert_unreadable("echo `date`; python3 /abs/github_app.py api repos/o/r/issues/5/comments "
                                "-X POST --input c.json")
         self.assert_unreadable('echo `date`; python3 "$G" api repos/o/r/issues/5/comments -X POST --input c.json')
@@ -582,7 +588,7 @@ class ClearlyPosts(Reader):
     take, is reported Unreadable, which makes the post hook block it. Each
     test uses the commands its own tagged scenario names."""
 
-    def assert_unread(self, *commands):
+    def assert_unread(self, *commands: str) -> None:
         for command in commands:
             with self.subTest(command=command):
                 self.assertIsInstance(self.read(command), Unreadable)
@@ -625,14 +631,43 @@ class ClearlyPosts(Reader):
     # @scenario gh-post: A line the reader can't split is judged by what it mentions
     # When the post reader cannot split a line into commands, the line is
     # unreadable if its text holds a word sequence from the spec's closed
-    # list of gh post verbs, `gh api` among them; `gh pr view` and
-    # `gh pr merge` are not on it.
+    # list of gh post verbs, `gh api` with a field among them. `gh pr view`
+    # is not on it, nor is `gh pr merge`, whose --body is a commit message.
     def test_a_line_it_cannot_split(self):
         self.assert_unread(
             "git commit -m \"$(cat <<'EOF'\nTeach the reader about gh pr comment\nEOF\n)\"",
-            "echo `date`; gh api user")
+            "echo `date`; gh api repos/o/r/issues/5/comments -f body=hi")
         self.assert_no_post("git commit -F msg.txt", "echo `date`; gh pr view 5",
                             'gh pr merge 5 --body "$(cat c)"')
+
+    # @scenario gh-post: A plain GET in a line the reader can't split sends no post
+    # So does a call whose field, `-f "$F"`, does not show that it sends text.
+    def test_a_get_in_a_line_it_cannot_split(self):
+        self.assert_no_post(
+            'for n in 1 2; do t="$(gh api "repos/o/r/issues/$n" --jq .title)"; echo "$t"; done',
+            'while read -r n; do gh api "repos/o/r/issues/$n"; done < <(seq 3)',
+            "n=`cat n`; gh api repos/o/r/issues/$n | cut -d: -f1",
+            'n=`cat n`; gh api repos/o/r/issues/$n/comments -f "$F"',
+            'n=`cat n`; python3 "$G" api repos/o/r/issues/$n')
+        # Other commands on the line, none with a field option given a
+        # <key>=<value>.
+        for other in ("awk -F= 'NR==1'", "awk -F'=' '{print $2}'", "awk -F '=' '{print $2}'", "grep -f names",
+                      "curl -fsSL 'https://x/?a=b'", 'rm -f "$t"; x=1', "sort --input-format=x",
+                      "cut --fields=1"):
+            self.assert_no_post(f"n=`cat n`; gh api repos/o/r/issues/$n | {other}")
+
+    # @scenario gh-post: An unsplit line whose api may send text is unreadable
+    def test_an_api_that_may_send_text_in_a_line_it_cannot_split(self):
+        self.assert_unread('q=`cat q`; gh api -X GET search/issues -f q="$q"',
+                           't="$(gh api repos/o/r/git/trees --input t.json)"')
+        for field in ("-F body=@c.md", "-fbody=hi", "-f 'body=hi'", "-f $'body=hi'", '-f "$K=$V"', "-f \\\n body=hi", "-f labels[]=x",
+                      "--field body=hi", "--field=body=hi", "--raw-field body=hi", "--raw-field='body=hi'",
+                      "--input=c.json"):
+            self.assert_unread(f"n=`cat n`; gh api repos/o/r/issues/$n/comments {field}",
+                               f'n=`cat n`; python3 "$G" api repos/o/r/issues/$n/comments {field}')
+        self.assert_unread("n=`cat n`; gh api repos/o/r/issues/$n/comments -f=body=hi")
+        # A field quoted with escaped quotes, inside a double-quoted string.
+        self.assert_unread('u="`gh api repos/o/r/issues/5/comments -f \\"body=$b\\" --jq .html_url`"')
 
 
 class LineEndings(Reader):
@@ -919,7 +954,8 @@ class LinearApp(Reader):
         # relative one is unreadable, with no exception.
         found = post_reader.read_command(f"python3 /abs/linear_app.py post --issue E --body-file "
                                          f"{self.dir / 'm.md'}", None)
-        self.assertEqual([p.body for p in found if isinstance(found, list)], ["User says: yes"])
+        assert isinstance(found, list)
+        self.assertEqual([p.body for p in found], ["User says: yes"])
         self.assertIsInstance(post_reader.read_command(
             "python3 /abs/linear_app.py post --issue E --body-file no-such-file.md", None), Unreadable)
 
@@ -1056,6 +1092,47 @@ class GhApiPosts(Reader):
         # The canonical gh api form needs a body or title, so an issue edit
         # holding neither is unreadable, whatever else it changes.
         self.assert_unreadable("gh api repos/o/r/issues/5 -X PATCH --input none.json")
+
+    # @scenario gh-post: A git data write sends no post
+    def test_a_git_data_write_is_no_post(self):
+        for kind in ("blobs", "trees", "commits", "refs", "tags"):
+            self.assert_no_post(f"gh api repos/o/r/git/{kind} -X POST --input b.json")
+        self.assert_no_post("python3 /abs/github_app.py api repos/o/r/git/blobs -X POST --input b.json")
+        self.assert_no_post("gh api -X POST -H 'Accept: x' --input b.json repos/o/r/git/blobs",
+                            "gh api --silent --method=POST --input=b.json repos/o/r/git/blobs",
+                            "cd x && gh api repos/o/r/git/trees --input t.json --jq .sha",
+                            "gh api 'repos/o/r/git/refs/x\ny' -f sha=a",
+                            "gh api repos/$O/${N}/git/tags -f tag=v1",
+                            "s=$(gh api repos/o/r/git/commits -f message=x --jq .sha)",
+                            "gh api --header 'Accept: x' repos/o/r/git/blobs --input b.json",
+                            "gh api repos/o/r/git/refs/heads/x -X PATCH -f sha=$(git rev-parse HEAD)")
+
+    # @scenario gh-post: Each way of writing a git data endpoint sends no post
+    def test_each_way_of_writing_a_git_data_endpoint(self):
+        for endpoint in ("/repos/o/r/git/refs", '"repos/$R/git/refs/heads/$b"', "'repos/o/r/git/refs?x=1'",
+                         "repos/$O/r/git/refs", "repos/o/$N/git/refs", "repos/$O/$N/git/refs",
+                         "repos/{owner}/{repo}/git/refs"):
+            self.assert_no_post(f"gh api {endpoint} -f sha=abc")
+
+    # @scenario gh-post: A command that sends no body is no post
+    # gh refuses a call with no endpoint, so such a call sends nothing.
+    def test_a_call_with_no_endpoint(self):
+        self.assert_no_post("gh api", "gh api --silent")
+
+    # @scenario gh-post: A git data write with a substitution before its endpoint is unreadable
+    # The splitter cuts the call at the `$(`, and its front looks like a post.
+    def test_a_git_data_write_with_a_substitution_before_its_endpoint(self):
+        self.assert_unreadable("gh api -f sha=$(git rev-parse HEAD) repos/o/r/git/refs/heads/x")
+
+    # @scenario gh-post: A write to an endpoint not written as git data is unreadable
+    # None of these endpoints has the form of GIT_DATA in post_reader.py.
+    def test_a_write_not_written_as_git_data_is_unreadable(self):
+        self.assert_unreadable('gh api "$E" -X POST --input b.json',
+                               "gh api repos/git/blobs/issues -f title=x")
+        self.assert_unreadable("gh api repos/o/r/git/refsx -f title=x", "gh api x/repos/o/r/git/refs -f title=x",
+                               "gh api repos/$(cat r)/git/refs -f sha=a", "gh api repos/$R/issues -f title=git/refs",
+                               "gh api --input repos/o/r/git/blobs repos/o/r/issues",
+                               "gh api repos/o/r/issues -f title=x repos/o/r/git/refs")
 
 
 class Regressions(Reader):
