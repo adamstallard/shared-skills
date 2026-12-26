@@ -129,13 +129,65 @@ class Inputs:
     issue_url: str = ""
 
 
+# The words that open a short entry on an item's line in the order's issue,
+# before the numbers of the items the entry names.
+AFTER = "after"
+MERGES = "merges after"
+SHARES = "shares a requirement with"
+
+
+@dataclass(frozen=True)
+class Entry:
+    """One entry of an item's line, in full. An entry about another item,
+    which this item waits on or shares a requirement with, sets `waits` to
+    one of AFTER, MERGES and SHARES and `number` to that other item. `block`
+    says whether the item's block holds the entry; `kept`, whether the
+    item's short line holds it as written."""
+
+    text: str
+    waits: str = ""
+    number: int = 0
+    block: bool = True
+    kept: bool = False
+
+
 @dataclass
 class Line:
+    """An item's line. Its three texts (`segments`, `block` and `short`) are read from one list
+    of entries, so they cannot disagree about what the item waits on."""
+
     number: int  # issue or PR number
     place: int
-    segments: list[str]
-    block: list[str]
+    entries: list[Entry]
     is_pull: bool
+
+    @property
+    def segments(self) -> list[str]:
+        """The line in full, as `order` prints it and as the order's issue
+        holds it for an item with no block."""
+        return [e.text for e in self.entries]
+
+    @property
+    def block(self) -> list[str]:
+        """The entries the item's block holds."""
+        return [e.text for e in self.entries if e.block]
+
+    @property
+    def short(self) -> list[str]:
+        """The line as the order's issue holds it for an item with a block
+        (spec: *An item's line names what it waits on by number*; *A line
+        names the pull requests it shares a requirement with*): the kept
+        entries its block holds too, then one entry for each of AFTER, MERGES
+        and SHARES that names every number with those words, lowest first,
+        then the kept entries only the line holds. It gives no
+        reason."""
+        kept = [e for e in self.entries if e.kept]
+        out = [e.text for e in kept if e.block]
+        for words in (AFTER, MERGES, SHARES):
+            numbers = sorted({e.number for e in self.entries if e.waits == words})
+            if numbers:
+                out.append(f"{words} " + ", ".join(f"#{n}" for n in numbers))
+        return out + [e.text for e in kept if not e.block]
 
 
 @dataclass
@@ -412,7 +464,7 @@ def compute(inp: Inputs) -> Order:
     # requests that change the same files merge one after another*) and
     # reports of a requirement both change (spec: *Two changes to one
     # requirement are reported*). Neither moves a pull request.
-    pair_notes: dict[int, list[str]] = {}
+    pair_notes: dict[int, list[Entry]] = {}
     # For each change, lines_name holds the changes named in its `Builds on:`
     # lines, and builds adds those reached through the named changes' own lines.
     # Changes are told apart by name, not by pull request number: a pull request
@@ -431,16 +483,16 @@ def compute(inp: Inputs) -> Order:
             common = sorted(set(later.files) & set(earlier.files))
             if common and writer[earlier.number]:
                 files = join_and(capped([inline_code(f) for f in common], not writer[later.number]))
-                pair_notes.setdefault(later.number, []).append(
-                    f"merges after #{earlier.number}: both change {files}; once #{earlier.number} merges, "
-                    f"merge {inline_code(later.base_ref)} into this one")
+                pair_notes.setdefault(later.number, []).append(Entry(
+                    f"{MERGES} #{earlier.number}: both change {files}; once #{earlier.number} merges, "
+                    f"merge {inline_code(later.base_ref)} into this one", MERGES, earlier.number))
             both = unlinked.get(frozenset((later.number, earlier.number)))
             if both:
                 titles = [inline_code(t) for t in sorted((t for _, t in both), key=lambda t: (t.casefold(), t))]
-                pair_notes.setdefault(later.number, []).append(
+                pair_notes.setdefault(later.number, []).append(Entry(
                     f"this and #{earlier.number} both change the "
                     f"requirement{'s' if len(titles) > 1 else ''} {join_and(titles)}; whichever is "
-                    "archived second needs a `Builds on:` line naming the other")
+                    "archived second needs a `Builds on:` line naming the other", SHARES, earlier.number))
 
     # Lines.
     lines: list[Line] = []
@@ -449,11 +501,12 @@ def compute(inp: Inputs) -> Order:
     for li in sorted(listings, key=lambda li: li.seq):
         by_owner.setdefault(li.owner, []).append(li)
     for n in nodes:
-        segs: list[str] = []
+        segs: list[Entry] = []
         if n in cycle_of:
             members, how, since = cycle_of[n]
             others = join_and([f"#{m}" for m in members if m != n])
-            segs.append(f"in a cycle with {others}, ordered by {how}" + (f" since {since} UTC" if since else ""))
+            segs.append(Entry(f"in a cycle with {others}, ordered by {how}" + (f" since {since} UTC" if since else ""),
+                              kept=True))
         groups: dict[int, list[str]] = {}
         early: dict[int, list[str]] = {}
         for e in graph:
@@ -465,23 +518,22 @@ def compute(inp: Inputs) -> Order:
                 early.setdefault(e.before, []).append(phrase(e, f"#{e.before}", "it"))
         for b in sorted(early, key=lambda b: position[b]):
             reasons = early[b]
-            segs.append(f"before #{b}, though " + "; ".join(_uniq(reasons)))
+            segs.append(Entry(f"before #{b}, though " + "; ".join(_uniq(reasons))))
         for b in sorted(groups, key=lambda b: position[b]):
-            segs.append(f"after #{b}: " + "; ".join(_uniq(groups[b])))
+            segs.append(Entry(f"{AFTER} #{b}: " + "; ".join(_uniq(groups[b])), AFTER, b))
         if n in chosen:
-            segs.append(f"chosen at {chosen[n]}")
+            segs.append(Entry(f"chosen at {chosen[n]}"))
         segs += pair_notes.get(n, [])
-        segs += closing_notes.get(n, [])
-        block = list(segs)
+        segs += [Entry(note) for note in closing_notes.get(n, [])]
         if n in pulls and n not in has_tie:
-            segs.append("tied to no issue")
+            segs.append(Entry("tied to no issue", block=False, kept=True))
         segs += _line_listings(by_owner.get(n, []), n, not writer[n])
-        lines.append(Line(n, places[n], segs, block, n in pulls))
+        lines.append(Line(n, places[n], segs, n in pulls))
     for i in tied:
         p = rep[i]
         how = f"closed by #{p}" if tie_kind[(i, p)] else f"#{p} does part of it"
-        segs = [how] + _line_listings(by_owner.get(i, []), i, not writer[i])
-        lines.append(Line(i, places[i], segs, [how], False))
+        lines.append(Line(i, places[i], [Entry(how, kept=True)] + _line_listings(by_owner.get(i, []), i, not writer[i]),
+                          False))
     order_key = {n: (position[n][0], position[n][1], 0, n) for n in nodes}
     for i in tied:
         pp = position[rep[i]]
@@ -513,7 +565,7 @@ def _uniq(xs: list[str]) -> list[str]:
     return out
 
 
-def _line_listings(lis: list[Listing], owner: int, cap: bool) -> list[str]:
+def _line_listings(lis: list[Listing], owner: int, cap: bool) -> list[Entry]:
     parts: list[str] = []
     for li in lis:
         if li.kind == "edge" and li.edge is not None:
@@ -525,7 +577,7 @@ def _line_listings(lis: list[Listing], owner: int, cap: bool) -> list[str]:
         if li.author is not None:
             text += f", opened by {inline_code(li.author)}"
         parts.append(f"not counted: {text}")
-    return capped(parts, cap)
+    return [Entry(part, block=False, kept=True) for part in capped(parts, cap)]
 
 
 def _list_entry(li: Listing) -> str:

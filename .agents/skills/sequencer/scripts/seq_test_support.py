@@ -3,6 +3,7 @@ order or publish run on it."""
 
 import io
 import os
+import re
 from contextlib import redirect_stderr
 from typing import Any
 from unittest import mock
@@ -43,9 +44,10 @@ def with_workflow(r: FakeRepo, issue: int = 200, apps: str = "") -> FakeRepo:
 
 def order_of(r: FakeRepo, cli: OpenSpec | None = None, now: str | None = None,
              reviewers: list[str] | None = None) -> tuple[Order, str]:
+    """The order of r, and its text as `order` prints it, with every line in full."""
     ctx = sequencer.gather(r, cli or FakeCli(), strict=False, now=now, dry_reviewers=reviewers)
     o = compute(ctx.inputs)
-    return o, render.issue_text(o, sequencer.ignored_lines(ctx.ignored), {})
+    return o, render.issue_text(o, sequencer.ignored_lines(ctx.ignored), {}, full=True)
 
 
 def line(o: Order, n: int) -> Line:
@@ -53,6 +55,7 @@ def line(o: Order, n: int) -> Line:
 
 
 def text_of(o: Order, n: int) -> str:
+    """#n's line in full."""
     return " · ".join(line(o, n).segments)
 
 
@@ -84,6 +87,15 @@ def publish(r: FakeRepo, cli: OpenSpec | None = None, mode: str = "none", edges:
 def order_issue(r: FakeRepo, n: int = 40, author: str = "li") -> None:
     from fake_github import person
     r.add_issue(n, "", author=person(author), labels=("sequencer",), created=0)
+
+
+def issue_line(r: FakeRepo, n: int, issue: int = 40) -> str:
+    """What #n's line in the order's issue says, after its place and number."""
+    for ln in body_of(r, issue).split("\n"):
+        m = re.fullmatch(rf"- [0-9]+\\\. #{n}(?: — (.*))?", ln)
+        if m:
+            return m.group(1) or ""
+    raise AssertionError(f"the order's issue has no line for #{n}")
 
 
 def body_of(r: FakeRepo, n: int) -> str:

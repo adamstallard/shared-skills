@@ -27,25 +27,24 @@ _CYCLE = re.compile(r"in a cycle with ((?:#[0-9]+)(?:(?:, | and )#[0-9]+)*), ord
 _REFUSED = re.compile(r"^- #([0-9]+): (the edit was refused|its body could not be read)$")
 
 
-def ordinal(n: int) -> str:
-    suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
-    return f"{n}{suffix}"
-
-
-def issue_text(order: Order, extra: list[str], refused: dict[int, str], out_of_date: bool = False) -> str:
+def issue_text(order: Order, extra: list[str], refused: dict[int, str], full: bool = False) -> str:
     """The order's issue's text between its markers: `# Order`, then the
-    out-of-date line where asked, the statements, one line per item, the
-    edges not counted, each reviewer's next review, the items with no
-    block, and the record of checked pairs."""
-    parts: list[str] = ["# Order"]
-    if out_of_date:
-        parts.append(OUT_OF_DATE)
-    parts.append("")
+    statements, one line per item, the edges not counted, each reviewer's
+    next review, the items with no block, and the record of checked pairs.
+
+    Where an item has a block, its line names what it
+    waits on by number and gives no reason, since its block gives the
+    reasons. The line is in full, reasons included, for each item in
+    refused, which has no block, and for every item where full is set, as
+    `order` prints it (spec: *`order` and items with no block keep reasons
+    on the line*)."""
+    parts: list[str] = ["# Order", ""]
     statements = order.statements + extra
     if statements:
         parts += statements + [""]
     for ln in order.lines:
-        tail = (" — " + " · ".join(ln.segments)) if ln.segments else ""
+        entries = ln.segments if full or ln.number in refused else ln.short
+        tail = (" — " + " · ".join(entries)) if entries else ""
         parts.append(f"- {ln.place}\\. #{ln.number}{tail}")
     if not order.lines:
         parts.append("No open item.")
@@ -65,10 +64,13 @@ def _code(text: str) -> str:
 
 
 def block_text(order: Order, number: int, issue_url: str) -> str:
-    """An item's block: `# Sequencer`, its place such as `3rd`, never `3rd of
-    12`, a link to the order's issue, and what it waits on."""
+    """An item's block: `# Sequencer`, a link to the order's issue, and what
+    it waits on, with each reason. It never gives the item's place: the
+    block would then change, and the body be edited, each time an item
+    ahead of it in the order merged or closed, or a new one took a place
+    ahead of it."""
     ln = next(ln for ln in order.lines if ln.number == number)
-    lines = ["# Sequencer", "", f"{ordinal(ln.place)} in the [order]({issue_url})."]
+    lines = ["# Sequencer", "", f"Listed in the [order]({issue_url})."]
     if ln.block:
         lines.append("")
         lines += [f"- {s}" for s in ln.block]

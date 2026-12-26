@@ -302,21 +302,21 @@ it.
 - [x] 12.4 Once 12.1 is on main, move the workflow's pin as task 11.5 does,
       so that the workflow runs the sequencer's scripts with 12.1 in them
 
-## 13. Lines that name what an item waits on by number
+## 13. Lines that name what an item waits on, and blocks that say why
 
-- [ ] 13.1 `order.py` and `render.py`: write each item's line in the
+- [x] 13.1 `order.py` and `render.py`: write each item's line in the
       order's issue as *An item's line names what it waits on by number*
       says, and its `shares a requirement with` entry as *A line names
       the pull requests it shares a requirement with* says. A line keeps
       what other requirements already put on it: the mark on a cycle
       member's line, `tied to no issue` and the line's `not counted:`
       entries, each as its own requirement says
-- [ ] 13.2 `render.py` and `sequencer.py`: write the line in full, as
+- [x] 13.2 `render.py` and `sequencer.py`: write the line in full, as
       *`order` and items with no block keep reasons on the line* says,
       for each item named under `No block:` and for every item in what
       `order` prints. In `order --json`, that is each item's `line` field
       and the order's text in the `text` field
-- [ ] 13.3 Tagged tests in `test_order.py` and `test_publish.py` for
+- [x] 13.3 Tagged tests in `test_order.py` and `test_publish.py` for
       each scenario of the two requirements that 13.1 names and the one
       that 13.2 names, and for the scenario *A cycle keeps its time when
       a member's line holds reasons*, which reads such a line back. Change
@@ -324,7 +324,7 @@ it.
       reported pair has one entry, on the later pull request* to read the
       block and
       `order`'s output, as their scenarios say
-- [ ] 13.4 SKILL.md and `.agents/skills/sequencer/README.md` say that
+- [x] 13.4 SKILL.md and `.agents/skills/sequencer/README.md` say that
       the order's issue names what each item waits on by number, and
       that the item's block and `order` give the reasons. SKILL.md's
       commands table says that `order` prints the order with each line's
@@ -332,7 +332,7 @@ it.
       report is in the later pull request's block, and that the same
       pull request's line in the order's issue names the other pull
       request by number
-- [ ] 13.5 `render.py`: an item's block gives no place, as *Each item's
+- [x] 13.5 `render.py`: an item's block gives no place, as *Each item's
       body carries a block saying what it waits on* says, with a tagged
       test in `test_publish.py` for each of that requirement's scenarios.
       SKILL.md and `.agents/skills/sequencer/README.md` no longer say

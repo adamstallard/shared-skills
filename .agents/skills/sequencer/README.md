@@ -2,9 +2,9 @@
 
 Recommends the order in which a repository's open work is specified,
 built, reviewed and merged, and keeps it current. The whole order lives in
-one pinned issue, called the order's issue. Each open issue and pull
-request in the order also carries a short block giving its place and what
-it waits on. The
+one pinned issue, called the order's issue, which has a line for each
+item, naming by number the items it waits on. Each open issue and pull request in the order
+also carries a short block saying what it waits on and why. The
 order's issue also names each reviewer's next review. The sequencer
 recommends; it never merges.
 
@@ -19,8 +19,9 @@ after it.
 When the OpenSpec changes of two pull requests modify, remove or rename the
 same requirement, and neither has a `Builds on:` line naming the other, the
 sequencer reports the two pull requests, without changing where either
-stands in the order. The report is in the order's issue and in the block of
-whichever pull request comes later in the order. Archiving a change, which
+stands in the order. The report is in the block of whichever pull request
+comes later in the order, and that pull request's line in the order's issue
+names the other by number. Archiving a change, which
 applies it to the main specs, replaces the whole text of each requirement it
 modifies. The change archived second can therefore erase the first change's
 text, so a person decides which goes second. A `Builds on:` line in that

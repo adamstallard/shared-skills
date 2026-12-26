@@ -85,7 +85,7 @@ class Call(unittest.TestCase):
         prompt = body["messages"][0]["content"]
         self.assertIn("call `claim_item()`", prompt)
         self.assertIn("names both tasks hold: `claim_item()`", prompt)
-        self.assertIn("after #82: the model step found: `calls claim_item()`", r.issues[40].body)
+        self.assertIn("after #82: the model step found: `calls claim_item()`", r.pulls[90].body)
 
     def test_no_unchecked_pair_no_call(self) -> None:
         # @scenario sequencer: No unchecked pair makes no call
@@ -118,7 +118,7 @@ class Call(unittest.TestCase):
         r = two_changes()
         api_publish(r, FakeApi((200, edges_reply(r, [("b", "a", "calls claim_item()")]))))
         self.assertNotIn("were not checked", r.issues[40].body)
-        self.assertIn("model step found", r.issues[40].body)
+        self.assertIn("model step found", r.pulls[90].body)
         # A push to head90 revises change b.
         r.heads["head90"]["openspec/changes/b/tasks.md"] = "- [ ] revised\n"
         err = {"type": "error", "error": {"type": "api_error", "message": "Internal server error"}}
@@ -180,7 +180,7 @@ class Replies(unittest.TestCase):
         fenced = edges_reply(r, [("b", "a", "calls claim_item()")])["content"][0]["text"]
         bare = "Here it is: " + fenced.split("```json\n")[1].split("\n```")[0] + " Done."
         api_publish(r, FakeApi((200, text_reply(bare))))
-        self.assertIn("after #82: the model step found: `calls claim_item()`", r.issues[40].body)
+        self.assertIn("after #82: the model step found: `calls claim_item()`", r.pulls[90].body)
         self.assertNotIn("did not check", r.issues[40].body)
 
     def test_reply_with_no_edges_file_waits(self) -> None:
@@ -219,7 +219,7 @@ class Replies(unittest.TestCase):
         api = FakeApi((200, edges_reply(r, [])))
         api_publish(r, api)
         self.assertNotIn(f"- {REPO} a and {REPO} b", api.bodies[0]["messages"][0]["content"])
-        self.assertIn("after #82: the model step found: `calls claim_item()`", r.issues[40].body)
+        self.assertIn("after #82: the model step found: `calls claim_item()`", r.pulls[90].body)
 
 
     def test_pair_left_out_the_same_day_stays_unchecked(self) -> None:
@@ -267,6 +267,28 @@ class Modes(unittest.TestCase):
         api = FakeApi()
         with mock.patch.object(sequencer.render, "LIMIT", 100):
             api_publish(r, api)
+        self.assertEqual(api.bodies, [])
+
+    def test_issue_full_only_with_a_line_in_full_makes_no_call(self) -> None:
+        # #90's markers are unmatched, so it has no block and its line holds its
+        # reasons. Those reasons alone take the order's issue past the limit.
+        shared = {f"src/a_long_file_name_number_{w}.py": "1" for w in ("one", "two", "three")}
+
+        def two() -> FakeRepo:
+            r = make_repo()
+            order_issue(r, 40)
+            r.add_pull(82, files={**shared, **change_files("a", tasks="- [ ] add `claim_item()`\n")})
+            r.add_pull(90, f"Depends on #82\n{sequencer.render.BEGIN}",
+                       files={**shared, **change_files("b", tasks="- [ ] call `claim_item()`\n")})
+            return r
+        r = two()
+        publish(r)
+        whole = len(r.issues[40].body)
+        r = two()
+        api = FakeApi((200, edges_reply(r, [])))
+        with mock.patch.object(sequencer.render, "LIMIT", whole - 100):
+            _, out, _ = api_publish(r, api)
+        self.assertTrue(any("is full" in line for line in out), out)
         self.assertEqual(api.bodies, [])
 
 

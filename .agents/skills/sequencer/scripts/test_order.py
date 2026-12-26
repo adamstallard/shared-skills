@@ -16,6 +16,7 @@ from unittest import mock
 
 import changes
 import record
+import render
 import sequencer
 from data import Blocker, Comment
 from fake_github import FakeRepo, FileValue, REPO, FakeCli, Symlink, at, bot, change_files, person
@@ -895,7 +896,8 @@ def shared_entry(other: int, *titles: str) -> str:
 
 class SharedRequirements(unittest.TestCase):
     def entries(self, o: Order, n: int) -> list[str]:
-        """The entries on #n's line that report a pair, which its block must hold too."""
+        """The entries that report a pair on #n's line as `order` prints it.
+        Asserts that #n's block holds those entries too."""
         ln = line(o, n)
         found = [s for s in ln.segments if s.startswith("this and #")]
         self.assertEqual(found, [s for s in ln.block if s.startswith("this and #")])
@@ -907,15 +909,21 @@ class SharedRequirements(unittest.TestCase):
         r.default_files["openspec/specs/cap/spec.md"] = f"## Requirements\n\n### Requirement: {R}\n"
         r.add_pull(82, files=change_files("a", modified=(R,)))
         r.add_pull(90, files=change_files("b", modified=(R,)))
-        ctx = sequencer.gather(r, FakeCli(), strict=False, now=None)
-        o = compute(ctx.inputs)
+        o, _ = order_of(r)
         self.assertLess(index(o, 82), index(o, 90))
         entry = ("this and #82 both change the requirement `Retries back off`; whichever is archived "
                  "second needs a `Builds on:` line naming the other")
         self.assertEqual(self.entries(o, 90), [entry])
         self.assertEqual(self.entries(o, 82), [])
-        lines = {i["number"]: i["line"] for i in sequencer.order_json(ctx, o, "")["items"]}
+        self.assertIn(f"- {entry}", render.block_text(o, 90, "u").split("\n"))
+        self.assertNotIn("both change the requirement", render.block_text(o, 82, "u"))
+        printed = subprocess_order(r).split("\n")
+        self.assertIn(f"- 2\\. #90 — {entry} · tied to no issue", printed)
+        self.assertIn("- 1\\. #82 — tied to no issue", printed)
+        data = json.loads(subprocess_order(r, "--json"))
+        lines = {i["number"]: i["line"] for i in data["items"]}
         self.assertIn(entry, lines[90])
+        self.assertIn(f"- 2\\. #90 — {entry} · tied to no issue", data["text"].split("\n"))
         self.assertNotIn("both change the requirement", " ".join(lines[82]))
 
     def test_builds_on_line_replaces_report(self) -> None:
