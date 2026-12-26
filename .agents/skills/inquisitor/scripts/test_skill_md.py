@@ -74,27 +74,17 @@ class SkillMd(unittest.TestCase):
 
     def test_the_tag_line_on_linear_or_discord(self) -> None:
         # @scenario inquisitor: A Discord question tags the decider the agent knows there
-        self.states("tag the person its `@login` line names when you know their account there",
+        self.states("On Linear or Discord, tag the person the `@login` names when you know their "
+                    "account there, or else someone the thread shows as likely to decide",
                     "with no one, add no tag line.")
 
-    def test_a_requiring_skill_names_whom_it_tags(self) -> None:
-        # @scenario inquisitor: Each person a requiring skill names is tagged
-        # @scenario inquisitor: Each person a requiring skill names gets a tag line
-        # @scenario inquisitor: A Discord question tags each person its requiring skill names
-        # test_tagging and test_hooks check the script's and the hook's part of these
-        # scenarios; this checks that SKILL.md tells the agent its part.
-        self.states("pass each, in order, as `--person <login>`",
-                    "Add each of its `lines` as a tag line, in order.",
-                    "On Linear or Discord, tag each person a requiring skill names whose account "
-                    "there you know, and no one else.")
-
-    def test_the_posts_own_login_is_asked(self) -> None:
-        # `tag` prints no line for the login the post goes out as, and sets picker when a
-        # person is in the session; SKILL.md tells the agent what to do with that.
-        # @scenario inquisitor: The post's own login is asked, not tagged
-        self.states("With no `lines`, leave the question out of the post.",
-                    "When `picker` is true, also ask the question through the picker; this is how "
-                    "the login the post goes out as is asked instead of tagged.")
+    def test_a_picker_result_is_asked_not_posted(self) -> None:
+        # No scenario names this rule, and spec-trace fails a tag that names none.
+        # `tag` prints picker true, with no lines, when the person in the session is the
+        # one to decide; this checks SKILL.md tells the agent to ask them through the
+        # picker.
+        self.states("When its `picker` is true, the person in your session is the one to "
+                    "decide: ask them through the picker instead of posting the question.")
 
     def test_the_concerns_line(self) -> None:
         # @scenario inquisitor: A collective's question names its lore repository

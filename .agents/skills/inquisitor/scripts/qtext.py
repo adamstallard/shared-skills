@@ -488,15 +488,16 @@ _LINEAR_NAME = r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*"
 # A link to a Linear user's profile, which Linear turns into a mention of
 # that user: `https://linear.app/<workspace>/profiles/<user>`.
 _PROFILE = r"https?://(?i:linear\.app)/[A-Za-z0-9_-]+/profiles/(" + _LINEAR_NAME + ")"
-# A tag line's one mention (inquisitor spec: *A tag line names the person a
+# A tag line's one mention (inquisitor spec: *A tag line names whom a
 # posted question tags*): a login or a GitHub team `@org/team`; a Discord
 # role `<@&id>` or user `<@id>`, which Discord also writes `<@!id>`; or a
 # Linear user, as `@` and a display name no GitHub login could be, or a
-# link to their profile. A line holding only a scoped package such as
-# `@types/node` is a team tag too, so it is left out of the question's text
-# and hash like any tag line. GitHub reads it as a team, and so does _MENTION, the
-# pattern every mention is read with; if _TAG read it otherwise, one line
-# would be a team mention but not a tag.
+# link to their profile. An `@` name that could be a login is read as one,
+# because the login alternative comes first. A line holding only a scoped
+# package such as `@types/node` is a team tag too, so it is left out of the
+# question's text and hash like any tag line. GitHub reads it as a team, and
+# so does _MENTION, the pattern below that every mention is read with; if
+# _TAG read it otherwise, one line would be a team mention but not a tag.
 _TAG = re.compile(r"@(" + LOGIN + r"(?:/[A-Za-z0-9_-]*[A-Za-z0-9-])?)|<@(&\d+)>|<@!?(\d+)>|" + _PROFILE
                   + r"|@(" + _LINEAR_NAME + ")")
 _PERSON_REQUIRED = re.compile(r"Inquisitor: a person must decide this \(required by [^()\s]+\)\.")
