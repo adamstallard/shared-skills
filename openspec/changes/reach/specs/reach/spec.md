@@ -47,7 +47,9 @@ reach SHALL track each attempt in its own issue, labelled `reach`, in
 reach's repository, and SHALL refuse to run in a repository that
 is not public. The issue body SHALL hold the thing and why it helps; a
 link to its kind file, or to the pull request proposing it; its
-community; its expectation; its state and since when; its evidence and harm; and, once it is closed, its lesson.
+community; its expectation; its state and since when; its evidence and
+harm; and, once it is closed, its lesson. An attempt SHALL stay one after
+someone removes the label from its issue.
 
 #### Scenario: A new attempt opens an issue
 
@@ -66,6 +68,12 @@ community; its expectation; its state and since when; its evidence and harm; and
 - **WHEN** an agent runs reach in a private repository
 - **THEN** reach refuses, saying the repository must be public so that
   anyone can read its attempts
+
+#### Scenario: An attempt whose label was removed still closes
+
+- **WHEN** someone removes the `reach` label from an open attempt's
+  issue, and the attempt's window ends with no statement of benefit
+- **THEN** the next run closes the issue, with its lesson
 
 ### Requirement: An attempt is waiting, started or closed
 
@@ -344,11 +352,12 @@ contributing guide when the repository has them.
 - **THEN** reach refuses the post, saying the repository's rules must be
   linked first
 
-### Requirement: Every post says it comes from an agent
+### Requirement: Every post names its source, how to opt out and any reward
 
 Every post SHALL say that an AI agent wrote it for the repository reach
-runs in, naming that repository as `owner/repo` in inline code. Every post for an
-attempt SHALL name the reward in its kind file's `Reward:` field, if
+runs in, naming that repository as `owner/repo` in inline code, and that
+once a reader replies "stop", nobody running reach there will post to
+them again. Every post for an attempt SHALL name the reward in its kind file's `Reward:` field, if
 any, and every post SHALL name any other reward that it offers or that
 someone, such as a referrer, earns by it.
 
@@ -358,13 +367,6 @@ someone, such as a referrer, earns by it.
 - **THEN** the post says an AI agent wrote it and that the referrer earns
   a badge
 
-### Requirement: A post says how to opt out where a stop is read
-
-Each post in an attempt's community or in an attempt's issue, the issue's
-own body included, SHALL say that once a reader replies "stop", nobody
-running reach in the repository the post names will post to them again. No
-other post SHALL promise that, because runs may not read the replies to it.
-
 #### Scenario: A post names its source and how to opt out
 
 - **WHEN** an agent running reach in `maya/reach` posts for an attempt in
@@ -372,18 +374,13 @@ other post SHALL promise that, because runs may not read the replies to it.
 - **THEN** the post says that an AI agent wrote it for `maya/reach`, and
   that nobody from there will post again to a reader who replies "stop"
 
-#### Scenario: An attempt's issue says how to opt out
+#### Scenario: Every text reach posts in its own repository says how to opt out
 
-- **WHEN** reach opens an attempt's issue, and later replies to a comment
-  in it
-- **THEN** the issue's body and the reply each say that nobody from
-  reach's repository will post again to a reader who replies "stop"
-
-#### Scenario: A reply in the join issue leaves out how to opt out
-
-- **WHEN** reach replies to a newcomer in the join issue
-- **THEN** the reply says an AI agent wrote it for the repository
-  reach runs in, and says nothing about replying "stop"
+- **WHEN** reach opens an attempt's issue, a join issue, a `reach-idea`
+  issue, an issue of the opt-out list or a pull request, or comments in
+  one of them
+- **THEN** the text says that nobody running reach there will post again
+  to a reader who replies "stop"
 
 ### Requirement: reach posts only in GitHub issues and pull requests
 
@@ -565,6 +562,12 @@ SHALL offer ways to help only to someone who joined.
 - **THEN** reach refuses to answer them with a way to help, since it
   watches no issue there
 
+#### Scenario: A newcomer in a closed join issue gets no offer
+
+- **WHEN** a person says they would like to help in a closed join issue
+- **THEN** the run lists the comment for the agent to judge, and reach
+  refuses to reply to it
+
 #### Scenario: Someone a thing helped, who never asked to help, gets no offer
 
 - **WHEN** a person posted that a thing helped them, and never said they
@@ -605,14 +608,52 @@ an open one, or open one listing it, before writing anything else.
   maintainer labels the stranger's issue `reach-join`
 - **THEN** the next run still lists the complaint for the agent to judge
 
+### Requirement: A run reads every thread reach posted in
+
+So that no "stop" is missed, each run SHALL read the comments in every
+thread reach posted in, open or closed, unless it was deleted:
+
+- each issue of reach's repository ever labelled `reach`, `reach-join`,
+  `reach-idea` or `reach-opt-outs`;
+- each pull request reach opened;
+- each thread holding a post that any attempt's issue links, from that
+  post on.
+
+In a pull request, that includes reviews and comments on lines of code. A
+run SHALL skip any other thread it cannot read, and tell the agent.
+
+#### Scenario: A stop in any issue or pull request of reach's own is listed
+
+- **WHEN** a person replies "stop" in an attempt's issue whose `reach`
+  label someone removed, in a closed join issue, in a `reach-idea` issue,
+  in an issue of the opt-out list, or in a pull request reach opened
+- **THEN** the next run lists the reply for the agent to judge
+
+#### Scenario: A stop in a pull request's review is listed
+
+- **WHEN** reach posted in a community's pull request, and a person then
+  replies "stop" in a review or in a comment on a line of code
+- **THEN** the next run lists the reply for the agent to judge
+
+#### Scenario: A reply under a closed attempt's post is listed
+
+- **WHEN** someone replies under a post that only a closed attempt's
+  issue links
+- **THEN** the next run lists the reply for the agent to judge
+
+#### Scenario: A thread that cannot be read stops no run
+
+- **WHEN** GitHub refuses to show one thread reach posted in
+- **THEN** the run tells the agent which thread it could not read, and
+  still lists the replies in the others
+
 ### Requirement: A comment stays listed until reach's text links it
 
-Each reply SHALL link the comment it answers. When an agent
-judges comments as needing nothing, reach SHALL dismiss them with one
-comment on the join issue that links all of them. Each run SHALL
-list for the agent to judge every comment that no reach agent wrote or
-links yet: in each place reach watches, and among the replies under each
-post that any attempt's issue links, the attempt open or closed. So
+Each reply SHALL link the comment it answers. When an agent judges
+comments as needing nothing, reach SHALL dismiss them with one comment on
+the join issue that links all of them. Each run SHALL list for the agent
+to judge every comment it reads by anyone else that no reach agent's text
+links yet. So
 GitHub holds what reach has answered, and reach stores no state.
 
 #### Scenario: A reply links the comment it answers
@@ -626,12 +667,6 @@ GitHub holds what reach has answered, and reach stores no state.
   to the second
 - **THEN** the next run lists the first comment for the agent to judge,
   and not the second
-
-#### Scenario: A reply under a closed attempt's post is listed
-
-- **WHEN** someone replies under a post that only a closed attempt's
-  issue links
-- **THEN** the next run lists the reply for the agent to judge
 
 #### Scenario: A comment that needs nothing is dismissed
 

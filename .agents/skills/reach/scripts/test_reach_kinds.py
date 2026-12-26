@@ -149,7 +149,7 @@ class KindGate(unittest.TestCase):
     def test_kind_pr_refuses_a_second_pull_request(self) -> None:
         gh = FakeGitHub()
         add_attempt(gh, 7, waiting=TODAY, kind="referral-badge")
-        gh.pulls[(REACH, "reach/kind-referral-badge-7")] = [Pull(12, f"https://github.com/{REACH}/pull/12", "open", False)]
+        gh.prs[(REACH, "reach/kind-referral-badge-7")] = [Pull(12, f"https://github.com/{REACH}/pull/12", "open", False)]
         f = Path(run(gh, "check").dir / "description.md")
         f.write_text("Offer a badge.\n")
         git = FakeGit()

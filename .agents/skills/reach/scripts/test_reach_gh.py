@@ -54,7 +54,7 @@ class Reads(unittest.TestCase):
     def test_missing_file_and_deleted_comment(self) -> None:
         gh = Canned({})
         self.assertIsNone(gh.default_file("o/r", "reach/kinds/x.md"))
-        self.assertIsNone(gh.comment("o/r", 9))
+        self.assertIsNone(gh.comment("o/r", 4, "issuecomment-9"))
 
     def test_comments_of_a_gone_issue_are_none(self) -> None:
         for err in ("gh: Not Found (HTTP 404)", "gh: This issue was deleted (HTTP 410)"):

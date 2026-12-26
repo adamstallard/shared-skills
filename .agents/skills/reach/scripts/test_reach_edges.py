@@ -222,7 +222,7 @@ class Iteration2(unittest.TestCase):
         gh = FakeGitHub()
         add_attempt(gh, 7, waiting=TODAY, kind="referral-badge")
         add_attempt(gh, 8, waiting=TODAY, kind="referral-badge", thing="other")
-        gh.pulls[(REACH, "reach/kind-referral-badge-7")] = [Pull(12, f"https://github.com/{REACH}/pull/12", "closed", True)]
+        gh.prs[(REACH, "reach/kind-referral-badge-7")] = [Pull(12, f"https://github.com/{REACH}/pull/12", "closed", True)]
         gh.files[(REACH, "reach/kinds/referral-badge.md")] = "# x\n\nWindow: 30\n"
         r = run(gh, "run")
         for n in (7, 8):
@@ -384,7 +384,7 @@ class WindowGaps(unittest.TestCase):
         from reach_gh import Pull
         gh = FakeGitHub()
         add_attempt(gh, 9, waiting=TODAY - timedelta(days=3), kind="referral-badge")
-        gh.pulls[(REACH, "reach/kind-referral-badge-9")] = [Pull(12, f"https://github.com/{REACH}/pull/12", "closed", True)]
+        gh.prs[(REACH, "reach/kind-referral-badge-9")] = [Pull(12, f"https://github.com/{REACH}/pull/12", "closed", True)]
         gh.files[(REACH, "reach/kinds/referral-badge.md")] = "# Referral badge\n\nWindow: 30\n"
         kind = section_lines(run(gh, "run").text_for("issue", "edit", " 9 "), "Kind") or []
         self.assertIn("Its kind was approved when a person merged its pull request.", kind)

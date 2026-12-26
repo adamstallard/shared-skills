@@ -10,13 +10,13 @@ import shlex
 import sys
 import tempfile
 from contextlib import redirect_stderr, redirect_stdout
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 from unittest import mock
 
 import reach
-from reach_gh import Access, Comment, FileEdit, Issue, Pull, RepoInfo
+from reach_gh import Access, Comment, FileEdit, Issue, Pull, ReadFailed, RepoInfo
 from reach_model import Proposal, attempt_body, attempt_title, join_body, kind_path, parse_way, rules_wanted, window_of
 
 HERE = Path(__file__).resolve().parent
@@ -53,13 +53,22 @@ class FakeGitHub:
     # Issues whose comments the fake reads as gone, standing in for GitHub's
     # 404 or 410 for an issue a person deleted.
     gone: set[tuple[str, int]] = field(default_factory=lambda: set())
+    # Issues moved to another repository, and where to.
+    moved: dict[tuple[str, int], tuple[str, int]] = field(default_factory=lambda: {})
     # Each `labeled` event: repository, issue, label, and the account that
     # added the label.
     events: list[tuple[str, int, str, str]] = field(default_factory=lambda: [])
-    pulls: dict[tuple[str, str], list[Pull]] = field(default_factory=lambda: {})
+    # Pull requests by repository and branch.
+    prs: dict[tuple[str, str], list[Pull]] = field(default_factory=lambda: {})
+    # The reviews and line comments of each pull request.
+    reviews: dict[tuple[str, int], list[Comment]] = field(default_factory=lambda: {})
+    # Threads that GitHub refuses to show, with an answer other than 404 or 410.
+    refused: set[tuple[str, int]] = field(default_factory=lambda: set())
     files: dict[tuple[str, str], str] = field(default_factory=lambda: {})
     rules: dict[str, list[tuple[str, str]]] = field(default_factory=lambda: {COMMUNITY: [
         ("Code of conduct", f"https://github.com/{COMMUNITY}/blob/main/CODE_OF_CONDUCT.md")]})
+    # Each thread read by a call of its own, in order.
+    reads: list[tuple[str, int]] = field(default_factory=lambda: [])
     _next_comment: int = 1000
 
     def __post_init__(self) -> None:
@@ -77,12 +86,20 @@ class FakeGitHub:
         return issue
 
     def add_comment(self, repo: str, n: int, author: str, body: str) -> Comment:
+        return self._add(self.threads, repo, n, "issues", "issuecomment-", author, body)
+
+    def add_review(self, repo: str, n: int, author: str, body: str, ref: str = "pullrequestreview-") -> Comment:
+        """Adds a review of a pull request, or, with the ref `discussion_r`,
+        a comment on a line of its code."""
+        return self._add(self.reviews, repo, n, "pull", ref, author, body)
+
+    def _add(self, where: dict[tuple[str, int], list[Comment]], repo: str, n: int, kind: str, ref: str, author: str,
+             body: str) -> Comment:
         self._next_comment += 1
         cid = self._next_comment
-        kind = "issues"
-        c = Comment(cid, f"https://github.com/{repo}/{kind}/{n}#issuecomment-{cid}", author, body,
-                    f"2026-12-{10 + len(self.threads.get((repo, n), [])):02d}T00:00:00Z", f"node{cid}")
-        self.threads.setdefault((repo, n), []).append(c)
+        c = Comment(cid, f"https://github.com/{repo}/{kind}/{n}#{ref}{cid}", author, body,
+                    f"2026-12-10T{cid // 3600:02d}:{cid // 60 % 60:02d}:{cid % 60:02d}Z", f"node{cid}")
+        where.setdefault((repo, n), []).append(c)
         return c
 
     # -- the GitHub interface
@@ -103,18 +120,30 @@ class FakeGitHub:
         return [self._issue(r, n, i) for (r, n), i in sorted(self.items.items()) if r == repository and label in i.labels]
 
     def issue(self, repository: str, number: int) -> Issue | None:
+        repository, number = self.moved.get((repository, number), (repository, number))
         i = self.items.get((repository, number))
         return None if i is None else self._issue(repository, number, i)
 
     def comments(self, repository: str, number: int) -> list[Comment] | None:
+        self.reads.append((repository, number))
+        if (repository, number) in self.refused:
+            raise ReadFailed(f"{repository}#{number}'s comments (HTTP 451)")
         if (repository, number) in self.gone:
             return None
         return [c for c in self.threads.get((repository, number), []) if c.id not in self.deleted]
 
-    def comment(self, repository: str, comment_id: int) -> Comment | None:
-        if comment_id in self.deleted:
-            return None
-        return next((c for cs in self.threads.values() for c in cs if c.id == comment_id), None)
+    def all_comments(self, repository: str) -> dict[int, list[Comment]]:
+        return {n: [c for c in cs if c.id not in self.deleted] for (r, n), cs in self.threads.items()
+                if r == repository and (r, n) not in self.gone}
+
+    def review_comments(self, repository: str, number: int) -> list[Comment]:
+        if (repository, number) in self.refused:
+            raise ReadFailed(f"{repository}#{number}'s reviews (HTTP 451)")
+        return list(self.reviews.get((repository, number), []))
+
+    def comment(self, repository: str, number: int, ref: str) -> Comment | None:
+        return next((c for cs in (*self.threads.values(), *self.reviews.values()) for c in cs
+                     if c.ref == ref and c.id not in self.deleted), None)
 
     def hidden(self, comment: Comment) -> str | None:
         return self.hidden_as.get(comment.id)
@@ -130,8 +159,9 @@ class FakeGitHub:
         return sorted({n for r, n, lb, by in self.events if r == repository and lb == label
                        and ((r, n) not in self.items or self.items[(r, n)].author == by)})
 
-    def pulls_from(self, repository: str, branch: str) -> list[Pull]:
-        return list(self.pulls.get((repository, branch), []))
+    def pulls(self, repository: str) -> list[Pull]:
+        found = [replace(p, branch=branch) for (r, branch), ps in self.prs.items() if r == repository for p in ps]
+        return sorted(found, key=lambda p: -p.number)
 
     def default_file(self, repository: str, path: str) -> str | None:
         return self.files.get((repository, path))

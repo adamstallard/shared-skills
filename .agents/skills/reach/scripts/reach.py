@@ -24,8 +24,8 @@ from typing import cast
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import reach_gh  # noqa: E402
-from reach_gh import GITHUB_APP, Access, Comment, Git, GitHub, Issue, ReadFailed, RepoInfo, Web  # noqa: E402
-from reach_model import (DEFAULT_WINDOW, IDEA_LABEL, JOIN_LABEL, LABEL, OPT_OUT_LABEL, SLUG,  # noqa: E402
+from reach_gh import GITHUB_APP, Access, Comment, Git, GitHub, Issue, Pull, ReadFailed, RepoInfo, Web  # noqa: E402
+from reach_model import (DEFAULT_WINDOW, IDEA_LABEL, JOIN_LABEL, LABEL, OPT_OUT_LABEL, REF, SLUG,  # noqa: E402
                          THREAD_URL, Attempt, Proposal, Refused, attempt_body, attempt_title, close_reason,
                          disclosure, dismiss_text, easiest_way, join_body, kind_path, lesson, lock_harm, hide_harm, missing_rules,
                          opt_out_comment, opt_out_name, opt_outs_body, url_text, opted_out, parse_attempt, parse_day, parse_way,
@@ -35,10 +35,12 @@ from reach_model import (DEFAULT_WINDOW, IDEA_LABEL, JOIN_LABEL, LABEL, OPT_OUT_
 from reach_text import TextRefused, check_no_at, close_sections, fence, outside_fences  # noqa: E402
 
 BODY = "{signed}"
-# A link to a comment. The digits after `#issuecomment-` are the comment's
-# id, which is unique across GitHub, so the id alone, with no repository,
-# names the comment. judge applies this only to text reach agents wrote.
-LINKED = re.compile(r"#issuecomment-([0-9]+)(?![0-9])")
+# What the branch names of reach's pull requests start with.
+KIND_BRANCH = "reach/kind-"
+JOIN_BRANCH = "reach/join-link-"
+# A link to a comment, by the end of its URL, such as `issuecomment-5`,
+# which is unique across GitHub.
+LINKED = re.compile(rf"#({REF})(?![0-9])")
 
 
 @dataclass
@@ -120,10 +122,30 @@ class Ctx:
     _joins: list[Issue] | None = None
 
     def attempts(self) -> list[Attempt]:
+        """Every attempt, even if someone removed its `reach` label."""
         if self._attempts is None:
-            self._attempts = [parse_attempt(i.number, i.open, i.body, i.author)
-                              for i in self.gh.issues(self.repository, LABEL)]
+            labelled = self.gh.issues(self.repository, LABEL)
+            self._attempts = [parse_attempt(i.number, i.open, i.body, i.author) for i in labelled]
+            # An unlabelled issue that names no kind only held the label by mistake.
+            self._attempts += [a for i in self.unlabelled(LABEL, labelled)
+                               if (a := parse_attempt(i.number, i.open, i.body, i.author)).kind]
         return self._attempts
+
+    def unlabelled(self, label: str, labelled: list[Issue]) -> list[Issue]:
+        """The issues that held the label once and no longer do. `labelled`
+        gives those that hold it now."""
+        have = {i.number for i in labelled}
+        out: list[Issue] = []
+        for n in self.gh.labelled_ever(self.repository, label):
+            i = self.gh.issue(self.repository, n) if n not in have else None
+            # GitHub answers for an issue moved to another repository with
+            # the issue there, under its new number and URL.
+            if i is not None and i.url.lower() == self.url(n).lower():
+                out.append(i)
+        return out
+
+    def pulls_from(self, branch: str) -> list[Pull]:
+        return [p for p in self.gh.pulls(self.repository) if p.branch == branch]
 
     def attempt(self, number: int) -> tuple[Attempt, Issue]:
         issue = self.gh.issue(self.repository, number)
@@ -211,14 +233,14 @@ def comment_at(ctx: Ctx, url: str) -> tuple[str, int, Comment]:
     repo, number = m.group(1), int(m.group(3))
     if (repo.lower(), number) not in ctx.watched_places():
         raise Refused(f"{url} is in no place reach watches: the join issue or an attempt's issue")
-    return repo, number, comment_in(ctx, repo, number, int(m.group(4)), url)
+    return repo, number, comment_in(ctx, repo, number, m.group(4), url)
 
 
-def comment_in(ctx: Ctx, repo: str, number: int, comment_id: int, url: str) -> Comment:
-    """The comment with that id, refused unless it is in repo#number:
+def comment_in(ctx: Ctx, repo: str, number: int, ref: str, url: str) -> Comment:
+    """The comment with that ref, refused unless it is in repo#number:
     GitHub finds a comment by its id anywhere in a repository, whatever
     issue number a URL names."""
-    c = ctx.gh.comment(repo, comment_id)
+    c = ctx.gh.comment(repo, number, ref)
     if c is None:
         raise Refused(f"{url} cannot be read: it was deleted, or is not public")
     t = THREAD_URL.match(c.url)
@@ -286,8 +308,8 @@ def cmd_kind_pr(ctx: Ctx, args: argparse.Namespace) -> Plan:
         raise Refused(f"#{a.number} is not an open attempt waiting for its kind")
     if ctx.gh.default_file(ctx.repository, kind_path(a.kind)) is not None:
         raise Refused(f"{kind_path(a.kind)} is on the default branch already; the next run starts #{a.number}")
-    branch = f"reach/kind-{a.kind}-{a.number}"
-    if ctx.gh.pulls_from(ctx.repository, branch):
+    branch = f"{KIND_BRANCH}{a.kind}-{a.number}"
+    if ctx.pulls_from(branch):
         raise Refused(f"a pull request from {branch} exists already")
     text = kind_file(a.kind, Path(args.description_file).read_bytes(), args.reward, args.window)
     sha = ctx.git.commit_file(ctx.info.default_branch, kind_path(a.kind), lambda old: text,
@@ -301,40 +323,51 @@ def cmd_kind_pr(ctx: Ctx, args: argparse.Namespace) -> Plan:
         notes=["the next run links the pull request in the attempt's issue. Never merge it: a person does."])
 
 
-def harm_found(ctx: Ctx) -> list[tuple[str, str, str]]:
+def unread(plan: Plan, url: str, why: ReadFailed) -> None:
+    """Add a note to the plan naming a thread the run could not read, once
+    for each thread. Nothing is lost: each run reads every thread afresh."""
+    thread = url.split("#")[0]
+    if not any(n.startswith(f"{thread} ") for n in plan.notes):
+        plan.notes.append(f"{thread} could not be read, so this run skips it, and the next one tries again: {why}")
+
+
+def harm_found(ctx: Ctx, plan: Plan) -> list[tuple[str, str, str]]:
     """Each harm GitHub shows on a post any attempt lists, as a tuple: the
     kind of harm, a URL, and the account that posted. The URL is the
     post's, or the thread's for a lock."""
     out: list[tuple[str, str, str]] = []
     seen: set[str] = set()
-    locks: set[str] = set()
     for a in ctx.attempts():
         for url, account in a.posts:
-            if url in seen:
+            m = THREAD_URL.match(url)
+            if url in seen or not m:
                 continue
             seen.add(url)
-            m = THREAD_URL.match(url)
-            if not m:
-                continue
-            repo, number, cid = m.group(1), int(m.group(3)), m.group(4)
-            if cid:
-                c = ctx.gh.comment(repo, int(cid))
-                if c is None:
-                    out.append(("Deleted comment", url, account))
-                    continue
-                reason = ctx.gh.hidden(c)
-                what = hide_harm(reason) if reason is not None else None
-                if what:
-                    out.append((what, url, account))
-            elif ctx.gh.issue(repo, number) is None:
-                out.append(("Deleted issue", url, account))
-                continue
-            thread = url.split("#")[0]
-            lock = ctx.gh.lock_reason(repo, number)
-            what = lock_harm(lock) if lock is not None else None
-            if what and f"{thread} {account}" not in locks:
-                locks.add(f"{thread} {account}")
-                out.append((what, thread, account))
+            try:
+                out += [h for h in post_harm(ctx, m, account) if h not in out]
+            except ReadFailed as e:
+                unread(plan, url, e)
+    return out
+
+
+def post_harm(ctx: Ctx, m: re.Match[str], account: str) -> list[tuple[str, str, str]]:
+    """The harm to one post, whose URL m matched."""
+    url, repo, number, ref = m.group(0), m.group(1), int(m.group(3)), m.group(4)
+    out: list[tuple[str, str, str]] = []
+    if ref:
+        c = ctx.gh.comment(repo, number, ref)
+        if c is None:
+            return [("Deleted comment", url, account)]
+        reason = ctx.gh.hidden(c)
+        what = hide_harm(reason) if reason is not None else None
+        if what:
+            out.append((what, url, account))
+    elif ctx.gh.issue(repo, number) is None:
+        return [("Deleted issue", url, account)]
+    lock = ctx.gh.lock_reason(repo, number)
+    what = lock_harm(lock) if lock is not None else None
+    if what:
+        out.append((what, url.split("#")[0], account))
     return out
 
 
@@ -350,7 +383,7 @@ def cmd_run(ctx: Ctx, args: argparse.Namespace) -> Plan:
             whats.setdefault(n, []).append(what)
 
     # Record each harm in every open attempt that the post's account works on.
-    for what, url, account in harm_found(ctx):
+    for what, url, account in harm_found(ctx, plan):
         for a in ctx.attempts():
             if a.open and account.lower() in a.accounts():
                 current = parse_attempt(a.number, True, bodies[a.number])
@@ -377,8 +410,8 @@ def cmd_run(ctx: Ctx, args: argparse.Namespace) -> Plan:
                 change(a.number, started(bodies[a.number], ctx.repository, ctx.info.default_branch, a.kind,
                                          ctx.today, window), "mark the attempt started")
                 continue
-            branch = f"reach/kind-{a.kind}-{a.number}"
-            pulls = ctx.gh.pulls_from(ctx.repository, branch)
+            branch = f"{KIND_BRANCH}{a.kind}-{a.number}"
+            pulls = ctx.pulls_from(branch)
             if not pulls:
                 plan.notes.append(f"#{a.number} waits for a kind pull request: run `kind-pr --attempt {a.number} "
                                   "--description-file <file>`.")
@@ -405,7 +438,7 @@ def cmd_run(ctx: Ctx, args: argparse.Namespace) -> Plan:
         plan.steps.append(Step(f"Close #{n}.", ["gh", "issue", "close", str(n), "--repo", ctx.repository]))
     readme_steps(ctx, plan)
     ideas = ctx.gh.issues(ctx.repository, IDEA_LABEL)
-    judge(ctx, plan, ideas)
+    judge(ctx, plan, [*ideas, *ctx.unlabelled(IDEA_LABEL, ideas)])
     plan.ideas = [f"- {i.url} {i.title}" for i in ideas if i.open]
     return plan
 
@@ -457,8 +490,8 @@ def readme_steps(ctx: Ctx, plan: Plan) -> None:
     readme = ctx.gh.default_file(ctx.repository, "README.md") or ""
     if j.url in readme:
         return
-    branch = f"reach/join-link-{j.number}"
-    if ctx.gh.pulls_from(ctx.repository, branch):
+    branch = f"{JOIN_BRANCH}{j.number}"
+    if ctx.pulls_from(branch):
         return
     line = f"Anyone may help reach's attempts: see the join issue, {j.url}."
 
@@ -480,44 +513,82 @@ def _show(c: Comment, hint: str = "") -> str:
     return f"- {c.url} by {c.author}{hint}:\n{fence(c.body)}"
 
 
+def own_threads(ctx: Ctx, plan: Plan) -> list[list[Comment]]:
+    """The comments of each thread reach opens in its own repository: every
+    issue that ever held one of reach's labels, and every pull request from
+    one of reach's branches, open or closed."""
+    comments = ctx.gh.all_comments(ctx.repository)
+    issues = {n for label in (LABEL, JOIN_LABEL, OPT_OUT_LABEL, IDEA_LABEL)
+              for n in ctx.gh.labelled_ever(ctx.repository, label)}
+    out = [comments.get(n, []) for n in sorted(issues)]
+    for p in ctx.gh.pulls(ctx.repository):
+        if p.branch.startswith((KIND_BRANCH, JOIN_BRANCH)):
+            out.append(comments.get(p.number, []))
+            try:
+                out.append(ctx.gh.review_comments(ctx.repository, p.number))
+            except ReadFailed as e:
+                unread(plan, p.url, e)
+    return out
+
+
+def replies(ctx: Ctx, plan: Plan) -> list[tuple[list[Comment], str]]:
+    """For each post that any attempt's issue links, the comments after it and
+    a hint naming the post. Each thread is read once, however many posts it
+    holds."""
+    read: dict[str, tuple[list[Comment], list[Comment]]] = {}
+    out: list[tuple[list[Comment], str]] = []
+    for url in dict.fromkeys(url for a in ctx.attempts() for url, _ in a.posts):
+        m = THREAD_URL.match(url)
+        if not m:
+            continue
+        repo, number = m.group(1), int(m.group(3))
+        thread = f"{repo.lower()}#{number}"
+        if thread not in read:
+            read[thread] = ([], [])
+            try:
+                comments = ctx.gh.comments(repo, number) or []
+                read[thread] = (comments, [])
+                # GitHub serves a pull request under /issues/ too, but its
+                # comments' URLs hold /pull/.
+                if m.group(2) == "pull" or any("/pull/" in c.url for c in comments):
+                    read[thread] = (comments, ctx.gh.review_comments(repo, number))
+            except ReadFailed as e:
+                unread(plan, url, e)
+        comments, reviews = read[thread]
+        # Comment ids rise with time, so the post's own id finds its place in
+        # the thread even once the post is deleted.
+        ref = m.group(4) or ""
+        post = int(ref.removeprefix("issuecomment-")) if ref.startswith("issuecomment-") else 0
+        before = [c for c in comments if c.id <= post]
+        since = before[-1].created if before else ""
+        # Reviews are numbered separately, so they are cut by time instead.
+        # Once the post is deleted, its time is unknown, and every review
+        # since the comment before it is listed, or all when there is none.
+        gone = post and not any(c.id == post for c in comments)
+        out.append(([*comments[len(before):], *(c for c in reviews if c.created >= since)],
+                    f" (in the thread of {url}, since deleted: maybe a reply to it)" if gone
+                    else f" (a reply to {url}: a complaint is harm and an opt-out)"))
+    return out
+
+
 def judge(ctx: Ctx, plan: Plan, ideas: list[Issue]) -> None:
-    """List for the agent to judge each comment, in a place reach watches or
-    after a post an attempt lists, that no reach agent wrote and reach's text
-    does not link yet (reach spec: *A comment stays listed until reach's text
-    links it*). reach's text is:
-    - every attempt's body;
-    - the bodies of `ideas`: the issue of every newcomer's idea, open or closed;
-    - every reach agent's comments on the opt-out list, on every join issue,
-      in every attempt's issue, and in the thread after each listed post."""
+    """List for the agent to judge each comment, in a thread reach posted in,
+    that no reach agent wrote and reach's text does not link yet (reach spec:
+    *A comment stays listed until reach's text links it*). `ideas` holds
+    every issue ever labelled `reach-idea`."""
     agents = ctx.agents()
-    threads: list[tuple[list[Comment], str]] = []
-    for repo, number in sorted(ctx.watched_places()):
-        threads.append((ctx.gh.comments(repo, number) or [], ""))
-    seen: set[str] = set()
-    for a in ctx.attempts():
-        for url, _ in a.posts:
-            m = THREAD_URL.match(url)
-            if not m or url in seen:
-                continue
-            seen.add(url)
-            comments = ctx.gh.comments(m.group(1), int(m.group(3))) or []
-            at = next((i for i, c in enumerate(comments) if m.group(4) and str(c.id) == m.group(4)), -1)
-            threads.append((comments[at + 1:], f" (a reply to {url}: a complaint is harm and an opt-out)"))
-    texts = [a.body for a in ctx.attempts()]
-    texts += [i.body for i in ideas]
-    # Every issue of the opt-out list and every join issue, open or closed, so
-    # that a comment dismissed on a join issue stays off the list to judge once
-    # a person closes that issue.
-    for n in sorted({*ctx.gh.labelled_ever(ctx.repository, OPT_OUT_LABEL),
-                     *(j.number for j in ctx.join_issues())}):
-        texts += [c.body for c in ctx.gh.comments(ctx.repository, n) or [] if c.author.lower() in agents]
+    threads = [*((comments, "") for comments in own_threads(ctx, plan)), *replies(ctx, plan)]
+    # A stranger's issue may be labelled by mistake, and a link in it must
+    # not hide a comment. An attempt's issue names a kind; an idea's has a
+    # reach agent as its author.
+    texts = [a.body for a in ctx.attempts() if a.kind]
+    texts += [i.body for i in ideas if i.author.lower() in agents]
     texts += [c.body for comments, _ in threads for c in comments if c.author.lower() in agents]
-    linked = {int(x) for text in texts for x in LINKED.findall(unfenced(text))}
-    listed: set[int] = set()
+    handled = {ref for text in texts for ref in LINKED.findall(unfenced(text))}
     for comments, hint in threads:
         for c in comments:
-            if c.author.lower() not in agents and c.id not in linked and c.id not in listed:
-                listed.add(c.id)
+            if c.author.lower() not in agents and c.ref not in handled:
+                handled.add(c.ref)
                 plan.judge.append(_show(c, hint))
 
 
@@ -570,8 +641,9 @@ def cmd_post(ctx: Ctx, args: argparse.Namespace) -> Plan:
 
 def cmd_record_post(ctx: Ctx, args: argparse.Namespace) -> Plan:
     a, _ = ctx.attempt(args.attempt)
-    if not THREAD_URL.match(args.url):
-        raise Refused(f"{args.url} is no GitHub issue, pull request or comment")
+    m = THREAD_URL.match(args.url)
+    if not m or not (m.group(4) or "issuecomment-").startswith("issuecomment-"):
+        raise Refused(f"{args.url} is no GitHub issue, pull request or comment that reach posts")
     if any(u == args.url for u, _ in a.posts):
         return Plan(notes=[f"#{a.number} lists {args.url} already."])
     return Plan([ctx.edit(a.number, a.body, with_post(a.body, args.url, ctx.access.login),
@@ -619,18 +691,18 @@ def cmd_harm(ctx: Ctx, args: argparse.Namespace) -> Plan:
     account = next((acc for a in ctx.attempts() for u, acc in a.posts if u == args.post), None)
     if account is None:
         raise Refused(f"no attempt lists the post {args.post}")
-    c = comment_in(ctx, r.group(1), int(r.group(3)), int(r.group(4)), args.reply)
+    c = comment_in(ctx, r.group(1), int(r.group(3)), r.group(4), args.reply)
     if c.author.lower() in ctx.agents():
         raise Refused(f"{args.reply} was written by a reach agent, so it is no complaint")
     plan = Plan()
     # Each reply is its own harm, so the entry links the reply, not the post,
     # by the URL GitHub gives for it. A reply already listed is matched by its
-    # comment id, since one reply's URL can differ in case or in /issues/
-    # against /pull/.
+    # comment's ref, since one reply can have several URLs, in other letter
+    # case or with /issues/ in place of /pull/.
     reply = c.url
     for a in ctx.attempts():
         if a.open and account.lower() in a.accounts():
-            if not any(h[0] == "Complaining reply" and h[2].endswith(f"#issuecomment-{c.id}") for h in a.harm):
+            if not any(h[0] == "Complaining reply" and h[2].endswith(f"#{c.ref}") for h in a.harm):
                 plan.steps.append(ctx.edit(a.number, a.body, with_harm(a.body, "Complaining reply", reply, ctx.today),
                                            f"Record harm in #{a.number}."))
     plan.notes.append("a complaint is an opt-out too: run `opt-out` for its writer.")
@@ -667,8 +739,7 @@ def cmd_reply(ctx: Ctx, args: argparse.Namespace) -> Plan:
     open_attempts = [a for a in ctx.attempts() if a.open]
     way = easiest_way([w for a in open_attempts for w in a.ways], args.fits or [])
     rest = Path(args.note_file).read_text(encoding="utf-8") if args.note_file else ""
-    disclosed = disclosure(ctx.repository, stop=number in {a.number for a in ctx.attempts()})
-    text = reply_text(c.body, c.url, way, ctx.url(way.attempt) if way else "", disclosed, rest)
+    text = reply_text(c.body, c.url, way, ctx.url(way.attempt) if way else "", ctx.repository, rest)
     thread = THREAD_URL.match(c.url)
     kind = thread.group(2) if thread else "issues"
     return Plan([comment_step(kind, repo, number, text, f"Reply to {c.author} where they asked.", "reply")])
@@ -705,7 +776,7 @@ def cmd_dismiss(ctx: Ctx, args: argparse.Namespace) -> Plan:
         m = THREAD_URL.match(url)
         if not m or not m.group(4):
             raise Refused(f"{url} is no comment on a GitHub issue or pull request")
-        c = comment_in(ctx, m.group(1), int(m.group(3)), int(m.group(4)), url)
+        c = comment_in(ctx, m.group(1), int(m.group(3)), m.group(4), url)
         if c.url not in urls:
             urls.append(c.url)
     n = joins[0].number

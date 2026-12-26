@@ -14,8 +14,13 @@
   Evidence: GitHub documents the `X-Accepted-GitHub-Permissions` response header as the way to learn the permissions an endpoint requires of a fine-grained token, https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens
 
 - **Rationale: A comment stays listed until reach's text links it.**
-  reach once listed for the agent only the comments after the last agent comment in a thread, so it dropped any earlier comment the agent had not answered. It also never read replies under a closed attempt's posts, though a complaint there is both harm and an opt-out (*An opt-out is honored for good*). A link from reach's own text marks a comment as answered in GitHub itself, so reach keeps no state of its own.
-  Evidence: `judge` at f61a81d0 listed only comments after the last agent comment, and read post threads only for open attempts, https://github.com/adamstallard/shared-skills/blob/f61a81d0/.agents/skills/reach/scripts/reach.py#L407-L432
+  reach once listed for the agent only the comments after the last agent comment in a thread, so it dropped any earlier comment the agent had not answered. A link from reach's own text marks a comment as answered in GitHub itself, so reach keeps no state of its own.
+  Evidence: `judge` at f61a81d0 listed only comments after the last agent comment, https://github.com/adamstallard/shared-skills/blob/f61a81d0/.agents/skills/reach/scripts/reach.py#L407-L432
+
+- **Rationale: A run reads every thread reach posted in.**
+  When a run read only some threads, a "stop" in any other was never seen, so posts there could not promise that replying "stop" works. GitHub keeps a pull request's conversation, its reviews and its comments on lines of code apart, so reading the conversation alone misses the other two.
+  Evidence: at 9ef7f6f0, `judge` read neither closed join issues, `reach-idea` issues, reach's pull requests nor any review, and `disclosure` left the way to opt out off the posts there, https://github.com/adamstallard/shared-skills/blob/9ef7f6f0/.agents/skills/reach/scripts/reach.py#L483-L521 and https://github.com/adamstallard/shared-skills/blob/9ef7f6f0/.agents/skills/reach/scripts/reach_model.py#L92-L99
+  Evidence: GitHub's REST API serves the three kinds of pull request comment from separate endpoints, https://docs.github.com/en/rest/guides/working-with-comments
 
 - **Rationale: reach never pushes to the default branch or merges.**
   Pushing a pull request's branch and merging the pull request both need the Contents permission at write, so an agent able to propose a kind could merge it unless reach forbids it.
@@ -44,7 +49,7 @@
   Evidence: a measurement on 2026-12-14: GitHub's GraphQL schema, read by introspection, gives each hidden comment a `minimizedReason`, one of `abuse`, `off-topic`, `outdated`, `resolved`, `duplicate`, `spam` and `low-quality`, https://docs.github.com/en/graphql/reference/issues
   Evidence: GitHub's REST API gives each issue `locked` and `active_lock_reason`, and its endpoint that locks an issue takes a `lock_reason` of `off-topic`, `too heated`, `resolved` or `spam`; the same API treats every pull request as an issue, https://docs.github.com/en/rest/issues/issues
 
-- **Rationale: Every post says it comes from an agent.**
+- **Rationale: Every post names its source, how to opt out and any reward.**
   People must be told when they are dealing with an AI system, and a recommendation made for a reward must say so, since the reward changes how much readers should trust it.
   Evidence: the EU AI Act requires that people interacting with an AI system be told so, Article 50(1), https://artificialintelligenceact.eu/article/50/
   Evidence: the FTC's Endorsement Guides require a connection between endorser and seller that might affect the endorsement's credibility, including payment or free products, to be disclosed clearly and conspicuously, 16 CFR 255.5, https://www.law.cornell.edu/cfr/text/16/255.5

@@ -60,12 +60,21 @@ class Issue:
 
 @dataclass(frozen=True)
 class Comment:
+    """A comment in an issue or pull request, or in one of a pull request's
+    reviews: a review's own text, or a comment on a line of code."""
+
     id: int
     url: str
     author: str
     body: str
     created: str
     node_id: str = ""
+
+    @property
+    def ref(self) -> str:
+        """The end of its URL, such as `issuecomment-5`. GitHub numbers each
+        kind of comment on its own, so the bare id does not name one."""
+        return self.url.partition("#")[2]
 
 
 @dataclass(frozen=True)
@@ -74,6 +83,7 @@ class Pull:
     url: str
     state: str
     merged: bool
+    branch: str = ""
 
 
 class GitHub(Protocol):
@@ -83,12 +93,14 @@ class GitHub(Protocol):
     def issues(self, repository: str, label: str) -> list[Issue]: ...
     def issue(self, repository: str, number: int) -> Issue | None: ...
     def comments(self, repository: str, number: int) -> list[Comment] | None: ...
-    def comment(self, repository: str, comment_id: int) -> Comment | None: ...
+    def all_comments(self, repository: str) -> dict[int, list[Comment]]: ...
+    def review_comments(self, repository: str, number: int) -> list[Comment]: ...
+    def comment(self, repository: str, number: int, ref: str) -> Comment | None: ...
     def hidden(self, comment: Comment) -> str | None: ...
     def lock_reason(self, repository: str, number: int) -> str | None: ...
     def labelled_ever(self, repository: str, label: str) -> list[int]: ...
     def labelled_by_opener(self, repository: str, label: str) -> list[int]: ...
-    def pulls_from(self, repository: str, branch: str) -> list[Pull]: ...
+    def pulls(self, repository: str) -> list[Pull]: ...
     def default_file(self, repository: str, path: str) -> str | None: ...
     def community_rules(self, repository: str) -> list[tuple[str, str]]: ...
 
@@ -125,6 +137,9 @@ class GhGitHub:
 
     def __init__(self, identity: str | None) -> None:
         self.identity = identity
+        # Whole-repository lists that one command reads several times.
+        self._events: dict[str, list[Any]] = {}
+        self._pulls: dict[str, list[Pull]] = {}
 
     def _gh(self, args: list[str]) -> tuple[int, str, str]:
         cmd = (["python3", "-I", str(GITHUB_APP), "--identity", self.identity, "gh", *args]
@@ -203,7 +218,8 @@ class GhGitHub:
 
     def _comment(self, d: Any) -> Comment:
         return Comment(int(_get(d, "id")), str(_get(d, "html_url") or ""), str(_get(d, "user", "login") or "ghost"),
-                       str(_get(d, "body") or ""), str(_get(d, "created_at") or ""), str(_get(d, "node_id") or ""))
+                       str(_get(d, "body") or ""), str(_get(d, "created_at") or _get(d, "submitted_at") or ""),
+                       str(_get(d, "node_id") or ""))
 
     def comments(self, repository: str, number: int) -> list[Comment] | None:
         """The issue's comments, or None when GitHub answers 404 or 410, as
@@ -212,9 +228,32 @@ class GhGitHub:
                           f"{repository}#{number}'s comments", "--paginate", "--slurp", missing_ok=True)
         return None if pages is None else [self._comment(d) for d in _flat(pages)]
 
-    def comment(self, repository: str, comment_id: int) -> Comment | None:
-        d = self._api(f"repos/{repository}/issues/comments/{comment_id}", f"the comment {comment_id}",
-                      missing_ok=True)
+    def all_comments(self, repository: str) -> dict[int, list[Comment]]:
+        """The comments of every issue and pull request in the repository, by
+        its number, oldest first, read as one paged list rather than with a
+        call for each issue. It leaves out what review_comments reads."""
+        out: dict[int, list[Comment]] = {}
+        for d in self._pages(f"repos/{repository}/issues/comments?per_page=100", f"the comments in {repository}"):
+            number = int(str(_get(d, "issue_url")).rpartition("/")[2])
+            out.setdefault(number, []).append(self._comment(d))
+        return out
+
+    def review_comments(self, repository: str, number: int) -> list[Comment]:
+        """A pull request's reviews that hold text, and its comments on
+        lines of code; none when GitHub answers 404 or 410."""
+        out: list[Comment] = []
+        for part in ("reviews", "comments"):
+            pages = self._api(f"repos/{repository}/pulls/{number}/{part}?per_page=100",
+                              f"{repository}#{number}'s review {part}", "--paginate", "--slurp", missing_ok=True)
+            out += [self._comment(d) for d in _flat(pages)]
+        return [c for c in out if c.body.strip()]
+
+    def comment(self, repository: str, number: int, ref: str) -> Comment | None:
+        """The comment whose URL ends in ref (see Comment.ref)."""
+        digits = ref.lstrip("abcdefghijklmnopqrstuvwxyz_-")
+        path = {"issuecomment-": f"issues/comments/{digits}", "discussion_r": f"pulls/comments/{digits}",
+                "pullrequestreview-": f"pulls/{number}/reviews/{digits}"}[ref.removesuffix(digits)]
+        d = self._api(f"repos/{repository}/{path}", f"the comment {ref}", missing_ok=True)
         return None if d is None else self._comment(d)
 
     def hidden(self, comment: Comment) -> str | None:
@@ -232,27 +271,35 @@ class GhGitHub:
         return str(_get(d, "active_lock_reason") or "")
 
     def _labelled(self, repository: str, label: str) -> list[Any]:
-        """The repository's events that put the label on an issue."""
-        events = self._pages(f"repos/{repository}/issues/events?per_page=100", "the repository's issue events")
-        return [e for e in events if _get(e, "event") == "labeled" and _get(e, "label", "name") == label]
+        """The repository's events that put the label on an issue, not on a
+        pull request."""
+        if repository not in self._events:
+            self._events[repository] = self._pages(f"repos/{repository}/issues/events?per_page=100",
+                                                   "the repository's issue events")
+        return [e for e in self._events[repository] if _get(e, "event") == "labeled" and _get(e, "label", "name") == label
+                and _get(e, "issue", "pull_request") is None]
 
     def labelled_ever(self, repository: str, label: str) -> list[int]:
+        """The issues, pull requests left out, that ever got the label."""
         return sorted({int(_get(e, "issue", "number")) for e in self._labelled(repository, label)})
 
     def labelled_by_opener(self, repository: str, label: str) -> list[int]:
-        """The issues, pull requests left out, that got the label from the
-        account that opened them."""
+        """Those of labelled_ever that got the label from the account that
+        opened them."""
         return sorted({int(_get(e, "issue", "number")) for e in self._labelled(repository, label)
-                       if _get(e, "issue", "pull_request") is None and _get(e, "actor", "id") not in (None, GHOST)
+                       if _get(e, "actor", "id") not in (None, GHOST)
                        and _get(e, "actor", "id") == _get(e, "issue", "user", "id")})
 
-    def pulls_from(self, repository: str, branch: str) -> list[Pull]:
-        owner = repository.split("/")[0]
-        head = urllib.parse.quote(f"{owner}:{branch}")
-        return [Pull(int(_get(p, "number")), str(_get(p, "html_url")), str(_get(p, "state")),
-                     _get(p, "merged_at") is not None)
-                for p in self._pages(f"repos/{repository}/pulls?state=all&head={head}&per_page=100",
-                                     f"the pull requests from {branch}")]
+    def pulls(self, repository: str) -> list[Pull]:
+        """Every pull request from a branch of the repository itself, open or
+        closed, newest first."""
+        if repository not in self._pulls:
+            self._pulls[repository] = [
+                Pull(int(_get(p, "number")), str(_get(p, "html_url")), str(_get(p, "state")),
+                     _get(p, "merged_at") is not None, str(_get(p, "head", "ref")))
+                for p in self._pages(f"repos/{repository}/pulls?state=all&per_page=100", "the pull requests")
+                if str(_get(p, "head", "repo", "full_name")).lower() == repository.lower()]
+        return self._pulls[repository]
 
     def default_file(self, repository: str, path: str) -> str | None:
         code, out, err = self._gh(["api", "-H", "Accept: application/vnd.github.raw+json",

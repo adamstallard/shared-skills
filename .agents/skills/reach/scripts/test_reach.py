@@ -131,7 +131,7 @@ class Kinds(unittest.TestCase):
         self.assertNotIn("Closes", pr)
         self.assertIn("refs/heads/reach/kind-referral-badge-9", r.command("git", "push"))
         # A person merges; the first run, by any agent, marks it started.
-        gh.pulls[(REACH, "reach/kind-referral-badge-9")] = [Pull(12, f"https://github.com/{REACH}/pull/12", "closed", True)]
+        gh.prs[(REACH, "reach/kind-referral-badge-9")] = [Pull(12, f"https://github.com/{REACH}/pull/12", "closed", True)]
         gh.files[(REACH, "reach/kinds/referral-badge.md")] = "# Referral badge\n\nWindow: 30\n"
         gh.who = Access("another-agent[bot]", ())
         r = run(gh, "run")
@@ -147,8 +147,8 @@ class Kinds(unittest.TestCase):
         gh = FakeGitHub()
         add_attempt(gh, 9, waiting=TODAY - timedelta(days=3), kind="referral-badge")
         add_attempt(gh, 10, waiting=TODAY - timedelta(days=2), kind="referral-badge", thing="other-tool")
-        gh.pulls[(REACH, "reach/kind-referral-badge-9")] = [Pull(12, f"https://github.com/{REACH}/pull/12", "closed", True)]
-        gh.pulls[(REACH, "reach/kind-referral-badge-10")] = [Pull(13, f"https://github.com/{REACH}/pull/13", "closed", False)]
+        gh.prs[(REACH, "reach/kind-referral-badge-9")] = [Pull(12, f"https://github.com/{REACH}/pull/12", "closed", True)]
+        gh.prs[(REACH, "reach/kind-referral-badge-10")] = [Pull(13, f"https://github.com/{REACH}/pull/13", "closed", False)]
         gh.files[(REACH, "reach/kinds/referral-badge.md")] = "# Referral badge\n\nWindow: 30\n"
         r = run(gh, "run")
         for n in (9, 10):
@@ -160,7 +160,7 @@ class Kinds(unittest.TestCase):
         # @scenario reach: A refused kind may be proposed again
         gh = FakeGitHub()
         add_attempt(gh, 9, waiting=TODAY - timedelta(days=3), kind="referral-badge")
-        gh.pulls[(REACH, "reach/kind-referral-badge-9")] = [Pull(12, f"https://github.com/{REACH}/pull/12", "closed", False)]
+        gh.prs[(REACH, "reach/kind-referral-badge-9")] = [Pull(12, f"https://github.com/{REACH}/pull/12", "closed", False)]
         r = run(gh, "run")
         lesson = section_lines(r.text_for("issue", "edit", " 9 "), "Lesson")
         assert lesson is not None
@@ -180,7 +180,7 @@ class Kinds(unittest.TestCase):
         gh = FakeGitHub()
         add_attempt(gh, 9, waiting=TODAY, kind="referral-badge")
         url = f"https://github.com/{REACH}/pull/12"
-        gh.pulls[(REACH, "reach/kind-referral-badge-9")] = [Pull(12, url, "open", False)]
+        gh.prs[(REACH, "reach/kind-referral-badge-9")] = [Pull(12, url, "open", False)]
         text = run(gh, "run").text_for("issue", "edit", " 9 ")
         self.assertIn(f"Pull request: {url}", section_lines(text, "Kind") or [])
         gh.items[(REACH, 9)].body = text
@@ -193,7 +193,7 @@ class Kinds(unittest.TestCase):
         kind = Path(run(gh, "check").dir / "k.md")
         kind.write_text("Offer a badge.\n")
         r1 = run(gh, "kind-pr", "--attempt", "9", "--description-file", str(kind))
-        gh.pulls[(REACH, "reach/kind-referral-badge-9")] = [Pull(12, f"https://github.com/{REACH}/pull/12", "open", False)]
+        gh.prs[(REACH, "reach/kind-referral-badge-9")] = [Pull(12, f"https://github.com/{REACH}/pull/12", "open", False)]
         r2 = run(gh, "run")
         for c in r1.commands + r2.commands:
             words = shlex.split(c)
@@ -417,42 +417,28 @@ class Posting(unittest.TestCase):
         self.assertIn(line, r.text_for("issue", "comment").split("\n"))
         self.assertEqual(hook_problems(r, r.command("issue", "comment")), [])
 
-    def test_an_attempts_issue_says_how_to_opt_out(self) -> None:
-        # @scenario reach: An attempt's issue says how to opt out
-        gh = FakeGitHub()
-        ready_to_post(gh)
-        line = f'An AI agent wrote this for `{REACH}`. Reply "stop" and nobody from there will post to you again.'
-        ask = gh.add_comment(REACH, 7, "ana", "How can I help?")
-        self.assertIn(line, run(gh, "reply", "--comment", ask.url).text_for("issue", "comment").split("\n"))
-        self.assertIn(line, run(gh, *proposal(thing="other")).text_for("issue", "create").split("\n"))
-
-    def test_a_reply_in_the_join_issue_leaves_out_how_to_opt_out(self) -> None:
-        # @scenario reach: A reply in the join issue leaves out how to opt out
-        gh = FakeGitHub()
-        ready_to_post(gh)
-        ask = gh.add_comment(REACH, 1, "ana", "How can I help?")
-        text = run(gh, "reply", "--comment", ask.url).text_for("issue", "comment")
-        self.assertIn(f"An AI agent wrote this for `{REACH}`.", text.split("\n"))
-        self.assertNotIn("stop", text)
-
-    def test_every_other_text_names_its_source_and_promises_no_opt_out(self) -> None:
+    def test_every_text_in_reachs_repository_says_how_to_opt_out(self) -> None:
+        # @scenario reach: Every text reach posts in its own repository says how to opt out
         gh = FakeGitHub(join_issue=False)
         texts = run(gh, "run").texts
         gh.add_issue(REACH, 1, texts[0], ("reach-join",))
         texts += run(gh, "run").texts
         add_attempt(gh, 7, waiting=TODAY)
         c = gh.add_comment(REACH, 1, "ana", "A weekly tips post would help.")
+        texts += run(gh, *proposal(thing="other")).texts
+        for where in (1, 7):
+            texts += run(gh, "reply", "--comment", gh.add_comment(REACH, where, "ana", "How can I help?").url).texts
         texts += run(gh, "idea", "--comment", c.url, "--title", "weekly tips").texts
         texts += run(gh, "dismiss", "--comment", c.url).texts
         texts += run(gh, "kind-pr", "--attempt", "7", "--description-file", self.draft("A share line.")).texts
         texts += run(gh, "opt-out", "--who", "dana", "--link", c.url).texts
         gh.add_issue(REACH, 30, texts[-1], ("reach-opt-outs",))
         texts += run(gh, "opt-out", "--who", "dana", "--link", c.url).texts
-        self.assertEqual(len(texts), 7)
+        self.assertEqual(len(texts), 10)
+        line = f'An AI agent wrote this for `{REACH}`. Reply "stop" and nobody from there will post to you again.'
         for text in texts:
             with self.subTest(text=text[:40]):
-                self.assertIn(f"An AI agent wrote this for `{REACH}`.", text.split("\n"))
-                self.assertNotIn('Reply "stop"', text)
+                self.assertIn(line, text.split("\n"))
 
     def test_comment_through_reader(self) -> None:
         # @scenario reach: A comment goes through a command the post reader reads
@@ -632,7 +618,7 @@ class Joining(unittest.TestCase):
         # @scenario reach: A closed README pull request is not opened again
         gh = FakeGitHub()
         del gh.files[(REACH, "README.md")]
-        gh.pulls[(REACH, "reach/join-link-1")] = [Pull(5, f"https://github.com/{REACH}/pull/5", "closed", False)]
+        gh.prs[(REACH, "reach/join-link-1")] = [Pull(5, f"https://github.com/{REACH}/pull/5", "closed", False)]
         git = FakeGit(old={"README.md": "# octo/reach\n"})
         r = run(gh, "run", git=git)
         self.assertEqual(r.code, 0, r.err)

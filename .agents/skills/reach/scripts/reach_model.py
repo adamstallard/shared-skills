@@ -45,9 +45,11 @@ AGENTS = "Agents"
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 REPO = re.compile(r"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$")
 REPO_URL = re.compile(r"^https://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9._-]+?)/?$")
-# A comment, an issue or a pull request on GitHub, by URL.
+# A comment's ref (see reach_gh.Comment.ref).
+REF = r"(?:issuecomment-|discussion_r|pullrequestreview-)[0-9]+"
+# An issue or a pull request on GitHub, or a comment in one, by URL.
 THREAD_URL = re.compile(r"^https://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9._-]+)/(issues|pull)/([0-9]+)"
-                        r"(?:#issuecomment-([0-9]+))?$")
+                        rf"(?:#({REF}))?$")
 DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _WINDOW_LINE = re.compile(r"^Window: ([0-9]+) days$")
 _STATUS = re.compile(r"^Status: (waiting|started) (?:since )?(\d{4}-\d{2}-\d{2})\.?$")
@@ -89,14 +91,11 @@ class Refused(Exception):
     """reach refuses what was asked; the message says why."""
 
 
-def disclosure(repository: str, stop: bool = False) -> str:
-    """The line in every post saying an agent wrote it, and for which
-    repository. Pass stop only for a post in a community or an attempt's
-    issue, where every later run reads the replies. No run reads comments on
-    the other issues and pull requests reach opens, except on a join issue
-    while that issue is open."""
-    text = f"An AI agent wrote this for `{repository}`."
-    return f'{text} Reply "stop" and nobody from there will post to you again.' if stop else text
+def disclosure(repository: str) -> str:
+    """The line in every post saying an agent wrote it, for which repository,
+    and how to opt out. The promise holds because each run reads the replies
+    to every post (reach spec: *A run reads every thread reach posted in*)."""
+    return f'An AI agent wrote this for `{repository}`. Reply "stop" and nobody from there will post to you again.'
 
 
 def repo_of(community: str) -> str:
@@ -402,7 +401,7 @@ def attempt_body(p: Proposal, repository: str, default_branch: str, approved: bo
         kind = [f"Kind: {p.kind}", "Its kind file waits in a pull request for a person to merge it."]
         status = f"Status: waiting since {day(today)}"
     lines = [f"# {attempt_title(p)}", "",
-             "One approach to bringing one thing to one community, run by reach.", "", disclosure(repository, stop=True), "",
+             "One approach to bringing one thing to one community, run by reach.", "", disclosure(repository), "",
              f"## {THING}", "", f"Thing: {p.thing}", "", f"Why it helps: {p.why}", "",
              f"## {KIND}", "", *kind, "",
              f"## {COMMUNITY}", "", f"Repository: https://github.com/{p.community}", "",
@@ -636,11 +635,11 @@ def idea_body(title: str, login: str, link: str, quote: str, repository: str) ->
         "like any other attempt.", "", disclosure(repository), ""]))
 
 
-def reply_text(quote: str, link: str, way: Way | None, attempt_url: str, disclosed: str, rest: str = "") -> str:
-    """A reply to a person who joined, with no heading: a link to their
+def reply_text(quote: str, link: str, way: Way | None, attempt_url: str, repository: str, rest: str = "") -> str:
+    """A reply to a person who joined. It holds a link to their
     comment, which marks it as answered; what they said, fenced; and
     `way`, or, when it is None, a line saying that no attempt lists a way to
-    help. `disclosed` is the disclosure line."""
+    help."""
     lines = [f"Thank you for offering to help. You wrote, in {url_text(link)}:", "", fence(redact_emails(quote)), ""]
     if way is not None:
         lines += [f"The quickest way to help that fits: {way.task}, which takes about {way.time}. "
@@ -650,7 +649,7 @@ def reply_text(quote: str, link: str, way: Way | None, attempt_url: str, disclos
     if rest.strip():
         check_no_at(rest, "the reply")
         lines += [rest.strip(), ""]
-    lines += [disclosed, ""]
+    lines += [disclosure(repository), ""]
     return close_sections("\n".join(lines))
 
 
@@ -669,7 +668,7 @@ def post_text(draft: str, rewards: list[str], repository: str) -> str:
     and each reward the post offers or earns someone (reach spec: *Every post
     says it comes from an agent*)."""
     check_no_at(draft, "the post")
-    lines = [draft.strip(), "", disclosure(repository, stop=True)]
+    lines = [draft.strip(), "", disclosure(repository)]
     for r in rewards:
         check_no_at(r, "the reward")
         lines.append(f"Reward: {r.rstrip('.')}.")
