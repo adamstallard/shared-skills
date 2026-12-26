@@ -9,7 +9,10 @@ in to help. Its terms:
   GitHub repository, by one kind of approach, such as a referral badge.
 - **reach's repository**: a public GitHub repository someone set up to
   run reach in. It holds the issues that track that repository's own
-  attempts, and their kind files.
+  attempts, and their kind files. Whoever sets reach up keeps attempts in
+  one repository when the people those attempts reach would see them as
+  coming from one source, and in separate repositories when they would
+  seem to come from different sources.
 - **Kind file**: `reach/kinds/<kind>.md` on the default branch of
   reach's repository, describing one kind; a copy in an open pull
   request is not one. Its fields are its lines that
@@ -396,8 +399,8 @@ in a listed community.
 #### Scenario: A public stop applies to every attempt
 
 - **WHEN** a person replied in public to one attempt's post asking reach
-  to stop posting to them, and another agent's attempt plans to post to
-  them
+  to stop posting to them, and another agent's attempt in the same
+  repository plans to post to them
 - **THEN** reach refuses that post
 
 #### Scenario: A community that opted out gets no post

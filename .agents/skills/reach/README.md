@@ -31,6 +31,22 @@ new attempt, for good: it can no longer tell who opted out, so it posts
 to no one rather than risk posting to them, and it cannot restore a
 deleted issue.
 
+## One reach repository or several
+
+Keep attempts in one reach repository when outsiders would see them as
+coming from one source. For example, if you run reach for three projects
+that people see as yours, use one repository, so that one "stop" covers
+all three. Start another repository for attempts that would seem to come
+from a different source. Each repository has its own opt-out list and
+kinds, and reach refuses a duplicate attempt only when the same
+repository has the first one open.
+
+Use an agent's GitHub account in only one reach repository. People see
+the account's name on a post before they see which repository it came
+from. If one account posted from two repositories,
+someone who told it to stop in one could still hear from it in the
+other, and would see one source ignoring them.
+
 ## Setup
 
 1. Create a public repository for reach's attempts, and clone it.
