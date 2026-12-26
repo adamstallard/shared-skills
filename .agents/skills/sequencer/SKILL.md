@@ -17,9 +17,10 @@ description: >-
 The script computes the order with no model, from the repository's open
 pull requests and issues and its open OpenSpec changes, and publishes it:
 the whole order in the body of one issue, called the order's issue, and a
-block in each ordered item's body giving its place and what it waits on. One rule
-needs a model, the model step: a change whose code will call another
-change's code is built after it.
+block in each ordered item's body. The order's issue names by number the
+items each item waits on; the item's block and the `order` command give the reason
+for each. One rule, called the model step, needs a model: a change whose code will call
+another change's code is built after it.
 
 In the commands below, `$Q` is
 `<base directory>/scripts/sequencer.py`, where `<base directory>` is the
@@ -31,8 +32,8 @@ Run it with `python3 -I`, from inside a clone of the repository; it needs
 ## When to run it
 
 - **Before choosing what to do next** in a repository: run `order` and
-  take the first item you can act on. The order's issue says the same,
-  as of its last run.
+  take the first item you can act on. The order's issue holds the same
+  order, as of the last `publish`, without the reasons.
 - **After opening or changing an issue or pull request**, where the
   repository has no workflow: run `publish`, so the order's issue and the
   blocks stay current. Where the default branch holds the workflow, you
@@ -46,8 +47,8 @@ Run it with `python3 -I`, from inside a clone of the repository; it needs
 
 | Command | What it does |
 |---|---|
-| `python3 -I $Q order` | Prints the order's issue's text, then each change's hash, the backticked names (functions, tables and the like) that both changes of a pair hold in their tasks, and the files of each change in a pull request a writer opened. Edits nothing |
-| `python3 -I $Q order --json` | The same as JSON: each item by `repository` and `number`, its place and edges; `changes`, with hashes and files; `pairs`, each `checked` or not, with its `shared_names` |
+| `python3 -I $Q order` | Prints the order with each line's reasons, which the order's issue leaves out. Then prints each change's hash, the backticked names (functions, tables and the like) that two changes both hold in their tasks, and the files of each change in a pull request a writer opened. Edits nothing |
+| `python3 -I $Q order --json` | The same as JSON: each item by `repository` and `number`, its place, edges and `line`, the entries of its line with their reasons; `changes`, with hashes and files; `pairs`, each `checked` or not, with its `shared_names` |
 | `python3 -I $Q order --reviewers maya,li` | A dry run with that reviewer list in place of the one from `.github/sequencer.json` and GitHub's review requests |
 | `python3 -I $Q publish [--code-edges <file>]` | Publishes the order. Where the default branch holds `.github/workflows/sequencer.yml`, it edits no body: it dispatches the workflow, with the edges file if given, and waits for the run |
 | `python3 -I $Q setup-ci [--model-step none\|api-key\|igor] [--trust-app <slug>]... [--force]` | Writes `.github/workflows/sequencer.yml`, with the order's issue's number in its `SEQUENCER_ORDER_ISSUE`. Run as a writer |
@@ -150,14 +151,16 @@ request that finishes the issue.
 
 ## Two changes to one requirement
 
-The line and block of a pull request may hold the report `` this and #82
-both change the requirement `Retries back off` ``. This means that an
+The block of a pull request may hold the report `` this and #82
+both change the requirement `Retries back off` ``, and `order` prints it on
+that pull request's line. The report means that an
 OpenSpec change in each of the two pull requests modifies, removes or
 renames that requirement, and that neither change's `Builds on:` lines lead
 to the other, directly or through the changes of other open pull requests.
 The report is there even when another rule, such as a `Depends on` line,
 already orders the two. Only the later of the two in the order carries it,
-and it moves neither.
+and the report moves neither. That pull request's line in the order's issue names
+the other by number: `shares a requirement with #82`.
 
 `openspec archive` replaces the whole text of a requirement that a change
 modifies. So a change that modifies the requirement and is archived second

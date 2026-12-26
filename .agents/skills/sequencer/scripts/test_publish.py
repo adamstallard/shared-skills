@@ -16,8 +16,8 @@ import render
 import sequencer
 from data import Comment, ReadRefused
 from fake_github import FakeRepo, FakeCli, FileValue, at, bot, change_files, person, requested, review
-from seq_test_support import (no_sleep, body_of, line, make_repo, order_issue, order_of, publish, text_of,
-                              with_workflow)
+from seq_test_support import (no_sleep, body_of, issue_line, line, make_repo, order_issue, order_of, publish,
+                              text_of, with_workflow)
 
 HERE = Path(__file__).resolve().parent
 
@@ -94,6 +94,14 @@ class Pinned(unittest.TestCase):
         self.assertIn("Issues labelled `sequencer` and ignored: #210.", r.issues[200].body)
         self.assertNotIn("comments 210", r.calls)
         self.assertEqual(r.edited(210), [])
+
+    def test_order_names_the_ignored_issue(self) -> None:
+        r = with_workflow(make_repo(), 200)
+        r.add_issue(210, labels=("sequencer",))
+        r.add_pull(5)
+        code, out, _ = run_main(r, "order")
+        self.assertEqual(code, 0)
+        self.assertIn("Issues labelled `sequencer` and ignored: #210.", out.split("\n"))
 
     def test_closed_or_missing_pin(self) -> None:
         # @scenario sequencer: A closed pinned issue publishes nothing
@@ -180,20 +188,74 @@ class Blocks(unittest.TestCase):
         self.assertEqual(phrase(e, None), "the model step found: `calls claim() @maya see https://example.com`")
         self.assertEqual(phrase(Edge(90, 82, "code", "x`\n@maya`"), None), "the model step found: `` x` @maya` ``")
 
-    def test_block_place_and_waits(self) -> None:
-        # @scenario sequencer: A pull request's block names its place and waits
+    def test_block_names_waits_not_place(self) -> None:
+        # @scenario sequencer: A pull request's block names its waits, not its place
         r = make_repo()
         order_issue(r, 40)
         for n in (1, 2, 3, 82):
             r.add_pull(n)
         r.add_pull(90, "Depends on #82")
         publish(r)
-        body = r.pulls[90].body
-        self.assertIn("5th in the [order](https://github.com/adamstallard/shared-skills/issues/40).", body)
-        self.assertIn("- after #82: depends on it", body)
+        self.assertEqual(issue_line(r, 90), "after #82 · tied to no issue")
+        self.assertIn("- 5\\. #90 —", r.issues[40].body)
+        self.assertEqual(render.inner(r.pulls[90].body), "\n".join([
+            "# Sequencer", "", "Listed in the [order](https://github.com/adamstallard/shared-skills/issues/40).", "",
+            "- after #82: depends on it"]))
+
+    def test_item_that_only_moves_is_not_edited(self) -> None:
+        # @scenario sequencer: A body is not edited when its item only moves
+        r = make_repo()
+        order_issue(r, 40)
+        for n in (77, 78, 79, 82):
+            r.add_pull(n)
+        r.add_pull(90, "Depends on #82")
+        publish(r)
+        self.assertIn("- 5\\. #90 —", r.issues[40].body)
+        r.edits.clear()
+        r.closed[77] = r.pulls.pop(77)
+        publish(r)
+        self.assertIn("- 4\\. #90 —", r.issues[40].body)
+        self.assertEqual(sorted({n for n, _ in r.edits}), [40, 77])
+
+    def test_body_not_edited_when_the_items_it_waits_on_swap(self) -> None:
+        # @scenario sequencer: An item's body is not edited when two items it waits on swap places
+        r = make_repo()
+        order_issue(r, 40)
+        r.add_pull(81)
+        r.add_pull(82)
+        r.add_pull(90, "Depends on #81\nDepends on #82")
+        publish(r)
+        self.assertLess(r.issues[40].body.index("#81 —"), r.issues[40].body.index("#82 —"))
+        block = r.pulls[90].body
+        self.assertLess(block.index("after #81: depends on it"), block.index("after #82: depends on it"))
+        r.edits.clear()
+        r.pulls[81].body = "Depends on #82\n" + r.pulls[81].body
+        publish(r)
+        self.assertLess(r.issues[40].body.index("#82 —"), r.issues[40].body.index("#81 —"))
+        self.assertEqual(sorted({n for n, _ in r.edits}), [40, 81])
+        self.assertEqual(r.pulls[90].body, block)
+        self.assertIn("- 3\\. #90 — after #81: depends on it · after #82: depends on it", run_main(r, "order")[1])
+
+    def test_body_not_edited_when_two_other_members_of_its_cycle_swap(self) -> None:
+        # @scenario sequencer: A member's body is not edited when two other members of its cycle swap places
+        r = make_repo()
+        order_issue(r, 40)
+        r.add_pull(82, "Depends on #85\nDepends on #88")
+        r.add_pull(85, "Depends on #82")
+        r.add_pull(88, "Depends on #82")
+        publish(r)
+        self.assertEqual(re.findall(r"^- 1\\\. #([0-9]+)", r.issues[40].body, re.M), ["82", "85", "88"])
+        body = r.pulls[82].body
+        self.assertIn("- in a cycle with #85 and #88, ordered by fewest broken rules since ", body)
+        r.edits.clear()
+        r.pulls[85].body = "Depends on #88\n" + r.pulls[85].body
+        publish(r)
+        self.assertEqual(re.findall(r"^- 1\\\. #([0-9]+)", r.issues[40].body, re.M), ["82", "88", "85"])
+        self.assertEqual(sorted({n for n, _ in r.edits}), [40, 85])
+        self.assertEqual(r.pulls[82].body, body)
+        self.assertTrue(issue_line(r, 82).startswith("in a cycle with #85 and #88, ordered by "))
 
     def test_joining_at_end(self) -> None:
-        # @scenario sequencer: An item joining at the end changes no other block
         r = make_repo()
         order_issue(r, 40)
         for n in range(1, 13):
@@ -203,7 +265,8 @@ class Blocks(unittest.TestCase):
         r.add_pull(120)
         publish(r)
         self.assertEqual(sorted({n for n, _ in r.edits}), [40, 120])
-        self.assertIn("13th in the [order]", r.pulls[120].body)
+        self.assertIn("- 13\\. #120", r.issues[40].body)
+        self.assertNotIn("13", r.pulls[120].body)
 
     def test_text_around_block_untouched(self) -> None:
         # @scenario sequencer: A person's text around a block is untouched
@@ -257,8 +320,8 @@ class Blocks(unittest.TestCase):
     def test_unchanged_reported_pair_edits_nothing(self) -> None:
         # @scenario sequencer: An unchanged order edits nothing
         # #82 and #90, which modify one requirement, are in a cycle. The second
-        # publish must read the cycle's `since` time back from #90's line, which
-        # also holds the entry that reports the two.
+        # publish must read the cycle's `since` time back from the members' lines,
+        # and #90's line also names #82 as sharing a requirement with it.
         shared: dict[str, FileValue] = {"src/a.py": "x"}
         title = "Retries ` · back off, ordered by age"
         r = make_repo()
@@ -274,8 +337,9 @@ class Blocks(unittest.TestCase):
                 self.assertEqual(publish(r)[0], 0)
             self.assertEqual(bool(r.edits), edits)
         for n in (40, 82, 90):
-            self.assertEqual(body_of(r, n).count("this and #82 both change"), {40: 1, 82: 0, 90: 1}[n], n)
+            self.assertEqual(body_of(r, n).count("this and #82 both change"), {40: 0, 82: 0, 90: 1}[n], n)
             self.assertIn("since 2026-11-24 10:00 UTC", body_of(r, n))
+        self.assertEqual(body_of(r, 40).count("shares a requirement with #82"), 1)
 
     def test_merged_pull_requests_block_removed(self) -> None:
         # @scenario sequencer: A merged pull request's block is removed
@@ -447,6 +511,164 @@ class Blocks(unittest.TestCase):
         self.assertEqual(r.edits, [])
 
 
+R = "Retries back off"
+TIED = "Part of octo/lib#7"     # a tie to another repository's issue: it changes no place and keeps `tied to no issue` off the line
+
+
+def at_minute(day: int, hour: int) -> datetime:
+    return datetime(2026, 11, day, hour, 0, tzinfo=timezone.utc)
+
+
+class Lines(unittest.TestCase):
+    """An item's line in the order's issue, compared with its block and with what `order` prints."""
+
+    def test_line_names_waits_by_number(self) -> None:
+        # @scenario sequencer: A line names what its item waits on, without the reasons
+        r = make_repo()
+        order_issue(r, 40)
+        r.add_pull(30, files={"src/claims.py": "1"})
+        r.add_pull(81)
+        r.add_pull(82)
+        r.add_pull(90, f"Depends on #82\nDepends on #81\n{TIED}", files={"src/claims.py": "2"})
+        publish(r)
+        self.assertEqual(issue_line(r, 90), "after #81, #82 · merges after #30")
+        text = render.inner(r.issues[40].body) or ""
+        self.assertNotIn("depends on it", text)
+        self.assertNotIn("src/claims.py", text)
+        block = r.pulls[90].body
+        for entry in ("- after #81: depends on it", "- after #82: depends on it",
+                      "- merges after #30: both change `src/claims.py`; once #30 merges, merge `main` into this one"):
+            self.assertIn(entry, block)
+
+    def test_cycle_member_names_no_member_it_is_before(self) -> None:
+        # @scenario sequencer: A cycle's member does not name a member it is placed before
+        # #82's line still names #85 in its cycle mark; it has no `before #85` entry.
+        r = make_repo()
+        order_issue(r, 40)
+        r.add_pull(82, f"Depends on #85\n{TIED}")
+        r.add_pull(85, f"Depends on #82\n{TIED}")
+        with mock.patch.object(sequencer, "utc_now", lambda: at_minute(24, 9)):
+            publish(r)
+        mark = "ordered by fewest broken rules since 2026-11-24 09:00 UTC"
+        self.assertEqual(issue_line(r, 82), f"in a cycle with #85, {mark}")
+        self.assertEqual(issue_line(r, 85), f"in a cycle with #82, {mark} · after #82")
+        self.assertIn("- before #85, though it depends on #85", r.pulls[82].body)
+
+    def test_issue_line_names_closing_pull_request(self) -> None:
+        # @scenario sequencer: An issue's line names the pull request that closes it
+        r = make_repo()
+        order_issue(r, 40)
+        r.add_issue(43)
+        r.add_pull(50, "Closes #43")
+        publish(r)
+        self.assertEqual(issue_line(r, 43), "closed by #50")
+        self.assertIn("- closed by #50", r.issues[43].body)
+
+    def test_line_of_item_with_no_block_holds_no_reason(self) -> None:
+        # @scenario sequencer: The line of an item with no block holds no reason either
+        r = make_repo()
+        order_issue(r, 40)
+        r.add_pull(82, TIED)
+        r.add_pull(95, f"Depends on #82\n{TIED}")
+        r.refuse_edits = {95}
+        for _ in range(2):      # the second publish reads #95 back from `No block:`
+            publish(r)
+            self.assertIn("No block:\n- #95: the edit was refused", r.issues[40].body)
+            self.assertEqual(issue_line(r, 95), "after #82")
+        self.assertNotIn("depends on it", r.pulls[95].body)
+        self.assertIn("- 2\\. #95 — after #82: depends on it", run_main(r, "order")[1].split("\n"))
+
+    def test_line_of_item_with_unmatched_markers_holds_no_reason(self) -> None:
+        # The run finds unmatched markers before its first edit of the order's issue, so that edit already
+        # names #91 under `No block:`. It finds a refused edit only afterwards.
+        r = make_repo()
+        order_issue(r, 40)
+        r.add_pull(82, TIED)
+        r.add_pull(91, f"Depends on #82\n{TIED}\n{render.BEGIN}")
+        publish(r)
+        self.assertIn("No block:\n- #91: its markers are unmatched", r.issues[40].body)
+        self.assertEqual(issue_line(r, 91), "after #82")
+
+    def test_order_prints_reasons(self) -> None:
+        # @scenario sequencer: order prints the reasons the order's issue leaves out
+        r = make_repo()
+        order_issue(r, 40)
+        r.add_pull(82, TIED)
+        r.add_pull(90, f"Depends on #82\n{TIED}")
+        publish(r)
+        self.assertIn("- after #82: depends on it", r.pulls[90].body)
+        self.assertEqual(issue_line(r, 90), "after #82")
+        full = "- 2\\. #90 — after #82: depends on it"
+        code, out, _ = run_main(r, "order")
+        self.assertEqual(code, 0)
+        self.assertIn(full, out.split("\n"))
+        self.assertEqual(out.split("\n")[:2], ["# Order", ""])
+        data = json.loads(run_main(r, "order", "--json")[1])
+        self.assertEqual(next(i for i in data["items"] if i["number"] == 90)["line"], ["after #82: depends on it"])
+        self.assertIn(full, data["text"].split("\n"))
+
+    def reported(self) -> FakeRepo:
+        """#90 and #82 both modify one requirement; #90 comes after #81 and merges after #30, which changes the same file."""
+        r = make_repo()
+        order_issue(r, 40)
+        r.add_pull(30, TIED, files={"src/claims.py": "1"})
+        r.add_pull(81, TIED)
+        r.add_pull(82, TIED, files=change_files("a", modified=(R,)))
+        r.add_pull(90, f"Depends on #81\n{TIED}", files={"src/claims.py": "2", **change_files("b", modified=(R,))})
+        return r
+
+    def test_line_names_other_pull_request_of_pair(self) -> None:
+        # @scenario sequencer: A line names the other pull request of a reported pair
+        r = self.reported()
+        publish(r)
+        self.assertIn(f"- this and #82 both change the requirement `{R}`; whichever is archived second needs a "
+                      "`Builds on:` line naming the other", r.pulls[90].body)
+        self.assertEqual(issue_line(r, 90), "after #81 · merges after #30 · shares a requirement with #82")
+        lines = (render.inner(r.issues[40].body) or "").split("Record of checked pairs:")[0]
+        self.assertNotIn(R, lines)
+        self.assertNotIn("Builds on:", lines)
+        self.assertEqual(issue_line(r, 82), "")
+
+    def test_one_short_entry_names_every_pull_request(self) -> None:
+        # @scenario sequencer: One entry on the line names every such pull request
+        # Such a pull request is one that shares a requirement with the line's item.
+        r = make_repo()
+        order_issue(r, 40)
+        r.add_pull(82, TIED, files=change_files("a", modified=(R, "Claims expire")))
+        r.add_pull(90, TIED, files=change_files("b", modified=("Leases renew",)))
+        r.add_pull(95, TIED, files=change_files("c", modified=(R, "Claims expire", "Leases renew")))
+        publish(r)
+        block = r.pulls[95].body
+        self.assertIn(f"- this and #82 both change the requirements `Claims expire` and `{R}`;", block)
+        self.assertIn("- this and #90 both change the requirement `Leases renew`;", block)
+        self.assertEqual(issue_line(r, 95), "shares a requirement with #82, #90")
+
+    def test_cycle_time_read_from_line_with_reasons(self) -> None:
+        # @scenario sequencer: A cycle keeps its time when a member's line holds reasons
+        # The requirement's title holds the words and the separator the script looks for when it reads a cycle's mark.
+        title = "Retries ` · back off, ordered by age since 2026-01-01 00:00 UTC"
+        r = make_repo()
+        order_issue(r, 40)
+        r.add_pull(82, f"Depends on #85\n{TIED}", files=change_files("a", modified=(title,)))
+        r.add_pull(85, f"Depends on #82\n{TIED}", files=change_files("b", modified=(title,)))
+        with mock.patch.object(sequencer, "utc_now", lambda: at_minute(24, 9)):
+            publish(r)
+        # Rewrite the order's issue as an earlier version of the script published it, with each
+        # member's reasons on its line, which is the line the `order` command prints.
+        printed = order_of(r)[1].split("\n")
+        r.issues[40].body = "\n".join(
+            next((p for p in printed if p.startswith(ln.split(" — ")[0] + " — ")), ln) if " — " in ln else ln
+            for ln in r.issues[40].body.split("\n"))
+        mark = "ordered by fewest broken rules since 2026-11-24 09:00 UTC"
+        self.assertEqual(issue_line(r, 82), f"in a cycle with #85, {mark} · before #85, though it depends on #85")
+        self.assertTrue(issue_line(r, 85).startswith(f"in a cycle with #82, {mark} · after #82: depends on it · "
+                                                     "this and #82 both change the requirement"))
+        with mock.patch.object(sequencer, "utc_now", lambda: at_minute(25, 10)):
+            publish(r)
+        self.assertEqual(issue_line(r, 82), f"in a cycle with #85, {mark}")
+        self.assertEqual(issue_line(r, 85), f"in a cycle with #82, {mark} · after #82 · shares a requirement with #82")
+
+
 class Place(unittest.TestCase):
     def test_block_above_lone_footer(self) -> None:
         self.assertEqual(render.place("prose ✓ 3f2a91", "x"),
@@ -543,6 +765,23 @@ class Full(unittest.TestCase):
                 publish(r2)
                 self.assertEqual(r2.edits, [])
                 self.assertEqual(r2.issues[40].body, first)
+
+    def test_items_with_no_block_are_named_when_the_out_of_date_line_just_fits(self) -> None:
+        def refused() -> FakeRepo:
+            r = make_repo()
+            order_issue(r, 40)
+            r.add_pull(82)
+            r.add_pull(95)
+            r.refuse_edits = {95}
+            return r
+        r = refused()
+        publish(r)
+        named = r.issues[40].body
+        self.assertIn("No block:\n- #95: the edit was refused", named)
+        r = refused()
+        with mock.patch.object(render, "LIMIT", len(named) + len(render.OUT_OF_DATE) + 1):
+            publish(r)
+        self.assertEqual(r.issues[40].body, named)
 
     def test_full_with_no_order(self) -> None:
         # @scenario sequencer: A full order's issue with no order publishes nothing
@@ -890,7 +1129,8 @@ class Dispatch(unittest.TestCase):
         f = record.edges_file_text({c.id: c.hash or "" for c in o.changes}, list(o.pairs),
                                    [(("adamstallard/shared-skills", "b"), ("adamstallard/shared-skills", "a"), "calls a()")])
         publish(r, edges=f, env={"SEQUENCER_WORKFLOW_RUN": "1"})
-        self.assertIn("after #82: the model step found: `calls a()`", r.issues[200].body)
+        self.assertEqual(issue_line(r, 90, 200), "after #82 · tied to no issue")
+        self.assertIn("- after #82: the model step found: `calls a()`", r.pulls[90].body)
 
 
 class Json(unittest.TestCase):
@@ -909,6 +1149,7 @@ class Json(unittest.TestCase):
         data = json.loads(out)
         item = next(i for i in data["items"] if i["number"] == 82)
         self.assertEqual((item["repository"], item["number"], item["place"]), ("adamstallard/shared-skills", 82, 1))
+        self.assertEqual(item["kind"], "pull_request")
         c = {x["name"]: x for x in data["changes"]}
         self.assertTrue(c["a"]["hash"] and "files" in c["a"])
         self.assertTrue(c["c"]["hash"])

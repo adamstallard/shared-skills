@@ -390,7 +390,7 @@ LabelExactlyWhileUnchecked ==
     MODE = "igor" /\ Settled =>
         (label <=> (~full /\ body.has /\ PairIn(body) /\ body.unchk))
 
-\* *Each item's body carries a block giving its place*: once the runs settle
+\* *Each item's body carries a block saying what it waits on*: once the runs settle
 \* and the repository is as the last run read it, the item's block agrees with the order's issue, unless that order is a
 \* kept out-of-date one.
 BlockAgreesWithOrder ==

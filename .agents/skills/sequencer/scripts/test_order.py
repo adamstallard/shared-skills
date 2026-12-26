@@ -16,6 +16,7 @@ from unittest import mock
 
 import changes
 import record
+import render
 import sequencer
 from data import Blocker, Comment
 from fake_github import FakeRepo, FileValue, REPO, FakeCli, Symlink, at, bot, change_files, person
@@ -204,6 +205,20 @@ class Untied(unittest.TestCase):
         self.assertEqual(line(o, 123).place, line(o, 108).place)
         self.assertIn("#123 is not among GitHub's closing references: write `Closes` before it", line(o, 108).block)
         self.assertNotIn("#10 is not", " ".join(line(o, 108).block))
+
+    def test_closing_note_names_another_repositorys_issue_plainly(self) -> None:
+        r = make_repo()
+        r.add_pull(90, "Closes octo/lib#7")
+        o, _ = order_of(r)
+        self.assertEqual(line(o, 90).block,
+                         ["octo/lib#7 is not among GitHub's closing references: write `Closes` before it"])
+
+    def test_tie_to_another_repository_ties_no_local_issue(self) -> None:
+        r = make_repo()
+        r.add_issue(7)
+        r.add_pull(90, "Part of octo/lib#7")
+        o, _ = order_of(r)
+        self.assertEqual([ln.number for ln in o.lines], [90])
 
     def test_stacked_gets_no_note(self) -> None:
         # @scenario sequencer: A stacked pull request gets no closing note
@@ -633,6 +648,17 @@ class Links(unittest.TestCase):
         o, _ = order_of(r)
         self.assertIn("after #11: blocked by it", text_of(o, 14))
 
+    def test_blocked_by_the_orders_issue_orders_nothing(self) -> None:
+        r = make_repo()
+        order_issue(r, 40)
+        r.add_issue(11)
+        r.add_issue(14)
+        r.relations[14] = ([Blocker(REPO, 11, True, "PUBLIC"), Blocker(REPO, 40, True, "PUBLIC")], 2)
+        code, _, _ = publish(r)
+        self.assertEqual(code, 0)
+        o, _ = order_of(r)
+        self.assertEqual(line(o, 14).block, ["after #11: blocked by it"])
+
     def test_closed_item(self) -> None:
         # @scenario sequencer: A link to a closed item orders nothing
         r = make_repo()
@@ -895,7 +921,8 @@ def shared_entry(other: int, *titles: str) -> str:
 
 class SharedRequirements(unittest.TestCase):
     def entries(self, o: Order, n: int) -> list[str]:
-        """The entries on #n's line that report a pair, which its block must hold too."""
+        """The entries that report a pair on #n's line as `order` prints it.
+        Asserts that #n's block holds those entries too."""
         ln = line(o, n)
         found = [s for s in ln.segments if s.startswith("this and #")]
         self.assertEqual(found, [s for s in ln.block if s.startswith("this and #")])
@@ -907,15 +934,21 @@ class SharedRequirements(unittest.TestCase):
         r.default_files["openspec/specs/cap/spec.md"] = f"## Requirements\n\n### Requirement: {R}\n"
         r.add_pull(82, files=change_files("a", modified=(R,)))
         r.add_pull(90, files=change_files("b", modified=(R,)))
-        ctx = sequencer.gather(r, FakeCli(), strict=False, now=None)
-        o = compute(ctx.inputs)
+        o, _ = order_of(r)
         self.assertLess(index(o, 82), index(o, 90))
         entry = ("this and #82 both change the requirement `Retries back off`; whichever is archived "
                  "second needs a `Builds on:` line naming the other")
         self.assertEqual(self.entries(o, 90), [entry])
         self.assertEqual(self.entries(o, 82), [])
-        lines = {i["number"]: i["line"] for i in sequencer.order_json(ctx, o, "")["items"]}
+        self.assertIn(f"- {entry}", render.block_text(o, 90, "u").split("\n"))
+        self.assertNotIn("both change the requirement", render.block_text(o, 82, "u"))
+        printed = subprocess_order(r).split("\n")
+        self.assertIn(f"- 2\\. #90 — {entry} · tied to no issue", printed)
+        self.assertIn("- 1\\. #82 — tied to no issue", printed)
+        data = json.loads(subprocess_order(r, "--json"))
+        lines = {i["number"]: i["line"] for i in data["items"]}
         self.assertIn(entry, lines[90])
+        self.assertIn(f"- 2\\. #90 — {entry} · tied to no issue", data["text"].split("\n"))
         self.assertNotIn("both change the requirement", " ".join(lines[82]))
 
     def test_builds_on_line_replaces_report(self) -> None:
@@ -1128,6 +1161,27 @@ class SharedRequirements(unittest.TestCase):
                          (["Added"], [R], [R], [("Old", "New"), ("", "")]))
 
 
+    def test_pair_entries_of_one_kind_are_listed_by_number(self) -> None:
+        r = make_repo()
+        r.add_pull(81, "Depends on #82", files={"src/a.py": "1", **change_files("a", modified=(R,))})
+        r.add_pull(82, files={"src/a.py": "2", **change_files("b", modified=(R,))})
+        r.add_pull(90, files={"src/a.py": "3", **change_files("c", modified=(R,))})
+        o, _ = order_of(r)
+        self.assertLess(index(o, 82), index(o, 81))
+        block = line(o, 90).block
+        self.assertEqual([e.split(":")[0] for e in block if e.startswith("merges after")],
+                         ["merges after #81", "merges after #82"])
+        self.assertEqual([e.split(" both")[0] for e in block if e.startswith("this and")],
+                         ["this and #81", "this and #82"])
+
+    def test_outside_authors_change_is_in_no_pair(self) -> None:
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", added=("A holds",)))
+        r.add_pull(90, author=person("zed"), files=change_files("b", added=("B holds",)))
+        o, _ = order_of(r)
+        self.assertEqual(o.pairs, set())
+
+
 class OpenedOrder(unittest.TestCase):
     def test_earlier_first(self) -> None:
         # @scenario sequencer: Two unrelated items are placed by when they were opened
@@ -1237,6 +1291,18 @@ class Cycles(unittest.TestCase):
             self.listed(r, (82, 85), "2026-11-24 09:00", how)
             o, _ = order_of(r, now="2026-11-24 10:00")
             self.assertIn("ordered by fewest broken rules since 2026-11-24 09:00 UTC", text_of(o, 82), how)
+
+    def test_mark_in_cycle_order_keeps_time(self) -> None:
+        # The order's issue holds a mark in the form an earlier version of the
+        # script wrote, which names the other members in the cycle's order,
+        # #88 before #85. The run still reads the cycle's time from that mark:
+        # every member is marked since 09:00, not since the run's own 10:00.
+        r = self.cycle_repo((82, 88, 85))
+        self.listed(r, (82, 88, 85), "2026-11-24 09:00")
+        self.assertIn("in a cycle with #88 and #85, ordered by", r.issues[40].body)
+        o, _ = order_of(r, now="2026-11-24 10:00")
+        for n in (82, 85, 88):
+            self.assertIn("ordered by fewest broken rules since 2026-11-24 09:00 UTC", text_of(o, n))
 
     def test_unpublished_cycle(self) -> None:
         # @scenario sequencer: A cycle not yet published has no time

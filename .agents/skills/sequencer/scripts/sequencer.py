@@ -353,7 +353,7 @@ def order_text_extra(ctx: Context, order: Order) -> str:
 def cmd_order(repo: Repo, cli: OpenSpec, as_json: bool, reviewers: list[str] | None) -> int:
     ctx = gather(repo, cli, strict=False, now=None, dry_reviewers=reviewers)
     order = compute(ctx.inputs)
-    text = render.issue_text(order, ignored_lines(ctx.ignored), {})
+    text = render.issue_text(order, ignored_lines(ctx.ignored), {}, full=True)
     if as_json:
         print(json.dumps(order_json(ctx, order, text), indent=2, sort_keys=True))
     else:
@@ -388,6 +388,26 @@ def take_file(rec: record.Record, text: str, repository: str, pairs: set[record.
         return f"The edges file was refused, and none of its pairs counts as checked: {inline_code(str(e))}."
     record.take(rec, f, pairs)
     return None
+
+
+def blocks_and_refused(ctx: Context, order: Order, bodies: dict[int, str]) -> tuple[dict[int, str], dict[int, str]]:
+    """Each ordered item's block, and the items known before any edit to have
+    no block, each with why: its body, as bodies holds it, has unmatched
+    markers or ends inside a code fence, or the order's issue named it under `No block:` at
+    the last run, unless that was for a refused edit and its body now holds
+    the block."""
+    blocks = {ln.number: render.block_text(order, ln.number, ctx.inputs.issue_url) for ln in order.lines}
+    refused: dict[int, str] = {}
+    for n, b in bodies.items():
+        if n in blocks and render.markers_ok(b) is False:
+            refused[n] = "its markers are unmatched"
+        elif n in blocks and not render.markers_ok(render.place(b, blocks[n])):
+            refused[n] = OPEN_FENCE
+        elif n in blocks and n in ctx.inputs.previous.refused_blocks:
+            why = ctx.inputs.previous.refused_blocks[n]
+            if why != "the edit was refused" or render.place(b, blocks[n]) != b:
+                refused[n] = why
+    return blocks, refused
 
 
 def publish(repo: Repo, cli: OpenSpec, step: ModelStep, out: Callable[[str], None]) -> int:
@@ -430,7 +450,12 @@ def publish(repo: Repo, cli: OpenSpec, step: ModelStep, out: Callable[[str], Non
             extra.append(note)
             out(note)
         changed = True
-    text0 = render.issue_text(order, extra, {})
+    bodies = {i.number: i.body for i in ctx.inputs.issues} | {p.number: p.body for p in ctx.inputs.pulls}
+    # Some items are known to have no block before any edit, from their
+    # bodies and from the last order. Their `No block:` rows are part of the
+    # text whose length decides, before any model is called, whether the
+    # order's issue is full.
+    text0 = render.issue_text(order, extra, blocks_and_refused(ctx, order, bodies)[1])
     full0 = len(render.place(repo.body(issue.number), render.mark_out_of_date(text0))) > render.LIMIT
     if step.mode == "api" and not full0:
         import model_api
@@ -441,18 +466,7 @@ def publish(repo: Repo, cli: OpenSpec, step: ModelStep, out: Callable[[str], Non
     if changed:
         order = compute(replace(ctx.inputs, previous=replace(ctx.inputs.previous, record=rec)))
 
-    bodies = {i.number: i.body for i in ctx.inputs.issues} | {p.number: p.body for p in ctx.inputs.pulls}
-    refused: dict[int, str] = {}
-    blocks = {ln.number: render.block_text(order, ln.number, ctx.inputs.issue_url) for ln in order.lines}
-    for n, b in bodies.items():
-        if n in blocks and render.markers_ok(b) is False:
-            refused[n] = "its markers are unmatched"
-        elif n in blocks and not render.markers_ok(render.place(b, blocks[n])):
-            refused[n] = OPEN_FENCE
-        elif n in blocks and n in ctx.inputs.previous.refused_blocks:
-            why = ctx.inputs.previous.refused_blocks[n]
-            if why != "the edit was refused" or render.place(b, blocks[n]) != b:
-                refused[n] = why
+    blocks, refused = blocks_and_refused(ctx, order, bodies)
     text = render.issue_text(order, extra, refused)
 
     body = repo.body(issue.number)
