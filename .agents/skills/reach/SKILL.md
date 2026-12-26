@@ -95,7 +95,9 @@ lines of code included. `reply`, `opt-out`, `harm`, `idea`, `credit` and
 `dismiss` each plan a step that links the comment they handle. Once you
 run that step, the comment leaves the list, except after `harm`, since a
 complaint also needs `opt-out`. A comment you skip, or answer by hand,
-comes back next run.
+comes back next run. While no `reach-opt-outs` issue is open, `opt-out`
+plans only opening one, and `dismiss` does the same for `reach-dismissed`:
+run the command again once the issue is open.
 
 - A person who says they want to help, or asks how to: `reply`. Only you
   judge whether a comment says so. `dismiss` it instead when its writer is
@@ -153,7 +155,7 @@ Each is `python3 -I $R [--identity <name>] <command> …`.
 | `reply --comment U [--fits <skill>]… [--note-file F]` | A reply in an open join issue or an attempt's issue, linking the comment and pointing its writer to the quickest way to help whose task or skills match a `--fits` word, which you choose from what they said about themselves |
 | `idea --comment U --title T` | A `reach-idea` issue quoting the comment `U` and crediting its writer; no attempt starts from it |
 | `credit --attempt N --comment U --link L --date YYYY-MM-DD` | A line in #N's issue crediting the comment's writer for the work at `L`, dated the work's date, and linking the comment |
-| `dismiss --comment U…` | One comment on the join issue linking each comment `U` you judged as needing nothing, so no later run lists it |
+| `dismiss --comment U…` | One comment on the newest open `reach-dismissed` issue linking each comment `U` you judged as needing nothing, so that no later run lists it |
 | `fetch U` | Reads a page as anyone could, with no credentials |
 
 ## Never

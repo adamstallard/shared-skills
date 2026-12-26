@@ -18,6 +18,7 @@ class Entries(unittest.TestCase):
         add_attempt(self.gh, 7)
         self.gh.add_issue(COMMUNITY, 3, "a thread", author="maint")
         self.gh.add_issue(REACH, 30, "# reach opt-outs\n", ("reach-opt-outs",))
+        self.gh.add_issue(REACH, 40, "# reach dismissals\n", ("reach-dismissed",))
 
     def refused(self, who: str = "dana") -> bool:
         draft = run(self.gh, "check").dir / "d.md"
@@ -34,7 +35,7 @@ class Entries(unittest.TestCase):
         """Runs `dismiss` or `opt-out` on the comment, and posts what it plans."""
         r = run(self.gh, command, *argv, "--comment" if command == "dismiss" else "--link", url)
         assert r.code == 0, r.err
-        self.gh.add_comment(REACH, 1 if command == "dismiss" else 30, AGENT, r.text_for("issue", "comment"))
+        self.gh.add_comment(REACH, 40 if command == "dismiss" else 30, AGENT, r.text_for("issue", "comment"))
 
     def test_a_strangers_entry_for_someone_else_does_not_count(self) -> None:
         # @scenario reach: A stranger's entry for someone else does not count
@@ -159,6 +160,15 @@ class Entries(unittest.TestCase):
         self.act("opt-out", stop, "--who", "dana")
         self.assertNotIn(stop, run(self.gh, "run").out)
         self.assertTrue(self.refused())
+        entry = self.gh.threads[(REACH, 30)][-1].id
+        self.gh.deleted.add(entry)
+        self.assertIn(f"- {stop} by dana", run(self.gh, "run").out)
+        self.gh.deleted.remove(entry)
+        self.gh.moved[(REACH, 30)] = ("li/other", 4)
+        self.gh.threads[("li/other", 4)] = self.gh.threads.pop((REACH, 30))
+        self.assertIn(f"- {stop} by dana", run(self.gh, "run").out)
+        del self.gh.moved[(REACH, 30)]
+        self.gh.threads[(REACH, 30)] = self.gh.threads.pop(("li/other", 4))
         self.delete_list()
         self.assertIn(f"- {stop} by dana", run(self.gh, "run").out)
         self.gh.add_issue(REACH, 31, "# reach opt-outs\n", ("reach-opt-outs",))
@@ -209,6 +219,9 @@ class Entries(unittest.TestCase):
         draft = run(self.gh, "check").dir / "d.md"
         draft.write_text("Hello.")
         r = run(self.gh, "post", "--attempt", "7", "--to", f"https://github.com/{COMMUNITY}/issues/3", "--file", str(draft))
+        self.assertEqual((r.code, r.commands), (1, []))
+        ana = self.gh.add_comment(REACH, 1, "ana", "How can I help")
+        r = run(self.gh, "reply", "--comment", ana.url)
         self.assertEqual((r.code, r.commands), (1, []))
 
     def test_each_stop_gets_an_entry(self) -> None:

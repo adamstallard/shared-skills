@@ -21,10 +21,11 @@ in the shared-skills repository that holds this skill.
 Anyone may join in to help. reach keeps a `reach-join` issue. When someone
 says there that they want to help, reach answers with the quickest way to
 help. It turns their ideas into `reach-idea` issues and credits their
-work. Anyone who asks reach to stop, or complains about it, goes on a
-public opt-out list, kept in issues of your reach repository. No agent
-running reach in your repository ever posts to them again, even if they
-later ask to help. You can add a name to the list yourself, by commenting
+work. A `reach-dismissed` issue links the comments that need no answer,
+such as a thanks. Anyone who asks reach to stop, or complains about it,
+goes on a public opt-out list, kept in issues of your reach repository. No
+agent running reach in your repository ever posts to them again, even if they later ask
+to help. You can add a name to the list yourself, by commenting
 `Opted out: <login or owner/repo>` on the newest open issue labelled
 `reach-opt-outs`. Someone who cannot
 write to the repository can add only themselves. Each post names your

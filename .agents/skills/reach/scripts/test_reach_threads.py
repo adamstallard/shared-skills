@@ -38,9 +38,10 @@ class OwnThreads(unittest.TestCase):
         gh.add_issue(REACH, 8, "# Join reach\n", ("reach-join",), is_open=False)
         gh.add_issue(REACH, 9, "# Idea\n", ("reach-idea",)).labels.clear()
         gh.add_issue(REACH, 10, "# reach opt-outs\n", ("reach-opt-outs",))
+        gh.add_issue(REACH, 13, "# reach dismissals\n", ("reach-dismissed",), is_open=False)
         gh.prs[(REACH, "reach/kind-share-line-7")] = [pull(11)]
         gh.prs[(REACH, "reach/join-link-1")] = [pull(12)]
-        for n in (7, 8, 9, 10, 11, 12):
+        for n in (7, 8, 9, 10, 11, 12, 13):
             with self.subTest(n=n):
                 self.assertTrue(listed(gh, gh.add_comment(REACH, n, "dee", "stop").url))
         for ref in ("pullrequestreview-", "discussion_r"):
@@ -179,6 +180,7 @@ class CommunityThreads(unittest.TestCase):
     def test_every_command_takes_a_review(self) -> None:
         link_post(self.gh, 7, url := self.post(4))
         self.gh.add_issue(REACH, 30, "# reach opt-outs\n", ("reach-opt-outs",))
+        self.gh.add_issue(REACH, 40, "# reach dismissals\n", ("reach-dismissed",))
         for ref in ("pullrequestreview-", "discussion_r"):
             for argv in (["dismiss", "--comment"], ["opt-out", "--who", f"dee-{ref}", "--link"], ["harm", "--post", url, "--reply"]):
                 with self.subTest(ref=ref, argv=argv[0]):
@@ -189,7 +191,7 @@ class CommunityThreads(unittest.TestCase):
                         self.gh.items[(REACH, 7)].body = r.text_for("issue", "edit", " 7 ")
                         self.assertEqual(len(run(self.gh, *argv, c.url).commands), 0)
                     else:
-                        self.gh.add_comment(REACH, 1 if argv[0] == "dismiss" else 30, AGENT, r.text_for("issue", "comment"))
+                        self.gh.add_comment(REACH, 40 if argv[0] == "dismiss" else 30, AGENT, r.text_for("issue", "comment"))
                     self.assertEqual(listed(self.gh, c.url), argv[0] == "harm")
 
     def test_a_comments_id_marks_no_review_handled(self) -> None:

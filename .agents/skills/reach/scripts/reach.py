@@ -26,9 +26,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import reach_gh  # noqa: E402
 from reach_gh import DELETED, GITHUB_APP, Access, Comment, Git, GitHub, Issue, Pull, ReadFailed, RepoInfo, Web  # noqa: E402
-from reach_model import (DEFAULT_WINDOW, HARM, IDEA_LABEL, JOIN_LABEL, LABEL, OPT_OUT_LABEL, REF, SLUG,  # noqa: E402
+from reach_model import (DEFAULT_WINDOW, DISMISSED_LABEL, HARM, IDEA_LABEL, JOIN_LABEL, LABEL, OPT_OUT_LABEL, REF, SLUG,  # noqa: E402
                          THREAD_URL, Attempt, Proposal, Refused, attempt_body, attempt_title, close_reason,
-                         disclosure, dismiss_text, easiest_way, join_body, kind_path, lesson, lock_harm, hide_harm, missing_rules,
+                         disclosure, dismiss_text, dismissed_body, easiest_way, join_body, kind_path, lesson, lock_harm, hide_harm, missing_rules,
                          opt_out_comment, opt_out_name, opt_outs_body, url_text, opted_out, parse_attempt, parse_day, parse_way,
                          post_text, idea_body, idea_title, listed_agents, repo_of, reply_text, reward_of, rules_wanted,
                          started, kind_file, window_of, with_agent, with_contribution, with_count, with_harm, with_lesson,
@@ -128,14 +128,14 @@ class Ctx:
             labelled = self.gh.issues(self.repository, LABEL)
             self._attempts = [parse_attempt(i.number, i.open, i.body, i.author) for i in labelled]
             # An unlabelled issue that names no kind only held the label by mistake.
-            self._attempts += [a for i in self.unlabelled(LABEL, labelled)
+            self._attempts += [a for i in self.ever_labelled(LABEL, labelled)
                                if (a := parse_attempt(i.number, i.open, i.body, i.author)).kind]
         return self._attempts
 
-    def unlabelled(self, label: str, labelled: list[Issue]) -> list[Issue]:
-        """The issues that held the label once and no longer do. `labelled`
-        gives those that hold it now."""
-        have = {i.number for i in labelled}
+    def ever_labelled(self, label: str, known: list[Issue]) -> list[Issue]:
+        """The issues that ever held the label, except those in `known`, which
+        the caller has read already."""
+        have = {i.number for i in known}
         out: list[Issue] = []
         for n in self.gh.labelled_ever(self.repository, label):
             i = self.gh.issue(self.repository, n) if n not in have else None
@@ -453,7 +453,7 @@ def cmd_run(ctx: Ctx, args: argparse.Namespace) -> Plan:
         plan.steps.append(Step(f"Close #{n}.", ["gh", "issue", "close", str(n), "--repo", ctx.repository]))
     readme_steps(ctx, plan)
     ideas = ctx.gh.issues(ctx.repository, IDEA_LABEL)
-    judge(ctx, plan, [*ideas, *ctx.unlabelled(IDEA_LABEL, ideas)])
+    judge(ctx, plan, [*ideas, *ctx.ever_labelled(IDEA_LABEL, ideas)])
     plan.ideas = [f"- {i.url} {i.title}" for i in ideas if i.open]
     return plan
 
@@ -533,7 +533,7 @@ def own_threads(ctx: Ctx, plan: Plan) -> list[list[Comment]]:
     issue that ever held one of reach's labels, and every pull request from
     one of reach's branches, open or closed."""
     comments = ctx.gh.all_comments(ctx.repository)
-    issues = {n for label in (LABEL, JOIN_LABEL, OPT_OUT_LABEL, IDEA_LABEL)
+    issues = {n for label in (LABEL, JOIN_LABEL, OPT_OUT_LABEL, DISMISSED_LABEL, IDEA_LABEL)
               for n in ctx.gh.labelled_ever(ctx.repository, label)}
     out = [comments.get(n, []) for n in sorted(issues)]
     for p in ctx.gh.pulls(ctx.repository):
@@ -741,19 +741,24 @@ def cmd_opt_out(ctx: Ctx, args: argparse.Namespace) -> Plan:
     text = opt_out_comment(args.who, args.link, ctx.repository)
     if opt_out_name(args.who).lower() == DELETED:
         raise Refused(f"`{DELETED}` stands for every deleted account, so an opt-out cannot name it: `dismiss` {args.link}")
-    issues = [ctx.gh.issue(ctx.repository, n) for n in ctx.gh.labelled_ever(ctx.repository, OPT_OUT_LABEL)]
-    open_ = [i for i in issues if i is not None and i.open]
-    if not open_:
-        plan = Plan(ctx.label_steps(OPT_OUT_LABEL))
-        plan.steps.append(Step("Open the opt-out list.", [
-            "gh", "issue", "create", "--repo", ctx.repository, "--title", "reach opt-outs", "--label", OPT_OUT_LABEL,
-            "--body-file", BODY], opt_outs_body(ctx.repository), "opt-outs"))
-        plan.notes.append("once it opens, run this `opt-out` command again: it lists the opt-out as the "
-                          "issue's first comment.")
-        return plan
-    newest = max(open_, key=lambda i: i.number)
-    return Plan([comment_step("issues", ctx.repository, newest.number, text, f"List the opt-out on #{newest.number}.",
-                              "opt-out")])
+    return list_comment(ctx, OPT_OUT_LABEL, "reach opt-outs", opt_outs_body(ctx.repository), text,
+                        "List the opt-out", "opt-out")
+
+
+def list_comment(ctx: Ctx, label: str, title: str, body: str, text: str, what: str, command: str) -> Plan:
+    """Plan `text` as a comment on the newest open issue that ever held the
+    label. When none is open, plan only opening one with this title and body:
+    its number is unknown until then, so the agent runs the command again."""
+    open_ = [i.number for i in ctx.ever_labelled(label, []) if i.open]
+    if open_:
+        n = max(open_)
+        return Plan([comment_step("issues", ctx.repository, n, text, f"{what} on #{n}.", command)])
+    plan = Plan(ctx.label_steps(label))
+    plan.steps.append(Step(f"Open the `{label}` issue.", [
+        "gh", "issue", "create", "--repo", ctx.repository, "--title", title, "--label", label, "--body-file", BODY],
+        body, label))
+    plan.notes.append(f"once it opens, run this `{command}` command again, which comments there.")
+    return plan
 
 
 def cmd_reply(ctx: Ctx, args: argparse.Namespace) -> Plan:
@@ -788,12 +793,9 @@ def cmd_credit(ctx: Ctx, args: argparse.Namespace) -> Plan:
 
 
 def cmd_dismiss(ctx: Ctx, args: argparse.Namespace) -> Plan:
-    """One comment on the lowest-numbered open join issue linking each
-    comment the agent judged as needing nothing, so no later run lists them (reach spec: *A comment
-    stays listed until reach's text links it*)."""
-    joins = ctx.open_joins()
-    if not joins:
-        raise Refused("no join issue is open to hold the dismissal: run `run`, which opens one")
+    """Dismiss the comments that the agent judged as needing nothing: link
+    them all from reach's own text, so that no later run lists them (reach
+    spec: *Dismissals have an issue of their own*)."""
     urls: list[str] = []
     for url in cast(list[str], args.comment):
         m = THREAD_URL.match(url)
@@ -802,9 +804,8 @@ def cmd_dismiss(ctx: Ctx, args: argparse.Namespace) -> Plan:
         c = comment_in(ctx, m.group(1), int(m.group(3)), m.group(4), url)
         if c.url not in urls:
             urls.append(c.url)
-    n = joins[0].number
-    return Plan([comment_step("issues", ctx.repository, n, dismiss_text(urls, ctx.repository),
-                              f"Dismiss {len(urls)} comment(s) on #{n}.", "dismiss")])
+    return list_comment(ctx, DISMISSED_LABEL, "reach dismissals", dismissed_body(ctx.repository),
+                        dismiss_text(urls, ctx.repository), f"Dismiss {len(urls)} comment(s)", "dismiss")
 
 
 def cmd_fetch(ctx: Ctx, args: argparse.Namespace) -> Plan:

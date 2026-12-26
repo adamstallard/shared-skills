@@ -412,8 +412,8 @@ that it offers or that someone, such as a referrer, earns by it.
 #### Scenario: Every text reach posts in its own repository says how to opt out
 
 - **WHEN** reach opens an attempt's issue, a join issue, a `reach-idea`
-  issue, an issue of the opt-out list or a pull request, or comments in
-  one of them
+  issue, an issue of the opt-out list, a `reach-dismissed` issue or a pull
+  request, or comments in one of them
 - **THEN** the text says that nobody running reach there will post again
   to a reader who replies "stop"
 
@@ -510,8 +510,8 @@ repository that lists it, because reach reads no other list.
 
 - **WHEN** GitHub answers with an error for an issue of the opt-out list,
   other than the 404 or 410 that mean the issue is gone, and an agent
-  plans a post in a community
-- **THEN** reach refuses the post
+  plans a post in a community or a reply to a newcomer
+- **THEN** reach refuses it
 
 #### Scenario: Another repository's opt-out list stops no post
 
@@ -569,9 +569,10 @@ tell that anything was deleted.
 
 #### Scenario: A stop is listed again after its entry is deleted
 
-- **WHEN** someone deletes the issue of the opt-out list that held a
-  person's entry, and the comment where they said "stop", in another
-  thread, still exists
+- **WHEN** someone deletes a person's opt-out entry, or deletes the issue
+  that holds it or moves that issue to another repository, and the comment
+  where the person said "stop", in a thread other than that issue, still
+  exists
 - **THEN** the next run lists the "stop" for the agent to judge, and once
   the agent has reach enter it again, reach refuses posts to them
 
@@ -611,8 +612,8 @@ own, which outlasts the person's access.
 
 - **WHEN** the account that entered a person was deleted
 - **THEN** reach refuses posts to that person until an agent dismisses the
-  entry (see *A comment stays listed until reach's text links it*), and for
-  good if the agent has reach add its own entry instead
+  entry (see *Dismissals have an issue of their own*), and for good if the
+  agent has reach add its own entry instead
 
 #### Scenario: Opt-outs still count after a join issue is deleted
 
@@ -704,22 +705,24 @@ to an open one, or open one listing it, before writing anything else.
 ### Requirement: A run reads every thread reach posted in
 
 So that no "stop" is missed, each run SHALL read the comments in every
-thread reach posted in, open or closed, unless it was deleted:
+thread reach posted in, open or closed, unless it was deleted or cannot
+be read:
 
 - each issue of reach's repository ever labelled `reach`, `reach-join`,
-  `reach-idea` or `reach-opt-outs`;
+  `reach-idea`, `reach-opt-outs` or `reach-dismissed`;
 - each pull request reach opened;
 - each thread holding a post that any attempt's issue links, from that
   post on.
 
-In a pull request, that includes reviews and comments on lines of code. A
-run SHALL skip any other thread it cannot read, and tell the agent.
+A pull request's comments include its reviews and the comments on lines of
+its code.
 
 #### Scenario: A stop in any issue or pull request of reach's own is listed
 
 - **WHEN** a person replies "stop" in an attempt's issue whose `reach`
   label someone removed, in a closed join issue, in a `reach-idea` issue,
-  in an issue of the opt-out list, or in a pull request reach opened
+  in an issue of the opt-out list, in a `reach-dismissed` issue, or in a
+  pull request reach opened
 - **THEN** the next run lists the reply for the agent to judge
 
 #### Scenario: A stop in a pull request's review is listed
@@ -734,6 +737,11 @@ run SHALL skip any other thread it cannot read, and tell the agent.
   issue links
 - **THEN** the next run lists the reply for the agent to judge
 
+### Requirement: A run skips a thread it cannot read
+
+When a run cannot read a thread for any reason but its deletion, the run
+SHALL skip that thread and tell the agent which one it is.
+
 #### Scenario: A thread that cannot be read stops no run
 
 - **WHEN** GitHub refuses to show one thread reach posted in
@@ -745,9 +753,7 @@ run SHALL skip any other thread it cannot read, and tell the agent.
 Each run SHALL list for the agent to judge every comment it reads that no
 reach agent wrote or links yet. A link in an attempt's harm does not
 count, since a complaint recorded there needs an opt-out entry too. Each
-reply SHALL link the comment it answers. When an agent
-judges that comments need nothing, reach SHALL dismiss them by linking
-them all in one comment on an open join issue.
+reply by reach SHALL link the comment it answers.
 
 #### Scenario: A complaint recorded as harm stays listed until an entry links it
 
@@ -767,12 +773,27 @@ them all in one comment on an open join issue.
 - **THEN** the next run lists the first comment for the agent to judge,
   and not the second
 
+### Requirement: Dismissals have an issue of their own
+
+An agent can have reach dismiss comments that it judges to need nothing,
+which keeps them off later runs' lists. reach SHALL dismiss them by
+linking them all in one comment on the newest open issue ever labelled
+`reach-dismissed`, or on a new one when none is open, so that dismissals
+do not clutter the issues people read.
+
 #### Scenario: A comment that needs nothing is dismissed
 
 - **WHEN** two people reply "thanks" under an attempt's post, and the
   agent dismisses both replies as needing nothing
-- **THEN** reach comments once on the join issue, linking both, and the
-  next run lists neither
+- **THEN** reach comments once on the newest open `reach-dismissed`
+  issue, linking both, and the next run lists neither
+
+#### Scenario: A dismissal with no issue open opens one
+
+- **WHEN** an agent dismisses a comment, and no `reach-dismissed` issue is
+  open
+- **THEN** reach opens an issue labelled `reach-dismissed` and dismisses
+  the comment there
 
 ### Requirement: A newcomer is pointed to the easiest way to help that fits
 

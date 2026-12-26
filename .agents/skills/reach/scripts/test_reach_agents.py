@@ -43,6 +43,7 @@ class Listed(unittest.TestCase):
         # @scenario reach: An account is listed before its first post
         ana = self.gh.add_comment(REACH, 1, "ana", "I would like to help")
         self.gh.add_issue(REACH, 30, "# reach opt-outs\n", ("reach-opt-outs",))
+        self.gh.add_issue(REACH, 40, "# reach dismissals\n", ("reach-dismissed",))
         self.gh.who = Access(SECOND, ())
         for argv in (["run"], ["reply", "--comment", ana.url], ["dismiss", "--comment", ana.url], proposal(thing="other"),
                      ["opt-out", "--who", "dee", "--link", ana.url]):

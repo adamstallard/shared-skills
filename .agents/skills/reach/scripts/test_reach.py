@@ -479,12 +479,14 @@ class Posting(unittest.TestCase):
         for where in (1, 7):
             texts += run(gh, "reply", "--comment", gh.add_comment(REACH, where, "ana", "How can I help?").url).texts
         texts += run(gh, "idea", "--comment", c.url, "--title", "weekly tips").texts
-        texts += run(gh, "dismiss", "--comment", c.url).texts
+        texts += [dismissals := run(gh, "dismiss", "--comment", c.url).text_for("issue", "create")]
         texts += run(gh, "kind-pr", "--attempt", "7", "--description-file", self.draft("A share line.")).texts
         texts += run(gh, "opt-out", "--who", "dana", "--link", c.url).texts
         gh.add_issue(REACH, 30, texts[-1], ("reach-opt-outs",))
         texts += run(gh, "opt-out", "--who", "dana", "--link", c.url).texts
-        self.assertEqual(len(texts), 10)
+        gh.add_issue(REACH, 31, dismissals, ("reach-dismissed",))
+        texts += run(gh, "dismiss", "--comment", c.url).texts
+        self.assertEqual(len(texts), 11)
         line = f'An AI agent wrote this for `{REACH}`. Reply "stop" and nobody from there will post to you again.'
         for text in texts:
             with self.subTest(text=text[:40]):
@@ -613,6 +615,16 @@ class OptOutList(unittest.TestCase):
         gh.add_issue(REACH, 30, r.text_for("issue", "create"), ("reach-opt-outs",))
         r = run(gh, "opt-out", "--who", "dana", "--link", "https://github.com/x/y/issues/1#issuecomment-2")
         self.assertIn("Opted out: dana", r.text_for("issue", "comment", "30"))
+
+    def test_a_moved_list_takes_no_new_opt_out(self) -> None:
+        # Asked for a moved issue's old number, GitHub answers with the issue
+        # under its new number, which may be another issue's in this repository.
+        gh = FakeGitHub()
+        gh.add_issue(REACH, 30, "# reach opt-outs\n", ("reach-opt-outs",))
+        gh.add_issue("li/other", 4, "# reach opt-outs\n")
+        gh.moved[(REACH, 30)] = ("li/other", 4)
+        r = run(gh, "opt-out", "--who", "dana", "--link", "https://github.com/x/y/issues/1#issuecomment-2")
+        r.command("--label reach-opt-outs", "issue", "create")
 
     def test_listed_after_label_removed(self) -> None:
         # @scenario reach: An opt-out stays listed after its label is removed

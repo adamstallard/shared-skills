@@ -98,47 +98,65 @@ class Links(unittest.TestCase):
         posted(gh, 7)
         thanks = gh.add_comment(COMMUNITY, 3, "dee", "thanks")
         thanks2 = gh.add_comment(COMMUNITY, 3, "ben", "thanks")
+        for n in (30, 31):
+            gh.add_issue(REACH, n, "# reach dismissals\n", ("reach-dismissed",))
+        gh.add_issue(REACH, 32, "# reach dismissals\n", ("reach-dismissed",), is_open=False)
         self.assertIn(thanks.url, run(gh, "run").out)
         r = run(gh, "dismiss", "--comment", thanks.url, "--comment", thanks.url, "--comment", thanks2.url)
         self.assertEqual(len(r.commands), 1, r.commands)
-        self.assertTrue(r.command("issue", "comment").startswith("gh issue comment 1 "))
+        self.assertTrue(r.command("issue", "comment").startswith("gh issue comment 31 "))
         text = r.text_for("issue", "comment")
         self.assertEqual(text.count(thanks.url), 1)
         self.assertIn(f"`{thanks.url}`", text)
         self.assertIn(f"`{thanks2.url}`", text)
         self.assertEqual(hook_problems(r, r.command("issue", "comment")), [])
         self.assertIn(disclosure(REACH), text)
-        gh.add_comment(REACH, 1, AGENT, text)
+        gh.add_comment(REACH, 31, AGENT, text)
         out = run(gh, "run").out
         self.assertNotIn(thanks.url, out)
         self.assertNotIn(thanks2.url, out)
 
-    def test_a_dismissal_outlives_its_join_issue(self) -> None:
-        # Found by bug-hunter: once a person closed the join issue holding
-        # a dismissal, no run read it, and the dismissed comment came back.
+    def test_a_dismissal_with_no_issue_open_opens_one(self) -> None:
+        # @scenario reach: A dismissal with no issue open opens one
+        # The join issue is closed because a dismissal must not need one.
+        gh = FakeGitHub()
+        gh.items[(REACH, 1)].open = False
+        gh.add_issue(REACH, 30, "# reach dismissals\n", ("reach-dismissed",), is_open=False)
+        gh.add_issue(COMMUNITY, 3, "a thread", author="maint")
+        thanks = gh.add_comment(COMMUNITY, 3, "dee", "thanks")
+        r = run(gh, "dismiss", "--comment", thanks.url)
+        self.assertEqual(len(r.commands), 2, r.commands)
+        self.assertIn("reach-dismissed", r.command("gh label create"))
+        create = r.command("issue", "create")
+        self.assertIn("--label reach-dismissed", create)
+        self.assertEqual(hook_problems(r, create), [])
+        self.assertTrue(r.text_for("issue", "create").rstrip().endswith(NOT_A_QUESTION))
+        self.assertIn("run this `dismiss` command again", r.out)
+        gh.add_issue(REACH, 31, r.text_for("issue", "create"), ("reach-dismissed",))
+        self.assertIn(thanks.url, run(gh, "dismiss", "--comment", thanks.url).text_for("issue", "comment", " 31 "))
+
+    def test_a_dismissal_outlives_its_issue_closing(self) -> None:
+        # Found by bug-hunter: once a person closed the issue holding a
+        # dismissal, no run read it, and the dismissed comment came back.
         gh = FakeGitHub()
         add_attempt(gh, 7)
         posted(gh, 7)
         thanks = gh.add_comment(COMMUNITY, 3, "dee", "thanks")
-        gh.add_comment(REACH, 1, AGENT, run(gh, "dismiss", "--comment", thanks.url).text_for("issue", "comment"))
-        gh.items[(REACH, 1)].open = False
-        gh.add_issue(REACH, 2, "# Join reach\n\n(not a question)\n", ("reach-join",))
+        gh.add_issue(REACH, 30, "# reach dismissals\n", ("reach-dismissed",))
+        gh.add_comment(REACH, 30, AGENT, run(gh, "dismiss", "--comment", thanks.url).text_for("issue", "comment"))
+        gh.items[(REACH, 30)].open = False
         self.assertNotIn(thanks.url, run(gh, "run").out)
 
     def test_dismiss_refuses_what_is_no_readable_comment(self) -> None:
         gh = FakeGitHub()
         gh.add_issue(COMMUNITY, 3, "a thread", author="maint")
-        for url in (f"https://github.com/{COMMUNITY}/issues/3", f"https://github.com/{COMMUNITY}/issues/3#issuecomment-9"):
-            r = run(gh, "dismiss", "--comment", url)
-            self.assertEqual(r.code, 1, url)
-
-    def test_dismiss_needs_an_open_join_issue(self) -> None:
-        gh = FakeGitHub(join_issue=False)
-        gh.add_issue(COMMUNITY, 3, "a thread", author="maint")
-        c = gh.add_comment(COMMUNITY, 3, "dee", "thanks")
-        r = run(gh, "dismiss", "--comment", c.url)
-        self.assertEqual(r.code, 1)
-        self.assertIn("join issue", r.err)
+        thread = f"https://github.com/{COMMUNITY}/issues/3"
+        for url, why in (("https://example.com/x", "is no comment"), (thread, "is no comment"),
+                         (f"{thread}#issuecomment-9", "cannot be read")):
+            with self.subTest(url=url):
+                r = run(gh, "dismiss", "--comment", url)
+                self.assertEqual(r.code, 1)
+                self.assertIn(why, r.err)
 
     def test_idea_and_credit_mark_their_comments_answered(self) -> None:
         gh = FakeGitHub()
@@ -175,15 +193,15 @@ class Links(unittest.TestCase):
         self.assertIn(f"- {ana.url} by ana", out)
         self.assertNotIn(f"- {ben.url} by ben", out)
 
-    def test_a_strangers_comment_on_the_opt_out_list_answers_nothing(self) -> None:
+    def test_a_strangers_link_in_reachs_issues_answers_nothing(self) -> None:
         gh = FakeGitHub()
         add_attempt(gh, 7)
         posted(gh, 7)
         reply = gh.add_comment(COMMUNITY, 3, "dee", "this bot is spam, stop")
-        gh.add_issue(REACH, 30, "# reach opt-outs\n", ("reach-opt-outs",))
-        gh.add_comment(REACH, 30, "eve", f"look at {reply.url}")
-        self.assertIn(reply.url, run(gh, "run").out)
-
+        for n, label in ((30, "reach-opt-outs"), (31, "reach-dismissed")):
+            gh.add_issue(REACH, n, "# reach\n", (label,))
+            gh.add_comment(REACH, n, "eve", f"look at {reply.url}")
+        self.assertIn(f"- {reply.url} by dee", run(gh, "run").out)
 
     def test_a_reply_after_two_posts_in_one_thread_is_listed_once(self) -> None:
         gh = FakeGitHub()

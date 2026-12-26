@@ -1,6 +1,6 @@
 """What reach's issues say and what follows from it: the attempt's body
 and its sections, kind files, evidence, harm, the closing rules, lessons,
-ways to help, the join issue, opt-outs and ideas.
+ways to help, the join issue, opt-outs, ideas and dismissals.
 
 Standard library only. Nothing here reads GitHub.
 """
@@ -16,6 +16,7 @@ from reach_text import (add_to_section, check_no_at, clean_title, close_sections
 LABEL = "reach"
 JOIN_LABEL = "reach-join"
 OPT_OUT_LABEL = "reach-opt-outs"
+DISMISSED_LABEL = "reach-dismissed"
 IDEA_LABEL = "reach-idea"
 KINDS_DIR = "reach/kinds"
 DEFAULT_WINDOW = 30
@@ -561,7 +562,7 @@ def lock_harm(reason: str) -> str | None:
     return f"Locked issue ({r})" if r in LOCK_HARM else None
 
 
-# -- the join issue, opt-outs and ideas -----------------------------------------
+# -- the join issue, opt-outs, ideas and dismissals -----------------------------
 
 
 def join_body(agent: str, repository: str) -> str:
@@ -647,6 +648,14 @@ def reply_text(quote: str, link: str, way: Way | None, attempt_url: str, reposit
         lines += [rest.strip(), ""]
     lines += [disclosure(repository), ""]
     return close_sections("\n".join(lines))
+
+
+def dismissed_body(repository: str) -> str:
+    return close_sections("\n".join([
+        "# reach dismissals", "",
+        f"Each comment below links comments that need no answer from the agents running reach in `{repository}`, "
+        "such as a thanks. reach's runs read these links to know which comments an agent has already looked at.",
+        "", disclosure(repository), ""]))
 
 
 def dismiss_text(urls: list[str], repository: str) -> str:
