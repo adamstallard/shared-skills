@@ -464,6 +464,20 @@ class Posting(unittest.TestCase):
         self.assertEqual(r.code, 1)
         self.assertIn("dana opted out", r.err)
 
+    def test_a_listed_persons_thread_gets_no_post(self) -> None:
+        # @scenario reach: A thread opened by someone who opted out gets no post
+        gh = FakeGitHub()
+        ready_to_post(gh)
+        gh.items[(COMMUNITY, 3)].author = "Dana"
+        argv = ("post", "--attempt", "7", "--to", f"https://github.com/{COMMUNITY}/issues/3", "--file", self.draft())
+        r = run(gh, *argv)
+        self.assertEqual((r.code, r.err), (0, ""))
+        gh.add_issue(REACH, 30, "# reach opt-outs\n", ("reach-opt-outs",))
+        gh.add_comment(REACH, 30, AGENT, "Opted out: dana\n\nLink: https://github.com/x/y/issues/1#issuecomment-2\n")
+        r = run(gh, *argv)
+        self.assertEqual(r.code, 1)
+        self.assertIn("dana opted out", r.err)
+
     def test_another_repositorys_opt_out_stops_no_post(self) -> None:
         # @scenario reach: Another repository's opt-out list stops no post
         gh = FakeGitHub()

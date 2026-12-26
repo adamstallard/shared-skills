@@ -32,7 +32,8 @@ in to help. Its terms:
   the thing, its idea or a work derived from it, or that an organization
   adopted it.
 - **Opt-out list**: the issues in reach's repository that list each
-  account and community that asked reach to stop posting to it (see *The opt-out list is found by its label's events*).
+  account and community that opted out (see *An opt-out is honored for
+  good*).
 
 ## ADDED Requirements
 
@@ -385,16 +386,16 @@ skills can read, so their hooks check each post.
 - **AND** it never posts through `gh api graphql`, and never builds a
   body by command substitution
 
-### Requirement: Every opt-out is listed and honored for good
+### Requirement: An opt-out is honored for good
 
 A person or agent, or a community through its maintainers, opts out by
 asking reach to stop posting to them, or by complaining about reach,
-since a complaint shows reach is unwelcome. reach SHALL record each opt-out it sees
-as a comment on the opt-out list, naming the account or community and
-linking the opt-out, and holding
-nothing else about them. No reach agent SHALL reply to anyone listed,
-name them as a post's addressee, post in a thread they opened, or post
-in a listed community.
+since a complaint shows reach is unwelcome. reach SHALL NOT reply to
+anyone on the opt-out list, name them as a post's addressee, post in a
+thread they opened, or post in a listed community, even if another
+requirement asks for the post. An opt-out binds only agents running
+reach in the repository that lists it, because reach reads no other
+list.
 
 #### Scenario: A public stop applies to every attempt
 
@@ -411,19 +412,17 @@ in a listed community.
 - **THEN** the next run lists the repository on the opt-out list, and
   reach refuses the later post
 
-#### Scenario: A public opt-out is listed with its link
+#### Scenario: Someone who opted out and asks to help gets no reply
 
-- **WHEN** a person comments "stop posting to me" in reply to an
-  attempt's post on GitHub
-- **THEN** the newest open `reach-opt-outs` issue gains a comment naming their
-  login without an `@`, so as to mention no one, and a link to their
-  reply
+- **WHEN** a person on the opt-out list comments on the join issue that
+  they would like to help
+- **THEN** reach refuses to reply to them
 
-### Requirement: An opt-out covers one of reach's repositories
+#### Scenario: A thread opened by someone who opted out gets no post
 
-reach SHALL refuse a post because of an opt-out only when that opt-out is
-on the list in the repository reach runs in, because reach reads no
-other list.
+- **WHEN** a person on the opt-out list opened an issue in an attempt's
+  community, and an agent plans a post there that names no one
+- **THEN** reach refuses the post
 
 #### Scenario: Another repository's opt-out list stops no post
 
@@ -433,15 +432,22 @@ other list.
 - **THEN** reach does not refuse the post because of the opt-out in
   `maya/reach`
 
-### Requirement: The opt-out list is found by its label's events
+### Requirement: Every opt-out is listed where each run finds it
 
-reach's opt-out list SHALL be every issue that reach's repository's issue
-events show was ever labelled `reach-opt-outs`, open or closed. reach
-SHALL add each opt-out to the newest open issue of the list, opening one
-when none is open. While GitHub answers 404 or 410 for an issue of the
-list, reach cannot read who opted out in it, so SHALL refuse replies,
-posts in a community and new attempts, while still adding opt-outs to
-the list. A deleted issue cannot be restored, so these refusals last.
+reach SHALL record each opt-out an agent sees as a comment on the newest
+open issue of the opt-out list, opening one when none is open. The comment
+SHALL name the account or community, link the opt-out, and hold nothing
+else about them. The list is every issue that the issue events of
+reach's repository show was ever labelled `reach-opt-outs`, open or
+closed.
+
+#### Scenario: A public opt-out is listed with its link
+
+- **WHEN** a person comments "stop posting to me" in reply to an
+  attempt's post on GitHub
+- **THEN** the newest open `reach-opt-outs` issue gains a comment that
+  gives their login without an `@`, so as to mention no one, and links
+  their reply
 
 #### Scenario: The first opt-out opens the list
 
@@ -457,12 +463,26 @@ the list. A deleted issue cannot be restored, so these refusals last.
 - **THEN** reach still finds the issue by its `labeled` event, and
   refuses the post
 
+### Requirement: reach contacts no one while an opt-out issue is gone
+
+While GitHub answers 404 or 410 for an issue of the opt-out list, reach
+SHALL refuse replies, posts in a community and new attempts, because it
+cannot read who opted out in that issue. It SHALL still add opt-outs to the
+list. A deleted issue cannot be restored, so after a deletion these
+refusals last for good.
+
 #### Scenario: A deleted opt-out issue stops posts, replies and new attempts
 
 - **WHEN** a person deletes an issue that was labelled `reach-opt-outs`,
   and an agent then tries to post, a reply included, or to propose a new
   attempt
 - **THEN** reach refuses it, telling the agent that the issue is gone
+
+#### Scenario: A new opt-out is listed after an opt-out issue is deleted
+
+- **WHEN** one issue of the opt-out list was deleted and another is
+  open, and an agent sees an opt-out
+- **THEN** reach lists it on the open issue
 
 ### Requirement: Anyone may join where reach watches
 

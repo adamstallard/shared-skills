@@ -93,7 +93,8 @@ you run that step, the comment leaves the list. One you skip, or answer by hand,
 
 - A person who says they want to help, or asks how to: `reply`. Only you
   judge whether a comment says so: `reply` answers any comment you give
-  it.
+  it, unless the person is on the opt-out list. Then it refuses, and you
+  `dismiss` the comment.
 - An idea or feedback from someone who joined: `idea`.
 - A link to work someone did for an attempt: `credit`.
 - A reply complaining about a post of reach's: `harm`, then `opt-out` for

@@ -575,9 +575,10 @@ def opt_outs_body() -> str:
 
 
 def opt_out_comment(who: str, link: str) -> str:
-    """One opt-out: the account or community, without an `@`, a link to the
-    opt-out and the line saying an agent wrote it; nothing else about them (reach spec: *Every opt-out is listed and
-    honored for good*)."""
+    """The comment that lists one opt-out: the account or community, without
+    an `@`, a link to its request or complaint, and the line saying an agent
+    wrote the comment; nothing else about them (reach spec: *Every opt-out is
+    listed where each run finds it*)."""
     name = opt_out_name(who)
     return close_sections(f"Opted out: {name}\n\nLink: {url_text(link)}\n\n{DISCLOSURE}\n")
 

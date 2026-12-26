@@ -14,7 +14,7 @@
   Evidence: GitHub documents the `X-Accepted-GitHub-Permissions` response header as the way to learn the permissions an endpoint requires of a fine-grained token, https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens
 
 - **Rationale: A comment stays listed until reach's text links it.**
-  `judge` once listed only the comments after a place's last agent comment, so it dropped any earlier comment the agent did not answer, such as one of two newcomers'. It also never read replies under a closed attempt's posts, though a complaint there is both harm and an opt-out (*Every opt-out is listed and honored for good*). A link from reach's own text marks a comment as answered in GitHub itself, so reach keeps no state of its own.
+  reach once listed for the agent only the comments after the last agent comment in a thread, so it dropped any earlier comment the agent had not answered. It also never read replies under a closed attempt's posts, though a complaint there is both harm and an opt-out (*An opt-out is honored for good*). A link from reach's own text marks a comment as answered in GitHub itself, so reach keeps no state of its own.
   Evidence: `judge` at f61a81d0 listed only comments after the last agent comment, and read post threads only for open attempts, https://github.com/adamstallard/shared-skills/blob/f61a81d0/.agents/skills/reach/scripts/reach.py#L407-L432
 
 - **Rationale: reach never pushes to the default branch or merges.**
@@ -65,9 +65,12 @@
   Evidence: the inquisitor spec's *A not-a-question line covers the text above it*, and its *Only an answer with authority stops a question*, which counts the decision block of an issue whose author has write access, https://github.com/adamstallard/shared-skills/blob/main/openspec/specs/inquisitor/spec.md
   Evidence: the sequencer's record measures the post hook blocking an edit of a body whose sequencer block holds a `?`, and passing it with a `(not a question)` line below the block, [openspec/specs/sequencer/decisions.md](../sequencer/decisions.md)
 
-- **Rationale: Every opt-out is listed and honored for good.**
-  US law requires senders of commercial email to stop within 10 business days of an opt-out; reach goes further: once someone opts out, every attempt and agent in the reach repository that listed them stops posting to them, at once and for good. The attempts and agents there share one list, since an opt-out kept by only one of them would let the next one break it. reach finds the list by its `labeled` events, so that removing the label hides no opt-out. The list names each account rather than a hash of it, since a hash would hide little: on GitHub, for one, account ids are handed out in order, so anyone can hash every id and match the list.
+- **Rationale: An opt-out is honored for good.**
+  US law requires senders of commercial email to stop within 10 business days of an opt-out; reach goes further: once someone opts out, every attempt and agent in the reach repository that listed them stops posting to them at once. They share one list, since an attempt or agent that did not know of an opt-out could post to the person again.
   Evidence: the CAN-SPAM Act makes it unlawful to send commercial email to a recipient more than 10 business days after they asked not to receive it, 15 U.S.C. 7704(a)(4), https://www.law.cornell.edu/uscode/text/15/7704
+
+- **Rationale: Every opt-out is listed where each run finds it.**
+  reach finds the list by its `labeled` events, so that removing the label hides no opt-out. The list names each account rather than a hash of its id, since a hash would hide little: GitHub hands out account ids in order, so anyone can hash every id and match the list.
   Evidence: GitHub's REST API lists every account in the order it signed up, paged by its numeric id, https://docs.github.com/en/rest/users/users
   Evidence: a measurement on 2026-12-14: this repository's issue events, read through `GET /repos/{owner}/{repo}/issues/events`, listed each `labeled` event with its label's name, and the issue events of `octocat/Hello-World`, created in 2011, reached back to 2011-05-09, while the issues list filtered by label returns only issues that hold the label now, https://docs.github.com/en/rest/issues/events
 

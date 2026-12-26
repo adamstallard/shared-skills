@@ -62,8 +62,13 @@ class Regressions(unittest.TestCase):
             gh.gone.add((REACH, n))
         r = run(gh, "run")
         self.assertEqual(r.code, 0, r.err)
-        # A gone issue of the opt-out list stops posts, but not the listing
-        # of a new opt-out.
+
+    def test_an_opt_out_is_listed_while_an_issue_of_the_list_is_gone(self) -> None:
+        # @scenario reach: A new opt-out is listed after an opt-out issue is deleted
+        gh = FakeGitHub()
+        gh.add_issue(REACH, 30, "gone", ("reach-opt-outs",))
+        del gh.items[(REACH, 30)]
+        gh.gone.add((REACH, 30))
         gh.add_issue(REACH, 31, "# reach opt-outs\n", ("reach-opt-outs",))
         r = run(gh, "opt-out", "--who", "dana", "--link", "https://github.com/x/y/issues/1#issuecomment-2")
         self.assertEqual(r.code, 0, r.err)
@@ -192,6 +197,7 @@ class Gaps(unittest.TestCase):
         self.assertIn("opt-out list", r.err)
 
     def test_reply_to_opted_out_author(self) -> None:
+        # @scenario reach: Someone who opted out and asks to help gets no reply
         gh = FakeGitHub()
         join_ready(gh)
         opted(gh, "ana")
