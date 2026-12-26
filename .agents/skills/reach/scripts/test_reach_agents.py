@@ -61,7 +61,7 @@ class Listed(unittest.TestCase):
 
     def test_a_closed_join_issues_list_still_counts(self) -> None:
         # @scenario reach: A closed join issue's list still counts
-        self.gh.items[(REACH, 1)].body = join_body(SECOND)
+        self.gh.items[(REACH, 1)].body = join_body(SECOND, REACH)
         self.gh.items[(REACH, 1)].open = False
         theirs = self.gh.add_comment(REACH, 7, SECOND, "Here is a way to help.")
         r = run(self.gh, "run")
@@ -77,7 +77,7 @@ class Listed(unittest.TestCase):
         # @scenario reach: A stranger's issue labelled `reach-join` lists no agent
         # A person labelled eve's issue. If reach trusted the list in it, dee's
         # complaint would pass for a reach agent's comment, and go unlisted.
-        self.gh.add_issue(REACH, 9, join_body("dee"), ("reach-join",), author="eve", labelled_by="maint")
+        self.gh.add_issue(REACH, 9, join_body("dee", REACH), ("reach-join",), author="eve", labelled_by="maint")
         dee = self.gh.add_comment(REACH, 7, "dee", "this is spam")
         self.assertIn(f"- {dee.url} by dee", run(self.gh, "run").out)
 
@@ -142,7 +142,7 @@ class Listed(unittest.TestCase):
         link = f"https://github.com/{COMMUNITY}/issues/3#issuecomment-5"
         r = run(gh, "opt-out", "--who", "dee", "--link", link)
         self.assertEqual(agents(r.text_for("issue", "create")), [f"- {AGENT}"])
-        self.assertEqual(r.text_for("issue", "comment"), opt_out_comment("dee", link))
+        self.assertEqual(r.text_for("issue", "comment"), opt_out_comment("dee", link, REACH))
 
 
 if __name__ == "__main__":

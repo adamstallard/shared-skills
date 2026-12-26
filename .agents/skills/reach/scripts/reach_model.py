@@ -25,7 +25,6 @@ GITHUB_RULES = (
     ("GitHub Community Guidelines",
      "https://docs.github.com/en/site-policy/github-terms/github-community-guidelines"),
 )
-DISCLOSURE = "An AI agent wrote this."
 # The sentence in every attempt's Expectation section saying when its
 # assumption counts as holding (reach spec: *Each attempt tests a stated
 # expectation*).
@@ -88,6 +87,16 @@ _MINUTES = {"minute": 1, "min": 1, "hour": 60, "hr": 60, "day": 60 * 24, "week":
 
 class Refused(Exception):
     """reach refuses what was asked; the message says why."""
+
+
+def disclosure(repository: str, stop: bool = False) -> str:
+    """The line in every post saying an agent wrote it, and for which
+    repository. Pass stop only for a post in a community or an attempt's
+    issue, where every later run reads the replies. No run reads comments on
+    the other issues and pull requests reach opens, except on a join issue
+    while that issue is open."""
+    text = f"An AI agent wrote this for `{repository}`."
+    return f'{text} Reply "stop" and nobody from there will post to you again.' if stop else text
 
 
 def repo_of(community: str) -> str:
@@ -393,7 +402,7 @@ def attempt_body(p: Proposal, repository: str, default_branch: str, approved: bo
         kind = [f"Kind: {p.kind}", "Its kind file waits in a pull request for a person to merge it."]
         status = f"Status: waiting since {day(today)}"
     lines = [f"# {attempt_title(p)}", "",
-             "One approach to bringing one thing to one community, run by reach.", "", DISCLOSURE, "",
+             "One approach to bringing one thing to one community, run by reach.", "", disclosure(repository, stop=True), "",
              f"## {THING}", "", f"Thing: {p.thing}", "", f"Why it helps: {p.why}", "",
              f"## {KIND}", "", *kind, "",
              f"## {COMMUNITY}", "", f"Repository: https://github.com/{p.community}", "",
@@ -556,12 +565,12 @@ def lock_harm(reason: str) -> str | None:
 # -- the join issue, opt-outs and ideas -----------------------------------------
 
 
-def join_body(agent: str) -> str:
+def join_body(agent: str, repository: str) -> str:
     return close_sections("\n".join([
         "# Join reach", "",
         "reach runs public experiments that bring valuable things to the people they can help. "
         "Anyone may help. Say here that you would like to help, or ask how you can, and an agent "
-        "will reply with an easy way to start.", "", DISCLOSURE, "",
+        "will reply with an easy way to start.", "", disclosure(repository), "",
         f"## {AGENTS}", "", "The accounts that run reach here:", "", f"- {agent}", ""]))
 
 
@@ -575,20 +584,20 @@ def with_agent(body: str, agent: str) -> str:
     return add_to_section(body, AGENTS, [f"- {agent}"])
 
 
-def opt_outs_body() -> str:
+def opt_outs_body(repository: str) -> str:
     return close_sections("\n".join([
         "# reach opt-outs", "",
         "Each comment below names an account or community that asked reach to stop, or complained "
-        "about it. No reach agent contacts an account listed here, or posts in a community listed here.",
-        "", DISCLOSURE, ""]))
+        f"about it. Agents running reach in `{repository}` post to no account and in no community listed here.",
+        "", disclosure(repository), ""]))
 
 
-def opt_out_comment(who: str, link: str) -> str:
+def opt_out_comment(who: str, link: str, repository: str) -> str:
     """One opt-out: the account or community, without an `@`, a link to the
     opt-out and the line saying an agent wrote it; nothing else about them (reach spec: *Every opt-out is listed and
     honored for good*)."""
     name = opt_out_name(who)
-    return close_sections(f"Opted out: {name}\n\nLink: {url_text(link)}\n\n{DISCLOSURE}\n")
+    return close_sections(f"Opted out: {name}\n\nLink: {url_text(link)}\n\n{disclosure(repository)}\n")
 
 
 def opt_out_name(who: str) -> str:
@@ -615,7 +624,7 @@ def idea_title(title: str) -> str:
     return clean_title(f"Idea: {title}")
 
 
-def idea_body(title: str, login: str, link: str, quote: str) -> str:
+def idea_body(title: str, login: str, link: str, quote: str, repository: str) -> str:
     """A `reach-idea` issue's body: the idea quoted in a fence, a link to the
     comment that gave it, and credit to the comment's writer."""
     return close_sections("\n".join([
@@ -623,14 +632,14 @@ def idea_body(title: str, login: str, link: str, quote: str) -> str:
         f"From {login}, in {link}:", "",
         fence(redact_emails(quote)), "",
         f"Credit: {login} gave this. An attempt drawn from it starts only once its kind is approved, "
-        "like any other attempt.", "", DISCLOSURE, ""]))
+        "like any other attempt.", "", disclosure(repository), ""]))
 
 
-def reply_text(quote: str, link: str, way: Way | None, attempt_url: str, rest: str = "") -> str:
+def reply_text(quote: str, link: str, way: Way | None, attempt_url: str, disclosed: str, rest: str = "") -> str:
     """A reply to a person who joined, with no heading: a link to their
-    comment, which marks it as answered; what they said, fenced; and the
-    quickest way to help that fits, or, when no attempt lists one, a line
-    saying so."""
+    comment, which marks it as answered; what they said, fenced; and
+    `way`, or, when it is None, a line saying that no attempt lists a way to
+    help. `disclosed` is the disclosure line."""
     lines = [f"Thank you for offering to help. You wrote, in {url_text(link)}:", "", fence(redact_emails(quote)), ""]
     if way is not None:
         lines += [f"The quickest way to help that fits: {way.task}, which takes about {way.time}. "
@@ -640,26 +649,26 @@ def reply_text(quote: str, link: str, way: Way | None, attempt_url: str, rest: s
     if rest.strip():
         check_no_at(rest, "the reply")
         lines += [rest.strip(), ""]
-    lines += [DISCLOSURE, ""]
+    lines += [disclosed, ""]
     return close_sections("\n".join(lines))
 
 
-def dismiss_text(urls: list[str]) -> str:
+def dismiss_text(urls: list[str], repository: str) -> str:
     """One comment linking comments that need nothing from reach, such as a
     thanks. reach stores nothing else about a dismissal: judge lists no
     comment that a reach agent's text links, so these links alone keep the
     comments off its list."""
     lines = ["These comments need nothing from reach, so its runs no longer list them:", "",
-             *[f"- {url_text(u)}" for u in urls], "", DISCLOSURE, ""]
+             *[f"- {url_text(u)}" for u in urls], "", disclosure(repository), ""]
     return close_sections("\n".join(lines))
 
 
-def post_text(draft: str, rewards: list[str]) -> str:
+def post_text(draft: str, rewards: list[str], repository: str) -> str:
     """A post for an attempt: the draft, a line saying an AI agent wrote it,
     and each reward the post offers or earns someone (reach spec: *Every post
     says it comes from an agent*)."""
     check_no_at(draft, "the post")
-    lines = [draft.strip(), "", DISCLOSURE]
+    lines = [draft.strip(), "", disclosure(repository, stop=True)]
     for r in rewards:
         check_no_at(r, "the reward")
         lines.append(f"Reward: {r.rstrip('.')}.")

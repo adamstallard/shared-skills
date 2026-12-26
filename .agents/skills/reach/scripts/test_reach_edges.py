@@ -14,7 +14,7 @@ from reach_text import NOT_A_QUESTION, add_to_section, section_lines, check_no_a
 def opted(gh: FakeGitHub, *who: str) -> None:
     gh.add_issue(REACH, 30, "# reach opt-outs\n", ("reach-opt-outs",))
     for w in who:
-        gh.add_comment(REACH, 30, "reach-agent[bot]", opt_out_comment(w, "https://github.com/x/y/issues/1#issuecomment-2"))
+        gh.add_comment(REACH, 30, "reach-agent[bot]", opt_out_comment(w, "https://github.com/x/y/issues/1#issuecomment-2", REACH))
 
 
 def draft(text: str = "Hello.") -> str:

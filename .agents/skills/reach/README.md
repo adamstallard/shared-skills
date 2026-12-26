@@ -23,11 +23,12 @@ says there that they want to help, reach answers with the quickest way to
 help. It turns their ideas into `reach-idea` issues and credits their
 work. Anyone who asks reach to stop, or complains about it, goes on a
 public opt-out list, kept in issues of your reach repository. No agent
-running reach in your repository ever posts to them again. Another reach
-repository keeps its own list, and agents there do not read yours, so
-they may still post to that person. If someone deletes one of your
-list's issues, reach in your repository stops making any post, reply or
-new attempt, for good: it can no longer tell who opted out, so it posts
+running reach in your repository ever posts to them again. Each post in
+a community names your repository and tells its reader to reply "stop" to
+get no more posts from your agents. Another reach repository keeps its own
+list, and agents there do not read yours, so they may still post to someone
+on it. If someone deletes one of your list's issues, reach in your
+repository stops making any post, reply or new attempt, for good: it can no longer tell who opted out, so it posts
 to no one rather than risk posting to them, and it cannot restore a
 deleted issue.
 

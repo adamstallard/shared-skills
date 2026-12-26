@@ -36,7 +36,7 @@ in to help. Its terms:
   the thing, its idea or a work derived from it, or that an organization
   adopted it.
 - **Opt-out list**: the issues in reach's repository that list each
-  account and community that asked reach to stop posting to it (see *The opt-out list is found by its label's events*).
+  account and community that opted out (see *The opt-out list is found by its label's events*).
 
 ## ADDED Requirements
 
@@ -70,7 +70,7 @@ community; its expectation; its state and since when; its evidence and harm; and
 
 An attempt SHALL be **waiting** until reach first finds its kind file
 well formed, **started** from that day, and **closed** once its issue
-is closed. A run that finds no such file SHALL close a waiting attempt
+is closed. A run SHALL close a waiting attempt that has no kind file and
 whose own kind pull request closed unmerged. A run SHALL close a started
 attempt that lists more harm entries than statements of benefit, on any
 day, or whose window has ended with no statement of benefit within it.
@@ -337,7 +337,8 @@ contributing guide when the repository has them.
 
 ### Requirement: Every post says it comes from an agent
 
-Every post SHALL say that an AI agent wrote it. Every post for an
+Every post SHALL say that an AI agent wrote it for the repository reach
+runs in, naming that repository as `owner/repo` in inline code. Every post for an
 attempt SHALL name the reward in its kind file's `Reward:` field, if
 any, and every post SHALL name any other reward that it offers or that
 someone, such as a referrer, earns by it.
@@ -347,6 +348,33 @@ someone, such as a referrer, earns by it.
 - **WHEN** reach posts an invitation that earns the referrer a badge
 - **THEN** the post says an AI agent wrote it and that the referrer earns
   a badge
+
+### Requirement: A post says how to opt out where a stop is read
+
+Each post in an attempt's community or in an attempt's issue, the issue's
+own body included, SHALL say that once a reader replies "stop", nobody
+running reach in the repository the post names will post to them again. No
+other post SHALL promise that, because runs may not read the replies to it.
+
+#### Scenario: A post names its source and how to opt out
+
+- **WHEN** an agent running reach in `maya/reach` posts for an attempt in
+  its community
+- **THEN** the post says that an AI agent wrote it for `maya/reach`, and
+  that nobody from there will post again to a reader who replies "stop"
+
+#### Scenario: An attempt's issue says how to opt out
+
+- **WHEN** reach opens an attempt's issue, and later replies to a comment
+  in it
+- **THEN** the issue's body and the reply each say that nobody from
+  reach's repository will post again to a reader who replies "stop"
+
+#### Scenario: A reply in the join issue leaves out how to opt out
+
+- **WHEN** reach replies to a newcomer in the join issue
+- **THEN** the reply says an AI agent wrote it for the repository
+  reach runs in, and says nothing about replying "stop"
 
 ### Requirement: reach posts only in GitHub issues and pull requests
 
@@ -469,11 +497,11 @@ the list. A deleted issue cannot be restored, so these refusals last.
 ### Requirement: Anyone may join where reach watches
 
 Each run SHALL open a join issue when none is open. For each open join
-issue, unless the README links it already, reach SHALL open one pull request linking it from the README, and never a second, even
-once the first is closed unmerged. reach SHALL watch for newcomers only in
-the join issue and in every attempt's issue. Anyone joins by
-saying in one of those issues that they want to help, or by asking there
-how to help. reach SHALL offer ways to help only to someone who joined.
+issue, unless the README links it already, reach SHALL open one pull
+request linking it from the README, and never a second, even once the
+first is closed unmerged. reach SHALL watch for newcomers only in open
+join issues and in every attempt's issue, open or closed. Anyone joins by
+saying there that they want to help, or by asking how to. reach SHALL offer ways to help only to someone who joined.
 
 #### Scenario: A repository with no join issue gets one
 
@@ -636,8 +664,8 @@ does, once its kind is approved.
 ### Requirement: Each run lists the open ideas
 
 Each run SHALL list the URL and title of every open `reach-idea` issue,
-so that no idea is forgotten. The run itself SHALL start no attempt from
-an idea and write nothing on its issue. With none open, a run SHALL NOT
+so that no idea is forgotten. The run itself SHALL write nothing on any
+`reach-idea` issue. With none open, a run SHALL NOT
 mention ideas.
 
 #### Scenario: An open idea is listed on each run

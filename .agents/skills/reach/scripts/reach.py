@@ -25,9 +25,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import reach_gh  # noqa: E402
 from reach_gh import GITHUB_APP, Access, Comment, Git, GitHub, Issue, ReadFailed, RepoInfo, Web  # noqa: E402
-from reach_model import (DEFAULT_WINDOW, DISCLOSURE, IDEA_LABEL, JOIN_LABEL, LABEL, OPT_OUT_LABEL, SLUG,  # noqa: E402
+from reach_model import (DEFAULT_WINDOW, IDEA_LABEL, JOIN_LABEL, LABEL, OPT_OUT_LABEL, SLUG,  # noqa: E402
                          THREAD_URL, Attempt, Proposal, Refused, attempt_body, attempt_title, close_reason,
-                         dismiss_text, easiest_way, join_body, kind_path, lesson, lock_harm, hide_harm, missing_rules,
+                         disclosure, dismiss_text, easiest_way, join_body, kind_path, lesson, lock_harm, hide_harm, missing_rules,
                          opt_out_comment, opt_out_name, opt_outs_body, url_text, opted_out, parse_attempt, parse_day, parse_way,
                          post_text, idea_body, idea_title, listed_agents, repo_of, reply_text, reward_of, rules_wanted,
                          started, kind_file, window_of, with_agent, with_contribution, with_count, with_harm, with_lesson,
@@ -248,7 +248,7 @@ def cmd_propose(ctx: Ctx, args: argparse.Namespace) -> Plan:
     if not ctx.gh.repo(community).public:
         raise Refused(f"{community} is not public, and reach reads only what anyone can read")
     if community.lower() in ctx.opt_outs():
-        raise Refused(f"{community} is on the opt-out list, so no reach agent posts there")
+        raise Refused(f"{community} is on the opt-out list of {ctx.repository}, so reach here posts nothing there")
     if not args.way:
         raise Refused("list a few ways to help with --way `<task> | <time> | <skills>`, so newcomers find one")
     p = Proposal(args.thing.strip(), args.why.strip(), args.kind, community, args.assumption.strip(),
@@ -272,12 +272,12 @@ def cmd_propose(ctx: Ctx, args: argparse.Namespace) -> Plan:
     return plan
 
 
-def kind_pr_body(slug: str, number: int) -> str:
+def kind_pr_body(slug: str, number: int, repository: str) -> str:
     return close_sections("\n".join([
         f"# Kind: {slug}", "", f"Part of #{number}", "",
         f"This pull request adds the kind file `{kind_path(slug)}`. Merging it approves the kind, and the "
         f"first reach run after the merge starts the attempt in #{number}. Closing it unmerged refuses the "
-        "kind, and the next run closes that attempt.", "", DISCLOSURE, ""]))
+        "kind, and the next run closes that attempt.", "", disclosure(repository), ""]))
 
 
 def cmd_kind_pr(ctx: Ctx, args: argparse.Namespace) -> Plan:
@@ -297,7 +297,7 @@ def cmd_kind_pr(ctx: Ctx, args: argparse.Namespace) -> Plan:
              ["git", "push", "origin", f"{sha}:refs/heads/{branch}"], git=True),
         Step("Open the kind's pull request.", [
             "gh", "pr", "create", "--repo", ctx.repository, "--base", ctx.info.default_branch, "--head", branch,
-            "--title", f"reach kind: {a.kind}", "--body-file", BODY], kind_pr_body(a.kind, a.number), "kind-pr")],
+            "--title", f"reach kind: {a.kind}", "--body-file", BODY], kind_pr_body(a.kind, a.number, ctx.repository), "kind-pr")],
         notes=["the next run links the pull request in the attempt's issue. Never merge it: a person does."])
 
 
@@ -433,7 +433,7 @@ def add_joining(ctx: Ctx, plan: Plan, command: str) -> None:
     if not joins and (command == "run" or not listed):
         plan.steps[:0] = [*ctx.label_steps(JOIN_LABEL), Step("Open the join issue.", [
             "gh", "issue", "create", "--repo", ctx.repository, "--title", "Join reach", "--label", JOIN_LABEL,
-            "--body-file", BODY], join_body(ctx.access.login), "join")]
+            "--body-file", BODY], join_body(ctx.access.login, ctx.repository), "join")]
     elif not listed:
         j = joins[0]
         body = with_agent(j.body, ctx.access.login)
@@ -473,7 +473,7 @@ def readme_steps(ctx: Ctx, plan: Plan) -> None:
         "gh", "pr", "create", "--repo", ctx.repository, "--base", ctx.info.default_branch, "--head", branch,
         "--title", "Link reach's join issue from the README", "--body-file", BODY],
         close_sections(f"# Link the join issue\n\nPart of #{j.number}\n\nThis links the join issue, where anyone "
-                       f"may say they would like to help, from the README.\n\n{DISCLOSURE}\n"), "readme-pr"))
+                       f"may say they would like to help, from the README.\n\n{disclosure(ctx.repository)}\n"), "readme-pr"))
 
 
 def _show(c: Comment, hint: str = "") -> str:
@@ -533,13 +533,13 @@ def refuse_opted_out(ctx: Ctx, repo: str, number: int, accounts: set[str]) -> No
     author or any of the given accounts is on the opt-out list."""
     opted = ctx.opt_outs()
     if repo.lower() in opted:
-        raise Refused(f"{repo} is on the opt-out list, so no reach agent posts there")
+        raise Refused(f"{repo} is on the opt-out list of {ctx.repository}, so reach here posts nothing there")
     target = ctx.gh.issue(repo, number)
     if target is not None:
         accounts = accounts | {target.author.lower()}
     listed = sorted(accounts & opted)
     if listed:
-        raise Refused(f"{', '.join(listed)} opted out of reach, so no reach agent posts to them")
+        raise Refused(f"{', '.join(listed)} opted out of posts from {ctx.repository}, so reach here posts nothing to them")
 
 
 def cmd_post(ctx: Ctx, args: argparse.Namespace) -> Plan:
@@ -562,10 +562,10 @@ def cmd_post(ctx: Ctx, args: argparse.Namespace) -> Plan:
                      {x.strip().lstrip("@").lower() for x in cast(list[str], args.to_account or [])})
     kind_text = ctx.gh.default_file(ctx.repository, kind_path(a.kind))
     rewards = [r for r in [reward_of(kind_text) if kind_text is not None else None, args.reward] if r]
-    text = post_text(Path(args.file).read_text(encoding="utf-8"), rewards)
+    text = post_text(Path(args.file).read_text(encoding="utf-8"), rewards, ctx.repository)
     return Plan([comment_step(kind, repo, number, text, f"Post for #{a.number} in {repo}#{number}.", "post")],
                 notes=[f"then run `record-post --attempt {a.number} --url <the URL gh printed>`, so the issue "
-                       "links the post."])
+                       "links the post and later runs read its replies, such as a \"stop\"."])
 
 
 def cmd_record_post(ctx: Ctx, args: argparse.Namespace) -> Plan:
@@ -638,7 +638,7 @@ def cmd_harm(ctx: Ctx, args: argparse.Namespace) -> Plan:
 
 
 def cmd_opt_out(ctx: Ctx, args: argparse.Namespace) -> Plan:
-    text = opt_out_comment(args.who, args.link)
+    text = opt_out_comment(args.who, args.link, ctx.repository)
     who = opt_out_name(args.who).lower()
     try:
         listed = who in ctx.opt_outs()
@@ -652,7 +652,7 @@ def cmd_opt_out(ctx: Ctx, args: argparse.Namespace) -> Plan:
         plan = Plan(ctx.label_steps(OPT_OUT_LABEL))
         plan.steps.append(Step("Open the opt-out list.", [
             "gh", "issue", "create", "--repo", ctx.repository, "--title", "reach opt-outs", "--label", OPT_OUT_LABEL,
-            "--body-file", BODY], opt_outs_body(), "opt-outs"))
+            "--body-file", BODY], opt_outs_body(ctx.repository), "opt-outs"))
         plan.notes.append("once it opens, run this `opt-out` command again: it lists the opt-out as the "
                           "issue's first comment.")
         return plan
@@ -667,7 +667,8 @@ def cmd_reply(ctx: Ctx, args: argparse.Namespace) -> Plan:
     open_attempts = [a for a in ctx.attempts() if a.open]
     way = easiest_way([w for a in open_attempts for w in a.ways], args.fits or [])
     rest = Path(args.note_file).read_text(encoding="utf-8") if args.note_file else ""
-    text = reply_text(c.body, c.url, way, ctx.url(way.attempt) if way else "", rest)
+    disclosed = disclosure(ctx.repository, stop=number in {a.number for a in ctx.attempts()})
+    text = reply_text(c.body, c.url, way, ctx.url(way.attempt) if way else "", disclosed, rest)
     thread = THREAD_URL.match(c.url)
     kind = thread.group(2) if thread else "issues"
     return Plan([comment_step(kind, repo, number, text, f"Reply to {c.author} where they asked.", "reply")])
@@ -678,7 +679,7 @@ def cmd_idea(ctx: Ctx, args: argparse.Namespace) -> Plan:
     plan = Plan(ctx.label_steps(IDEA_LABEL))
     plan.steps.append(Step("Open the idea's issue.", [
         "gh", "issue", "create", "--repo", ctx.repository, "--title", idea_title(args.title), "--label",
-        IDEA_LABEL, "--body-file", BODY], idea_body(args.title, c.author, c.url, c.body), "idea"))
+        IDEA_LABEL, "--body-file", BODY], idea_body(args.title, c.author, c.url, c.body, ctx.repository), "idea"))
     return plan
 
 
@@ -708,7 +709,7 @@ def cmd_dismiss(ctx: Ctx, args: argparse.Namespace) -> Plan:
         if c.url not in urls:
             urls.append(c.url)
     n = joins[0].number
-    return Plan([comment_step("issues", ctx.repository, n, dismiss_text(urls),
+    return Plan([comment_step("issues", ctx.repository, n, dismiss_text(urls, ctx.repository),
                               f"Dismiss {len(urls)} comment(s) on #{n}.", "dismiss")])
 
 
