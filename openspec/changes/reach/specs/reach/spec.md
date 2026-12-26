@@ -416,6 +416,20 @@ in a listed community.
   login without an `@`, so as to mention no one, and a link to their
   reply
 
+### Requirement: An opt-out covers one of reach's repositories
+
+reach SHALL refuse a post because of an opt-out only when that opt-out is
+on the list in the repository reach runs in, because reach reads no
+other list.
+
+#### Scenario: Another repository's opt-out list stops no post
+
+- **WHEN** a person is on the opt-out list of `maya/reach` but not on
+  that of `li/reach`, and an agent running reach in `li/reach` plans a
+  post to them
+- **THEN** reach does not refuse the post because of the opt-out in
+  `maya/reach`
+
 ### Requirement: The opt-out list is found by its label's events
 
 reach's opt-out list SHALL be every issue that reach's repository's issue

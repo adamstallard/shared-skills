@@ -464,6 +464,25 @@ class Posting(unittest.TestCase):
         self.assertEqual(r.code, 1)
         self.assertIn("dana opted out", r.err)
 
+    def test_another_repositorys_opt_out_stops_no_post(self) -> None:
+        # @scenario reach: Another repository's opt-out list stops no post
+        gh = FakeGitHub()
+        ready_to_post(gh)
+        opted = "Opted out: dana\n\nLink: https://github.com/x/y/issues/1#issuecomment-2\n"
+        argv = ("post", "--attempt", "7", "--to", f"https://github.com/{COMMUNITY}/issues/3", "--file", self.draft(),
+                "--to-account", "dana")
+        gh.add_issue("maya/reach", 30, "# reach opt-outs\n", ("reach-opt-outs",))
+        gh.add_comment("maya/reach", 30, AGENT, opted)
+        r = run(gh, *argv)
+        self.assertEqual((r.code, r.err), (0, ""))
+        r.command("issue", "comment", "3")
+        # With dana on the list in REACH, where reach runs, reach refuses that post.
+        gh.add_issue(REACH, 30, "# reach opt-outs\n", ("reach-opt-outs",))
+        gh.add_comment(REACH, 30, AGENT, opted)
+        r = run(gh, *argv)
+        self.assertEqual(r.code, 1)
+        self.assertIn("dana opted out", r.err)
+
     def test_community_opt_out(self) -> None:
         # @scenario reach: A community that opted out gets no post
         gh = FakeGitHub()
