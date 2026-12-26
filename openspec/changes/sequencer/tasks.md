@@ -91,11 +91,11 @@ it.
       and on a labelled issue a non-writer opened; stop on broken markers
       in it; and tell an App in a session without the workflow to run
       `setup-ci`
-- [x] 3.2 Write the order's issue and each item's block between the
-      markers, each opening with its heading, each block giving its place
-      without the number of places, editing a body only when that text
-      changes, rereading each body just before writing it, and removing
-      the block of an item that leaves the order
+- [x] 3.2 `render.py` and `sequencer.py`: write the order's issue and
+      each item's block between the markers, the order under `# Order`
+      and a block under `# Sequencer`; edit a body only when the text
+      between its markers changes; reread each body just before writing
+      it; and remove the block of an item that leaves the order
 - [x] 3.3 Name each item whose body could not be edited or holds
       unmatched markers, leaving that body as it is
 - [x] 3.4 Each reviewer's next review, with reviewers from
@@ -332,5 +332,11 @@ it.
       report is in the later pull request's block, and that the same
       pull request's line in the order's issue names the other pull
       request by number
-- [ ] 13.5 Once 13.1 and 13.2 are on main, move the workflow's pin as
-      task 11.5 does, so that the workflow publishes the shorter lines
+- [ ] 13.5 `render.py`: an item's block gives no place, as *Each item's
+      body carries a block saying what it waits on* says, with a tagged
+      test in `test_publish.py` for each of that requirement's scenarios.
+      SKILL.md and `.agents/skills/sequencer/README.md` no longer say
+      that a block gives its item's place
+- [ ] 13.6 Once 13.1, 13.2 and 13.5 are on main, pin the workflow to a
+      commit of the sequencer's scripts that holds them, as task 11.5
+      does, so that the workflow publishes the shorter lines and blocks

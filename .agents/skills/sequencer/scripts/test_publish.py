@@ -181,7 +181,6 @@ class Blocks(unittest.TestCase):
         self.assertEqual(phrase(Edge(90, 82, "code", "x`\n@maya`"), None), "the model step found: `` x` @maya` ``")
 
     def test_block_place_and_waits(self) -> None:
-        # @scenario sequencer: A pull request's block names its place and waits
         r = make_repo()
         order_issue(r, 40)
         for n in (1, 2, 3, 82):
@@ -193,7 +192,6 @@ class Blocks(unittest.TestCase):
         self.assertIn("- after #82: depends on it", body)
 
     def test_joining_at_end(self) -> None:
-        # @scenario sequencer: An item joining at the end changes no other block
         r = make_repo()
         order_issue(r, 40)
         for n in range(1, 13):

@@ -1920,25 +1920,25 @@ lowest first, each pull request the full entries name.
 - **THEN** #90's line there holds that entry in full, and no
   `shares a requirement with #82`
 
-### Requirement: Each item's body carries a block giving its place
+### Requirement: Each item's body carries a block saying what it waits on
 
-Each item SHALL carry, in its own body, one block
-giving its place in the order, what it waits on with each reason, and a
-link to the order's issue. The block SHALL NOT give the number of places,
-because then an item joining or leaving would rewrite every block, not
-only those after it.
+Each item SHALL carry, in its own body, one block that holds a link to
+the order's issue and what the item waits on, with each reason. The block
+SHALL NOT give the item's place in the order, because each earlier item
+that merges, closes or joins would then change the body of every item
+after it.
 
-#### Scenario: A pull request's block names its place and waits
+#### Scenario: A pull request's block names its waits, not its place
 
-- **WHEN** #90 is fifth in the order and waits on #82
-- **THEN** #90's body holds a block saying it is fifth in the order, that
-  it waits on #82 with the reason, and linking the order's issue
+- **WHEN** #90 is fifth in the order, and its body says `Depends on #82`
+- **THEN** #90's block links the order's issue and says
+  `after #82: depends on it`, and nothing in it says that #90 is fifth
 
-#### Scenario: An item joining at the end changes no other block
+#### Scenario: A body is not edited when its item only moves
 
-- **WHEN** #120 joins at the end of an order of twelve places
-- **THEN** #120's body gains a block saying it is thirteenth in the order,
-  and no other item's block changes
+- **WHEN** #77, first in the order, merges, and #90, which did not wait
+  on #77, moves from fifth to fourth
+- **THEN** the next publish does not edit #90's body
 
 ### Requirement: The script edits only the text between its markers
 
