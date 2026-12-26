@@ -7,6 +7,9 @@ in to help. Its terms:
 
 - **Attempt**: one experiment, bringing one thing to one community, a
   GitHub repository, by one kind of approach, such as a referral badge.
+- **reach's repository**: a public GitHub repository someone set up to
+  run reach in. It holds the issues that track that repository's own
+  attempts, and their kind files.
 - **Kind file**: `reach/kinds/<kind>.md` on the default branch of
   reach's repository, describing one kind; a copy in an open pull
   request is not one. Its fields are its lines that
@@ -33,7 +36,7 @@ in to help. Its terms:
 ### Requirement: Each attempt is a GitHub issue that states its current state
 
 reach SHALL track each attempt in its own issue, labelled `reach`, in
-the repository it runs in, and SHALL refuse to run in a repository that
+reach's repository, and SHALL refuse to run in a repository that
 is not public. The issue body SHALL hold the thing and why it helps; the
 account of each agent that opened the attempt or posted for it; a link to its kind file, or to the
 pull request proposing it; its community; its expectation; its state and
