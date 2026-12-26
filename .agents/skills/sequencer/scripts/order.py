@@ -504,7 +504,11 @@ def compute(inp: Inputs) -> Order:
         segs: list[Entry] = []
         if n in cycle_of:
             members, how, since = cycle_of[n]
-            others = join_and([f"#{m}" for m in members if m != n])
+            # The entry below is the cycle's mark. It lists the cycle's other
+            # members lowest number first, never in the cycle's order: the
+            # mark then stays as it is when two of the others swap places
+            # (spec: *A cycle's mark names the other members by number*).
+            others = join_and([f"#{m}" for m in sorted(members) if m != n])
             segs.append(Entry(f"in a cycle with {others}, ordered by {how}" + (f" since {since} UTC" if since else ""),
                               kept=True))
         groups: dict[int, list[str]] = {}

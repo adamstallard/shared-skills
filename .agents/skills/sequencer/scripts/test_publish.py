@@ -236,6 +236,25 @@ class Blocks(unittest.TestCase):
         self.assertEqual(r.pulls[90].body, block)
         self.assertIn("- 3\\. #90 — after #81: depends on it · after #82: depends on it", run_main(r, "order")[1])
 
+    def test_body_not_edited_when_two_other_members_of_its_cycle_swap(self) -> None:
+        # @scenario sequencer: A member's body is not edited when two other members of its cycle swap places
+        r = make_repo()
+        order_issue(r, 40)
+        r.add_pull(82, "Depends on #85\nDepends on #88")
+        r.add_pull(85, "Depends on #82")
+        r.add_pull(88, "Depends on #82")
+        publish(r)
+        self.assertEqual(re.findall(r"^- 1\\\. #([0-9]+)", r.issues[40].body, re.M), ["82", "85", "88"])
+        body = r.pulls[82].body
+        self.assertIn("- in a cycle with #85 and #88, ordered by fewest broken rules since ", body)
+        r.edits.clear()
+        r.pulls[85].body = "Depends on #88\n" + r.pulls[85].body
+        publish(r)
+        self.assertEqual(re.findall(r"^- 1\\\. #([0-9]+)", r.issues[40].body, re.M), ["82", "88", "85"])
+        self.assertEqual(sorted({n for n, _ in r.edits}), [40, 85])
+        self.assertEqual(r.pulls[82].body, body)
+        self.assertTrue(issue_line(r, 82).startswith("in a cycle with #85 and #88, ordered by "))
+
     def test_joining_at_end(self) -> None:
         r = make_repo()
         order_issue(r, 40)

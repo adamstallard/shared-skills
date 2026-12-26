@@ -1292,6 +1292,18 @@ class Cycles(unittest.TestCase):
             o, _ = order_of(r, now="2026-11-24 10:00")
             self.assertIn("ordered by fewest broken rules since 2026-11-24 09:00 UTC", text_of(o, 82), how)
 
+    def test_mark_in_cycle_order_keeps_time(self) -> None:
+        # The order's issue holds a mark in the form an earlier version of the
+        # script wrote, which names the other members in the cycle's order,
+        # #88 before #85. The run still reads the cycle's time from that mark:
+        # every member is marked since 09:00, not since the run's own 10:00.
+        r = self.cycle_repo((82, 88, 85))
+        self.listed(r, (82, 88, 85), "2026-11-24 09:00")
+        self.assertIn("in a cycle with #88 and #85, ordered by", r.issues[40].body)
+        o, _ = order_of(r, now="2026-11-24 10:00")
+        for n in (82, 85, 88):
+            self.assertIn("ordered by fewest broken rules since 2026-11-24 09:00 UTC", text_of(o, n))
+
     def test_unpublished_cycle(self) -> None:
         # @scenario sequencer: A cycle not yet published has no time
         r = self.cycle_repo((82, 85))

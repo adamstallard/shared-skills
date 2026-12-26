@@ -1141,6 +1141,22 @@ has the same members.
 - **THEN** it prints the cycle as `ordered by fewest broken rules`, with
   no time
 
+### Requirement: A cycle's mark names the other members by number
+
+On a cycle member's line and in its block, the cycle's mark SHALL open
+`in a cycle with`, then the cycle's other members by number, lowest
+first. Naming them in the cycle's order would change the mark, and so
+edit the member's body, whenever two of the others swap places.
+
+#### Scenario: A member's body is not edited when two other members of its cycle swap places
+
+- **WHEN** #82 depends on #85 and on #88, and each of those depends on
+  #82, so the three form a cycle placed #82, #85, #88
+- **AND** #85 then gains `Depends on #88`, which places it after #88
+- **THEN** the next publish does not edit #82's body, and #82's block
+  and its line in the order's issue still say
+  `in a cycle with #85 and #88`
+
 ### Requirement: A member placed against an edge says so
 
 A member of a cycle placed before another, though an edge puts it after
