@@ -1041,18 +1041,21 @@ person decides which goes second.
 
 Where *Two changes to one requirement are reported* reports changes of two
 pull requests, the later pull request in the order SHALL have one entry for
-the other. The entry SHALL appear in that pull request's block and in what
-`order` prints, and not on its line in the order's issue. The entry SHALL name the other pull request and, in
-alphabetical order, each requirement the reported changes share, and say
-that whichever is archived second needs a `Builds on:` line.
+the other, in its block. The entry SHALL name the other pull request and,
+in alphabetical order of title, each requirement that both changes modify,
+remove or rename, and say that whichever change is archived second needs
+a `Builds on:` line naming the other change, in the words that
+requirement's first scenario gives.
 
 #### Scenario: One entry names every requirement both changes touch
 
 - **WHEN** #82's change modifies *Retries back off* and removes *Claims
-  expire*, #90's modifies *Retries back off* and renames *Claims expire*, and
+  expire*, #90's modifies *Retries back off* and renames *Claims expire* to *Claims
+  lapse*, and
   the order reports the two and places #82 before #90
 - **THEN** #90's block has one entry for #82, which says `` both change the
-  requirements `Claims expire` and `Retries back off` ``
+  requirements `Claims expire` and `Retries back off` ``, giving the
+  renamed one its old title
 
 ### Requirement: Items no rule orders keep the order they were opened in
 
@@ -1883,6 +1886,39 @@ and a caller of `order` reads no body.
 - **THEN** the line it prints for #90 says `after #82: depends on it`, as
   `order --json` does, while #90's line in the order's issue says
   `after #82`
+
+### Requirement: A line names the pull requests it shares a requirement with
+
+In the order's issue, where a pull request has entries under *A reported
+pair has one entry, on the later pull request* and its line does not hold
+them in full, the line SHALL hold one short entry, because no other page
+on GitHub shows every reported pair. The short entry SHALL come after the
+line's `after` and `merges after` entries and name by number alone,
+lowest first, each pull request the full entries name.
+
+#### Scenario: A line names the other pull request of a reported pair
+
+- **WHEN** #90's block has an entry for its reported pair with #82, #90
+  comes after #81 through an edge, and #90 has a merge wait on #30
+- **THEN** #90's line in the order's issue says
+  `after #81 · merges after #30 · shares a requirement with #82`, and
+  names no requirement and no `Builds on:` line
+- **AND** #82's line there has no short entry
+
+#### Scenario: One entry on the line names every such pull request
+
+- **WHEN** #95's block has an entry for its reported pair with #90 and
+  another for its pair with #82, whose entry names two requirements, and
+  #95 waits on nothing
+- **THEN** #95's line in the order's issue has one short entry,
+  `shares a requirement with #82, #90`
+
+#### Scenario: A line that holds the report in full has no short entry
+
+- **WHEN** #90's block would have an entry for its reported pair with
+  #82, and the order's issue names #90 as having no block
+- **THEN** #90's line there holds that entry in full, and no
+  `shares a requirement with #82`
 
 ### Requirement: Each item's body carries a block giving its place
 
