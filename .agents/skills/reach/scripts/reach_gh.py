@@ -22,6 +22,9 @@ from typing import Any, Protocol, cast
 # github-app's script, beside this skill in the same clone.
 GITHUB_APP = Path(__file__).resolve().parents[2] / "github-app" / "scripts" / "github_app.py"
 
+# The id of GitHub's user `ghost`, which stands for any deleted account.
+GHOST = 10137
+
 
 class ReadFailed(Exception):
     """A read reach needs failed; the message says which."""
@@ -84,6 +87,7 @@ class GitHub(Protocol):
     def hidden(self, comment: Comment) -> str | None: ...
     def lock_reason(self, repository: str, number: int) -> str | None: ...
     def labelled_ever(self, repository: str, label: str) -> list[int]: ...
+    def labelled_by_opener(self, repository: str, label: str) -> list[int]: ...
     def pulls_from(self, repository: str, branch: str) -> list[Pull]: ...
     def default_file(self, repository: str, path: str) -> str | None: ...
     def community_rules(self, repository: str) -> list[tuple[str, str]]: ...
@@ -227,10 +231,20 @@ class GhGitHub:
             return None
         return str(_get(d, "active_lock_reason") or "")
 
-    def labelled_ever(self, repository: str, label: str) -> list[int]:
+    def _labelled(self, repository: str, label: str) -> list[Any]:
+        """The repository's events that put the label on an issue."""
         events = self._pages(f"repos/{repository}/issues/events?per_page=100", "the repository's issue events")
-        return sorted({int(_get(e, "issue", "number")) for e in events
-                       if _get(e, "event") == "labeled" and _get(e, "label", "name") == label})
+        return [e for e in events if _get(e, "event") == "labeled" and _get(e, "label", "name") == label]
+
+    def labelled_ever(self, repository: str, label: str) -> list[int]:
+        return sorted({int(_get(e, "issue", "number")) for e in self._labelled(repository, label)})
+
+    def labelled_by_opener(self, repository: str, label: str) -> list[int]:
+        """The issues, pull requests left out, that got the label from the
+        account that opened them."""
+        return sorted({int(_get(e, "issue", "number")) for e in self._labelled(repository, label)
+                       if _get(e, "issue", "pull_request") is None and _get(e, "actor", "id") not in (None, GHOST)
+                       and _get(e, "actor", "id") == _get(e, "issue", "user", "id")})
 
     def pulls_from(self, repository: str, branch: str) -> list[Pull]:
         owner = repository.split("/")[0]

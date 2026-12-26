@@ -38,6 +38,19 @@ class Reads(unittest.TestCase):
         gh = Canned({"issues/events": (0, json.dumps(events), "")})
         self.assertEqual(gh.labelled_ever("o/r", "reach-opt-outs"), [4])
 
+    def test_labelled_by_opener_needs_the_same_account(self) -> None:
+        def labeled(number: int, actor: int | None, opener: int | None) -> dict[str, object]:
+            return {"event": "labeled", "label": {"name": "reach-join"}, "actor": actor and {"id": actor},
+                    "issue": {"number": number, "user": opener and {"id": opener}}}
+        pull = labeled(3, 1, 1)
+        pull["issue"] = {"number": 3, "user": {"id": 1}, "pull_request": {"url": "u"}}
+        # GitHub gives a deleted account as null or as the user `ghost`, so
+        # two of either may be two accounts.
+        ghost = labeled(7, 10137, 10137)
+        events = [[labeled(40, 1, 1), labeled(33, 1, 1), labeled(9, 1, 1), labeled(5, 1, 2), labeled(6, None, None), ghost, pull]]
+        gh = Canned({"issues/events": (0, json.dumps(events), "")})
+        self.assertEqual(gh.labelled_by_opener("o/r", "reach-join"), [9, 33, 40])
+
     def test_missing_file_and_deleted_comment(self) -> None:
         gh = Canned({})
         self.assertIsNone(gh.default_file("o/r", "reach/kinds/x.md"))

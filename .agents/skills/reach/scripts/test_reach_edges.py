@@ -47,10 +47,9 @@ class Regressions(unittest.TestCase):
         self.assertIn("in no place reach watches", r.err)
 
     def test_a_deleted_labelled_issue_is_skipped(self) -> None:
-        # A run reads every issue ever labelled reach-join or reach-opt-outs
-        # for links that mark comments answered. It skips one whose comments
-        # GitHub answers 404 or 410 for, as for one a person deleted, and
-        # since a run checks no opt-out, it does not stop.
+        # A run reads every join issue and every issue of the opt-out list
+        # for links that mark comments answered. GitHub answers 404 or 410 for
+        # the comments of an issue a person deleted, and the run skips it.
         gh = FakeGitHub()
         add_attempt(gh, 7)
         for n, label in ((20, "reach-join"), (30, "reach-opt-outs")):
@@ -235,7 +234,7 @@ class Iteration2(unittest.TestCase):
 
     def test_reply_refused_when_issue_author_opted_out(self) -> None:
         gh = FakeGitHub()
-        gh.items[(REACH, 1)].author = "maint"
+        gh.add_issue(REACH, 1, "# Join reach\n", ("reach-join",), author="maint")
         opted(gh, "maint")
         c = gh.add_comment(REACH, 1, "ana", "I'd like to help")
         r = run(gh, "reply", "--comment", c.url)

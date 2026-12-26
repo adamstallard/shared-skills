@@ -71,6 +71,11 @@
   Evidence: GitHub's REST API lists every account in the order it signed up, paged by its numeric id, https://docs.github.com/en/rest/users/users
   Evidence: a measurement on 2026-12-14: this repository's issue events, read through `GET /repos/{owner}/{repo}/issues/events`, listed each `labeled` event with its label's name, and the issue events of `octocat/Hello-World`, created in 2011, reached back to 2011-05-09, while the issues list filtered by label returns only issues that hold the label now, https://docs.github.com/en/rest/issues/events
 
+- **Rationale: Join issues list the reach agents.**
+  An account's write access cannot mark it as a reach agent, since people have write access too and their comments must still be judged. A run leaves reach agents' comments out of those it lists to judge, so a stranger who could add a person's account to the list would hide that person's complaint. An issue's opener can always edit its body, so reach trusts the list only in an issue whose opener also labelled it, which takes at least triage access.
+  Evidence: GitHub's REST API lets an issue's owner edit it, https://docs.github.com/en/rest/issues/issues
+  Evidence: GitHub gives applying labels to the triage role and above, https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/repository-roles-for-an-organization
+
 - **Rationale: Anyone may join where reach watches.**
   An offer of work sent to someone who never asked for one is unsolicited solicitation, which GitHub's rules forbid, so reach offers ways to help only to those who said they want to help or asked how to. It watches only the join issue and the attempts' issues in its own repository, since a person in another project's issue who says they want to help has not asked reach, and an offer there reaches that project's people too. The join issue is linked from the README rather than pinned, since a repository can pin only three issues, and other work may need those three.
   Evidence: GitHub's Acceptable Use Policies forbid relaying unsolicited advertising or solicitation, https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies

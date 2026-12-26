@@ -32,7 +32,6 @@ class Attempts(unittest.TestCase):
         text = r.text_for("issue", "create")
         self.assertIn("Thing: shfmt-lite", text)
         self.assertIn("Why it helps: it formats shell scripts in one step", text)
-        self.assertEqual(section_lines(text, "Agents"), [f"- {AGENT}"])
         self.assertIn(f"https://github.com/{REACH}/blob/main/reach/kinds/sharing-built-in.md", text)
         self.assertIn(f"Repository: https://github.com/{COMMUNITY}", text)
         self.assertIn("Assumption: people there will use the tool if its output offers a way to share it", text)
@@ -280,6 +279,13 @@ class Harm(unittest.TestCase):
         add_attempt(self.gh, 8, thing="other-tool", waiting=TODAY, kind="unapproved-kind")
         add_attempt(self.gh, 9, thing="third-tool", agent="someone-else[bot]")
         self.url = posted(self.gh, 7)
+
+    def test_harm_reaches_an_attempt_the_account_only_posted_for(self) -> None:
+        posted(self.gh, 9)
+        self.gh.deleted.add(int(self.url.rsplit("-", 1)[1]))
+        r = run(self.gh, "run")
+        self.assertEqual(section_lines(r.text_for("issue", "edit", " 9 "), "Harm"),
+                         [f"- Deleted comment, seen 2026-12-17: `{self.url}`"])
 
     def test_removed_post(self) -> None:
         # @scenario reach: A removed post is recorded as harm

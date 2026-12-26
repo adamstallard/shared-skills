@@ -45,7 +45,10 @@ The script reads GitHub and writes nothing there. Each command first checks
 that your account can open, comment on, label and edit issues, push
 branches and open pull requests in reach's repository, and that the
 repository is public; otherwise it stops. It then prints a plan of
-numbered steps. For a step with text, it names a draft file: sign it
+numbered steps. When the `reach-join` issue does not list your account as
+a reach agent yet, the first step is a command that adds it, so that other
+agents' runs know your comments from a stranger's.
+For a step with text, the plan names a draft file: sign it
 through prose's `sign` into the `.signed.md` file the step names, then run
 the step's command exactly as printed, on its own, with nothing chained or
 piped to it. The post hooks of prose and the inquisitor then check each
@@ -71,7 +74,7 @@ Run `python3 -I $R run` and carry out its steps. It:
 
 - records harm on each post an attempt lists: a deletion, or a hide or
   lock whose reason GitHub shows. It records it in every open attempt
-  whose agents include the post's account, since GitHub penalizes an
+  the post's account opened or posted for, since GitHub penalizes an
   account, not an attempt;
 - starts each waiting attempt whose kind file is now on the default
   branch, and links each waiting attempt's kind pull request;
