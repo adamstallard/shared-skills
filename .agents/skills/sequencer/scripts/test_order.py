@@ -11,9 +11,11 @@ import sys
 import tempfile
 import unittest
 from itertools import combinations, permutations
+from typing import Any
 from unittest import mock
 
 import changes
+import record
 import sequencer
 from data import Blocker, Comment
 from fake_github import FakeRepo, FileValue, REPO, FakeCli, Symlink, at, bot, change_files, person
@@ -435,6 +437,138 @@ class Requirements(unittest.TestCase):
         o, _ = order_of(r)
         self.assertIn(f"after #82: cites its `{T}`", text_of(o, 91))
 
+    def cites_t(self, **files: Any) -> bool:
+        """Whether #91 comes after #82 by citing T, which #82's change adds.
+        files are the arguments change_files makes #91's change from."""
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", added=(T,)))
+        r.add_pull(91, files=change_files("b", **files))
+        o, _ = order_of(r)
+        return f"after #82: cites its `{T}`" in text_of(o, 91)
+
+    def test_cites_wrapped_title(self) -> None:
+        # @scenario sequencer: A title wrapped over two lines is a citation
+        # Two spaces or a tab, with no line break, count as one space too.
+        for gap in ("\n  ", "\r\n", "\n", "  ", "\t"):
+            with self.subTest(gap=gap):
+                wrapped = T.replace("running service", f"running{gap}service")
+                self.assertTrue(self.cites_t(tasks=f"- [ ] 1.1 keep *{wrapped}*\n"))
+
+    def test_title_holding_two_spaces_is_cited(self) -> None:
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", added=("Retries  back off",)))
+        r.add_pull(91, files=change_files("b", tasks="names Retries\nback off\n"))
+        o, _ = order_of(r)
+        self.assertIn("after #82: cites its `Retries  back off`", text_of(o, 91))
+
+    def test_only_whitespace_may_differ(self) -> None:
+        # @scenario sequencer: A title that differs in more than whitespace is no citation
+        for named in (T.replace("running", "*running*"), T.replace("running", "`running`"),
+                      T.replace("running", "run-\nning"), T.replace(" service", "service"), T.lower()):
+            with self.subTest(named=named):
+                self.assertFalse(self.cites_t(tasks=f"names {named}\n"))
+
+    def test_own_delta_header_is_no_citation(self) -> None:
+        # @scenario sequencer: A change's own delta header is no citation
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", added=("Retries back off",)))
+        files = change_files("b", added=("Retries back off",))
+        spec = "openspec/changes/b/specs/cap/spec.md"
+        files[spec] = str(files[spec]).replace("Retries back off SHALL hold.", "It SHALL hold.")
+        r.add_pull(91, files=files)
+        o, _ = order_of(r)
+        self.assertNotIn("#82", text_of(o, 91))
+
+    def test_own_delta_header_in_another_case_is_no_citation(self) -> None:
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", added=("Retries back off",)))
+        files = change_files("b")
+        files["openspec/changes/b/specs/cap/spec.md"] = (
+            "## ADDED Requirements\n\n### requirement: Retries back off\n\nIt SHALL hold.\n")
+        r.add_pull(91, files=files)
+        o, _ = order_of(r)
+        self.assertNotIn("#82", text_of(o, 91))
+
+    def renaming(self, from_line: str, to_line: str, below: str = "") -> str:
+        """The order's text for #91, where #82's change adds *Retries back off*.
+        The only delta in #91's change is a rename made of from_line and
+        to_line, and the text of `below` follows it."""
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", added=("Retries back off",)))
+        files = change_files("b")
+        files["openspec/changes/b/specs/cap/spec.md"] = (
+            f"## RENAMED Requirements\n\n{from_line}\n{to_line}\n{below}")
+        r.add_pull(91, files=files)
+        o, _ = order_of(r)
+        return text_of(o, 91)
+
+    def test_rename_to_another_changes_title_is_no_citation(self) -> None:
+        # @scenario sequencer: A rename's own lines are no citation
+        # The OpenSpec CLI reads each of these as a rename's TO line.
+        for line in ("- TO: `### Requirement: Retries back off`", "TO: ### Requirement: Retries back off",
+                     "  * TO:###Requirement: Retries back off", "+ TO: `### Requirement: Retries back off`"):
+            with self.subTest(line=line):
+                self.assertNotIn("#82", self.renaming("- FROM: `### Requirement: Retries wait`", line))
+
+    def test_from_line_holding_another_changes_title_is_no_citation(self) -> None:
+        # @scenario sequencer: A rename's own lines are no citation
+        self.assertNotIn("#82", self.renaming("- FROM: `### Requirement: Retries back off twice`",
+                                              "- TO: `### Requirement: Retries wait`"))
+
+    def test_title_below_a_rename_is_cited(self) -> None:
+        self.assertIn("after #82: cites its `Retries back off`",
+                      self.renaming("- FROM: `### Requirement: Retries wait`",
+                                    "- TO: `### Requirement: Retries pause`", "\nSee Retries\nback off.\n"))
+
+    def test_title_on_a_lower_case_to_line_is_cited(self) -> None:
+        # The OpenSpec CLI reads no rename from these two lines.
+        self.assertIn("after #82: cites its `Retries back off`",
+                      self.renaming("- from: `### Requirement: Retries wait`",
+                                    "- to: `### Requirement: Retries back off`"))
+
+    def test_title_beside_the_changes_own_header_is_cited(self) -> None:
+        header = "### Requirement: B\n\n"
+        wrapped = T.replace("running service", "running\nservice")
+        for name, spec in (("below", f"{header}It SHALL follow {T}.\n"),
+                           ("above", f"It follows {wrapped}.\n\n{header}It SHALL hold.\n")):
+            with self.subTest(place=name):
+                r = make_repo()
+                r.add_pull(82, files=change_files("a", added=(T,)))
+                files = change_files("b")
+                files["openspec/changes/b/specs/cap/spec.md"] = f"## ADDED Requirements\n\n{spec}"
+                r.add_pull(91, files=files)
+                o, _ = order_of(r)
+                self.assertIn(f"after #82: cites its `{T}`", text_of(o, 91))
+
+    def test_header_line_outside_the_deltas_is_cited(self) -> None:
+        self.assertTrue(self.cites_t(tasks=f"### Requirement: {T}\n"))
+
+    def test_refused_change_cites_nothing(self) -> None:
+        self.assertFalse(self.cites_t(tasks=f"REFUSE: no deltas found\nnames {T}\n"))
+
+    def test_outside_authors_change_never_cites_itself(self) -> None:
+        r = make_repo()
+        r.add_pull(91, author=person("zed"), files=change_files("b", added=(T,)))
+        _, text = order_of(r)
+        self.assertNotIn("cites its", text)
+
+    def test_words_a_header_or_file_end_separates_are_no_citation(self) -> None:
+        start, end = "An open condition never ends", "a running service"
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", added=(T,)))
+        spec = change_files("b", added=("B",))
+        spec["openspec/changes/b/specs/cap/spec.md"] = (
+            f"## ADDED Requirements\n\n{start}\n### Requirement: B\n{end}\n")
+        r.add_pull(91, files=spec)
+        # Files are read in path order, so a file's end meets the next one's start.
+        two = change_files("c", proposal=f"x {start}")
+        two["openspec/changes/c/q.md"] = f"{end} x"
+        r.add_pull(92, files=two)
+        o, _ = order_of(r)
+        for n in (91, 92):
+            with self.subTest(pull=n):
+                self.assertNotIn("#82", text_of(o, n))
+
     def test_in_force_requirement(self) -> None:
         # @scenario sequencer: A requirement already in force orders nothing
         r = make_repo()
@@ -731,6 +865,267 @@ class MergeWaits(unittest.TestCase):
         r.add_pull(33, files={"README.md": "b"})
         o, _ = order_of(r)
         self.assertEqual(line(o, 33).block, [])
+
+    def test_only_an_outside_authors_wait_lists_ten_files(self) -> None:
+        files: dict[str, FileValue] = {f"src/f{n:02d}.py": "a" for n in range(12)}
+        for login, shown in (("li", 12), ("zed", 10)):
+            with self.subTest(login=login):
+                r = make_repo()
+                r.add_pull(30, files=files)
+                r.add_pull(33, files=files, author=person(login))
+                wait = text_of(order_of(r)[0], 33)
+                self.assertEqual(re.findall(r"src/f(\d+)\.py", wait), [f"{n:02d}" for n in range(shown)])
+                self.assertEqual("and 2 more" in wait, shown == 10)
+
+
+R = "Retries back off"
+
+
+def builds_on(name: str, number: int) -> str:
+    """A proposal.md whose `Builds on:` line gives this change name and pull request number."""
+    return f"# p\nBuilds on: {name} ({REPO}#{number})\n\n## Why\n\nx\n\n## What Changes\n\n- y\n"
+
+
+def shared_entry(other: int, *titles: str) -> str:
+    """The entry that names pull request #other and the requirements with these titles."""
+    what = f"requirement {titles[0]}" if len(titles) == 1 else "requirements " + join_and(list(titles))
+    return (f"this and #{other} both change the {what}; whichever is archived second needs a "
+            "`Builds on:` line naming the other")
+
+
+class SharedRequirements(unittest.TestCase):
+    def entries(self, o: Order, n: int) -> list[str]:
+        """The entries on #n's line that report a pair, which its block must hold too."""
+        ln = line(o, n)
+        found = [s for s in ln.segments if s.startswith("this and #")]
+        self.assertEqual(found, [s for s in ln.block if s.startswith("this and #")])
+        return found
+
+    def test_both_modify(self) -> None:
+        # @scenario sequencer: Two changes that modify one requirement are reported
+        r = make_repo()
+        r.default_files["openspec/specs/cap/spec.md"] = f"## Requirements\n\n### Requirement: {R}\n"
+        r.add_pull(82, files=change_files("a", modified=(R,)))
+        r.add_pull(90, files=change_files("b", modified=(R,)))
+        ctx = sequencer.gather(r, FakeCli(), strict=False, now=None)
+        o = compute(ctx.inputs)
+        self.assertLess(index(o, 82), index(o, 90))
+        entry = ("this and #82 both change the requirement `Retries back off`; whichever is archived "
+                 "second needs a `Builds on:` line naming the other")
+        self.assertEqual(self.entries(o, 90), [entry])
+        self.assertEqual(self.entries(o, 82), [])
+        lines = {i["number"]: i["line"] for i in sequencer.order_json(ctx, o, "")["items"]}
+        self.assertIn(entry, lines[90])
+        self.assertNotIn("both change the requirement", " ".join(lines[82]))
+
+    def test_builds_on_line_replaces_report(self) -> None:
+        # @scenario sequencer: A Builds on line replaces the report
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", modified=(R,), proposal=builds_on("b", 90)))
+        r.add_pull(90, files=change_files("b", modified=(R,)))
+        o, text = order_of(r)
+        self.assertLess(index(o, 90), index(o, 82))
+        self.assertIn("after #90: builds on it", line(o, 82).block)
+        self.assertNotIn("both change the requirement", text)
+
+    def test_another_edge_does_not_stop_the_report(self) -> None:
+        # @scenario sequencer: Another edge does not stop the report
+        def two(body: str = "", base: str = "main", tasks: str = "") -> FakeRepo:
+            r = make_repo()
+            r.add_pull(82, head_ref="a", files=change_files("a", added=("Claims expire",), modified=(R,)))
+            r.add_pull(90, body, base=base, files=change_files("b", modified=(R,), tasks=tasks))
+            return r
+
+        coded = two()
+        order_issue(coded, 40)
+        ctx = sequencer.gather(coded, FakeCli(), strict=False, now=None)
+        hashes = {c.id: c.hash or "" for c in ctx.inputs.changes}
+        a, b = (REPO, "a"), (REPO, "b")
+        publish(coded, edges=record.edges_file_text(hashes, [frozenset((a, b))], [(b, a, "calls claim()")]))
+        moved = two("Closes #43")
+        moved.add_issue(43, "Depends on #82")
+        for reason, r in (("depends on it", two("Depends on #82")),
+                          ("cites its `Claims expire`", two(tasks="- [ ] 1.1 keep *Claims expire*\n")),
+                          ("builds on its branch", two(base="a")),
+                          ("the model step found: `calls claim()`", coded),
+                          ("#43 depends on it", moved)):
+            with self.subTest(reason=reason):
+                o, _ = order_of(r)
+                self.assertIn(f"after #82: {reason}", line(o, 90).block)
+                self.assertEqual(self.entries(o, 90), [shared_entry(82, f"`{R}`")])
+
+    def test_chain_of_builds_on_lines(self) -> None:
+        # @scenario sequencer: A chain of Builds on lines stops the report
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", modified=(R,)))
+        r.add_pull(90, files=change_files("b", modified=(R,), proposal=builds_on("a", 82)))
+        r.add_pull(95, files=change_files("c", modified=(R,), proposal=builds_on("b", 90)))
+        o, _ = order_of(r)
+        self.assertEqual([self.entries(o, n) for n in (82, 90, 95)], [[], [], []])
+
+    def test_chain_through_a_change_that_does_not_count(self) -> None:
+        # @scenario sequencer: A chain counts only through writers' open pull requests
+        middle = change_files("b", modified=("Claims expire",), proposal=builds_on("a", 82))
+        for how in ("closed", "merged", "outside"):
+            with self.subTest(how=how):
+                r = make_repo()
+                r.add_pull(82, files=change_files("a", modified=(R,)))
+                if how == "outside":
+                    r.add_pull(90, files=middle, author=person("zed"))
+                elif how == "merged":
+                    r.default_files.update(middle)
+                r.add_pull(95, files=change_files("c", modified=(R,), proposal=builds_on("b", 90)))
+                o, _ = order_of(r)
+                self.assertEqual(self.entries(o, 95), [shared_entry(82, f"`{R}`")])
+
+    def test_chain_follows_only_the_change_each_line_names(self) -> None:
+        # #90 holds b1, which #95 builds on, and b2, which builds on #82.
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", modified=(R,)))
+        r.add_pull(90, files={**change_files("b1"), **change_files("b2", proposal=builds_on("a", 82))})
+        r.add_pull(95, files=change_files("c", modified=(R,), proposal=builds_on("b1", 90)))
+        o, _ = order_of(r)
+        self.assertEqual(self.entries(o, 95), [shared_entry(82, f"`{R}`")])
+
+    def test_chain_through_a_change_named_with_a_stacked_pull_request(self) -> None:
+        # #90 and #91, stacked on it, both hold b. #95's line names b with #91.
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", modified=(R,)))
+        b = change_files("b", proposal=builds_on("a", 82))
+        r.add_pull(90, files=b, head_ref="b")
+        r.add_pull(91, files={**b, **change_files("b", proposal=builds_on("a", 82), tasks="- [x] 1.1 do it\n")},
+                   base="b")
+        r.add_pull(95, files=change_files("c", modified=(R,), proposal=builds_on("b", 91)))
+        o, _ = order_of(r)
+        self.assertEqual(self.entries(o, 95), [])
+
+    def test_line_naming_the_other_change_with_a_stacked_pull_request(self) -> None:
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", modified=(R,)), head_ref="a")
+        r.add_pull(83, files=change_files("a", modified=(R,), tasks="- [x] 1.1 do it\n"), base="a")
+        r.add_pull(90, files=change_files("b", modified=(R,), proposal=builds_on("a", 83)))
+        self.assertNotIn("both change the requirement", order_of(r)[1])
+
+    def test_line_naming_another_change_of_the_same_pull_request(self) -> None:
+        r = make_repo()
+        r.add_pull(82, files={**change_files("a", modified=(R,)), **change_files("a2")})
+        r.add_pull(90, files=change_files("b", modified=(R,), proposal=builds_on("a2", 82)))
+        o, _ = order_of(r)
+        self.assertEqual(self.entries(o, 90), [shared_entry(82, f"`{R}`")])
+
+    def test_only_a_builds_on_line_stops_the_report(self) -> None:
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", modified=(R,)))
+        prose = "# b\n\n## Why\n\nSee the lease rule (#82).\n\n## What Changes\n\n- y\n"
+        r.add_pull(90, files=change_files("b", modified=(R,), proposal=prose))
+        o, _ = order_of(r)
+        self.assertEqual(line(o, 90).block, [shared_entry(82, f"`{R}`")])
+
+    def test_loop_of_builds_on_lines(self) -> None:
+        r = make_repo()
+        for n, name, to, m in ((82, "a", "b", 90), (90, "b", "c", 95), (95, "c", "a", 82), (97, "d", "a", 82)):
+            r.add_pull(n, files=change_files(name, modified=(R,), proposal=builds_on(to, m)))
+        r.add_pull(99, files=change_files("e", modified=(R,)))
+        o, _ = order_of(r)
+        self.assertEqual([self.entries(o, n) for n in (82, 90, 95, 97)], [[]] * 4)
+        self.assertEqual(len(self.entries(o, 99)), 4)
+
+    def test_builds_on_line_in_another_repository(self) -> None:
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", modified=(R,)))
+        r.add_pull(90, files=change_files("b", modified=(R,), proposal=builds_on("a", 82).replace(REPO, "octo/lib")))
+        o, _ = order_of(r)
+        self.assertEqual(self.entries(o, 90), [shared_entry(82, f"`{R}`")])
+
+    def test_builds_on_line_speaks_for_its_own_change_only(self) -> None:
+        r = make_repo()
+        r.add_pull(82, files={**change_files("a", modified=(R,)),
+                              **change_files("a2", modified=("Claims expire",), proposal=builds_on("b", 90))})
+        r.add_pull(90, files=change_files("b", modified=(R, "Claims expire")))
+        o, _ = order_of(r)
+        self.assertLess(index(o, 90), index(o, 82))
+        self.assertEqual(self.entries(o, 82), [shared_entry(90, f"`{R}`")])
+
+    def test_one_title_in_two_capabilities(self) -> None:
+        # @scenario sequencer: One title in two capabilities is not one requirement
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", modified=(R,), cap="claims"))
+        r.add_pull(90, files=change_files("b", modified=(R,), cap="uploads"))
+        self.assertNotIn("both change the requirement", order_of(r)[1])
+
+    def test_outside_authors_change(self) -> None:
+        # @scenario sequencer: An outside author's change is in no reported pair
+        for outsider in (82, 121):    # the outsider's pull request is the earlier, then the later
+            with self.subTest(outsider=outsider):
+                r = make_repo()
+                for n, name in ((82, "a"), (121, "b")):
+                    r.add_pull(n, files=change_files(name, modified=(R,)),
+                               author=person("zed" if n == outsider else "li"))
+                self.assertNotIn("both change the requirement", order_of(r)[1])
+
+    def test_one_entry_names_every_requirement(self) -> None:
+        # @scenario sequencer: One entry names every requirement both changes touch
+        r = make_repo()
+        r.add_pull(82, files=change_files("a", modified=(R,), removed=("Claims expire",)))
+        r.add_pull(90, files=change_files("b", modified=(R,), renamed=(("Claims expire", "Claims lapse"),)))
+        o, _ = order_of(r)
+        self.assertEqual(self.entries(o, 90), [shared_entry(82, "`Claims expire`", f"`{R}`")])
+
+    def test_requirements_are_named_alphabetically_in_any_letter_case(self) -> None:
+        r = make_repo()
+        titles = ("publish says why", "The order is kept", "A claim expires")
+        r.add_pull(82, files=change_files("a", modified=titles))
+        r.add_pull(90, files=change_files("b", modified=titles))
+        o, _ = order_of(r)
+        self.assertEqual(self.entries(o, 90),
+                         [shared_entry(82, "`A claim expires`", "`publish says why`", "`The order is kept`")])
+
+    def test_every_change_of_a_pull_request_counts(self) -> None:
+        r = make_repo()
+        r.add_pull(82, files={**change_files("a", modified=(R,)), **change_files("a2", modified=("Claims expire",))})
+        r.add_pull(90, files=change_files("b", modified=(R, "Claims expire")))
+        o, _ = order_of(r)
+        self.assertEqual(self.entries(o, 82), [])
+        reported = " ".join(self.entries(o, 90))
+        for title in (R, "Claims expire"):
+            self.assertIn(f"`{title}`", reported)
+
+    def test_later_in_a_cycle_gets_the_entry(self) -> None:
+        # The override puts #90, opened last, before #82.
+        r = make_repo()
+        r.add_pull(82, "Depends on #85", files=change_files("a", modified=(R,)))
+        r.add_pull(85, "Depends on #90")
+        r.add_pull(86, "Depends on #82")
+        r.add_pull(90, "Depends on #86", files=change_files("b", modified=(R,)))
+        order_issue(r, 40)
+        publish(r)
+        r.comments_of[40] = [Comment(person("li"), "2099-01-01T00:00:00Z", "#90 first", "u")]
+        o, _ = order_of(r)
+        self.assertLess(index(o, 90), index(o, 82))
+        self.assertEqual(self.entries(o, 90), [])
+        self.assertEqual(self.entries(o, 82), [shared_entry(90, f"`{R}`")])
+
+    def test_cli_gives_each_deltas_capability(self) -> None:
+        # The deltas as `openspec show --json` of OpenSpec 2.0.0 prints them.
+        # The last two name no requirement. The CLI prints such deltas, from the
+        # bullets in proposal.md, only for a change with no delta spec, so no
+        # one change gives this whole list.
+        deltas = [{"spec": "claims", "operation": "ADDED", "requirement": {"name": "Added"}},
+                  {"spec": "claims", "operation": "MODIFIED", "requirement": {"name": R}},
+                  {"spec": "up/loads", "operation": "REMOVED", "requirement": {"name": R}},
+                  {"spec": "uploads", "operation": "RENAMED", "rename": {"from": "Old", "to": "New"}},
+                  {"spec": "claims", "operation": "RENAMED", "description": "Rename the lease rule"},
+                  {"spec": "claims", "operation": "MODIFIED", "description": "Modify the retry rule"}]
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = os.path.join(tmp, "openspec")
+            with open(exe, "w") as f:
+                f.write(f"#!{sys.executable}\nprint({json.dumps(json.dumps({'deltas': deltas}))})\n")
+            os.chmod(exe, 0o755)
+            got = changes.Cli(exe).deltas("a", {"proposal.md": "x"}, {})
+        assert isinstance(got, changes.Deltas)
+        self.assertEqual(got.targets, {("claims", R), ("up/loads", R), ("uploads", "Old")})
+        self.assertEqual((got.added, got.modified, got.removed, got.renamed),
+                         (["Added"], [R], [R], [("Old", "New"), ("", "")]))
 
 
 class OpenedOrder(unittest.TestCase):

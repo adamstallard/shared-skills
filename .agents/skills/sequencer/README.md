@@ -16,10 +16,23 @@ with write access, count. One rule needs a model, which runs only where you
 give it one: a change whose code calls another change's code is built
 after it.
 
+When the OpenSpec changes of two pull requests modify, remove or rename the
+same requirement, and neither has a `Builds on:` line naming the other, the
+sequencer reports the two pull requests, without changing where either
+stands in the order. The report is in the order's issue and in the block of
+whichever pull request comes later in the order. Archiving a change, which
+applies it to the main specs, replaces the whole text of each requirement it
+modifies. The change archived second can therefore erase the first change's
+text, so a person decides which goes second. A `Builds on:` line in that
+one's proposal, naming the other, replaces the report. A chain of
+`Builds on:` lines from one change to the other, through the changes of
+other open pull requests, replaces it too. No other link does.
+
 Items that wait on each other in a loop form a cycle, and any order of
-them breaks some rule. The weakest rule is a citation, where one change
-only names another's requirement, so the sequencer first breaks as few of
-the other rules as it can, then as few citations. It settles ties by age,
+them breaks some rule. The weakest rule is that a change comes after one it
+cites, meaning that it only names the other's requirement by its full
+title. A title wrapped over several lines still counts. The sequencer first keeps as many of the rules other
+than citations as it can, then as many citations. It settles ties by age,
 oldest opened first. Finding that order takes too long for a cycle of more
 than 20 items. In so large a cycle, the sequencer ignores citations, and
 items that the other rules still join in a loop go oldest opened first. In

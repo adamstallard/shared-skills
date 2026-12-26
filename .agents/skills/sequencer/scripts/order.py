@@ -10,12 +10,13 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from itertools import combinations
 
 import record
-from changes import Change, cite_text, same_repo_head
+from changes import Change, cite_text, one_spaced, reach, same_repo_head
 from data import Author, Comment, Issue, PullRequest, Review
 from record import ChangeId, Pair, Record
-from textrules import Ref, backticked_names, depends_on, inline_code, ties
+from textrules import Ref, backticked_names, depends_on, inline_code, named_changes, ties
 
 CAP = 10
 WRITE = ("admin", "maintain", "write")
@@ -274,6 +275,7 @@ def compute(inp: Inputs) -> Order:
     # requirement ...*).
     readable = [c for c in inp.changes if c.pr is not None and not c.problem and not c.refused]
     if inp.cli_problem is None:
+        titles = {c.id: [(t, one_spaced(t)) for t in sorted(c.requirements)] for c in readable}
         for d in readable:
             text = cite_text(d)
             for c in readable:
@@ -283,8 +285,8 @@ def compute(inp: Inputs) -> Order:
                 for kind, t in sorted(d.touched, key=lambda k: (k[1], k[0])):
                     if t in c.requirements:
                         candidate(Edge(d.pr, c.pr, kind, t, (d.pr, c.pr)))
-                for t in sorted(c.requirements):
-                    if t not in touched and t in text:
+                for t, spaced in titles[c.id]:
+                    if t not in touched and spaced in text:
                         candidate(Edge(d.pr, c.pr, "cites", t, (d.pr, c.pr)))
 
     # The record and its code edges.
@@ -406,18 +408,39 @@ def compute(inp: Inputs) -> Order:
     for i, p in rep.items():
         places[i] = places[p]
 
-    # Merge waits (spec: *Pull requests that change the same files merge one
-    # after another*).
-    waits: dict[int, list[str]] = {}
+    # Notes on the later of two pull requests: merge waits (spec: *Pull
+    # requests that change the same files merge one after another*) and
+    # reports of a requirement both change (spec: *Two changes to one
+    # requirement are reported*). Neither moves a pull request.
+    pair_notes: dict[int, list[str]] = {}
+    # For each change, lines_name holds the changes named in its `Builds on:`
+    # lines, and builds adds those reached through the named changes' own lines.
+    # Changes are told apart by name, not by pull request number: a pull request
+    # may hold several changes, and a change may be in several pull requests.
+    owned = [(c.pr, c) for c in inp.changes if c.pr is not None and writer[c.pr]]
+    lines_name = {c.name: {name for name, r in named_changes(c.files.get("proposal.md", ""), repo) if r.local}
+                  for _, c in owned}
+    builds = {name: reach(lines_name, name) for name in lines_name}
+    unlinked: dict[frozenset[int], set[tuple[str, str]]] = {}
+    for (p, c), (q, d) in combinations(owned, 2):
+        if p != q and d.name not in builds[c.name] and c.name not in builds[d.name]:
+            unlinked.setdefault(frozenset((p, q)), set()).update(c.targets & d.targets)
     plist = sorted(pulls.values(), key=lambda p: position[p.number])
     for j, later in enumerate(plist):
         for earlier in plist[:j]:
             common = sorted(set(later.files) & set(earlier.files))
             if common and writer[earlier.number]:
                 files = join_and(capped([inline_code(f) for f in common], not writer[later.number]))
-                waits.setdefault(later.number, []).append(
+                pair_notes.setdefault(later.number, []).append(
                     f"merges after #{earlier.number}: both change {files}; once #{earlier.number} merges, "
                     f"merge {inline_code(later.base_ref)} into this one")
+            both = unlinked.get(frozenset((later.number, earlier.number)))
+            if both:
+                titles = [inline_code(t) for t in sorted((t for _, t in both), key=lambda t: (t.casefold(), t))]
+                pair_notes.setdefault(later.number, []).append(
+                    f"this and #{earlier.number} both change the "
+                    f"requirement{'s' if len(titles) > 1 else ''} {join_and(titles)}; whichever is "
+                    "archived second needs a `Builds on:` line naming the other")
 
     # Lines.
     lines: list[Line] = []
@@ -447,7 +470,7 @@ def compute(inp: Inputs) -> Order:
             segs.append(f"after #{b}: " + "; ".join(_uniq(groups[b])))
         if n in chosen:
             segs.append(f"chosen at {chosen[n]}")
-        segs += waits.get(n, [])
+        segs += pair_notes.get(n, [])
         segs += closing_notes.get(n, [])
         block = list(segs)
         if n in pulls and n not in has_tie:

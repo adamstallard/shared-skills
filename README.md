@@ -9,18 +9,19 @@ Licensed under the [MIT License](LICENSE).
 ## Requirements
 
 - **macOS or Linux.** Skills are installed as symlinks. Windows is not tested.
-- **Python 3.9 or later**, as `python3`. Check with `python3 --version`.
-  - macOS: `brew install python` (Homebrew), or `xcode-select --install`,
-    which installs Apple's Command Line Tools, including git and Python 3.9
-    (check git with `git --version`). Until those tools are installed and their
-    licence accepted, `/usr/bin/python3` is only a stub that prompts you to
-    install them.
+- **Python 3.11 or later**, as `python3`. Check with `python3 --version`.
+  - macOS: Apple's own `python3` is 3.9, so install a newer one with
+    `brew install python` (Homebrew) or from
+    [python.org](https://www.python.org/downloads/macos/). Check in a new
+    terminal, since one already open may still find Apple's.
   - Linux: your distribution's `python3` package.
-- **git 2.32 or later.** Check with `git --version`. The commit scripts of
-  `bug-hunter` and `prose` use `git commit --trailer`, which adds a footer line
-  to a commit message and arrived in 2.32. In a repository that has a
-  `pre-commit` hook, those skills need git 2.36 or later; on an older git their
-  commit scripts stop with an error rather than skip the hook.
+- **git 2.32 or later.** Check with `git --version`. On macOS,
+  `xcode-select --install` installs git with Apple's Command Line Tools. The
+  commit scripts of `bug-hunter` and `prose` use `git commit --trailer`, which
+  adds a footer line to a commit message and arrived in 2.32. In a repository
+  that has a `pre-commit` hook, those scripts need git 2.36 or later, which
+  added the `git hook run` command they run the hook with. On an older git,
+  they stop with an error in such a repository.
 
 ## Install
 

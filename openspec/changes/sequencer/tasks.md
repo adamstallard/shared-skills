@@ -260,3 +260,44 @@ it.
 - [x] 10.4 SKILL.md's *A person's choice in a cycle* and
       `.agents/skills/sequencer/README.md` say how a cycle's members are
       ordered
+
+## 11. A requirement's title wrapped over two lines
+
+- [x] 11.1 `order.py` and `changes.py`: find citations as *A change that
+      names another change's requirement comes after it* says. Leave out the
+      change's own delta header lines first, and only then turn line breaks
+      into spaces, since the script recognises a header by the start of its
+      line
+- [x] 11.2 A tagged test in `test_order.py` for each of *A title wrapped
+      over two lines is a citation*, *A title that differs in more than
+      whitespace is no citation* and *A change's own delta header is no
+      citation*
+- [x] 11.3 SKILL.md's *A person's choice in a cycle* and
+      `.agents/skills/sequencer/README.md`, where they say what a citation
+      is, say that a title wrapped over several lines counts
+- [x] 11.4 `changes.py`: leave out the FROM and TO lines of the change's own
+      renames along with its header lines, with tagged tests in
+      `test_order.py` for *A rename's own lines are no citation*. SKILL.md's
+      *The links the script reads* names those lines among the ones not
+      searched for citations
+- [x] 11.5 Once 11.1 and 11.4 are on main, run `setup-ci --force` from a
+      checkout of main, under the owner's gh login. It rewrites
+      `.github/workflows/sequencer.yml`, pinning the newest commit on main
+      that changes the sequencer. The workflow runs the sequencer's scripts
+      from the pinned commit, so it gets 11.1 and 11.4 only when the pin moves
+
+## 12. Two changes to one requirement
+
+- [x] 12.1 `changes.py` and `order.py`: report each pair of changes that the
+      requirement *Two changes to one requirement are reported* describes, in
+      the form that the requirement *A reported pair has one entry, on the
+      later pull request* gives.
+      Match requirements by capability and title, taking the capability from
+      the `spec` field of each delta in `openspec show --json`
+- [x] 12.2 A tagged test in `test_order.py` for each scenario of the two
+      requirements that 12.1 names
+- [x] 12.3 SKILL.md and `.agents/skills/sequencer/README.md` say what the
+      report means, and that a `Builds on:` line in the change that should go
+      second replaces the report with an order
+- [x] 12.4 Once 12.1 is on main, move the workflow's pin as task 11.5 does,
+      so that the workflow runs the sequencer's scripts with 12.1 in them
