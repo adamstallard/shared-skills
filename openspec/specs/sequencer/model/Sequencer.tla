@@ -390,7 +390,7 @@ LabelExactlyWhileUnchecked ==
     MODE = "igor" /\ Settled =>
         (label <=> (~full /\ body.has /\ PairIn(body) /\ body.unchk))
 
-\* *Each item's body carries a block giving its place*: once the runs settle
+\* *Each item's body carries a block saying what it waits on*: once the runs settle
 \* and the repository is as the last run read it, the item's block agrees with the order's issue, unless that order is a
 \* kept out-of-date one.
 BlockAgreesWithOrder ==
@@ -408,9 +408,9 @@ FailedMarkOnUncheckedRow ==
 \* write the issue, and only they make the API calls that write a mark.
 FailedCallRetriedOnceADay == ~retried
 
-\* *A cycle's members are ordered by age*: the since time is when the cycle
-\* was first published, so a write that keeps the cycle's members keeps its
-\* since time. *A cycle override is read from the order's issue* counts a
+\* *A cycle's mark says how and since when it is ordered*: the since time
+\* is when the cycle was first published, so a write that keeps the cycle's
+\* members keeps its since time. *A cycle override is read from the order's issue* counts a
 \* comment as an override only when posted after that time. It holds by
 \* *Where the workflow exists, a session's publish dispatches it*: only the
 \* workflow's runs write, one at a time.

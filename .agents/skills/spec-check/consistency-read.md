@@ -38,23 +38,43 @@ Read, in this order:
 2. Every spec under openspec/specs/ on the base branch:
    `git show <base>:openspec/specs/<capability>/spec.md`. Read all of them,
    not only those the change names.
-3. Each dependency the proposal declares, if it is a stacked change: a line
-   `Builds on: <change> (<owner>/<repo>#<number>)`. Run
+3. Each dependency, if it is a stacked change: a change that a line
+   `Builds on: <change> (<owner>/<repo>#<number>)` in the proposal names, or
+   that such a line in another dependency's proposal.md names. Run
    `git fetch origin pull/<number>/head`, which works for an open or merged
    pull request, from a fork too, and read every file of the dependency's
-   change but its proposal.md and design.md with
-   `git show FETCH_HEAD:openspec/changes/<change>/<file>`. If the
-   fetch fails, or the change is not there, report that as a finding and
-   read on without it. Apply the dependencies to the base branch's specs in
-   the order listed, each delta's RENAMED, REMOVED, MODIFIED and ADDED
-   requirements in that order. From here on, "the base" means the base
-   branch plus those dependencies: a requirement a dependency removes or
+   change but its design.md with
+   `git show FETCH_HEAD:openspec/changes/<change>/<file>`, taking only the
+   `Builds on:` lines from its proposal.md. If the fetch fails, or the
+   dependency's change is not in the pull request, report that as a finding
+   and read on without it.
+
+   Neither apply a dependency nor follow its lines when the tree you read
+   from has archived it, whatever its pull request's state. The tree has
+   archived it when openspec/changes/archive/ holds the dependency in a
+   directory dated no more than a day before its pull request's deltas were
+   written; an earlier directory is an older change's. That pull request's
+   deltas were written on the date that `git log -1 --format=%ad
+   --diff-filter=A <its head> -- openspec/changes/<dependency>/specs`
+   prints. While it has not merged, the archived deltas must also be the
+   same as its own. When it has merged and the tree has the dependency
+   neither archived nor open under openspec/changes/, report that as a
+   finding and read on without it.
+
+   Apply the other dependencies to the base branch's specs. Take the
+   proposal's lines in the order written. Before you apply a change, apply
+   the ones named by its own lines, by this same rule. Apply each change once, and each delta's RENAMED, REMOVED, MODIFIED
+   and ADDED requirements in that order. From here on, "the base" means the
+   base branch plus those dependencies: a requirement a dependency removes or
    renames is gone, and one it rewrites reads as the dependency wrote it.
    Compare the change against that base, and check that what it modifies or
    removes still matches what the dependency now says. Do not report a
    dependency as a conflicting change for what it defines; the change builds
    on it.
-4. Every other open change under openspec/changes/ (not archive/).
+4. Every other open change under openspec/changes/ (not archive/). When the
+   change cites a requirement the base lacks, look for the open change that
+   adds it, here and in item 5's pull requests: a change that only cites
+   another's requirement has no `Builds on:` line to point there.
 5. Every open pull request that touches openspec/: list them with
    `gh pr list --state open --json number,title,files`. Then, for each pull
    request that changes a spec this change also touches, or that adds or
@@ -70,8 +90,9 @@ Then go through the checklist below. For a finding that sets the change
 against something else (items 1, 2, 3, 7, 9, 11, 14, 16), quote both sides:
 the change's words with file:line, and the words it conflicts with, with
 file:line, PR number or issue number. Such a finding with one quote is a
-guess. A finding about the change alone (items 4, 5, 6, 8, 10, 12, 13, 15, 17)
-quotes the change and says what is missing.
+guess. A finding about the change alone (items 4, 5, 6, 8, 10, 12, 13, 15, 17, 18)
+quotes the change, or for item 17 the record entry, and says what is
+missing.
 
 1. Contradiction inside the change: two of its rules that cannot both hold
    (a rule that the log keeps no file contents, beside a rule that keeps shell
@@ -173,6 +194,11 @@ quotes the change and says what is missing.
     ask the person who decided for the evidence and write it, move a
     rejection a requirement guards against into that requirement's
     Rationale, reopen the decision, or strike the entry.
+18. A requirement compressed to fit OpenSpec's 500-character limit:
+    dropped subjects or articles, a short phrase standing for a rule stated
+    nowhere, or an exception or edge case packed into its sentence. The fix
+    is to split it into requirements that each state one behaviour, or to
+    move the edge case into a scenario; never a shorter wording.
 
 Then check the evidence of each decision record of this repository listed
 above. This step skips a store's records; the checklist above still
@@ -298,7 +324,7 @@ Read the record whole, its diff against the base (`git diff
 <base>...<ref> -- <record>`, or `git diff <base> -- <record>` from the
 working tree), and its capability's spec on the base branch, `git show
 <base>:openspec/specs/<capability>/spec.md`, whole. Skip three things
-above: the reading list, items 1 to 13, and the mechanism findings. Do the evidence step above for the record, then
+above: the reading list, checklist items 1 to 13 and 18, and the mechanism findings. Do the evidence step above for the record, then
 go through items 14 to 17 with the spec in place of the change:
 
 - [14] a requirement of the spec that brings back an approach an entry

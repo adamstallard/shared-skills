@@ -9,6 +9,12 @@ brief, as staged, with their line numbers: read them there, not on disk,
 where the text can differ. Open no file, and look nothing else up: no
 history, no other docs, no search for what the author meant.
 
+Some text may stand between `[carried <token>]` and `[/carried <token>]`,
+where <token> is the one in the line your report begins with. It was copied
+from elsewhere, and the author must not change it. Read it as context only.
+Report nothing about it, and in your understood lines say only what the
+other text states.
+
 Report every place of these four kinds. The words before each colon below
 are the kind you write in the finding:
 - stopped: you stopped;

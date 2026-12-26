@@ -124,6 +124,54 @@ Read the brief yourself only when nothing will read your result: read it as
 if it were all you knew, open no other file, and write the report as it
 asks.
 
+## Carried text
+
+prose compares a text with its source sentence by sentence. A sentence is
+carried when the source holds the same words, whatever the line breaks, the
+spacing and the list markers. When one word differs, the whole sentence is
+judged. A sentence ends at a `.`, `?` or `!` that a space or a line break
+follows, and where its paragraph, list item, heading, table row or line of
+code ends.
+
+**An open change's delta spec:**
+- The source of a requirement under `## MODIFIED Requirements` is the
+  requirement of the same title in the specs on the default branch: the first
+  of `origin/HEAD`, `origin/main`, `origin/master`, `main` and `master` that
+  the clone has. Run `git fetch` first, so that those specs are current.
+- When the change's `proposal.md` has a `Builds on:` line, the source is
+  instead the specs that spec-check's `base-specs` command prints for the
+  change. When that command fails or is missing, prose says why and uses the
+  default branch's specs.
+- When the delta renames a requirement, its source is the requirement of the
+  old title.
+- The delta's `##` headings are carried, and so is the old title of a renamed
+  or removed requirement. An added requirement is judged whole.
+
+**A commit that archives a change** moves it into `openspec/changes/archive/`.
+The source of what it adds to a spec in force is the archived delta, as
+staged in this commit. The headings that `openspec archive` writes are carried too:
+a new spec's title and section headings, and a renamed requirement's new
+title. The placeholder it writes for a missing Purpose is judged. If you
+must reword a sentence in this commit, reword it the same way in the archived
+delta and in the spec in force, so that they still match. It is then judged
+once, in the delta.
+
+**A body signed with `--edits <URL>`** is compared with the body of the issue
+or pull request at that URL. The brief shows only the sections that hold text
+to judge; a section runs from its `#` heading to the next heading of the same
+or a higher level.
+- When the old body ends in a footer that defers its cold read, the whole new
+  body is judged, since no cold read has covered the old one.
+- When `sign` cannot read the old body, it signs nothing and keeps the token.
+- `--edits` does not take a comment's URL.
+- The call that passes `--cold-read` needs no `--edits`: it uses the
+  comparison its brief was made with.
+
+**Findings.** The signing call drops a finding when its quoted words are in
+the carried text beside its item and not in the text to judge. A quote that
+runs into text to judge needs an answer. What the brief marked as carried
+decides this, even if the source has changed since.
+
 ## Verbatim text
 
 Some text is kept exactly as written: a saved chat, a sent message, raw
@@ -147,7 +195,9 @@ needs a `kept (asked)` answer.
   `.. prose:verbatim begin`. A marker inside a code fence, in a sentence or
   in backticks is text. Blocks do not nest; a begin with no end, an end with
   no begin and a nested begin make `check` stop with the marker's line number;
-  fix the markers and run it again. The rest of the doc still gets the
+  fix the markers and run it again. `check` also refuses a marker line in an
+  open change's delta spec, since archiving the change would copy the line
+  into the spec in force. The rest of the doc still gets the
   full pass and its own goals. `check` refuses markers in a doc git diffs as
   binary, made so by the staged or committed `.gitattributes` (`-diff`,
   `binary`) or by a NUL byte (UTF-16, UTF-32), since its diff shows no block a change
@@ -210,9 +260,9 @@ git commit --amend -F msg.txt --trailer "<the Prose: line>"
 Run `gh` as the whole command, with the body as `--body-file <file>` or
 `--body '<text>'`; a heredoc is not accepted. A hook blocks any other shape of
 `gh` post, and any post whose footer does not match. A command that only
-mentions a `gh` post, or a `gh` command that sends no text (a label edit), may
-run inside a longer command; [README.md](README.md#posting-through-gh) says
-what the hook reads. Any edit after signing breaks the footer, so sign again.
+mentions a `gh` post, a `gh` command that sends no text (a label edit, a
+`gh api` read), or a `gh api` write to GitHub's git data endpoints, such as
+`git/refs`, may run inside a longer command; [README.md](README.md#posting-through-gh) says what the hook reads. Any edit after signing breaks the footer, so sign again.
 
 ## Revising existing text
 

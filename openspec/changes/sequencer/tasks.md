@@ -49,10 +49,8 @@ it.
 - [x] 2.3 Merge waits between pull requests that change a file in common,
       only where a writer opened the earlier one
 - [x] 2.4 The topological order: items no rule orders go earliest opened
-      first; each cycle takes one place, its members ranked earliest
-      opened first and each member's line marked `ordered by age`, unless a
-      writer's `#<n> first` override counts, which puts the member it
-      names first
+      first; each cycle takes one place, and a writer's `#<n> first`
+      override that counts puts the member it names first
 - [x] 2.5 The backticked names, such as `claim_item()`, that both
       changes' `tasks.md` files hold, printed for the model step for each
       pair of changes
@@ -93,11 +91,11 @@ it.
       and on a labelled issue a non-writer opened; stop on broken markers
       in it; and tell an App in a session without the workflow to run
       `setup-ci`
-- [x] 3.2 Write the order's issue and each item's block between the
-      markers, each opening with its heading, each block giving its place
-      without the number of places, editing a body only when that text
-      changes, rereading each body just before writing it, and removing
-      the block of an item that leaves the order
+- [x] 3.2 `render.py` and `sequencer.py`: write the order's issue and
+      each item's block between the markers, the order under `# Order`
+      and a block under `# Sequencer`; edit a body only when the text
+      between its markers changes; reread each body just before writing
+      it; and remove the block of an item that leaves the order
 - [x] 3.3 Name each item whose body could not be edited or holds
       unmatched markers, leaving that body as it is
 - [x] 3.4 Each reviewer's next review, with reviewers from
@@ -239,3 +237,109 @@ it.
 - [x] 9.5 A tagged test in `test_ghrepo.py` checks *A session's
       dispatch names the default branch*; *A Sequencer Igor's dispatch
       names the default branch* is an expected gap of task 7.1
+
+## 10. A cycle ordered by the fewest broken rules
+
+- [x] 10.1 `order.py`: rank a cycle's members as *A cycle's members break
+      the fewest rules* says, by an exact search over subsets of the
+      members; rank a cycle of more than 20 as *Citations do not order a
+      cycle of more than 20 members* says, with no search
+- [x] 10.2 `order.py`, `render.py` and `sequencer.py`: the marks `ordered by
+      fewest broken rules` and `ordered by rules except citations, then
+      age`, written to the order's issue and read back from it with the
+      cycle's `since` time; `ordered by age` still read back, since
+      issues already published hold it; a reason that names a broken edge
+      worded `before #85, though it ...`, without `by age` or `by
+      override` after the number; and, in `order --json`, `fewest broken rules` and `rules
+      except citations, then age` as values of `ordered_by` beside
+      `override`, in place of `age`
+- [x] 10.3 Tests in `test_order.py` for each scenario of the six
+      consecutive requirements in the spec that start at *A cycle's members
+      share one place* and end at *A cycle override is read from the
+      order's issue*
+- [x] 10.4 SKILL.md's *A person's choice in a cycle* and
+      `.agents/skills/sequencer/README.md` say how a cycle's members are
+      ordered
+
+## 11. A requirement's title wrapped over two lines
+
+- [x] 11.1 `order.py` and `changes.py`: find citations as *A change that
+      names another change's requirement comes after it* says. Leave out the
+      change's own delta header lines first, and only then turn line breaks
+      into spaces, since the script recognises a header by the start of its
+      line
+- [x] 11.2 A tagged test in `test_order.py` for each of *A title wrapped
+      over two lines is a citation*, *A title that differs in more than
+      whitespace is no citation* and *A change's own delta header is no
+      citation*
+- [x] 11.3 SKILL.md's *A person's choice in a cycle* and
+      `.agents/skills/sequencer/README.md`, where they say what a citation
+      is, say that a title wrapped over several lines counts
+- [x] 11.4 `changes.py`: leave out the FROM and TO lines of the change's own
+      renames along with its header lines, with tagged tests in
+      `test_order.py` for *A rename's own lines are no citation*. SKILL.md's
+      *The links the script reads* names those lines among the ones not
+      searched for citations
+- [x] 11.5 Once 11.1 and 11.4 are on main, run `setup-ci --force` from a
+      checkout of main, under the owner's gh login. It rewrites
+      `.github/workflows/sequencer.yml`, pinning the newest commit on main
+      that changes the sequencer. The workflow runs the sequencer's scripts
+      from the pinned commit, so it gets 11.1 and 11.4 only when the pin moves
+
+## 12. Two changes to one requirement
+
+- [x] 12.1 `changes.py` and `order.py`: report each pair of changes that the
+      requirement *Two changes to one requirement are reported* describes, in
+      the form that the requirement *A reported pair has one entry, on the
+      later pull request* gives.
+      Match requirements by capability and title, taking the capability from
+      the `spec` field of each delta in `openspec show --json`
+- [x] 12.2 A tagged test in `test_order.py` for each scenario of the two
+      requirements that 12.1 names
+- [x] 12.3 SKILL.md and `.agents/skills/sequencer/README.md` say what the
+      report means, and that a `Builds on:` line in the change that should go
+      second replaces the report with an order
+- [x] 12.4 Once 12.1 is on main, move the workflow's pin as task 11.5 does,
+      so that the workflow runs the sequencer's scripts with 12.1 in them
+
+## 13. Lines that name what an item waits on, and blocks that say why
+
+- [x] 13.1 `order.py` and `render.py`: write each item's line in the
+      order's issue as *An item's line names what it waits on by number*
+      says, and its `shares a requirement with` entry as *A line names
+      the pull requests it shares a requirement with* says. A line keeps
+      what other requirements already put on it: the mark on a cycle
+      member's line, `tied to no issue` and the line's `not counted:`
+      entries, each as its own requirement says
+- [x] 13.2 `render.py` and `sequencer.py`: write the line in full, as
+      *`order` prints every line in full* says, for every item in what
+      `order` prints. In `order --json`, that is each item's `line` field
+      and the order's text in the `text` field
+- [x] 13.3 Tagged tests in `test_order.py` and `test_publish.py` for
+      each scenario of the two requirements that 13.1 names and the one
+      that 13.2 names, and for the scenario *A cycle keeps its time when
+      a member's line holds reasons*, which reads such a line back. Change
+      the tests of *Two changes to one requirement are reported* and *A
+      reported pair has one entry, on the later pull request* to read the
+      block and
+      `order`'s output, as their scenarios say
+- [x] 13.4 SKILL.md and `.agents/skills/sequencer/README.md` say that
+      the order's issue names what each item waits on by number, and
+      that the item's block and `order` give the reasons. SKILL.md's
+      commands table says that `order` prints the order with each line's
+      reasons, and its *Two changes to one requirement* says that the
+      report is in the later pull request's block, and that the same
+      pull request's line in the order's issue names the other pull
+      request by number
+- [x] 13.5 `render.py`: an item's block gives no place, as *Each item's
+      body carries a block saying what it waits on* says, and `order.py`
+      lists the block's entries as *A block lists its entries by the
+      numbers they name* says and writes a cycle's mark as *A cycle's
+      mark names the other members by number* says, with a tagged test
+      in `test_publish.py` for each scenario of those three requirements.
+      SKILL.md and `.agents/skills/sequencer/README.md` no longer say
+      that a block gives its item's place
+- [x] 13.6 Once 13.1, 13.2 and 13.5 are on main, run `setup-ci --force`
+      from a checkout of main. It pins the workflow to the newest commit on
+      main that changes the sequencer, so that the workflow publishes the
+      lines as 13.1 leaves them and the blocks as 13.5 leaves them

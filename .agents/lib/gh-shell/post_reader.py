@@ -163,6 +163,13 @@ ISSUE_VERB = re.compile(_whole(*ISSUE_VERBS))
 # `api` counts with no `/` or `.` beside it, so `gh repo view o/api` holds no
 # gh api call.
 API_WORD = re.compile(rf"(?<![\w/.]){_spelled('api')}(?![\w/.-])")
+# An option with which a gh api call may send text: --input, or a field
+# option given a <key>=<value>. The key starts with a letter, digit, `_` or
+# variable, so the `=` in `awk -F'='` is no field.
+API_TEXT = re.compile(
+    r"(?<![\w-])(?:--input(?![\w-])"
+    r"|(?:-[fF]|--(?:raw-)?field(?![\w-]))(?:=(?=\S))?[\"']?(?:[ \t]|\\\n)*"
+    r"(?:[\\$]*[\"'])?\$?\{?\w[^\s=;&|()<>]*=)")
 DISCORD_SCRIPT = "discord_bot.py"
 DISCORD_MODULE = "discord_bot"
 # A word naming discord-bot's script or module, for the check that lets
@@ -227,10 +234,6 @@ def _post_words(text: str) -> bool:
         or _in_order(text, GH_WORD, ISSUE_WORD, ISSUE_VERB)
 
 
-def _api_words(text: str) -> bool:
-    return _in_order(text, GH_WORD, API_WORD)
-
-
 def _discord_words(text: str) -> bool:
     """Whether text holds a word naming discord-bot's script or module
     (DISCORD_WORD) and, anywhere after it in the text, even in another
@@ -250,15 +253,23 @@ def _names_gh(text: str) -> bool:
     return bool(GH_WORD.search(text))
 
 
-def _api_word_text(text: str) -> bool:
-    """Whether text may hold an api word: the word api anywhere after either
-    a word naming github-app's script or module, or python with a `$` or
-    backtick anywhere between. Coarse, like _discord_words: it
-    is one of read_command's gates, and read_command blocks a line it cannot
-    split when this is true. On a split line, _app_api or _app_form_posts
-    judges each api word exactly."""
-    return _in_order(text, APP_WORD, API_WORD) \
-        or _in_order(text, PYTHON_WORD, EXPANSION, API_WORD)
+def _api_word_text(text: str, *then: re.Pattern[str]) -> bool:
+    """Whether text may hold an api word: the word api anywhere after a word
+    naming github-app's script or module, or anywhere after python and then
+    a `$` or backtick. With patterns in then, each must also match, in
+    order, after the api. Coarse, like _discord_words: a line it finds no
+    api word in may still be split and judged, and on a split line _app_api
+    or _app_form_posts judges each api word exactly."""
+    return _in_order(text, APP_WORD, API_WORD, *then) \
+        or _in_order(text, PYTHON_WORD, EXPANSION, API_WORD, *then)
+
+
+def _api_sends_text(text: str) -> bool:
+    """Whether a line the reader cannot split holds an api after gh, or
+    github-app's api word, and anywhere after that api an option that may
+    send text (gh-post spec:
+    *An unsplit line's api counts only when it may send text*)."""
+    return _in_order(text, GH_WORD, API_WORD, API_TEXT) or _api_word_text(text, API_TEXT)
 
 
 def _expanded_api(text: str) -> bool:
@@ -1135,12 +1146,37 @@ def _gh_posts(words: list[Word]) -> bool:
     return len(positional) > targets and not all(literal(source) for source in positional)
 
 
+# gh api's options that take the next word as their value.
+API_VALUES = READ_VALUES | {"-X", "--method", "-f", "--raw-field", "-F", "--field", "-H", "--header",
+                            "--input"}
+# A variable that is the whole of a path's owner, repository or both. It must
+# not match SUBSTITUTION, the word put in place of a `$(…)`: the spec lets
+# only a variable stand there.
+PATH_VARIABLE = rf"(?!{re.escape(SUBSTITUTION)})\$(?:\w+|\{{\w+\}})"
+GIT_DATA = re.compile(
+    rf"/?repos/(?:{PATH_VARIABLE}|(?:{NAME}|{PATH_VARIABLE}|\{{owner\}})"
+    rf"/(?:{NAME}|{PATH_VARIABLE}|\{{repo\}}))"
+    r"/git/(?:blobs|commits|refs|tags|trees)(?:[/?].*)?", re.S)
+
+
+def _git_data(words: list[Word]) -> bool:
+    """Whether a gh api call's endpoint, its first word that is no option or
+    option's value, is one of GitHub's git data endpoints. A write there is
+    on no issue or pull request (gh-post spec: *A gh api write to a git data
+    endpoint is no post*)."""
+    k = 2
+    while k < len(words) and words[k][0].startswith("-"):
+        k += 2 if words[k][0] in API_VALUES else 1
+    return k < len(words) and bool(GIT_DATA.fullmatch(re.sub("[\"']", "", words[k][1])))
+
+
 def _api_posts(words: list[Word]) -> bool:
-    """Whether a gh api call clearly posts. A graphql call posts when it
-    takes --input, or its query field holds a mutation, comes from a file
-    or expands. Any other call posts when it sends a field or takes --input,
-    with no method GET."""
-    if _api_read(words):
+    """Whether a gh api call clearly posts. A call to a git data endpoint
+    never does. A graphql call posts when it takes --input, or its query
+    field holds a mutation, comes from a file or expands. Any other call
+    posts when it sends a field or takes --input, unless its method is
+    GET."""
+    if _api_read(words) or _git_data(words):
         return False
     texts = [text for text, _ in words[2:]]
     sources = [source for _, source in words[2:]]
@@ -1354,26 +1390,27 @@ def _read_line(resolved: list[_Command], grouped: bool) -> Result:
 # The reader guards against an agent's honest mistakes: on a line it can
 # split, it makes unreadable only a command that clearly posts and is no
 # canonical whole-line post. A command run through another command, such as
-# under xargs or time, is never looked at, so it passes as no post. A line the splitter cannot read is matched coarsely: it is
-# unreadable when its text mentions a gh pr or gh issue post verb, a
-# discord-bot or linear-app post or a gh api call anywhere, and passes
-# otherwise. So such
-# a line that only names a post command, such as a heredoc commit message,
-# is unreadable (commit with -F <file> instead), and a post the match does
-# not recognise passes, since an honest agent writes a post plainly. Add no
-# checks for a deliberately disguised command; a hijacked agent bypasses
-# any line check with a script or curl.
+# under xargs or time, is never looked at, so it passes as no post. A line
+# the splitter cannot read is matched coarsely: it is unreadable when its
+# text mentions a gh pr or gh issue post verb, a discord-bot or linear-app
+# post, or a gh api call with an option after it that may send text, and
+# passes otherwise. So such a line that only names a post command, such as
+# a heredoc commit message, is unreadable (commit with -F <file> instead),
+# and a post the match does not recognise passes, which is rare, as an
+# honest agent writes a post plainly. Add no checks for a deliberately disguised command;
+# a hijacked agent bypasses any line check with a script or curl.
 def read_command(command: str, cwd: str | None) -> Result:
-    """What a Bash command line posts (gh-post spec): the posts of a
-    whole-line canonical post; unreadable when a command in the line clearly
+    """What a Bash command line posts (gh-post spec): a list of the texts
+    sent, when the whole line is one canonical post; unreadable when a command in the line clearly
     posts and is no canonical whole-line post, or when the line cannot be
-    split and mentions a post command or a gh api call; otherwise no post."""
+    split and mentions a post command or a gh api call that may send text;
+    otherwise no post."""
     if not (_names_gh(command) or _discord_words(command) or _linear_words(command)
             or _api_word_text(command) or _expanded_api(command)):
         return NoPost()
     split = _split(command)
     if split is None:
-        if _mentions(command) or _api_words(command) or _api_word_text(command):
+        if _mentions(command) or _api_sends_text(command):
             return _not_canonical("this command")
         return NoPost()
     commands, grouped = split

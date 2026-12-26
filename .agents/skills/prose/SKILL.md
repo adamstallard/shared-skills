@@ -168,7 +168,8 @@ never stops. The line says:
 **What gets one:** every comment block the change adds to or edits, read
 whole even when one line changed; every YAML prose string or list of them it
 adds to or edits, read whole with the key lines it is nested under; every doc
-or spec passage it adds to; and every post, whatever its length, except a pull request body
+or spec passage it adds to, except text copied unchanged from its source
+(*Carried text*, below); and every post, whatever its length, except a pull request body
 posted inside a review round, whose cold read comes at the hand-back (see
 [Posting](#posting)). The commit message gets none, so a commit that
 changes no comment or doc signs without one. A doc that git diffs as
@@ -182,6 +183,25 @@ mark text you are writing, since it needs the pass, and never without the
 person's yes. Nothing enforces either rule, but the declaration shows in the
 commit, and anyone can undo it.
 [reference.md](reference.md#verbatim-text) has the details.
+
+**Carried text gets no cold read, and you must not reword it.** Carried text
+is a sentence copied unchanged from its source. Only these texts have a
+source:
+- **A requirement under `## MODIFIED Requirements`** in an open change's delta
+  spec. Its source is the requirement it modifies, as the specs in force on
+  the default branch hold it.
+- **What a commit that archives a change adds to a spec in force.** Its source
+  is the archived delta.
+- **A body signed with `--edits`** (see [Posting](#posting)). Its source is
+  the body it replaces.
+
+`check` and `sign` find carried text themselves. When the change adds nothing
+else to a doc or spec, or to the body, they ask for no cold read of it.
+Otherwise the brief shows carried text between `[carried <token>]` and
+`[/carried <token>]`, as context. Leave that text as it is, since a reworded
+copy no longer matches its source. The signing call drops a finding that
+quotes only carried text, so don't answer it.
+[reference.md](reference.md#carried-text) has the details.
 
 **A merge's change is only what the merge itself changed:** the passages where
 the staged result differs from every parent, exactly the hunks `git show`
@@ -355,6 +375,18 @@ hook cannot read what a tool call posts. It then blocks every tool call
 that may post: any shell command whose text holds the word `gh`,
 `discord_bot.py` or `linear_app.py`, and any GitHub MCP call. Its message
 says how to reinstall shared-skills.
+
+**To edit part of an issue's or a pull request's body,** pass its URL on the
+signing call:
+
+```sh
+python3 $S/prose.py sign --pass <token> --edits https://github.com/o/r/issues/5 < body.md > signed.md
+```
+
+`body.md` holds the whole new body. `sign` reads the old body from GitHub, and
+only sentences the old body lacks are read cold. An edit that only cuts needs
+no cold read. Leave `--edits` out when you write a body afresh, as you do when a
+pull request gets a new reader, so that the whole body is read cold.
 
 **A pull request body is written when it gets a first-time reader:** when a pull
 request whose body was never written goes to anyone for review, the

@@ -17,9 +17,10 @@ description: >-
 The script computes the order with no model, from the repository's open
 pull requests and issues and its open OpenSpec changes, and publishes it:
 the whole order in the body of one issue, called the order's issue, and a
-block in each ordered item's body giving its place and what it waits on. One rule
-needs a model, the model step: a change whose code will call another
-change's code is built after it.
+block in each ordered item's body. The order's issue names by number the
+items each item waits on; the item's block and the `order` command give the reason
+for each. One rule, called the model step, needs a model: a change whose code will call
+another change's code is built after it.
 
 In the commands below, `$Q` is
 `<base directory>/scripts/sequencer.py`, where `<base directory>` is the
@@ -31,8 +32,8 @@ Run it with `python3 -I`, from inside a clone of the repository; it needs
 ## When to run it
 
 - **Before choosing what to do next** in a repository: run `order` and
-  take the first item you can act on. The order's issue says the same,
-  as of its last run.
+  take the first item you can act on. The order's issue holds the same
+  order, as of the last `publish`, without the reasons.
 - **After opening or changing an issue or pull request**, where the
   repository has no workflow: run `publish`, so the order's issue and the
   blocks stay current. Where the default branch holds the workflow, you
@@ -46,11 +47,50 @@ Run it with `python3 -I`, from inside a clone of the repository; it needs
 
 | Command | What it does |
 |---|---|
-| `python3 -I $Q order` | Prints the order's issue's text, then each change's hash, the backticked names (functions, tables and the like) that both changes of a pair hold in their tasks, and the files of each change in a pull request a writer opened. Edits nothing |
-| `python3 -I $Q order --json` | The same as JSON: each item by `repository` and `number`, its place and edges; `changes`, with hashes and files; `pairs`, each `checked` or not, with its `shared_names` |
+| `python3 -I $Q order` | Prints the order with each line's reasons, which the order's issue leaves out. Then prints each change's hash, the backticked names (functions, tables and the like) that two changes both hold in their tasks, and the files of each change in a pull request a writer opened. Edits nothing |
+| `python3 -I $Q order --json` | The same as JSON: each item by `repository` and `number`, its place, edges and `line`, the entries of its line with their reasons; `changes`, with hashes and files; `pairs`, each `checked` or not, with its `shared_names` |
 | `python3 -I $Q order --reviewers maya,li` | A dry run with that reviewer list in place of the one from `.github/sequencer.json` and GitHub's review requests |
 | `python3 -I $Q publish [--code-edges <file>]` | Publishes the order. Where the default branch holds `.github/workflows/sequencer.yml`, it edits no body: it dispatches the workflow, with the edges file if given, and waits for the run |
 | `python3 -I $Q setup-ci [--model-step none\|api-key\|igor] [--trust-app <slug>]... [--force]` | Writes `.github/workflows/sequencer.yml`, with the order's issue's number in its `SEQUENCER_ORDER_ISSUE`. Run as a writer |
+
+## The links the script reads
+
+Where A and B are open issues or pull requests in the same repository, A comes
+after B when A has one of these links to B:
+
+- **A delta:** A's OpenSpec change modifies, removes or renames a requirement
+  that B's change adds and no spec on the default branch holds.
+- **A requirement's full title:** A's change holds the title of a requirement
+  that B's change adds and no spec on the default branch holds. The title counts
+  anywhere in the files of A's change except two places in its deltas: the
+  `### Requirement:` headers, and the `FROM:` and `TO:` lines of renames. The
+  two titles must match character for character, except that each run of
+  whitespace, line breaks included, counts as one space. So a title wrapped over
+  several lines is read.
+- **`Builds on: <change> (<owner>/<repo>#<number>)`**, starting a line of the
+  `proposal.md` in A's change. Only the reference in parentheses is read, and
+  B must be a pull request in this repository, not an issue.
+- **`Depends on #<n>`**, starting a line of A's body, capital D included. B
+  can be an issue or a pull request.
+- **A base branch:** A's base branch is B's head branch.
+- **GitHub's "blocked by" relation:** A and B are issues, and A is blocked by
+  B.
+
+A `Builds on:` or `Depends on` line inside a code fence is not read. A link
+counts only if a writer opened A: a person with write access, or an App the
+workflow trusts. For the first two links, a writer must have opened B too.
+
+The script cannot see a dependency stated any other way, such as by a term, a
+capability's name or a description in prose. The model step, below, adds only
+code calls between changes. So state each dependency in one of the forms
+above. When A's change relies on a requirement B's change adds, use the second
+form: name the requirement's full title. When A's deltas modify, remove or
+rename B's requirement, the script already reads that link, but also put a
+`Builds on:` line naming B's change in A's `proposal.md`. Without that line,
+the spec-check skill applies A's deltas to specs that lack B's requirement,
+and fails them. spec-check follows such lines from change to change. So A
+needs no line for B's change when A already names a change whose own lines
+lead to B's.
 
 ## The model step in a session
 
@@ -109,15 +149,67 @@ trusts. To stop trusting an App, edit the list by hand.
 Write `Part of #<n>` in its body. Use `Closes #<n>` only in the pull
 request that finishes the issue.
 
+## Two changes to one requirement
+
+The block of a pull request may hold the report `` this and #82
+both change the requirement `Retries back off` ``, and `order` prints it on
+that pull request's line. The report means that an
+OpenSpec change in each of the two pull requests modifies, removes or
+renames that requirement, and that neither change's `Builds on:` lines lead
+to the other, directly or through the changes of other open pull requests.
+The report is there even when another rule, such as a `Depends on` line,
+already orders the two. Only the later of the two in the order carries it,
+and the report moves neither. That pull request's line in the order's issue names
+the other by number: `shares a requirement with #82`.
+
+`openspec archive` replaces the whole text of a requirement that a change
+modifies. So a change that modifies the requirement and is archived second
+must take the first change into account. Otherwise:
+
+- If the first modified the requirement, archiving the second erases the
+  first one's text without a warning, or is refused because the second
+  lacks a scenario that the first added.
+- If the first removed or renamed the requirement, archiving the second is
+  refused.
+
+Ask a person which of the two should go second. In that change:
+
+1. Add the line `Builds on: <change> (<owner>/<repo>#<number>)` to its
+   `proposal.md`, naming the other change and its pull request.
+2. Update its delta to fit the spec as the other change leaves it. If both
+   modify the requirement, include the other change's text.
+
+At the next run, the order puts that pull request after the other, with
+the reason `builds on it`, in place of the report.
+
 ## A person's choice in a cycle
 
-A cycle is a set of items that wait on each other in a loop. The order
-ranks its members oldest opened first and marks each member's line
-`ordered by age`. When a person picks which item goes first, record it as a comment on the order's issue starting
-`#<n> first`, posted from the person's own account: run `gh issue comment`
-with their own `gh` login. In a project whose agents act as a GitHub App,
-ask the person to post it themselves: an override counts only from a
-writer's own account, so no App's comment overrides, trusted or not.
+A cycle is a set of items that wait on each other in a loop, so any order
+of them breaks some pair: it puts one item before another, though a rule
+says the first comes after the second. The mark on each member's line says how the script ordered
+the cycle:
+
+- `ordered by fewest broken rules`, for up to 20 members: a citation, where
+  one change only names another's requirement by its full title, counts
+  least. A title wrapped over several lines is still a citation; one whose
+  letter case, markup or wording differs is not. The script
+  takes the orders that break the fewest pairs through rules other than
+  citations, even if they break more citations. Of those, it takes the ones that break the
+  fewest pairs in all, and of those, the one that puts the earliest opened
+  first.
+- `ordered by rules except citations, then age`, for more than 20 members:
+  the order ignores citations and follows the other rules. Where the other
+  rules still join some members in a loop, those members go earliest opened
+  first.
+- `ordered by override`: a person picked which member goes first, and the
+  rest are ordered as above.
+
+When a person picks which item goes first, record it as a comment on the
+order's issue starting `#<n> first`, posted from the person's own account:
+run `gh issue comment` with their own `gh` login. In a project whose
+agents act as a GitHub App, ask the person to post it themselves: an
+override counts only from a writer's own account, so no App's comment
+overrides, trusted or not.
 
 ## Never
 

@@ -272,6 +272,7 @@ class FakeCli:
         for path, text in sorted(files.items()):
             if not path.startswith("specs/"):
                 continue
+            cap = path[len("specs/"):].rpartition("/")[0]
             section = ""
             pending: str | None = None
             for line in text.splitlines():
@@ -285,11 +286,14 @@ class FakeCli:
                         pending = f.group(1)
                     elif t and pending:
                         d.renamed.append((pending, t.group(1)))
+                        d.targets.add((cap, pending))
                         pending = None
                     continue
                 m = _REQ.match(line)
                 if m:
                     {"ADDED": d.added, "MODIFIED": d.modified, "REMOVED": d.removed}[section].append(m.group(1))
+                    if section != "ADDED":
+                        d.targets.add((cap, m.group(1)))
         return d
 
 

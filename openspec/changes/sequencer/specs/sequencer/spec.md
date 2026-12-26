@@ -7,9 +7,10 @@ where they exist, its open OpenSpec changes. One rule, that a change whose
 code calls another change's code is built after it, needs a model, and
 runs only where one is available. The script publishes the order in one
 issue's body and a block in each ordered item's body, and names each
-reviewer's next review. It orders a cycle by age, oldest opened first,
-which a person who is a writer can override. It recommends and never
-merges.
+reviewer's next review. Where items wait on each other in a loop, it
+puts them in the order that breaks the fewest rules, or, for more than 20,
+in an order that ignores every citation of one change by another; a person
+who is a writer can choose which goes first. It recommends and never merges.
 
 These terms hold throughout this spec:
 
@@ -26,11 +27,11 @@ These terms hold throughout this spec:
 - **A time** in the order's text is a UTC minute, written as
   `2026-11-24 10:00 UTC`.
 - Two members of one cycle share a place; of them, **the later in the
-  order** is the later in the cycle's order, by age or by override.
+  order** is the later in the cycle's order.
 - **The order's issue** is the one issue whose body holds the whole order:
-  one line per item, giving what it waits on, edges and merge waits
-  alike, with their reasons, and a list of
-  edges not counted.
+  one line per item, naming by number the items it waits on, through
+  edges and merge waits alike, and below those lines one list of edges
+  not counted.
 - **A change** is an OpenSpec change: a directory under `openspec/changes/`
   other than `archive/`. **An open change** is one on its repository's default branch, or one
   in an open pull request's diff against its base, if the pull request's
@@ -66,8 +67,14 @@ These terms hold throughout this spec:
 - **An outside item** is an issue or pull request that an explicit link
   or a tie names, in a repository whose items the order does not hold.
 - **An edge** is a rule's finding that one item comes after another, with
-  its **reason**; a finding that an item comes after itself is no edge. **A cycle** is a set of items whose edges lead from each
-  back to itself. **A merge wait**, set by *Pull requests that change the
+  its **reason**; a finding that an item comes after itself is no edge. **A cycle** is a set of
+  two or more items in which edges lead from each item to every other,
+  directly or through other members. It includes every item that edges join
+  to its members in this way, and an order can hold several cycles. **A citation** is an edge that *A
+  change that names another change's requirement comes after it* gives. An order of a
+  cycle's members **breaks a pair** of them when it places one before the
+  other though an edge puts it after; the pair counts once, however many
+  such edges it has. **A merge wait**, set by *Pull requests that change the
   same files merge one after another*, is not an edge.
 - **A writer** is an account with write access to the repository that
   holds the item or comment in question, or, within the limits of *Only
@@ -446,9 +453,13 @@ requirement SHALL come after that change.
 
 ### Requirement: A change that names another change's requirement comes after it
 
-A change in whose files, other than its own deltas' requirement headers,
-the full title of another open change's requirement appears verbatim SHALL
-come after that change.
+A change SHALL come after another open change when the first change's
+files, outside its own deltas' requirement headers and renames' FROM and TO
+lines, hold the full title of one of the other's requirements, in the sense
+*A change's requirement* has above. The title and the files SHALL be compared
+character for character, except that each run of whitespace, line breaks
+included, counts as one space, because long titles are often split over
+two lines.
 
 #### Scenario: A citing change waits for the cited one
 
@@ -456,6 +467,36 @@ come after that change.
   service*, which #82's change adds
 - **THEN** #91 comes after #82, with the reason
   `` after #82: cites its `An open condition never ends a running service` ``
+
+#### Scenario: A title wrapped over two lines is a citation
+
+- **WHEN** #82's change adds *An open condition never ends a running
+  service*, and #91's `tasks.md` names it with a line break and two spaces
+  between `running` and `service`
+- **THEN** #91 comes after #82, with the reason
+  `` after #82: cites its `An open condition never ends a running service` ``
+
+#### Scenario: A title that differs in more than whitespace is no citation
+
+- **WHEN** #82's change adds *An open condition never ends a running
+  service*, and #91's `tasks.md` names it in only one of these forms: all
+  in lower case; with `running` in backticks; with `running` in asterisks;
+  or with `running` split by a hyphen at a line's end
+- **THEN** #91 gets no edge after #82 from that title
+
+#### Scenario: A change's own delta header is no citation
+
+- **WHEN** #82's change adds *Retries back off*, and the only place #91's
+  change holds that title is the header of a requirement #91 adds
+- **THEN** #91 gets no edge after #82 from that title
+
+#### Scenario: A rename's own lines are no citation
+
+- **WHEN** #82's change adds *Retries back off*, and #91's change holds
+  those words only in a rename in its deltas: either as the new title, on
+  the TO line, or inside the old title *Retries back off twice*, on the
+  FROM line
+- **THEN** #91 gets no edge after #82 from that title
 
 #### Scenario: A requirement already in force orders nothing
 
@@ -935,6 +976,87 @@ and never for a rebase.
   waits on #30
 - **THEN** the order's issue names #28 as that reviewer's next review
 
+### Requirement: Two changes to one requirement are reported
+
+Where two open changes modify, remove or rename one requirement of the same
+capability, and belong to different pull requests that writers opened, the
+order SHALL report the pair, unless one change's `Builds on:` lines lead to
+the other: they name it, or they name other changes whose lines, followed as
+far as they go, name it. The report SHALL move neither pull request, since a
+person decides which goes second.
+
+#### Scenario: Two changes that modify one requirement are reported
+
+- **WHEN** #82's and #90's changes both modify *Retries back off*, which the
+  default branch's specs hold, writers opened both pull requests, #82 the
+  earlier, and nothing else connects them
+- **THEN** #90 stays after #82, and #90's block says
+  `` this and #82 both change the requirement `Retries back off`; whichever
+  is archived second needs a `Builds on:` line naming the other ``
+- **AND** `order` and `order --json` give that sentence for #90, and
+  #82's block does not report the pair
+
+#### Scenario: A Builds on line replaces the report
+
+- **WHEN** #82's and #90's changes both modify *Retries back off*, and
+  #82's `proposal.md` has a `Builds on:` line naming #90
+- **THEN** #82 comes after #90, with the reason `after #90: builds on it`,
+  and neither one's line or block reports the pair
+
+#### Scenario: Another edge does not stop the report
+
+- **WHEN** #82's and #90's changes both modify *Retries back off*, no
+  `Builds on:` lines lead from either to the other, and #90 comes
+  after #82 through another edge: a `Depends on` line, a citation, a stacked
+  base branch or a code edge
+- **THEN** #90's block gives that edge's reason and also reports the pair
+
+#### Scenario: A chain of Builds on lines stops the report
+
+- **WHEN** #82's, #90's and #95's changes all modify *Retries back off*,
+  #90's only `Builds on:` line names #82, and #95's only one names #90
+- **THEN** the order reports no pair among the three
+
+#### Scenario: A chain counts only through writers' open pull requests
+
+- **WHEN** #82's and #95's changes both modify *Retries back off*, #95's
+  only `Builds on:` line names #90, and #90's only one names #82, but #90 is
+  closed or merged, or `zed`, without write access, opened it
+- **THEN** #95's block reports its pair with #82, since `Builds on:` lines are
+  read only in open pull requests that writers opened
+
+#### Scenario: One title in two capabilities is not one requirement
+
+- **WHEN** #82's change modifies *Retries back off* in the capability
+  `claims`, and #90's modifies a requirement of that title in `uploads`
+- **THEN** neither one's block reports the pair
+
+#### Scenario: An outside author's change is in no reported pair
+
+- **WHEN** `zed`, without write access, opens #121, whose change modifies
+  *Retries back off*, as #82's change does
+- **THEN** neither one's block reports the pair, since no writer opened #121
+
+### Requirement: A reported pair has one entry, on the later pull request
+
+Where *Two changes to one requirement are reported* reports changes of two
+pull requests, the later pull request in the order SHALL have one entry for
+the other, in its block. The entry SHALL name the other pull request and,
+in alphabetical order of title, each requirement that both changes modify,
+remove or rename, and say that whichever change is archived second needs
+a `Builds on:` line naming the other change, in the words that
+requirement's first scenario gives.
+
+#### Scenario: One entry names every requirement both changes touch
+
+- **WHEN** #82's change modifies *Retries back off* and removes *Claims
+  expire*, #90's modifies *Retries back off* and renames *Claims expire* to *Claims
+  lapse*, and
+  the order reports the two and places #82 before #90
+- **THEN** #90's block has one entry for #82, which says `` both change the
+  requirements `Claims expire` and `Retries back off` ``, giving the
+  renamed one its old title
+
 ### Requirement: Items no rule orders keep the order they were opened in
 
 Among the items that come after no unplaced item through an edge, the one
@@ -960,25 +1082,30 @@ earliest-opened member was.
   three were opened in number order
 - **THEN** the cycle comes before #42, placed as if opened when #40 was
 
-### Requirement: A cycle's members are ordered by age
+### Requirement: A cycle's members share one place
 
-The order SHALL place a cycle's members together at one place, earliest
-opened first, and place each item that comes after any member after all
-of them. Each member's line SHALL be marked `ordered by age since <time>`,
-with the minute of the first publish that listed the cycle, or just
-`ordered by age` before any publish has listed it. A cycle whose members
-change is a new cycle. A member placed before another member, though an
-edge puts it after that one, SHALL say so in its reason.
+The order SHALL place a cycle's members together at one place, and each
+item that comes after any member after all of them.
 
 #### Scenario: Two changes that cite each other are ordered by when they were opened
 
 - **WHEN** #82's change cites a requirement #85's adds, and #85's cites one
   #82's adds, #82 was opened earlier, no writer has commented an override,
   and a publish runs
-- **THEN** the order places #82 then #85 at one place, marked
-  `ordered by age since <time>`, and #82's reason says
-  `` before #85 by age, though it cites #85's `<requirement>` ``
+- **THEN** either order would break one pair, so the order places #82,
+  opened earlier, then #85, at one place, marked
+  `ordered by fewest broken rules since <time>`, and #82's reason says
+  `` before #85, though it cites #85's `<requirement>` ``
 - **AND** #91, which cites #85, comes after both
+
+### Requirement: A cycle's mark says how and since when it is ordered
+
+Each member's line SHALL be marked `ordered by <how> since <time>`, with
+the minute of the first publish that listed the cycle, or with no `since
+<time>` before any has. `<how>` is `override` where a writer's comment
+overrides the order, else `rules except citations, then age` for more than
+20 members, else `fewest broken rules`. A cycle is the same one while it
+has the same members.
 
 #### Scenario: A cycle that gains a member gets a new time
 
@@ -986,31 +1113,146 @@ edge puts it after that one, SHALL say so in its reason.
   #82 and #85, and the publish at 10:00 UTC that day is the first to find
   #88 in it
 - **THEN** the 10:00 publish marks the cycle of #82, #85 and #88
-  `ordered by age since 2026-11-24 10:00 UTC`
+  `ordered by fewest broken rules since 2026-11-24 10:00 UTC`
+
+#### Scenario: A cycle whose edges change keeps its time
+
+- **WHEN** the publish at 2026-11-24 09:00 UTC first listed the cycle of
+  #82, #85 and #88, and by the publish at 10:00 UTC a new edge between
+  them has changed which order breaks the fewest pairs
+- **THEN** the 10:00 publish places them in the new order, still marked
+  `since 2026-11-24 09:00 UTC`
+
+#### Scenario: A cycle keeps its time when a member's line holds reasons
+
+- **WHEN** the order's issue holds an order that an earlier version of
+  the script published, with reasons on its lines, so #82's line holds
+  first the cycle's mark, `ordered by fewest broken rules since
+  2026-11-24 09:00 UTC`, then `before #85, though it depends on #85`
+- **AND** a publish runs with #82 and #85 still the cycle's members
+- **THEN** that publish reads the cycle's time from that line as it does
+  from a line with no reason, and marks the cycle
+  `since 2026-11-24 09:00 UTC`
 
 #### Scenario: A cycle not yet published has no time
 
 - **WHEN** `order` runs before any publish has listed the cycle of #82 and
   #85
-- **THEN** it prints the cycle as `ordered by age`, with no time
+- **THEN** it prints the cycle as `ordered by fewest broken rules`, with
+  no time
+
+### Requirement: A cycle's mark names the other members by number
+
+On a cycle member's line and in its block, the cycle's mark SHALL open
+`in a cycle with`, then the cycle's other members by number, lowest
+first. Naming them in the cycle's order would change the mark, and so
+edit the member's body, whenever two of the others swap places.
+
+#### Scenario: A member's body is not edited when two other members of its cycle swap places
+
+- **WHEN** #82 depends on #85 and on #88, and each of those depends on
+  #82, so the three form a cycle placed #82, #85, #88
+- **AND** #85 then gains `Depends on #88`, which places it after #88
+- **THEN** the next publish does not edit #82's body, and #82's block
+  and its line in the order's issue still say
+  `in a cycle with #85 and #88`
+
+### Requirement: A member placed against an edge says so
+
+A member of a cycle placed before another, though an edge puts it after
+that one, SHALL say so in its reason.
+
+#### Scenario: A reason names the edge the order breaks
+
+- **WHEN** the order places #82 before #85 in a cycle, though #82 depends
+  on #85
+- **THEN** #82's reason says `before #85, though it depends on #85`
+
+### Requirement: A cycle's members break the fewest rules
+
+The script SHALL choose the order of a cycle's members by these tests, in
+turn, each applied only to the orders still tied:
+
+1. where an override counts, the member it names comes first;
+2. the fewest pairs are broken through an edge that is not a citation;
+3. the fewest pairs are broken;
+4. the earliest opened comes first, then the earliest opened of the rest,
+   and so on.
+
+#### Scenario: A loop of three citations breaks one pair
+
+- **WHEN** #82, #85 and #88 were opened in that order, and #82's change
+  cites #85's, #85's cites #88's, and #88's cites #82's
+- **THEN** the order places #82, then #88, then #85, breaking one pair
+  where the order they were opened in breaks two
+
+#### Scenario: Two citations are broken to keep one explicit link
+
+- **WHEN** #82, #85 and #88 were opened in that order, #82's change builds
+  on #88's, #88's cites both #82's and #85's, and #85's cites #82's
+- **THEN** the order places #85, then #88, then #82, breaking two pairs
+  through citations, where the order they were opened in breaks one
+  through the `Builds on:` line
+
+#### Scenario: Several citations of one change break one pair
+
+- **WHEN** #82's change cites three requirements #85's adds, #85's cites
+  one #82's adds, and #82 was opened earlier
+- **THEN** the order places #82, then #85
+
+#### Scenario: The rest of an overridden cycle breaks the fewest pairs
+
+- **WHEN** #82, #85 and #88 were opened in that order, #82 depends on #85,
+  #85 on #88, and #88 on #82, and a writer's `#88 first` counts
+- **THEN** the order places #88, then #85, then #82
+
+### Requirement: Citations do not order a cycle of more than 20 members
+
+The script SHALL order a cycle of more than 20 members by these rules,
+instead of those in *A cycle's members break the fewest rules*:
+
+1. after any member an override puts first, the rest are placed as if they
+   were the order's only items and their citations were no edges;
+2. those that the edges left join in a cycle, whatever its size, go
+   earliest opened first.
+
+#### Scenario: More than 20 members that depend on each other go by age
+
+- **WHEN** 21 pull requests each depend on the one opened next, and the
+  last on the first
+- **THEN** the order places them earliest opened first, each marked
+  `ordered by rules except citations, then age`
+- **AND** 20 such pull requests are placed the earliest opened first, then
+  the rest latest opened first, each marked `ordered by fewest broken
+  rules`
+
+#### Scenario: More than 20 members keep a link that age would break
+
+- **WHEN** pull requests #1 to #21 were opened in number order, each one's
+  change cites the next one's, and #21's cites #1's
+- **AND** three edges are not citations: #1's change builds on #2's, #2
+  depends on #3, and #3 depends on #2
+- **THEN** the order places #2, #3, #1, then #4 to #21 in number order
+- **AND** once a writer's `#3 first` counts, it places #3, #2, #1, then #4
+  to #21 in number order
 
 ### Requirement: A cycle override is read from the order's issue
 
 A run SHALL read a comment on the order's issue as an override when a
 writer posted it from their own account, not as an App, in a later UTC
 minute than the cycle's `since` time, starting with `#<n> first`, naming
-one of the cycle's members; the latest counts. The order SHALL put that
-member first and the rest earliest opened first, the member's reason SHALL
-end `chosen at <link to the comment>`, and the cycle's mark SHALL become
-`ordered by override since <time>`, with the same time as before.
+one of the cycle's members; of several such comments, the latest counts.
+The reason of the member it names SHALL end `chosen at <link to the
+comment>`.
 
-#### Scenario: A writer's comment overrides the order by age
+#### Scenario: A writer's comment moves the member it names to the front
 
-- **WHEN** #82, #85 and #88, opened in that order, form a cycle, and a
-  writer comments `#88 first` on the order's issue in a later minute than
-  the cycle's `since` time
-- **THEN** the next run that orders, `order` included, places #88, then #82, then #85, and #88's reason
-  ends `chosen at <link to the comment>`
+- **WHEN** the changes of #82, #85 and #88, opened in that order, each cite
+  a requirement of the other two, so that every order breaks three pairs,
+  and a writer comments `#88 first` on the order's issue in a later minute
+  than the cycle's `since` time
+- **THEN** the next run that orders, `order` included, places #88, then
+  #82, then #85, and #88's reason ends `chosen at <link to the comment>`
 
 #### Scenario: The latest comment wins, judged against the first time
 
@@ -1024,25 +1266,25 @@ end `chosen at <link to the comment>`, and the cycle's mark SHALL become
 
 - **WHEN** a person without write access comments `#85 first` after the
   cycle of #82 and #85 was listed
-- **THEN** the cycle stays ordered by age
+- **THEN** the cycle keeps the order it had
 
 #### Scenario: A comment on an item's thread overrides nothing
 
 - **WHEN** a writer comments `#85 first` on #82's thread,
   not on the order's issue
-- **THEN** no run fetches it, and the cycle stays ordered by age
+- **THEN** no run fetches it, and the cycle keeps the order it had
 
 #### Scenario: A comment older than the cycle overrides nothing
 
 - **WHEN** a writer commented `#85 first` on the order's
   issue before the cycle of #85 and #90 was listed
-- **THEN** that comment leaves the cycle ordered by age
+- **THEN** that comment changes nothing in the cycle's order
 
 #### Scenario: A comment an App posts overrides nothing
 
 - **WHEN** the workflow's `SEQUENCER_TRUSTED_APPS` setting lists `octo-agent`, and
   `octo-agent[bot]` posts `#85 first` on the order's issue
-- **THEN** the cycle stays ordered by age, since an override counts only
+- **THEN** the cycle keeps the order it had, since an override counts only
   from a writer's own account, never from an App's
 
 ### Requirement: The model step orders changes whose code calls each other's code
@@ -1609,25 +1851,119 @@ reference and the fenced record of checked pairs.
   space for the line break, @maya, a backtick and a space, and GitHub
   notifies no one
 
-### Requirement: Each item's body carries a block giving its place
+### Requirement: An item's line names what it waits on by number
 
-Each item SHALL carry, in its own body, one block
-giving its place in the order, what it waits on with each reason, and a
-link to the order's issue. The block SHALL NOT give the number of places,
-because then an item joining or leaving would rewrite every block, not
-only those after it.
+In the order's issue, an item's line SHALL name by number alone, lowest
+first, the items it is placed after through an edge and the pull requests
+it has a merge wait on, worded as the first scenario shows. The line of
+an item that is an issue SHALL name the pull request whose place it
+shares, in its block's words. A line SHALL hold no reason, because
+reasons would fill the 65,536 characters an issue's body may hold, and
+no run reads a reason back.
 
-#### Scenario: A pull request's block names its place and waits
+#### Scenario: A line names what its item waits on, without the reasons
 
-- **WHEN** #90 is fifth in the order and waits on #82
-- **THEN** #90's body holds a block saying it is fifth in the order, that
-  it waits on #82 with the reason, and linking the order's issue
+- **WHEN** #90 comes after #82 and #81 through edges, and has a merge
+  wait on #30
+- **THEN** #90's line in the order's issue says
+  `after #81, #82 · merges after #30`, and holds neither edge's reason nor
+  the files #90 and #30 both change
 
-#### Scenario: An item joining at the end changes no other block
+#### Scenario: A cycle's member does not name a member it is placed before
 
-- **WHEN** #120 joins at the end of an order of twelve places
-- **THEN** #120's body gains a block saying it is thirteenth in the order,
-  and no other item's block changes
+- **WHEN** the order places #82 before #85 in a cycle, though #82 depends
+  on #85
+- **THEN** #82's line in the order's issue holds no `after #85`, and its
+  block says `before #85, though it depends on #85`
+
+#### Scenario: An issue's line names the pull request that closes it
+
+- **WHEN** open pull request #50 closes issue #43
+- **THEN** #43's line in the order's issue says `closed by #50`
+
+#### Scenario: The line of an item with no block holds no reason either
+
+- **WHEN** #95 comes after #82 with the reason `depends on it`, and
+  editing #95's body is refused
+- **THEN** the order's issue names #95 as having no block, and #95's line
+  there says `after #82`
+
+### Requirement: `order` prints every line in full
+
+Every item's line in what `order` prints SHALL hold in full each entry
+that the item's block holds, or would hold where it could not be
+written, because `order` is how a caller learns the reasons without
+reading each item's body.
+
+#### Scenario: order prints the reasons the order's issue leaves out
+
+- **WHEN** #90's block says `after #82: depends on it`, and a caller runs
+  `order`
+- **THEN** the line it prints for #90 says `after #82: depends on it`, as
+  `order --json` does, while #90's line in the order's issue says
+  `after #82`
+
+### Requirement: A line names the pull requests it shares a requirement with
+
+In the order's issue, where *A reported pair has one entry, on the later
+pull request* gives a pull request's block one entry or more, its line
+SHALL hold one short entry, because no other page on GitHub shows every
+reported pair. The short entry SHALL come after the
+line's `after` and `merges after` entries and name by number alone,
+lowest first, each pull request the full entries name.
+
+#### Scenario: A line names the other pull request of a reported pair
+
+- **WHEN** #90's block has an entry for its reported pair with #82, #90
+  comes after #81 through an edge, and #90 has a merge wait on #30
+- **THEN** #90's line in the order's issue says
+  `after #81 · merges after #30 · shares a requirement with #82`, and
+  names no requirement and no `Builds on:` line
+- **AND** #82's line there has no short entry
+
+#### Scenario: One entry on the line names every such pull request
+
+- **WHEN** #95's block has an entry for its reported pair with #90 and
+  another for its pair with #82, whose entry names two requirements, and
+  #95 waits on nothing
+- **THEN** #95's line in the order's issue has one short entry,
+  `shares a requirement with #82, #90`
+
+### Requirement: Each item's body carries a block saying what it waits on
+
+Each item SHALL carry, in its own body, one block that holds a link to
+the order's issue and, below it, a list of entries: one for each thing
+the item waits on, with its reason, and those that other requirements
+put in a block. The block
+SHALL NOT give the item's place in the order, because each earlier item
+that merges, closes or joins would then change the body of every item
+after it.
+
+#### Scenario: A pull request's block names its waits, not its place
+
+- **WHEN** #90 is fifth in the order, and its body says `Depends on #82`
+- **THEN** #90's block links the order's issue and says
+  `after #82: depends on it`, and nothing in it says that #90 is fifth
+
+#### Scenario: A body is not edited when its item only moves
+
+- **WHEN** #77, first in the order, merges, and #90, which did not wait
+  on #77, moves from fifth to fourth
+- **THEN** the next publish does not edit #90's body
+
+### Requirement: A block lists its entries by the numbers they name
+
+A block's entries that open with the same words before a number, such
+as `after`, SHALL be listed by that number, lowest first, because
+listing them by the places of the items they name would change the
+block whenever two of those items swap places in the order.
+
+#### Scenario: An item's body is not edited when two items it waits on swap places
+
+- **WHEN** #90's block says `after #81: depends on it`, then
+  `after #82: depends on it`, and #81, which came before #82, gains
+  `Depends on #82` and so comes after it
+- **THEN** the next publish does not edit #90's body
 
 ### Requirement: The script edits only the text between its markers
 

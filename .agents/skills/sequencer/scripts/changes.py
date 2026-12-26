@@ -16,7 +16,7 @@ import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass, field
-from typing import Any, Callable, Protocol, cast
+from typing import Any, Callable, Hashable, Protocol, TypeVar, cast
 
 from data import Entry, PullRequest, Repo
 from textrules import Ref, builds_on
@@ -24,6 +24,7 @@ from textrules import Ref, builds_on
 CHANGES = "openspec/changes/"
 FILE_MODES = ("100644", "100755")
 DIR_MODE = "040000"
+Node = TypeVar("Node", bound=Hashable)
 OPENSPEC_SINCE = (1, 16, 1)
 
 
@@ -44,6 +45,7 @@ class Change:
     requirements: set[str] = field(default_factory=lambda: set())   # titles it adds that no spec holds
     touched: list[tuple[str, str]] = field(default_factory=lambda: [])  # (modifies|removes|renames, title)
     headers: set[str] = field(default_factory=lambda: set())        # its deltas' requirement titles
+    targets: set[tuple[str, str]] = field(default_factory=lambda: set())    # see Deltas.targets
 
     @property
     def id(self) -> tuple[str, str]:
@@ -160,7 +162,7 @@ def discover(repo: Repo, trees: Trees, default_sha: str, pulls: list[PullRequest
         # still holds, keeping only writers' PRs unless writers opened none; oldest first.
         pool = sorted(writers or cands, key=opened_key)
         # PRs in `free` don't build on any other PRs in the pool (directly or through a chain).
-        free = [c for c in pool if not any(o.number in _reach(links, c.number) for o in pool if o is not c)]
+        free = [c for c in pool if not any(o.number in reach(links, c.number) for o in pool if o is not c)]
         # The "owner" of this change is the oldest free PR or the pool's oldest PR if none are free.
         owner[name] = (free or pool)[0]
     out: list[Change] = []
@@ -203,8 +205,10 @@ def same_repo_head(head: PullRequest, repository: str) -> bool:
     return head.head_repository.lower() == repository.lower()
 
 
-def _reach(links: dict[int, set[int]], start: int) -> set[int]:
-    seen: set[int] = set()
+def reach(links: dict[Node, set[Node]], start: Node) -> set[Node]:
+    """Every node reachable from start in links, which maps a node to those it
+    links to directly."""
+    seen: set[Node] = set()
     todo = list(links.get(start, ()))
     while todo:
         n = todo.pop()
@@ -223,6 +227,9 @@ class Deltas:
     renamed: list[tuple[str, str]]
     modified: list[str]
     removed: list[str]
+    # (capability, title) of each requirement the change modifies, removes or
+    # renames. A renamed one is under its old title.
+    targets: set[tuple[str, str]] = field(default_factory=lambda: set())
 
 
 class OpenSpec(Protocol):
@@ -324,13 +331,16 @@ class Cli:
             title = str(req.get("name") or "")
             if op == "RENAMED":
                 ren = cast(dict[str, Any], dd["rename"]) if isinstance(dd.get("rename"), dict) else {}
-                out.renamed.append((str(ren.get("from") or ""), str(ren.get("to") or "")))
+                title = str(ren.get("from") or "")
+                out.renamed.append((title, str(ren.get("to") or "")))
             elif op == "ADDED" and title:
                 out.added.append(title)
             elif op == "MODIFIED" and title:
                 out.modified.append(title)
             elif op == "REMOVED" and title:
                 out.removed.append(title)
+            if op in ("MODIFIED", "REMOVED", "RENAMED") and title:
+                out.targets.add((str(dd.get("spec") or ""), title))
         return out
 
 
@@ -342,7 +352,11 @@ def _said(data: Any, tail: str, code: int) -> str:
     return "; ".join(msgs) or (lines[-1] if lines else f"exit {code}")
 
 
-_HEADER = re.compile(r"^\s*#{3,}\s*Requirement:")
+# IGNORECASE, because the OpenSpec CLI reads `### requirement:` as a header too.
+_HEADER = re.compile(r"^\s*#{3,}\s*Requirement:", re.IGNORECASE)
+# A rename's FROM or TO line, in every form the CLI reads as one. In such a
+# line, the CLI reads `FROM`, `TO` and `Requirement` in this letter case only.
+_RENAME = re.compile(r"^\s*[-*+]?\s*(?:FROM|TO):\s*`?###\s*Requirement:")
 
 
 def read_requirements(cli: OpenSpec, changes: list[Change], spec_files: dict[str, str],
@@ -364,18 +378,36 @@ def read_requirements(cli: OpenSpec, changes: list[Change], spec_files: dict[str
         c.requirements = {t for t in [*d.added, *(new for _, new in d.renamed)] if t and t not in in_force}
         c.touched = ([("modifies", t) for t in d.modified] + [("removes", t) for t in d.removed]
                      + [("renames", old) for old, _ in d.renamed if old])
+        c.targets = d.targets
         c.headers = set(d.added) | set(d.modified) | set(d.removed) | {x for r in d.renamed for x in r}
 
 
+def one_spaced(text: str) -> str:
+    """text with each run of whitespace, line breaks included, made one
+    space, and none at its ends."""
+    return " ".join(text.split())
+
+
 def cite_text(change: Change) -> str:
-    """The change's files as one text, its own deltas' requirement header
-    lines left out, so a change whose delta header shares another change's
-    title does not cite it (spec: *A change that names another change's
-    requirement comes after it*)."""
+    """The change's files as one text, each run of whitespace made one space.
+    The caller looks in it for other changes' requirement titles, and must
+    pass each title through one_spaced first. The change's own deltas'
+    requirement header lines, and their renames' FROM and TO lines, are left
+    out, because giving a requirement the same title as another change's is
+    no citation (spec: *A change that names another change's requirement
+    comes after it*).
+
+    The text's only line breaks are at each file's end and in place of each
+    header, FROM or TO line left out. A title passed through one_spaced holds
+    no line break, so it never matches words on both sides of one."""
     parts: list[str] = []
     for path in sorted(change.files):
-        text = change.files[path]
-        if path.startswith("specs/"):
-            text = "\n".join(line for line in text.splitlines() if not _HEADER.match(line))
-        parts.append(text)
+        block: list[str] = []
+        for line in change.files[path].splitlines():
+            if path.startswith("specs/") and (_HEADER.match(line) or _RENAME.match(line)):
+                parts.append(one_spaced("\n".join(block)))
+                block = []
+            else:
+                block.append(line)
+        parts.append(one_spaced("\n".join(block)))
     return "\n".join(parts)

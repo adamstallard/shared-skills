@@ -2,9 +2,9 @@
 
 Recommends the order in which a repository's open work is specified,
 built, reviewed and merged, and keeps it current. The whole order lives in
-one pinned issue, called the order's issue. Each open issue and pull
-request in the order also carries a short block giving its place and what
-it waits on. The
+one pinned issue, called the order's issue, which has a line for each
+item, naming by number the items it waits on. Each open issue and pull request in the order
+also carries a short block saying what it waits on and why. The
 order's issue also names each reviewer's next review. The sequencer
 recommends; it never merges.
 
@@ -14,9 +14,30 @@ by OpenSpec requirements one change modifies or names in another, and by
 pull requests changing the same files. Only links set by writers, people
 with write access, count. One rule needs a model, which runs only where you
 give it one: a change whose code calls another change's code is built
-after it. Items that wait on each other in a loop form a cycle, which the
-sequencer orders by age, oldest opened first, until a writer picks which
-goes first.
+after it.
+
+When the OpenSpec changes of two pull requests modify, remove or rename the
+same requirement, and neither has a `Builds on:` line naming the other, the
+sequencer reports the two pull requests, without changing where either
+stands in the order. The report is in the block of whichever pull request
+comes later in the order, and that pull request's line in the order's issue
+names the other by number. Archiving a change, which
+applies it to the main specs, replaces the whole text of each requirement it
+modifies. The change archived second can therefore erase the first change's
+text, so a person decides which goes second. A `Builds on:` line in that
+one's proposal, naming the other, replaces the report. A chain of
+`Builds on:` lines from one change to the other, through the changes of
+other open pull requests, replaces it too. No other link does.
+
+Items that wait on each other in a loop form a cycle, and any order of
+them breaks some rule. The weakest rule is that a change comes after one it
+cites, meaning that it only names the other's requirement by its full
+title. A title wrapped over several lines still counts. The sequencer first keeps as many of the rules other
+than citations as it can, then as many citations. It settles ties by age,
+oldest opened first. Finding that order takes too long for a cycle of more
+than 20 items. In so large a cycle, the sequencer ignores citations, and
+items that the other rules still join in a loop go oldest opened first. In
+any cycle, a writer can pick which item goes first.
 
 ## Setup
 

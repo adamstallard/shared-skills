@@ -85,7 +85,7 @@ class Call(unittest.TestCase):
         prompt = body["messages"][0]["content"]
         self.assertIn("call `claim_item()`", prompt)
         self.assertIn("names both tasks hold: `claim_item()`", prompt)
-        self.assertIn("after #82: the model step found: `calls claim_item()`", r.issues[40].body)
+        self.assertIn("after #82: the model step found: `calls claim_item()`", r.pulls[90].body)
 
     def test_no_unchecked_pair_no_call(self) -> None:
         # @scenario sequencer: No unchecked pair makes no call
@@ -118,7 +118,7 @@ class Call(unittest.TestCase):
         r = two_changes()
         api_publish(r, FakeApi((200, edges_reply(r, [("b", "a", "calls claim_item()")]))))
         self.assertNotIn("were not checked", r.issues[40].body)
-        self.assertIn("model step found", r.issues[40].body)
+        self.assertIn("model step found", r.pulls[90].body)
         # A push to head90 revises change b.
         r.heads["head90"]["openspec/changes/b/tasks.md"] = "- [ ] revised\n"
         err = {"type": "error", "error": {"type": "api_error", "message": "Internal server error"}}
@@ -180,7 +180,7 @@ class Replies(unittest.TestCase):
         fenced = edges_reply(r, [("b", "a", "calls claim_item()")])["content"][0]["text"]
         bare = "Here it is: " + fenced.split("```json\n")[1].split("\n```")[0] + " Done."
         api_publish(r, FakeApi((200, text_reply(bare))))
-        self.assertIn("after #82: the model step found: `calls claim_item()`", r.issues[40].body)
+        self.assertIn("after #82: the model step found: `calls claim_item()`", r.pulls[90].body)
         self.assertNotIn("did not check", r.issues[40].body)
 
     def test_reply_with_no_edges_file_waits(self) -> None:
@@ -219,7 +219,7 @@ class Replies(unittest.TestCase):
         api = FakeApi((200, edges_reply(r, [])))
         api_publish(r, api)
         self.assertNotIn(f"- {REPO} a and {REPO} b", api.bodies[0]["messages"][0]["content"])
-        self.assertIn("after #82: the model step found: `calls claim_item()`", r.issues[40].body)
+        self.assertIn("after #82: the model step found: `calls claim_item()`", r.pulls[90].body)
 
 
     def test_pair_left_out_the_same_day_stays_unchecked(self) -> None:
@@ -268,6 +268,43 @@ class Modes(unittest.TestCase):
         with mock.patch.object(sequencer.render, "LIMIT", 100):
             api_publish(r, api)
         self.assertEqual(api.bodies, [])
+
+    def test_issue_full_only_with_its_no_block_rows_makes_no_call(self) -> None:
+        # Five bodies have unmatched markers, which the run sees before it
+        # calls any model. The limit is set so that the order fits without
+        # their `No block:` rows and is full with them.
+        def five() -> FakeRepo:
+            r = make_repo()
+            order_issue(r, 40)
+            r.add_pull(82, files=change_files("a", tasks="- [ ] add `claim_item()`\n"))
+            r.add_pull(90, f"Depends on #82\n{sequencer.render.BEGIN}",
+                       files=change_files("b", tasks="- [ ] call `claim_item()`\n"))
+            for n in range(91, 95):
+                r.add_pull(n, f"text\n{sequencer.render.BEGIN}")
+            return r
+        r = five()
+        api_publish(r, FakeApi((200, edges_reply(r, []))))
+        whole = len(r.issues[40].body)
+        r = five()
+        api = FakeApi((200, edges_reply(r, [])))
+        with mock.patch.object(sequencer.render, "LIMIT", whole + len(sequencer.render.OUT_OF_DATE)):
+            _, out, _ = api_publish(r, api)
+        self.assertTrue(any("is full" in line for line in out), out)
+        self.assertEqual(api.bodies, [])
+
+    def test_call_is_made_only_when_the_out_of_date_line_would_fit(self) -> None:
+        # Before any model is called, the order's text is what a publish with
+        # no model step writes.
+        r = two_changes()
+        publish(r)
+        fits = len(r.issues[40].body)
+        marked = fits + len(sequencer.render.OUT_OF_DATE) + 1
+        for limit, calls in ((marked, 1), (marked - 1, 0), (fits, 0)):
+            r = two_changes()
+            api = FakeApi((200, edges_reply(r, [])))
+            with mock.patch.object(sequencer.render, "LIMIT", limit):
+                api_publish(r, api)
+            self.assertEqual(len(api.bodies), calls, limit)
 
 
 class Script(unittest.TestCase):
