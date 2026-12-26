@@ -97,17 +97,21 @@ class Links(unittest.TestCase):
         add_attempt(gh, 7)
         posted(gh, 7)
         thanks = gh.add_comment(COMMUNITY, 3, "dee", "thanks")
+        thanks2 = gh.add_comment(COMMUNITY, 3, "ben", "thanks")
         self.assertIn(thanks.url, run(gh, "run").out)
-        r = run(gh, "dismiss", "--comment", thanks.url, "--comment", thanks.url)
+        r = run(gh, "dismiss", "--comment", thanks.url, "--comment", thanks.url, "--comment", thanks2.url)
         self.assertEqual(len(r.commands), 1, r.commands)
         self.assertTrue(r.command("issue", "comment").startswith("gh issue comment 1 "))
         text = r.text_for("issue", "comment")
         self.assertEqual(text.count(thanks.url), 1)
         self.assertIn(f"`{thanks.url}`", text)
+        self.assertIn(f"`{thanks2.url}`", text)
         self.assertEqual(hook_problems(r, r.command("issue", "comment")), [])
         self.assertIn(disclosure(REACH), text)
         gh.add_comment(REACH, 1, AGENT, text)
-        self.assertNotIn(thanks.url, run(gh, "run").out)
+        out = run(gh, "run").out
+        self.assertNotIn(thanks.url, out)
+        self.assertNotIn(thanks2.url, out)
 
     def test_a_dismissal_outlives_its_join_issue(self) -> None:
         # Found by bug-hunter: once a person closed the join issue holding

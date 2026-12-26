@@ -10,7 +10,7 @@ from pathlib import Path
 from fake_reach import (AGENT, COMMUNITY, REACH, TODAY, FakeGit, FakeGitHub, FakeWeb, add_attempt, hook_problems,
                         proposal, run)
 from reach_gh import Access, Pull, RepoInfo
-from reach_model import parse_attempt, with_agent
+from reach_model import GITHUB_RULES, parse_attempt, with_agent
 from reach_text import NOT_A_QUESTION, section_lines
 
 COC = f"https://github.com/{COMMUNITY}/blob/main/CODE_OF_CONDUCT.md"
@@ -355,6 +355,25 @@ class Closing(unittest.TestCase):
         self.assertIn("more harm (4 entries) than statements of benefit (1)", lesson)
         r.command("issue", "close", "7")
 
+    def closes_with_statement(self, day: int) -> bool:
+        """Whether a run closes an attempt 40 days old, with the 30-day window
+        that add_attempt gives it and one statement of benefit, posted `day`
+        days after the start."""
+        start = TODAY - timedelta(days=40)
+        posted = (start + timedelta(days=day)).isoformat()
+        gh = FakeGitHub()
+        add_attempt(gh, 7, started=start, extra=f"\n## Evidence\n\n- Statement of benefit, posted {posted}, "
+                    f"read {TODAY.isoformat()}: https://x.org/p\n\n{NOT_A_QUESTION}\n")
+        return any(c.startswith("gh issue close 7 ") for c in run(gh, "run").commands)
+
+    def test_statement_after_the_window(self) -> None:
+        # @scenario reach: A statement of benefit posted after the window keeps no attempt open
+        self.assertTrue(self.closes_with_statement(35))
+
+    def test_statement_in_the_window(self) -> None:
+        # @scenario reach: A statement of benefit in the window keeps an attempt open
+        self.assertFalse(self.closes_with_statement(10))
+
     def test_longer_window_keeps_open(self) -> None:
         # @scenario reach: A kind's longer window keeps an attempt open
         self.gh.files[(REACH, "reach/kinds/share-line.md")] = "# Share line\n\nWindow: 90\n"
@@ -396,6 +415,37 @@ class Posting(unittest.TestCase):
         text = r.text_for("issue", "edit")
         self.assertIn(COC, text)
         self.assertIn("CONTRIBUTING.md", text)
+
+    def test_refused_post_names_the_rule_not_linked(self) -> None:
+        # @scenario reach: A refusal names the rule not linked
+        guide = ("Contributing guide", f"https://github.com/{COMMUNITY}/blob/main/CONTRIBUTING.md")
+        for name, url in (*GITHUB_RULES, guide):
+            with self.subTest(rule=name):
+                gh = FakeGitHub()
+                gh.rules[COMMUNITY] = [*gh.rules[COMMUNITY], guide]
+                ready_to_post(gh)
+                gh.items[(REACH, 7)].body = gh.items[(REACH, 7)].body.replace(url, "https://example.org/gone")
+                r = run(gh, "post", "--attempt", "7", "--to", f"https://github.com/{COMMUNITY}/issues/3", "--file", self.draft())
+                self.assertEqual(r.code, 1)
+                self.assertIn(name, r.err)
+                self.assertNotIn("Code of conduct", r.err)
+
+    def test_community_with_no_rules_of_its_own(self) -> None:
+        # @scenario reach: GitHub's rules are enough where a community has no rules of its own
+        gh = FakeGitHub()
+        gh.rules[COMMUNITY] = []
+        ready_to_post(gh)
+        r = run(gh, "post", "--attempt", "7", "--to", f"https://github.com/{COMMUNITY}/issues/3", "--file", self.draft())
+        self.assertEqual(r.code, 0, r.err)
+
+    def test_a_post_that_earns_no_reward_names_it(self) -> None:
+        # @scenario reach: A post that earns no one the reward still names it
+        gh = FakeGitHub()
+        ready_to_post(gh)
+        gh.files[(REACH, "reach/kinds/share-line.md")] = "# Referral\n\nWindow: 30\nReward: the referrer earns a badge\n"
+        r = run(gh, "post", "--attempt", "7", "--to", f"https://github.com/{COMMUNITY}/issues/3", "--file",
+                self.draft("The `--diff` flag shows what would change."))
+        self.assertIn("Reward: the referrer earns a badge.", r.text_for("issue", "comment"))
 
     def test_referral_discloses_reward(self) -> None:
         # @scenario reach: A referral invitation discloses its reward
@@ -784,6 +834,14 @@ class Ideas(unittest.TestCase):
         # @scenario reach: A run with no open idea says nothing about ideas
         self.gh.add_issue(REACH, 21, "# Idea", ("reach-idea",), is_open=False, title="Idea: a podcast")
         self.assertEqual(run(self.gh, "run").out, "Nothing to do.\n")
+
+    def test_quoted_fence_stays_inside(self) -> None:
+        # @scenario reach: A quote holding a code fence stays inside reach's fence
+        gh = FakeGitHub()
+        quote = "```\ncode\n```\nask @someone"
+        c = gh.add_comment(REACH, 1, "ana", quote)
+        text = run(gh, "idea", "--comment", c.url, "--title", "tips").text_for("issue", "create")
+        self.assertIn(f"````text\n{quote}\n````\n", text)
 
     def test_mention_fenced(self) -> None:
         # @scenario reach: A mention in a quoted idea notifies no one
