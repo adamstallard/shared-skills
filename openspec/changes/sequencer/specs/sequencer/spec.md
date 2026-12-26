@@ -29,9 +29,9 @@ These terms hold throughout this spec:
 - Two members of one cycle share a place; of them, **the later in the
   order** is the later in the cycle's order.
 - **The order's issue** is the one issue whose body holds the whole order:
-  one line per item, giving what it waits on, edges and merge waits
-  alike, with their reasons, and a list of
-  edges not counted.
+  one line per item, naming by number the items it waits on, through
+  edges and merge waits alike, and below those lines one list of edges
+  not counted.
 - **A change** is an OpenSpec change: a directory under `openspec/changes/`
   other than `archive/`. **An open change** is one on its repository's default branch, or one
   in an open pull request's diff against its base, if the pull request's
@@ -990,11 +990,11 @@ person decides which goes second.
 - **WHEN** #82's and #90's changes both modify *Retries back off*, which the
   default branch's specs hold, writers opened both pull requests, #82 the
   earlier, and nothing else connects them
-- **THEN** #90 stays after #82, and #90's line and block say
+- **THEN** #90 stays after #82, and #90's block says
   `` this and #82 both change the requirement `Retries back off`; whichever
   is archived second needs a `Builds on:` line naming the other ``
-- **AND** `order --json` gives the same text for #90, and #82's line and
-  block do not report the pair
+- **AND** `order` and `order --json` give that sentence for #90, and
+  #82's block does not report the pair
 
 #### Scenario: A Builds on line replaces the report
 
@@ -1009,7 +1009,7 @@ person decides which goes second.
   `Builds on:` lines lead from either to the other, and #90 comes
   after #82 through another edge: a `Depends on` line, a citation, a stacked
   base branch or a code edge
-- **THEN** #90's line gives that edge's reason and also reports the pair
+- **THEN** #90's block gives that edge's reason and also reports the pair
 
 #### Scenario: A chain of Builds on lines stops the report
 
@@ -1022,27 +1022,27 @@ person decides which goes second.
 - **WHEN** #82's and #95's changes both modify *Retries back off*, #95's
   only `Builds on:` line names #90, and #90's only one names #82, but #90 is
   closed or merged, or `zed`, without write access, opened it
-- **THEN** #95's line reports its pair with #82, since `Builds on:` lines are
-  read only in open pull requests, and only those writers set count
+- **THEN** #95's block reports its pair with #82, since `Builds on:` lines are
+  read only in open pull requests that writers opened
 
 #### Scenario: One title in two capabilities is not one requirement
 
 - **WHEN** #82's change modifies *Retries back off* in the capability
   `claims`, and #90's modifies a requirement of that title in `uploads`
-- **THEN** neither one's line reports the pair
+- **THEN** neither one's block reports the pair
 
 #### Scenario: An outside author's change is in no reported pair
 
 - **WHEN** `zed`, without write access, opens #121, whose change modifies
   *Retries back off*, as #82's change does
-- **THEN** neither one's line reports the pair, since no writer opened #121
+- **THEN** neither one's block reports the pair, since no writer opened #121
 
 ### Requirement: A reported pair has one entry, on the later pull request
 
 Where *Two changes to one requirement are reported* reports changes of two
 pull requests, the later pull request in the order SHALL have one entry for
-the other. The entry SHALL appear on its line, in its block and in
-`order --json`. The entry SHALL name the other pull request and, in
+the other. The entry SHALL appear in that pull request's block and in what
+`order` prints, and not on its line in the order's issue. The entry SHALL name the other pull request and, in
 alphabetical order, each requirement the reported changes share, and say
 that whichever is archived second needs a `Builds on:` line.
 
@@ -1051,7 +1051,7 @@ that whichever is archived second needs a `Builds on:` line.
 - **WHEN** #82's change modifies *Retries back off* and removes *Claims
   expire*, #90's modifies *Retries back off* and renames *Claims expire*, and
   the order reports the two and places #82 before #90
-- **THEN** #90's line has one entry for #82, which says `` both change the
+- **THEN** #90's block has one entry for #82, which says `` both change the
   requirements `Claims expire` and `Retries back off` ``
 
 ### Requirement: Items no rule orders keep the order they were opened in
@@ -1118,6 +1118,17 @@ has the same members.
   #82, #85 and #88, and by the publish at 10:00 UTC a new edge between
   them has changed which order breaks the fewest pairs
 - **THEN** the 10:00 publish places them in the new order, still marked
+  `since 2026-11-24 09:00 UTC`
+
+#### Scenario: A cycle keeps its time when a member's line holds reasons
+
+- **WHEN** #82's line in the order's issue holds its reasons, as the line
+  of an item with no block does: first the cycle's mark, `ordered by
+  fewest broken rules since 2026-11-24 09:00 UTC`, then `before #85,
+  though it depends on #85`
+- **AND** a publish runs with #82 and #85 still the cycle's members
+- **THEN** that publish reads the cycle's time from that line as it does
+  from a line with no reason, and marks the cycle
   `since 2026-11-24 09:00 UTC`
 
 #### Scenario: A cycle not yet published has no time
@@ -1820,6 +1831,58 @@ reference and the fenced record of checked pairs.
   backticks at each end and holding a space, the text x, a backtick, a
   space for the line break, @maya, a backtick and a space, and GitHub
   notifies no one
+
+### Requirement: An item's line names what it waits on by number
+
+In the order's issue, an item's line SHALL name by number alone, lowest
+first, the items it is placed after through an edge and the pull requests
+it has a merge wait on, worded as the first scenario shows. The line of
+an item that is an issue SHALL name the pull request whose place it
+shares, in its block's words. Except where the next requirement applies,
+a line SHALL hold no reason, because the order's issue has room for
+65,536 characters and no run reads a reason back.
+
+#### Scenario: A line names what its item waits on, without the reasons
+
+- **WHEN** #90 comes after #82 and #81 through edges, and has a merge
+  wait on #30
+- **THEN** #90's line in the order's issue says
+  `after #81, #82 · merges after #30`, and holds neither edge's reason nor
+  the files #90 and #30 both change
+
+#### Scenario: A cycle's member does not name a member it is placed before
+
+- **WHEN** the order places #82 before #85 in a cycle, though #82 depends
+  on #85
+- **THEN** #82's line in the order's issue holds no `after #85`, and its
+  block says `before #85, though it depends on #85`
+
+#### Scenario: An issue's line names the pull request that closes it
+
+- **WHEN** open pull request #50 closes issue #43
+- **THEN** #43's line in the order's issue says `closed by #50`
+
+### Requirement: `order` and items with no block keep reasons on the line
+
+The line of an item that the order's issue names as having no block, and
+every item's line in what `order` prints, SHALL hold in full each
+bulleted entry the item's block would hold, since the first has no block
+and a caller of `order` reads no body.
+
+#### Scenario: An item with no block keeps its reasons on its line
+
+- **WHEN** #95 comes after #82 with the reason `after #82: depends on
+  it`, and editing #95's body is refused
+- **THEN** the order's issue names #95 as having no block, and #95's line
+  there says `after #82: depends on it`
+
+#### Scenario: order prints the reasons the order's issue leaves out
+
+- **WHEN** #90's block says `after #82: depends on it`, and a caller runs
+  `order`
+- **THEN** the line it prints for #90 says `after #82: depends on it`, as
+  `order --json` does, while #90's line in the order's issue says
+  `after #82`
 
 ### Requirement: Each item's body carries a block giving its place
 

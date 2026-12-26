@@ -301,3 +301,29 @@ it.
       second replaces the report with an order
 - [x] 12.4 Once 12.1 is on main, move the workflow's pin as task 11.5 does,
       so that the workflow runs the sequencer's scripts with 12.1 in them
+
+## 13. Lines that name what an item waits on by number
+
+- [ ] 13.1 `order.py` and `render.py`: write each item's line in the
+      order's issue as *An item's line names what it waits on by number*
+      says. A line also keeps what other requirements put on it: the
+      cycle's mark, `tied to no issue` and its `not counted:` entries
+- [ ] 13.2 `render.py` and `sequencer.py`: write the line in full, as
+      *`order` and items with no block keep reasons on the line* says,
+      for each item named under `No block:` and for every item in what
+      `order` prints. In `order --json`, that is each item's `line` field
+      and the order's text in the `text` field
+- [ ] 13.3 Tagged tests in `test_order.py` and `test_publish.py` for
+      each scenario of those two requirements and for *A cycle keeps its
+      time when a member's line holds reasons*. Change the tests of *Two
+      changes to one requirement are reported* and *A reported pair has
+      one entry, on the later pull request* to read the block and
+      `order`'s output, as their scenarios say
+- [ ] 13.4 SKILL.md and `.agents/skills/sequencer/README.md` say that
+      the order's issue names what each item waits on by number, and
+      that the item's block and `order` give the reasons. SKILL.md's
+      commands table says that `order` prints the order with each line's
+      reasons, and its *Two changes to one requirement* says that the
+      report is in the block
+- [ ] 13.5 Once 13.1 and 13.2 are on main, move the workflow's pin as
+      task 11.5 does, so that the workflow publishes the shorter lines
