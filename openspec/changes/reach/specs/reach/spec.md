@@ -422,6 +422,14 @@ list.
 - **THEN** the next run lists the repository on the opt-out list, and
   reach refuses the later post
 
+#### Scenario: A person who complains is listed as opted out
+
+- **WHEN** a person replies to an attempt's post, complaining about reach
+  but not asking it to stop, and an agent records that complaint in the
+  attempt's issue
+- **THEN** reach tells the agent to list the person, and the agent has
+  reach add them to the opt-out list
+
 #### Scenario: Someone who opted out and asks to help gets no reply
 
 - **WHEN** a person on the opt-out list comments on the join issue that

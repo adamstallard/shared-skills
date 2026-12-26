@@ -274,6 +274,21 @@ class Iteration3(unittest.TestCase):
         r = run(gh, "harm", "--post", post.url, "--reply", r2.url)
         self.assertEqual(len(parse_attempt(7, True, r.text_for("issue", "edit")).harm), 2)
 
+    def test_a_person_who_complains_is_listed_as_opted_out(self) -> None:
+        # @scenario reach: A person who complains is listed as opted out
+        # spec-trace fails unless the reach spec holds that scenario.
+        gh = FakeGitHub()
+        gh.add_issue(COMMUNITY, 3, "a thread", author="maint")
+        add_attempt(gh, 7)
+        post = gh.add_comment(COMMUNITY, 3, "reach-agent[bot]", "hi")
+        gh.items[(REACH, 7)].body += f"\n## Posts\n\n- {post.url} by reach-agent[bot]\n\n{NOT_A_QUESTION}\n"
+        reply = gh.add_comment(COMMUNITY, 3, "dana", "this is spam")
+        r = run(gh, "harm", "--post", post.url, "--reply", reply.url)
+        self.assertIn("a complaint is an opt-out too: run `opt-out` for its writer", r.out)
+        gh.add_issue(REACH, 30, "# reach opt-outs\n", ("reach-opt-outs",))
+        r = run(gh, "opt-out", "--who", "dana", "--link", reply.url)
+        self.assertIn("Opted out: dana", r.text_for("issue", "comment", "30"))
+
 
 class GhGaps(unittest.TestCase):
     def test_private_without_visibility_is_not_public(self) -> None:
