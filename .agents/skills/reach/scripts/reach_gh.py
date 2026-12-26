@@ -22,8 +22,9 @@ from typing import Any, Protocol, cast
 # github-app's script, beside this skill in the same clone.
 GITHUB_APP = Path(__file__).resolve().parents[2] / "github-app" / "scripts" / "github_app.py"
 
-# The id of GitHub's user `ghost`, which stands for any deleted account.
+# GitHub's user `ghost`, which stands for any deleted account: its id and login.
 GHOST = 10137
+DELETED = "ghost"
 
 
 class ReadFailed(Exception):
@@ -98,6 +99,7 @@ class GitHub(Protocol):
     def comment(self, repository: str, number: int, ref: str) -> Comment | None: ...
     def hidden(self, comment: Comment) -> str | None: ...
     def lock_reason(self, repository: str, number: int) -> str | None: ...
+    def can_write(self, repository: str, login: str) -> bool: ...
     def labelled_ever(self, repository: str, label: str) -> list[int]: ...
     def labelled_by_opener(self, repository: str, label: str) -> list[int]: ...
     def pulls(self, repository: str) -> list[Pull]: ...
@@ -140,6 +142,7 @@ class GhGitHub:
         # Whole-repository lists that one command reads several times.
         self._events: dict[str, list[Any]] = {}
         self._pulls: dict[str, list[Pull]] = {}
+        self._writers: dict[str, bool] = {}
 
     def _gh(self, args: list[str]) -> tuple[int, str, str]:
         cmd = (["python3", "-I", str(GITHUB_APP), "--identity", self.identity, "gh", *args]
@@ -202,7 +205,7 @@ class GhGitHub:
 
     def _issue(self, repository: str, d: Any) -> Issue:
         return Issue(repository, int(_get(d, "number")), str(_get(d, "title") or ""), str(_get(d, "body") or ""),
-                     _get(d, "state") == "open", str(_get(d, "user", "login") or "ghost"),
+                     _get(d, "state") == "open", str(_get(d, "user", "login") or DELETED),
                      str(_get(d, "html_url") or ""))
 
     def issues(self, repository: str, label: str) -> list[Issue]:
@@ -217,7 +220,7 @@ class GhGitHub:
         return None if d is None else self._issue(repository, d)
 
     def _comment(self, d: Any) -> Comment:
-        return Comment(int(_get(d, "id")), str(_get(d, "html_url") or ""), str(_get(d, "user", "login") or "ghost"),
+        return Comment(int(_get(d, "id")), str(_get(d, "html_url") or ""), str(_get(d, "user", "login") or DELETED),
                        str(_get(d, "body") or ""), str(_get(d, "created_at") or _get(d, "submitted_at") or ""),
                        str(_get(d, "node_id") or ""))
 
@@ -269,6 +272,16 @@ class GhGitHub:
         if d is None or not _get(d, "locked"):
             return None
         return str(_get(d, "active_lock_reason") or "")
+
+    def can_write(self, repository: str, login: str) -> bool:
+        """Whether an account can write to the repository. GitHub answers
+        `none` for every App, and 404 for a login no account has."""
+        key = f"{repository}/{login}".lower()
+        if key not in self._writers:
+            d = self._api(f"repos/{repository}/collaborators/{urllib.parse.quote(login)}/permission",
+                          f"{login}'s access to {repository}", missing_ok=True)
+            self._writers[key] = _get(d, "permission") in ("admin", "maintain", "write")
+        return self._writers[key]
 
     def _labelled(self, repository: str, label: str) -> list[Any]:
         """The repository's events that put the label on an issue, not on a

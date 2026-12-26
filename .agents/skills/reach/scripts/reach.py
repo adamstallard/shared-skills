@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -24,7 +25,7 @@ from typing import cast
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import reach_gh  # noqa: E402
-from reach_gh import GITHUB_APP, Access, Comment, Git, GitHub, Issue, Pull, ReadFailed, RepoInfo, Web  # noqa: E402
+from reach_gh import DELETED, GITHUB_APP, Access, Comment, Git, GitHub, Issue, Pull, ReadFailed, RepoInfo, Web  # noqa: E402
 from reach_model import (DEFAULT_WINDOW, IDEA_LABEL, JOIN_LABEL, LABEL, OPT_OUT_LABEL, REF, SLUG,  # noqa: E402
                          THREAD_URL, Attempt, Proposal, Refused, attempt_body, attempt_title, close_reason,
                          disclosure, dismiss_text, easiest_way, join_body, kind_path, lesson, lock_harm, hide_harm, missing_rules,
@@ -156,19 +157,45 @@ class Ctx:
             raise Refused(f"#{number} is no attempt's issue")
         return a, issue
 
-    def opt_outs(self) -> set[str]:
-        """Everyone on the opt-out list. It refuses when an issue of the
+    def opt_out_list(self) -> list[Comment]:
+        """Every comment on the opt-out list. It refuses when an issue of the
         list is gone, as when someone deleted it: the opt-outs it held can no
         longer be read, so no post can be checked against them."""
+        out: list[Comment] = []
+        for n in self.gh.labelled_ever(self.repository, OPT_OUT_LABEL):
+            comments = self.gh.comments(self.repository, n)
+            if comments is None:
+                raise Refused(f"#{n}, an issue of the opt-out list, is gone, so reach cannot tell who opted out "
+                              "there, and posts nothing")
+            out += comments
+        return out
+
+    def opt_outs(self) -> set[str]:
+        """Everyone named by an entry that counts (reach spec: *An opt-out entry
+        counts only from someone entitled to make it*)."""
         if self._opt is None:
-            texts: list[str] = []
-            for n in self.gh.labelled_ever(self.repository, OPT_OUT_LABEL):
-                comments = self.gh.comments(self.repository, n)
-                if comments is None:
-                    raise Refused(f"#{n}, an issue of the opt-out list, is gone, so reach cannot tell who opted out "
-                                  "there, and posts nothing")
-                texts += [c.body for c in comments]
-            self._opt = opted_out(texts)
+            entries = self.opt_out_list()
+            judged: set[str] | None = None
+            opt: set[str] = set()
+            for c in entries:
+                who, names = c.author.lower(), opted_out(c.body)
+                if names <= opt:
+                    continue
+                if who in self.agents():
+                    opt |= names
+                elif who == DELETED or who.endswith("[bot]"):
+                    # A reach agent may have written this entry, so it counts
+                    # until an agent dismisses it or makes its own.
+                    if judged is None:
+                        judged = linked(c.body for thread in self.gh.all_comments(self.repository).values()
+                                        for c in thread if c.author.lower() in self.agents())
+                    if c.ref not in judged:
+                        opt |= names
+                elif self.gh.can_write(self.repository, who):
+                    opt |= names
+                else:
+                    opt |= names & {who}
+            self._opt = opt
         return self._opt
 
     def agents(self) -> set[str]:
@@ -584,12 +611,18 @@ def judge(ctx: Ctx, plan: Plan, ideas: list[Issue]) -> None:
     texts = [a.body for a in ctx.attempts() if a.kind]
     texts += [i.body for i in ideas if i.author.lower() in agents]
     texts += [c.body for comments, _ in threads for c in comments if c.author.lower() in agents]
-    handled = {ref for text in texts for ref in LINKED.findall(unfenced(text))}
+    handled = linked(texts)
     for comments, hint in threads:
         for c in comments:
             if c.author.lower() not in agents and c.ref not in handled:
                 handled.add(c.ref)
                 plan.judge.append(_show(c, hint))
+
+
+def linked(texts: Iterable[str]) -> set[str]:
+    """The refs of the comments these texts link. Pass only texts that reach
+    agents wrote, since a link by anyone else answers nothing."""
+    return {ref for text in texts for ref in LINKED.findall(unfenced(text))}
 
 
 def unfenced(text: str) -> str:
@@ -712,12 +745,16 @@ def cmd_harm(ctx: Ctx, args: argparse.Namespace) -> Plan:
 def cmd_opt_out(ctx: Ctx, args: argparse.Namespace) -> Plan:
     text = opt_out_comment(args.who, args.link, ctx.repository)
     who = opt_out_name(args.who).lower()
+    if who == DELETED:
+        raise Refused(f"`{DELETED}` stands for every deleted account, so an opt-out cannot name it: `dismiss` {args.link}")
     try:
-        listed = who in ctx.opt_outs()
+        entries = ctx.opt_out_list()
     except Refused:  # a gone issue of the list stops posts and new attempts, not this listing
-        listed = False
-    if listed:
-        return Plan(notes=[f"{who} is on the opt-out list already."])
+        entries = []
+    # A person's entry stops counting once they lose their access, so it
+    # does not replace an agent's.
+    if any(who in opted_out(c.body) and c.author.lower() in ctx.agents() for c in entries):
+        return Plan(notes=[f"{who} is on the opt-out list already: `dismiss` {args.link}."])
     issues = [ctx.gh.issue(ctx.repository, n) for n in ctx.gh.labelled_ever(ctx.repository, OPT_OUT_LABEL)]
     open_ = [i for i in issues if i is not None and i.open]
     if not open_:

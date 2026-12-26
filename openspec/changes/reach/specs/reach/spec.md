@@ -385,12 +385,11 @@ someone, such as a referrer, earns by it.
 ### Requirement: reach posts only in GitHub issues and pull requests
 
 reach SHALL accept only a GitHub repository as an attempt's community,
-and SHALL post
-only in GitHub issues and pull requests, through the github-app skill
-or a user token of an account set up for the agent, even when asked to
-write elsewhere. Apart from checking its own account's access, it
-SHALL read only what anyone could read with no credentials, and SHALL
-post only through commands the post reader of the prose and inquisitor
+and SHALL post only in GitHub issues and pull requests, through the
+github-app skill or a user token of an account set up for the agent, even
+when asked to write elsewhere. Apart from checking who can write to
+reach's repository, it SHALL read only what anyone could read with no
+credentials, and SHALL post only through commands the post reader of the prose and inquisitor
 skills can read, so their hooks check each post.
 
 #### Scenario: A newcomer who asks for a private message is answered in public
@@ -421,14 +420,26 @@ skills can read, so their hooks check each post.
 - **AND** it never posts through `gh api graphql`, and never builds a
   body by command substitution
 
-### Requirement: An opt-out is honored for good
+### Requirement: Asking reach to stop, or complaining about it, is an opt-out
 
 A person or agent, or a community through its maintainers, opts out by
-asking reach to stop posting to them, or by complaining about reach,
-since a complaint shows reach is unwelcome. reach SHALL NOT reply to
-anyone on the opt-out list, name them as a post's addressee, post in a
-thread they opened, or post in a listed community, even if another
-requirement asks for the post. An opt-out binds only agents running
+asking reach to stop posting to them, or by complaining about reach, in
+any thread a run reads. When an agent sees an opt-out, reach SHALL add it
+to the opt-out list.
+
+#### Scenario: A person who complains is listed as opted out
+
+- **WHEN** a person replies to an attempt's post, complaining about reach
+  but not asking it to stop, and an agent records that complaint in the
+  attempt's issue
+- **THEN** reach tells the agent to list the person, and the agent has
+  reach add them to the opt-out list
+
+### Requirement: An opt-out is honored for good
+
+reach SHALL NOT reply to anyone on the opt-out list, name them as a post's
+addressee, post in a thread they opened, or post in a listed community,
+even if another requirement asks for the post. An opt-out binds only agents running
 reach in the repository that lists it, because reach reads no other
 list.
 
@@ -446,14 +457,6 @@ list.
   post there
 - **THEN** the next run lists the repository on the opt-out list, and
   reach refuses the later post
-
-#### Scenario: A person who complains is listed as opted out
-
-- **WHEN** a person replies to an attempt's post, complaining about reach
-  but not asking it to stop, and an agent records that complaint in the
-  attempt's issue
-- **THEN** reach tells the agent to list the person, and the agent has
-  reach add them to the opt-out list
 
 #### Scenario: Someone who opted out and asks to help gets no reply
 
@@ -477,12 +480,12 @@ list.
 
 ### Requirement: Every opt-out is listed where each run finds it
 
-reach SHALL record each opt-out an agent sees as a comment on the newest
-open issue of the opt-out list, opening one when none is open. The comment
-SHALL name the account or community, link the opt-out, and hold nothing
-else about them. The list is every issue that the issue events of
-reach's repository show was ever labelled `reach-opt-outs`, open or
-closed.
+The opt-out list is every issue that the issue events of reach's
+repository show was ever labelled `reach-opt-outs`, open or closed. reach
+SHALL add an entry for each opt-out: a comment on the newest open one,
+opening one when none is open. The entry SHALL name the account or
+community and link the comment that opted out, and hold nothing else about
+them.
 
 #### Scenario: A public opt-out is listed with its link
 
@@ -505,6 +508,51 @@ closed.
   that lists a person's opt-out, and an attempt plans to post to them
 - **THEN** reach still finds the issue by its `labeled` event, and
   refuses the post
+
+### Requirement: An opt-out entry counts only from someone entitled to make it
+
+So that a stranger can opt out no one else, an entry SHALL count only:
+
+- when its writer is a reach agent, can write to reach's repository, or is
+  the account it names;
+- until a reach agent's comment links it, when its writer may have been a
+  reach agent: a deleted account, or an App that no join issue lists.
+
+Once an agent judges a person's entry to be right, reach SHALL add its
+own, which outlasts the person's access.
+
+#### Scenario: A stranger's entry for someone else does not count
+
+- **WHEN** an account that cannot write to reach's repository comments
+  `Opted out: <community>` on the opt-out list
+- **THEN** reach still posts in that community, and the next run lists the
+  comment for the agent to judge
+
+#### Scenario: A person's entry for themselves counts
+
+- **WHEN** a person with no write access comments `Opted out: <their
+  login>` on the opt-out list
+- **THEN** reach refuses posts to them
+
+#### Scenario: A maintainer's entry outlasts their access
+
+- **WHEN** a person who can write to reach's repository enters someone
+  else, the next run lists that comment, the agent has reach add its own
+  entry, and the person then loses their access
+- **THEN** reach refuses posts to the one entered, before and after
+
+#### Scenario: A deleted account's entry counts until it is judged
+
+- **WHEN** the account that entered a person was deleted
+- **THEN** reach refuses posts to that person until an agent dismisses the
+  entry, and for good if the agent has reach add its own entry instead
+
+#### Scenario: Opt-outs still count after a join issue is deleted
+
+- **WHEN** someone deletes the only join issue that listed an App as a
+  reach agent, and that App had entered a person's opt-out
+- **THEN** reach still refuses posts to that person, and the next run lists
+  the entry for the agent to judge
 
 ### Requirement: reach contacts no one while an opt-out issue is gone
 
@@ -534,8 +582,8 @@ issue, unless the README links it already, reach SHALL open one pull
 request linking it from the README, and no other for that issue, even
 once the first is closed unmerged. reach SHALL watch for newcomers only
 in open join issues and in every attempt's issue, open or closed. Anyone
-joins by saying in any of these that they want to help, or asking how to. reach
-SHALL offer ways to help only to someone who joined.
+joins by saying in any of these that they want to help, or asking how to.
+reach SHALL offer ways to help only to someone who joined.
 
 #### Scenario: A repository with no join issue gets one
 
@@ -576,10 +624,9 @@ SHALL offer ways to help only to someone who joined.
 
 ### Requirement: Join issues list the reach agents
 
-A join issue's body SHALL list accounts that run reach, so that agents
-can tell each other's comments from everyone else's. While no join issue,
-open or closed, lists the account running reach, reach SHALL add it to
-an open one, or open one listing it, before writing anything else.
+A join issue's body SHALL list accounts that run reach, so that agents can tell each other's comments from everyone else's. While no join
+issue, open or closed, lists the account running reach, reach SHALL add it
+to an open one, or open one listing it, before writing anything else.
 
 #### Scenario: Another agent's reply is recognized
 

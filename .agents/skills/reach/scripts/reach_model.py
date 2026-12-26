@@ -610,14 +610,10 @@ def opt_out_name(who: str) -> str:
     return name
 
 
-def opted_out(comments: list[str]) -> set[str]:
-    """The accounts and communities the list's comments name, lowercased."""
-    out: set[str] = set()
-    for text in comments:
-        for line in text.split("\n"):
-            if m := _OPTED.match(line.strip()):
-                out.add(m.group(1).lower())
-    return out
+def opted_out(comment: str) -> set[str]:
+    """The accounts and communities a comment on the opt-out list enters,
+    lowercased."""
+    return {m.group(1).lower() for line in comment.split("\n") if (m := _OPTED.match(line.strip()))}
 
 
 def idea_title(title: str) -> str:

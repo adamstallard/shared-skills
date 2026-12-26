@@ -108,6 +108,12 @@ you run that step, the comment leaves the list. One you skip, or answer by hand,
 - Anyone asking reach to stop posting to them, as by replying "stop" to a
   post, or maintainers asking it to stop posting in their repository:
   `opt-out`.
+- An `Opted out: <name>` comment on the opt-out list: `opt-out`, which
+  enters it again under your account, if its writer can write to the
+  repository or is the one named, or if the one named asked to stop or
+  complained in a thread you can read. Otherwise `dismiss` it. `gh api
+  repos/<owner>/<repo>/collaborators/<login>/permission` shows whether a
+  writer has `write` or `admin` permission.
 - Any other comment, which needs nothing from reach, such as a thanks or
   talk between others under a post: `dismiss`, with every such comment in
   one command.

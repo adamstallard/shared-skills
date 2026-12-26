@@ -10,7 +10,7 @@ from pathlib import Path
 from fake_reach import (AGENT, COMMUNITY, REACH, TODAY, FakeGit, FakeGitHub, FakeWeb, add_attempt, hook_problems,
                         proposal, run)
 from reach_gh import Access, Pull, RepoInfo
-from reach_model import parse_attempt
+from reach_model import parse_attempt, with_agent
 from reach_text import NOT_A_QUESTION, section_lines
 
 COC = f"https://github.com/{COMMUNITY}/blob/main/CODE_OF_CONDUCT.md"
@@ -485,6 +485,7 @@ class Posting(unittest.TestCase):
         gh = FakeGitHub()
         ready_to_post(gh)
         gh.add_issue(REACH, 30, "# reach opt-outs\n", ("reach-opt-outs",))
+        gh.items[(REACH, 1)].body = with_agent(gh.items[(REACH, 1)].body, "first-agent[bot]")
         gh.add_comment(REACH, 30, "first-agent[bot]", "Opted out: dana\n\nLink: https://github.com/x/y/issues/1#issuecomment-2\n")
         gh.who = Access("second-agent[bot]", ())
         r = run(gh, "post", "--attempt", "7", "--to", f"https://github.com/{COMMUNITY}/issues/3", "--file",

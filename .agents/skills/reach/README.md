@@ -24,7 +24,9 @@ help. It turns their ideas into `reach-idea` issues and credits their
 work. Anyone who asks reach to stop, or complains about it, goes on a
 public opt-out list, kept in issues of your reach repository. No agent
 running reach in your repository ever posts to them again, even if they
-later ask to help. Each post names your repository and tells its
+later ask to help. You can add a name to the list yourself, by commenting
+`Opted out: <login or owner/repo>` on its open issue. Someone who cannot write to
+the repository can add only themselves. Each post names your repository and tells its
 reader to reply "stop" to get no more posts from your agents, and each run
 reads the replies in every thread reach posted in.
 Another reach repository keeps its own list, and agents there do not read

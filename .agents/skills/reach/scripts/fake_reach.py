@@ -53,6 +53,8 @@ class FakeGitHub:
     # Issues whose comments the fake reads as gone, standing in for GitHub's
     # 404 or 410 for an issue a person deleted.
     gone: set[tuple[str, int]] = field(default_factory=lambda: set())
+    # The accounts that can write to reach's repository, lowercased.
+    writers: set[str] = field(default_factory=lambda: set())
     # Issues moved to another repository, and where to.
     moved: dict[tuple[str, int], tuple[str, int]] = field(default_factory=lambda: {})
     # Each `labeled` event: repository, issue, label, and the account that
@@ -151,6 +153,9 @@ class FakeGitHub:
     def lock_reason(self, repository: str, number: int) -> str | None:
         i = self.items.get((repository, number))
         return None if i is None else i.locked
+
+    def can_write(self, repository: str, login: str) -> bool:
+        return repository == REACH and login.lower() in self.writers
 
     def labelled_ever(self, repository: str, label: str) -> list[int]:
         return sorted({n for r, n, lb, _ in self.events if r == repository and lb == label})
