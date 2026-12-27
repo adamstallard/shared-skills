@@ -21,6 +21,7 @@ on: [push]
 env:
   SEQUENCER_ORDER_ISSUE: {issue}
   SEQUENCER_TRUSTED_APPS: "{apps}"
+  SEQUENCER_MODEL: none
 jobs: {{}}
 """
 

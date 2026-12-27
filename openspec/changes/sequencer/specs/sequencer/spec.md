@@ -2264,9 +2264,10 @@ issue; the order it publishes SHALL be a recommendation.
 ### Requirement: The setup command writes the CI workflow and never overwrites it
 
 `setup-ci` SHALL write the skill's workflow template to
-`.github/workflows/sequencer.yml`, refuse, opening no issue, when that file
-exists, and replace
-it with the newer template when given `--force`.
+`.github/workflows/sequencer.yml`. When that file exists, it SHALL refuse,
+opening no issue. Given `--force`, it SHALL replace the file with the newer
+template instead, unless *setup-ci refuses to keep a model step it does not
+know* applies.
 
 #### Scenario: An existing workflow is kept
 
@@ -2323,13 +2324,50 @@ model step.
 ### Requirement: The repository chooses how the model step runs
 
 `setup-ci` SHALL write the workflow for one of three ways of running the
-model step, which the repository chooses: not at all; through the API key
-the repository holds as the secret `ANTHROPIC_API_KEY`; or by an Igor.
+model step, which the workflow's `SEQUENCER_MODEL` records: not at all (`none`); through the API key the
+repository holds as the secret `ANTHROPIC_API_KEY` (`api`); or by an Igor
+(`igor`). Without `--model-step`, `setup-ci` SHALL keep whichever of these
+the default branch's workflow has, or write `none` where that branch has no
+workflow.
 
 #### Scenario: The default runs no model step
 
-- **WHEN** `setup-ci` runs with no choice given
+- **WHEN** `setup-ci` runs without `--model-step` in a repository whose
+  default branch holds no workflow
 - **THEN** the workflow it writes runs no model step
+
+#### Scenario: setup-ci --force keeps the model step
+
+- **WHEN** the default branch's workflow runs the model step through the
+  API key, and `setup-ci --force` runs without `--model-step`
+- **THEN** the workflow it writes runs the model step through the API key
+
+#### Scenario: --model-step none turns the model step off
+
+- **WHEN** the default branch's workflow runs the model step through the
+  API key, and `setup-ci --force --model-step none` runs
+- **THEN** the workflow it writes runs no model step
+
+### Requirement: setup-ci refuses to keep a model step it does not know
+
+Where the default branch has a workflow whose `SEQUENCER_MODEL` is missing,
+or is not `none`, `api` or `igor`, `setup-ci` without `--model-step` SHALL
+exit non-zero, write no workflow, open no issue and say to pass
+`--model-step`.
+
+#### Scenario: setup-ci refuses a workflow with no model setting
+
+- **WHEN** the default branch's workflow has no `SEQUENCER_MODEL`, and
+  `setup-ci --force` runs without `--model-step`
+- **THEN** it exits non-zero, leaves the workflow file as it is, opens no
+  issue, and says to pass `--model-step`
+
+#### Scenario: setup-ci refuses a model setting it does not know
+
+- **WHEN** the default branch's workflow holds `SEQUENCER_MODEL: claude`,
+  and `setup-ci --force` runs without `--model-step`
+- **THEN** it exits non-zero, leaves the workflow file as it is, opens no
+  issue, and says to pass `--model-step`
 
 ### Requirement: With an API key, every run checks the pairs still unchecked
 

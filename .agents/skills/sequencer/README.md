@@ -56,7 +56,8 @@ Nothing else a pull request does, such as a push to its branch or a
 review, starts a run: the order shows that change after the next run. The workflow
 needs no secret unless you choose the API key below.
 
-The model step runs in one of three ways, chosen at setup:
+The model step runs in one of three ways, chosen at setup. Setting up again
+keeps the choice unless you name another:
 
 - **None**, the default. The order says which pairs of changes were not
   checked for whether one's code calls the other's.

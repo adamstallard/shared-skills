@@ -17,12 +17,13 @@ from typing import Any, Callable, cast
 import render
 from data import Repo
 from order import WRITE
-from sequencer import LABEL, WORKFLOW, Refused, read_settings
+from sequencer import LABEL, WORKFLOW, Refused, Settings, read_settings
 
 SKILL = Path(__file__).resolve().parents[1]
 TEMPLATE = SKILL / "ci" / "sequencer.yml"
 SKILLS_REPO = "adamstallard/shared-skills"
 SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*")
+# Each --model-step value, and the SEQUENCER_MODEL it writes to the workflow.
 MODES = {"none": "none", "api-key": "api", "igor": "igor"}
 
 
@@ -103,7 +104,23 @@ def template(order_issue: int, trusted: list[str], commit: str, branch: str, mod
             .replace("{{MODEL}}", mode))
 
 
-def run(repo: Repo, model_step: str, trust_apps: list[str], force: bool, out: Callable[[str], None]) -> int:
+def chosen_model_step(option: str | None, settings: Settings) -> str:
+    """The model step to write, as a --model-step value: the option if given,
+    else none if the default branch has no workflow, else that workflow's
+    setting. Refused when that setting is missing or unknown."""
+    if option is not None:
+        return option
+    if not settings.workflow:
+        return "none"
+    for step, mode in MODES.items():
+        if mode == settings.model:
+            return step
+    found = f"SEQUENCER_MODEL is {settings.model!r}" if settings.model else "SEQUENCER_MODEL is not set"
+    raise Refused(f"{found} in the default branch's {WORKFLOW}, so setup-ci cannot keep its model step: "
+                  "pass --model-step none, api-key or igor")
+
+
+def run(repo: Repo, model_step: str | None, trust_apps: list[str], force: bool, out: Callable[[str], None]) -> int:
     settings = read_settings(repo)
     viewer = repo.viewer()
     if viewer is None:
@@ -121,6 +138,7 @@ def run(repo: Repo, model_step: str, trust_apps: list[str], force: bool, out: Ca
     path = repo_root() / WORKFLOW
     if path.exists() and not force:
         raise Refused(f"{WORKFLOW} exists: pass --force to replace it with the current template")
+    step = chosen_model_step(model_step, settings)
     commit = skills_commit()
 
     pinned = repo.issue(settings.pinned) if settings.pinned is not None else None
@@ -142,9 +160,8 @@ def run(repo: Repo, model_step: str, trust_apps: list[str], force: bool, out: Ca
     trusted = {slug for ident, slug in app_identities() if installed_on(ident, repository)}
     trusted |= set(trust_apps) | settings.trusted
     apps = sorted(trusted, key=str.lower)
-    mode = MODES[model_step]
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(template(number, apps, commit, repo.default_branch(), mode), encoding="utf-8")
+    path.write_text(template(number, apps, commit, repo.default_branch(), MODES[step]), encoding="utf-8")
     out(f"Wrote {WORKFLOW}: order's issue #{number}, trusted Apps: {' '.join(apps) or 'none'}, "
-        f"model step: {model_step}, shared-skills commit {commit[:12]}. Propose it in a pull request.")
+        f"model step: {step}, shared-skills commit {commit[:12]}. Propose it in a pull request.")
     return 0
