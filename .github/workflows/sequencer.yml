@@ -1,19 +1,39 @@
-# The sequencer's workflow, written by `sequencer.py setup-ci`. It recomputes
-# the order of the repository's open work and publishes it in the order's
-# issue and in each ordered item's body. Rerun `setup-ci --force` to update
-# it. A rerun keeps every App SEQUENCER_TRUSTED_APPS lists, so to stop
-# trusting an App, delete it from that list by hand.
+# The sequencer's workflow. It works out the order in which to do the
+# repository's open issues and pull requests, and publishes it in the issue
+# whose number is SEQUENCER_ORDER_ISSUE. In the body of each issue and pull
+# request in the order, it writes what that item comes after and why.
 #
-# A comment on a pull request starts it, but no other pull request event
-# does. A merge reaches the order through its push to the default branch.
-# Any other change to a pull request reaches the order at the next run.
+# `sequencer.py setup-ci` writes `.github/workflows/sequencer.yml`. To
+# replace that file with the current version, run `setup-ci --force`. Pass it
+# the `--model-step` that SEQUENCER_MODEL shows (`api` there means
+# `--model-step api-key`): without that option, SEQUENCER_MODEL becomes
+# `none`, which turns off the workflow's model step: finding which OpenSpec
+# changes will call code that another change adds.
 #
-# It runs no code from a pull request: pull requests are read as data, by
-# the sequencer script fetched from the shared-skills commit that
-# SEQUENCER_SKILLS_COMMIT pins, and by the OpenSpec CLI installed from
-# that commit's lockfile. Event fields and dispatch inputs reach the
-# script only through environment variables, never written into a `run:`
-# script, where text such as a pull request's title would run as shell.
+# SEQUENCER_TRUSTED_APPS lists the GitHub Apps whose issues, pull requests
+# and reviews count like those of a person with write access. For example, a
+# `Depends on #12` line changes the order only in an issue or pull request
+# that such a person or App opened. To stop trusting an App, delete it from
+# the list by hand and merge that change before you next run
+# `setup-ci --force`, which keeps every App listed on the default branch.
+#
+# Add no pull request event to the triggers. For most of those events, GitHub
+# runs the pull request's own copy of this file, so the pull request would
+# decide what the run does. A merge into the default branch already starts a
+# run, through its push, and so does a new comment in a pull request's
+# conversation. Any other change to a pull request reaches the order at the
+# next run.
+#
+# The workflow's token can edit the repository's issues and pull requests, so
+# the workflow runs no code from a pull request. The sequencer script, and
+# the OpenSpec CLI it uses to read OpenSpec changes, only read pull requests
+# as data. The script comes from the shared-skills commit in
+# SEQUENCER_SKILLS_COMMIT, and the CLI is installed from that commit's
+# lockfile.
+#
+# Put no `${{ }}` expression in a `run:` script: text in its value, such as a
+# pull request's title, could run as shell commands. Pass the value through
+# `env:`, as the steps below do.
 name: sequencer
 run-name: sequencer ${{ inputs.request || github.event_name }}
 on:
