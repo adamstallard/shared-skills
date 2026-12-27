@@ -318,15 +318,24 @@ def edges_file_text(hashes: dict[ChangeId, str], pairs: list[Pair],
     }, sort_keys=True, separators=(",", ":"))
 
 
+def dispatch_length(text: str) -> int:
+    """How many characters text takes as a workflow dispatch's input, written
+    as JSON in ASCII: a quote takes two, and a character outside ASCII six or
+    twelve. GitHub's documentation doesn't say whether its limit counts
+    characters or bytes; in ASCII the two are equal."""
+    return len(json.dumps(text))
+
+
 def split_edges_file(text: str, repository: str, limit: int) -> list[str]:
     """The edges file text as one or more self-contained edges files, each
-    at most limit characters, each holding the hashes of the changes its
-    pairs name. A session's publish splits a long file this way before
-    dispatching it, as a Sequencer Igor, the AI teammate that runs the
+    at most limit long by dispatch_length, each holding the hashes of the
+    changes its pairs name. A session's publish splits a long file this way
+    before dispatching it, as a Sequencer Igor, the AI teammate that runs the
     model step, splits its own (spec: *A Sequencer Igor splits an edges file
-    too long for one dispatch*). Raises Refused for a file that does not parse, or a
+    too long for one dispatch*). A text within limit is returned as it is,
+    unparsed; past it, raises Refused for a file that does not parse, or a
     single pair too long for limit."""
-    if len(text) <= limit:
+    if dispatch_length(text) <= limit:
         return [text]
     f = parse_edges_file(text, repository)
     parts: list[str] = []
@@ -337,14 +346,16 @@ def split_edges_file(text: str, repository: str, limit: int) -> list[str]:
         return edges_file_text({c: f.hashes[c] for c in names}, ps,
                                [e for e in f.edges if frozenset((e[0], e[1])) in ps])
     for p in f.pairs:
-        if chunk and len(build(chunk + [p])) > limit:
+        if chunk and dispatch_length(build(chunk + [p])) > limit:
             parts.append(build(chunk))
             chunk = []
         chunk.append(p)
-        if len(build(chunk)) > limit:
-            raise Refused(f"the pair {' and '.join(sorted(c[1] for c in p))} alone passes {limit} characters")
-    if chunk:
-        parts.append(build(chunk))
+        if dispatch_length(build(chunk)) > limit:
+            raise Refused(f"the pair {' and '.join(sorted(c[1] for c in p))} alone passes the {limit} "
+                          "characters one workflow dispatch can carry")
+    # A file with no pairs still gives one part: without a part, publish would
+    # start no run, and the order would not be recomputed.
+    parts.append(build(chunk))
     return parts
 
 

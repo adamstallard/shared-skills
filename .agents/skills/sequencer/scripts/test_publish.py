@@ -14,7 +14,7 @@ from unittest import mock
 import record
 import render
 import sequencer
-from data import Comment, ReadRefused
+from data import Comment, ReadRefused, Run
 from fake_github import FakeRepo, FakeCli, FileValue, at, bot, change_files, person, requested, review
 from seq_test_support import (no_sleep, body_of, issue_line, line, make_repo, order_issue, order_of, publish,
                               text_of, with_workflow)
@@ -1119,6 +1119,147 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(r.edits, [])
         self.assertIn("GitHub refused the workflow dispatch", err)
+        self.assertIn("so nothing was edited", err)
+
+    def test_refused_resend(self) -> None:
+        # The error must not say that nothing was edited: the cancelled run may
+        # have edited bodies first.
+        r = with_workflow(make_repo(), 200)
+        r.run_outcomes = ["cancelled"]
+        send = r.dispatch
+
+        def second_refused(workflow: str, inputs: dict[str, str]) -> None:
+            r.refuse_dispatch = len(r.dispatches) == 1
+            send(workflow, inputs)
+        with mock.patch.object(r, "dispatch", second_refused):
+            code, _, err = publish(r)
+        self.assertEqual(code, 1)
+        self.assertIn("GitHub refused the workflow dispatch", err)
+        self.assertNotIn("nothing was edited", err)
+
+    def test_waits_for_the_run_to_complete(self) -> None:
+        r = with_workflow(make_repo(), 200)
+        polls = 0
+
+        def runs(workflow: str) -> list[Run]:
+            nonlocal polls
+            polls += 1
+            title = f"sequencer {r.dispatches[-1]['request']}"
+            return [[], [Run(1, title, "in_progress", "")], [Run(1, title, "completed", "success")]][min(polls, 3) - 1]
+        with mock.patch.object(r, "runs", runs):
+            code, _, _ = publish(r)
+        self.assertEqual(code, 0)
+        self.assertEqual(polls, 3)
+
+    def test_run_that_never_completes(self) -> None:
+        for status in (None, "in_progress"):
+            r = with_workflow(make_repo(), 200)
+
+            def runs(workflow: str, r: FakeRepo = r, status: str | None = status) -> list[Run]:
+                return [Run(1, f"sequencer {r.dispatches[-1]['request']}", status, "")] if status else []
+            with mock.patch.object(r, "runs", runs):
+                code, _, err = publish(r)
+            self.assertEqual(code, 1)
+            self.assertIn("did not finish in time", err)
+
+    def long_edges(self, count: int, reason: str, ensure_ascii: bool = True) -> tuple[str, set[record.Pair]]:
+        """An edges file in which count changes each come after the same
+        change, base-table, for the given reason. Returns the file's text and
+        the pairs it lists."""
+        app = "adamstallard/shared-skills"
+        base = (app, "base-table")
+        names = [(app, f"change-{i:03d}") for i in range(count)]
+        text = record.edges_file_text({c: "0" * 40 for c in [base, *names]}, [frozenset((base, c)) for c in names],
+                                      [(c, base, reason) for c in names])
+        return json.dumps(json.loads(text), ensure_ascii=ensure_ascii), {frozenset((base, c)) for c in names}
+
+    def assert_parts_fit(self, r: FakeRepo, pairs: set[record.Pair]) -> None:
+        """Every dispatch of r fits GitHub's limit, and the pairs they carry
+        together are exactly the given ones."""
+        got: set[record.Pair] = set()
+        for inputs in r.dispatches:
+            self.assertLessEqual(len(json.dumps(inputs)), 65535)
+            got |= set(record.parse_edges_file(inputs["edges"], "adamstallard/shared-skills").pairs)
+        self.assertEqual(got, pairs)
+
+    def test_long_edges_measured_as_json(self) -> None:
+        # @scenario sequencer: A session's edges file is measured as JSON
+        r = with_workflow(make_repo(), 200)
+        text, pairs = self.long_edges(140, "calls base_table()")
+        self.assertLess(len(text), 65000)
+        self.assertGreater(len(json.dumps(text)), 65535)
+        code, _, _ = publish(r, edges=text)
+        self.assertEqual(code, 0)
+        self.assertGreater(len(r.dispatches), 1)
+        self.assert_parts_fit(r, pairs)
+
+    def test_long_non_ascii_edges_split(self) -> None:
+        # Counted in characters, the file fits in one dispatch, even with its
+        # quotes escaped. Counted in bytes, it passes GitHub's limit.
+        r = with_workflow(make_repo(), 200)
+        text, pairs = self.long_edges(20, "\u8868" * 1200, ensure_ascii=False)
+        self.assertLess(len(json.dumps(text, ensure_ascii=False)), 65000)
+        self.assertGreater(len(text.encode()), 65535)
+        code, _, _ = publish(r, edges=text)
+        self.assertEqual(code, 0)
+        self.assertGreater(len(r.dispatches), 1)
+        self.assert_parts_fit(r, pairs)
+
+    def test_failed_run_stops_publish(self) -> None:
+        # @scenario sequencer: A session's publish stops at a failed run
+        text, _ = self.long_edges(200, "calls base_table()")
+        for outcome in ("failure", "timed_out", "startup_failure"):
+            r = with_workflow(make_repo(), 200)
+            r.run_outcomes = [outcome]
+            code, out, err = publish(r, edges=text)
+            self.assertEqual(code, 1)
+            self.assertEqual(len(r.dispatches), 1)
+            self.assertEqual(out, [])
+            self.assertIn(f"part 1 of 2 ended in {outcome}", err)
+            self.assertIn("https://github.com/adamstallard/shared-skills/actions/runs/1", err)
+            self.assertIn("may have edited some bodies", err)
+
+    def test_later_run_fails(self) -> None:
+        r = with_workflow(make_repo(), 200)
+        r.run_outcomes = ["success", "failure"]
+        text, _ = self.long_edges(200, "calls base_table()")
+        code, out, err = publish(r, edges=text)
+        self.assertEqual(code, 1)
+        self.assertEqual(out, ["The workflow run 1 published part 1 of 2."])
+        self.assertIn("part 2 of 2 ended in failure", err)
+        self.assertIn("/actions/runs/2", err)
+
+    def test_pair_too_long_dispatches_nothing(self) -> None:
+        r = with_workflow(make_repo(), 200)
+        text, _ = self.long_edges(2, '"' * 20000)
+        code, _, err = publish(r, edges=text)
+        self.assertEqual(code, 1)
+        self.assertEqual(r.dispatches, [])
+        self.assertIn("the pair base-table and change-000 alone", err)
+
+    def test_long_edges_file_without_pairs_still_dispatches(self) -> None:
+        r = with_workflow(make_repo(), 200)
+        text = json.dumps({"changes": [{"repository": "adamstallard/shared-skills", "name": f"change-{i:03d}",
+                                        "hash": "0" * 40} for i in range(600)], "pairs": [], "code_edges": []})
+        code, _, _ = publish(r, edges=text)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(r.dispatches), 1)
+        self.assert_parts_fit(r, set())
+
+    def test_later_part_refused(self) -> None:
+        r = with_workflow(make_repo(), 200)
+        text, _ = self.long_edges(200, "calls base_table()")
+        send = r.dispatch
+
+        def second_refused(workflow: str, inputs: dict[str, str]) -> None:
+            r.refuse_dispatch = len(r.dispatches) == 1
+            send(workflow, inputs)
+        with mock.patch.object(r, "dispatch", second_refused):
+            code, _, err = publish(r, edges=text)
+        self.assertEqual(code, 1)
+        self.assertEqual(len(r.dispatches), 1)
+        self.assertIn("GitHub refused the workflow dispatch of part 2 of 2", err)
+        self.assertNotIn("nothing was edited", err)
 
     def test_dispatched_edges_published(self) -> None:
         # @scenario sequencer: A dispatched edges file is published

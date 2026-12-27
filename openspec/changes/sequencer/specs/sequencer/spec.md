@@ -2495,12 +2495,37 @@ and say so. Without the workflow, `publish` SHALL edit bodies itself.
   comment on an issue started a newer run
 - **THEN** `publish` dispatches the same edges file again
 
+#### Scenario: A session's edges file is measured as JSON
+
+- **WHEN** an agent runs `publish --code-edges` in a session with an edges
+  file of 62,000 characters, which JSON writes in 70,000 because it puts a
+  backslash before each quote
+- **THEN** `publish` sends it as two or more dispatches, each with `inputs`
+  of at most 65,535 characters as JSON in ASCII, which together carry every
+  pair in the file
+
 #### Scenario: A refused dispatch edits nothing
 
 - **WHEN** the default branch holds the workflow, and GitHub refuses the
   `workflow_dispatch` that a session's `publish` sends
 - **THEN** the script edits no body and says that GitHub refused the
   dispatch
+
+### Requirement: A session's publish stops at a failed run
+
+When a workflow run that a session's `publish` dispatched ends in anything
+but success or a cancellation, `publish` SHALL send no later part of the
+edges file and exit non-zero. Its message SHALL name the part, link the
+run, and say that the run may have edited some bodies. A dispatch with a
+whole edges file, or with none, counts as part 1 of 1.
+
+#### Scenario: A session's publish stops at a failed run
+
+- **WHEN** a session's `publish` sends an edges file in two parts, and the
+  first part's run ends in `failure`
+- **THEN** `publish` does not send the second part, and exits non-zero
+- **AND** its message says that the run for part 1 of 2 ended in `failure`
+  and may have edited some bodies, and gives the run's URL
 
 ### Requirement: A dispatch names the default branch
 
@@ -2541,19 +2566,20 @@ stay unchecked, as *The order says plainly what it did not check* says.
 
 ### Requirement: A Sequencer Igor splits an edges file too long for one dispatch
 
-A Sequencer Igor SHALL send an edges file longer than the 65,535
-characters GitHub accepts in a `workflow_dispatch` run's inputs as several
-dispatches, each a self-contained edges file within that limit holding the
-hashes of the changes its pairs name. It SHALL send each only after the
-run that the previous dispatch started has finished.
+A Sequencer Igor SHALL send an edges file as several dispatches when one
+dispatch's `inputs`, written as JSON in ASCII, would pass the 65,535
+characters GitHub accepts. Each SHALL stay within that limit and carry a
+self-contained edges file, holding the hashes of the changes its pairs
+name. The Igor SHALL send each only after the run that the previous
+dispatch started has finished.
 
 #### Scenario: A long edges file goes in several dispatches
 
 - **WHEN** a Sequencer Igor's edges file holds 90,000 characters
-- **THEN** it sends it as two or more dispatches, each under 65,535
-  characters and holding the hashes of the changes its pairs name, and
-  sends each after the run that the previous dispatch started has
-  finished
+- **THEN** it sends it as two or more dispatches, each with `inputs` of at
+  most 65,535 characters as JSON in ASCII and holding the hashes of the
+  changes its pairs name, and sends each after the run that the previous
+  dispatch started has finished
 
 ### Requirement: The workflow runs no code from a pull request
 

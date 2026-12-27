@@ -46,6 +46,9 @@ WORKFLOW_FILE = "sequencer.yml"
 CONFIG = ".github/sequencer.json"
 LABEL = "sequencer"
 CHECK_LABEL = "sequencer: check code"
+# The most characters an edges file may take in a dispatch, as
+# record.dispatch_length counts them. GitHub accepts 65,535 for all the
+# inputs together; the rest is room for the request id and the inputs' names.
 DISPATCH_LIMIT = 65000
 EXIT_REFUSED = 1
 # The reason an item whose body ends inside a code fence gets no block: the
@@ -585,23 +588,27 @@ def publish_full(repo: Repo, issue: Issue, body: str, out: Callable[[str], None]
 
 def dispatch(repo: Repo, edges: str | None, out: Callable[[str], None],
              attempts: int = 5, polls: int = 360, interval: float = 10.0) -> int:
-    """Dispatch the workflow instead of editing, as publish does in a
-    session (a run outside the workflow) where the default branch holds the
-    workflow (spec: *Where the workflow exists, a session's publish
-    dispatches it*): each part of a long edges file in
-    turn, waiting for each part's run and resending a part whose run GitHub
-    cancelled."""
+    """Dispatch the workflow instead of editing, as publish does when it is
+    called outside the workflow and the default branch holds the workflow
+    (spec: *Where the workflow exists, a session's publish
+    dispatches it*): each part of a long edges file in turn, waiting for
+    each part's run. A part whose run was cancelled is sent again, up to
+    attempts times in all. The first run that ends in neither success nor a
+    cancellation raises Refused, and no later part is sent."""
     try:
         parts = record.split_edges_file(edges, repo.repository(), DISPATCH_LIMIT) if edges else [""]
     except record.Refused as e:
         raise Refused(f"the edges file was refused: {e}") from None
     for i, part in enumerate(parts, 1):
-        for _ in range(attempts):
+        for attempt in range(attempts):
             request = uuid.uuid4().hex
             inputs = {"request": request, **({"edges": part} if part else {})}
             try:
                 repo.dispatch(WORKFLOW_FILE, inputs)
             except (EditRefused, ReadRefused) as e:
+                if i > 1 or attempt > 0:
+                    raise Refused(f"GitHub refused the workflow dispatch of part {i} of {len(parts)} ({e}); "
+                                  "the runs dispatched before it may have edited the order") from None
                 raise Refused(f"GitHub refused the workflow dispatch ({e}), so nothing was edited") from None
             run = None
             for _ in range(polls):
@@ -611,9 +618,13 @@ def dispatch(repo: Repo, edges: str | None, out: Callable[[str], None],
                     break
             if run is None or run.status != "completed":
                 raise Refused(f"the dispatched run for part {i} of {len(parts)} did not finish in time")
-            if run.conclusion != "cancelled":
-                out(f"The workflow run {run.id} published part {i} of {len(parts)} ({run.conclusion}).")
+            if run.conclusion == "success":
+                out(f"The workflow run {run.id} published part {i} of {len(parts)}.")
                 break
+            if run.conclusion != "cancelled":
+                raise Refused(f"the workflow run for part {i} of {len(parts)} ended in {run.conclusion}, so publish "
+                              "stopped there; the run may have edited some bodies: "
+                              f"https://github.com/{repo.repository()}/actions/runs/{run.id}")
             out(f"GitHub cancelled the workflow run {run.id}; dispatching part {i} again.")
         else:
             raise Refused(f"GitHub cancelled the run for part {i} of {len(parts)} {attempts} times")

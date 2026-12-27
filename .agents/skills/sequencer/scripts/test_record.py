@@ -375,6 +375,16 @@ class EdgesFiles(unittest.TestCase):
             got |= set(f.pairs)
         self.assertEqual(got, set(ps))
 
+    def test_split_at_exactly_the_limit(self) -> None:
+        names = ["base", "one", "two"]
+        ps = [frozenset((cid("base"), cid(n))) for n in names[1:]]
+        whole = record.edges_file_text({cid(n): "h" for n in names}, ps, [])
+        limit = record.dispatch_length(whole)
+        spaced = json.dumps(json.loads(whole))
+        # A file that fits is sent as it is; past the limit it is rebuilt, here without its spaces.
+        self.assertEqual(record.split_edges_file(spaced, APP, record.dispatch_length(spaced)), [spaced])
+        self.assertEqual(record.split_edges_file(spaced, APP, limit), [whole])
+
 
 class PartlyChecked(unittest.TestCase):
     def test_partly_checked_order_names_unchecked(self) -> None:
