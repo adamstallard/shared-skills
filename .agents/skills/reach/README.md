@@ -59,6 +59,11 @@ other, and would see one source ignoring them.
 
 ## Setup
 
+With this skill installed, you can ask an agent to *"set up reach"*. It works
+through the steps below with you, using your own `gh` login. It leaves you
+the ones done as the machine account in a browser, and the ones that use that
+account's token. Never paste the token into a chat with an agent.
+
 reach posts from a **machine account**: a second GitHub user account that
 only the agent uses. GitHub allows each person one free machine account
 beside their own, and holds that person responsible for what it posts.
@@ -84,20 +89,26 @@ everywhere else.
 1. [Sign up](https://github.com/signup) with an email address your own
    account doesn't use. If your mail provider delivers `you+reach@…` to
    `you@…`, as Gmail does, that address works.
-2. Say in its profile's bio that it is an AI agent, and who runs it. GitHub
+2. Say in [its profile's bio](https://github.com/settings/profile) that it is an AI agent, and who runs it. GitHub
    puts no bot badge on a machine account.
-3. Under **Settings → Emails**, tick **Keep my email addresses private**.
-4. Turn on two-factor authentication.
-5. From your own account, open the reach repository's **Settings →
-   Collaborators** and invite the machine account. On a repository an
-   organization owns, give it the **Write** role. Accept the invitation as
-   the machine account.
+3. Under [**Settings → Emails**](https://github.com/settings/emails), tick **Keep my email addresses private**.
+4. Turn on [two-factor authentication](https://github.com/settings/security),
+   so that a stolen password alone can't post as the account.
+5. From your own account, invite the machine account to the reach repository,
+   in one of two ways:
+   - Open the repository's **Settings → Collaborators**. On a repository an
+     organization owns, give the account the **Write** role.
+   - Run `gh api -X PUT repos/<owner>/<repo>/collaborators/<machine-account>`,
+     which gives write access by default.
+6. As the machine account, accept the invitation at
+   `https://github.com/<owner>/<repo>/invitations`.
 
 ### 3. Create and store its token
 
-Signed in as the machine account, open **Settings → Developer settings →
-Personal access tokens → Tokens (classic)** and generate a token with only
-the `public_repo` scope. A fine-grained token won't work: it can't write to
+Signed in as the machine account, open [**Settings → Developer settings →
+Personal access tokens → Tokens
+(classic)**](https://github.com/settings/tokens/new?scopes=public_repo) and
+generate a token with only the `public_repo` scope. A fine-grained token won't work: it can't write to
 public repositories the account doesn't belong to.
 
 Store the token in your system's keychain with the command for your system.

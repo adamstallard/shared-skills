@@ -6,8 +6,8 @@ description: >-
   that records the evidence of benefit and harm it draws. Use when asked to
   spread, promote or share a thing with people it could help; to propose,
   run, update or close a reach attempt; to record evidence, harm or an
-  opt-out; to answer someone who wants to help with reach's attempts; or
-  to run reach's routine pass over a repository's attempts.
+  opt-out; to answer someone who wants to help with reach's attempts; to
+  run reach's routine pass over a repository's attempts; or to set reach up.
 ---
 
 # reach
@@ -63,7 +63,9 @@ account: a GitHub user account only the agent uses, never a person's. reach
 cannot tell the two apart, so in each session, before any other command, run
 `check` and compare the account it names with the machine account the person
 set up. If it names a person's account, stop and ask them to start the
-session with the machine account's token, as the README's *Setup* says. The
+session with the machine account's token, as step 5 of the README's *Setup*
+says. If they have no machine account yet, help them [set reach
+up](#setting-reach-up). The
 check that `check` and every other command make first reads only the
 account's role in the repository, so if its token lacks a permission, the
 first step you run that writes fails.
@@ -74,6 +76,36 @@ identity's name in the github-app skill, before the command, as in
 `python3 -I $R --identity reach run`: the script then reads as the App, and
 the commands in its plan run through github-app's script, so they act as the
 App too.
+
+## Setting reach up
+
+When a person asks you to set reach up, work through *Setup* in the
+[README.md](README.md) beside this file, in its order. It has the commands
+and links; this section says who does each step. If every community they will
+post in has installed their GitHub App, *Using a GitHub App* there replaces
+the machine account's steps.
+
+Setup runs in a session with the person's own login, so run none of the
+script's commands in it, `check` included.
+
+- **First find out what is already done**, and skip it: whether a reach
+  repository exists and is cloned, which skills are installed, who is a
+  collaborator or invited, and whether the clone's git is configured. Ask the
+  person about what you can't see, such as whether the token is stored.
+- **You** install the skills and set up git in the clone. You also create and
+  clone the repository, and send the collaborator invitation from the
+  person's account, each once they say yes to it.
+- **The person** creates the machine account, accepts the invitation as that
+  account, generates the token, stores it in the keychain, and starts the
+  reach session. Give them one step at a time, as an exact link or command
+  with the names filled in. They run the token's commands in their own
+  terminal, so that you never see the token.
+- **The new session** runs `check`. Give the person a prompt for it that names
+  the machine account and asks the session to confirm that `check` names the
+  same one.
+
+During setup, never ask for, print or handle the token, or read the keychain,
+even to see whether the token is there.
 
 ## Each run
 
