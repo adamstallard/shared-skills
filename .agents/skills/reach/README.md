@@ -59,15 +59,107 @@ other, and would see one source ignoring them.
 
 ## Setup
 
-1. Create a public repository for reach's attempts, and clone it.
+reach posts from a **machine account**: a second GitHub user account that
+only the agent uses. GitHub allows each person one free machine account
+beside their own, and holds that person responsible for what it posts.
+
+A GitHub App can't take its place. An App can comment only in repositories
+that have installed it, and the communities reach posts in have not. Use an
+App only if every community you post in has installed it; [Using a GitHub
+App](#using-a-github-app) says how.
+
+### 1. Create the repository and install the skills
+
+1. Create a public repository for reach's attempts, and clone it by its
+   `https://` URL. Step 4 makes git push as the machine account, which
+   works only over `https://`, not SSH.
 2. Install the prose, inquisitor and github-app skills beside reach,
    through the manage-skills skill: reach needs them.
-3. Give the agent an account of its own on GitHub, best a GitHub App
-   through the github-app skill, installed on that repository with issues,
-   contents and pull requests at write.
-4. Ask the agent to run reach in the clone. Its first run opens the join
-   issue. The second opens a pull request that links the join issue from
-   the repository's README, for you to merge.
+
+### 2. Create the machine account
+
+Do this in a private browser window, so you stay signed in as yourself
+everywhere else.
+
+1. [Sign up](https://github.com/signup) with an email address your own
+   account doesn't use. If your mail provider delivers `you+reach@…` to
+   `you@…`, as Gmail does, that address works.
+2. Say in its profile's bio that it is an AI agent, and who runs it. GitHub
+   puts no bot badge on a machine account.
+3. Under **Settings → Emails**, tick **Keep my email addresses private**.
+4. Turn on two-factor authentication.
+5. From your own account, open the reach repository's **Settings →
+   Collaborators** and invite the machine account. On a repository an
+   organization owns, give it the **Write** role. Accept the invitation as
+   the machine account.
+
+### 3. Create and store its token
+
+Signed in as the machine account, open **Settings → Developer settings →
+Personal access tokens → Tokens (classic)** and generate a token with only
+the `public_repo` scope. A fine-grained token won't work: it can't write to
+public repositories the account doesn't belong to.
+
+Store the token in your system's keychain with the command for your system.
+The command prompts you for the token, which keeps it out of your shell
+history:
+
+```bash
+# macOS
+security add-generic-password -U -s reach-bot -a reach-bot -w
+# Linux
+secret-tool store --label reach-bot service reach-bot
+```
+
+Don't run `gh auth login` as the machine account. It would make that account
+the active one for every program on your computer that uses `gh`.
+
+### 4. Set up the clone
+
+Run these in the clone, with the machine account's name in the first line.
+They make git commit as the machine account, and push with the token that
+step 5 gives the agent:
+
+```bash
+BOT=your-machine-account
+git config user.name "$BOT"
+git config user.email "$(gh api "users/$BOT" --jq .id)+$BOT@users.noreply.github.com"
+git config --add credential.https://github.com.helper ''
+git config --add credential.https://github.com.helper '!gh auth git-credential'
+```
+
+### 5. Start the agent with the token
+
+Start your agent from a terminal, in the clone. This is for Claude Code:
+
+```bash
+# macOS
+GH_TOKEN="$(security find-generic-password -s reach-bot -w)" claude
+# Linux
+GH_TOKEN="$(secret-tool lookup service reach-bot)" claude
+```
+
+That session acts on GitHub as the machine account. Your other sessions and
+your own `gh` login are unchanged. A session started without the token acts
+as you. To catch that, begin every reach session by asking the agent to
+*"run reach's check"*, and make sure the account it names is the machine
+account.
+
+### 6. Run reach
+
+Ask the agent to run reach. Its first run opens the join issue, where anyone
+can offer to help. The second opens a pull request that links the join issue
+from the repository's README, for you to merge. Then ask for an attempt, such as *"propose a reach attempt
+that brings my tool to the owner/repo community"*.
+
+### Using a GitHub App
+
+If every community you post in has installed your App, set the App up through
+the github-app skill instead of steps 2 to 5. Install it on the reach
+repository too, with issues, contents and pull requests at write. Then ask
+the agent to run reach with that App's identity.
+
+## What reach never does
 
 reach posts only in GitHub issues and pull requests, and pushes only the
 branches of its own pull requests. The agent signs

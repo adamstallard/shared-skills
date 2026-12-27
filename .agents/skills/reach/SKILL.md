@@ -58,15 +58,22 @@ edit someone makes in between is lost. When the prose pass on a signed
 issue body changes wording, change only the lines reach adds, never text
 others added.
 
-As a GitHub App, pass `--identity <name>`, the identity's name in the
-github-app skill, before the command, as in
-`python3 -I $R --identity reach run`: the script then reads as the App and
-prints each command through github-app's script. Otherwise it runs `gh`
-with the logged-in account's token, which must be an account set up for
-the agent, never a person's: reach cannot tell the two apart. With such
-a token, the access check reads only the account's role in the
-repository, so if a fine-grained token lacks a permission, the first
-step you run that writes fails.
+The script runs `gh` with the session's login, which must be a machine
+account: a GitHub user account only the agent uses, never a person's. reach
+cannot tell the two apart, so in each session, before any other command, run
+`check` and compare the account it names with the machine account the person
+set up. If it names a person's account, stop and ask them to start the
+session with the machine account's token, as the README's *Setup* says. The
+check that `check` and every other command make first reads only the
+account's role in the repository, so if its token lacks a permission, the
+first step you run that writes fails.
+
+A GitHub App can comment only in repositories that have installed it, so use
+one only when the attempt's community has. Pass `--identity <name>`, the
+identity's name in the github-app skill, before the command, as in
+`python3 -I $R --identity reach run`: the script then reads as the App, and
+the commands in its plan run through github-app's script, so they act as the
+App too.
 
 ## Each run
 
