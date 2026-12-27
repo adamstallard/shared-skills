@@ -588,12 +588,13 @@ def publish_full(repo: Repo, issue: Issue, body: str, out: Callable[[str], None]
 
 def dispatch(repo: Repo, edges: str | None, out: Callable[[str], None],
              attempts: int = 5, polls: int = 360, interval: float = 10.0) -> int:
-    """Dispatch the workflow instead of editing, as publish does in a
-    session (a run outside the workflow) where the default branch holds the
-    workflow (spec: *Where the workflow exists, a session's publish
-    dispatches it*): each part of a long edges file in
-    turn, waiting for each part's run and resending a part whose run GitHub
-    cancelled."""
+    """Dispatch the workflow instead of editing, as publish does when it is
+    called outside the workflow and the default branch holds the workflow
+    (spec: *Where the workflow exists, a session's publish
+    dispatches it*): each part of a long edges file in turn, waiting for
+    each part's run. A part whose run was cancelled is sent again, up to
+    attempts times in all. The first run that ends in neither success nor a
+    cancellation raises Refused, and no later part is sent."""
     try:
         parts = record.split_edges_file(edges, repo.repository(), DISPATCH_LIMIT) if edges else [""]
     except record.Refused as e:
@@ -617,9 +618,13 @@ def dispatch(repo: Repo, edges: str | None, out: Callable[[str], None],
                     break
             if run is None or run.status != "completed":
                 raise Refused(f"the dispatched run for part {i} of {len(parts)} did not finish in time")
-            if run.conclusion != "cancelled":
-                out(f"The workflow run {run.id} published part {i} of {len(parts)} ({run.conclusion}).")
+            if run.conclusion == "success":
+                out(f"The workflow run {run.id} published part {i} of {len(parts)}.")
                 break
+            if run.conclusion != "cancelled":
+                raise Refused(f"the workflow run for part {i} of {len(parts)} ended in {run.conclusion}, so publish "
+                              "stopped there; the run may have edited some bodies: "
+                              f"https://github.com/{repo.repository()}/actions/runs/{run.id}")
             out(f"GitHub cancelled the workflow run {run.id}; dispatching part {i} again.")
         else:
             raise Refused(f"GitHub cancelled the run for part {i} of {len(parts)} {attempts} times")

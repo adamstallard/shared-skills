@@ -1205,6 +1205,30 @@ class Dispatch(unittest.TestCase):
         self.assertGreater(len(r.dispatches), 1)
         self.assert_parts_fit(r, pairs)
 
+    def test_failed_run_stops_publish(self) -> None:
+        # @scenario sequencer: A session's publish stops at a failed run
+        text, _ = self.long_edges(200, "calls base_table()")
+        for outcome in ("failure", "timed_out", "startup_failure"):
+            r = with_workflow(make_repo(), 200)
+            r.run_outcomes = [outcome]
+            code, out, err = publish(r, edges=text)
+            self.assertEqual(code, 1)
+            self.assertEqual(len(r.dispatches), 1)
+            self.assertEqual(out, [])
+            self.assertIn(f"part 1 of 2 ended in {outcome}", err)
+            self.assertIn("https://github.com/adamstallard/shared-skills/actions/runs/1", err)
+            self.assertIn("may have edited some bodies", err)
+
+    def test_later_run_fails(self) -> None:
+        r = with_workflow(make_repo(), 200)
+        r.run_outcomes = ["success", "failure"]
+        text, _ = self.long_edges(200, "calls base_table()")
+        code, out, err = publish(r, edges=text)
+        self.assertEqual(code, 1)
+        self.assertEqual(out, ["The workflow run 1 published part 1 of 2."])
+        self.assertIn("part 2 of 2 ended in failure", err)
+        self.assertIn("/actions/runs/2", err)
+
     def test_pair_too_long_dispatches_nothing(self) -> None:
         r = with_workflow(make_repo(), 200)
         text, _ = self.long_edges(2, '"' * 20000)

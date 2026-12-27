@@ -123,7 +123,8 @@ it.
       refused read with no fallback publishes nothing* says
 - [x] 3.10 Where the default branch holds the workflow, have a session's
       `publish` dispatch it instead of editing, as *Where the workflow
-      exists, a session's publish dispatches it* says
+      exists, a session's publish dispatches it* and *A session's publish
+      stops at a failed run* say
 
 ## 4. Cycle overrides
 

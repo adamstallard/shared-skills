@@ -2511,6 +2511,22 @@ and say so. Without the workflow, `publish` SHALL edit bodies itself.
 - **THEN** the script edits no body and says that GitHub refused the
   dispatch
 
+### Requirement: A session's publish stops at a failed run
+
+When a workflow run that a session's `publish` dispatched ends in anything
+but success or a cancellation, `publish` SHALL send no later part of the
+edges file and exit non-zero. Its message SHALL name the part, link the
+run, and say that the run may have edited some bodies. A dispatch with a
+whole edges file, or with none, counts as part 1 of 1.
+
+#### Scenario: A session's publish stops at a failed run
+
+- **WHEN** a session's `publish` sends an edges file in two parts, and the
+  first part's run ends in `failure`
+- **THEN** `publish` does not send the second part, and exits non-zero
+- **AND** its message says that the run for part 1 of 2 ended in `failure`
+  and may have edited some bodies, and gives the run's URL
+
 ### Requirement: A dispatch names the default branch
 
 Each dispatch of the workflow, a session's or a Sequencer Igor's, SHALL
