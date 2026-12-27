@@ -67,10 +67,8 @@ class Machine:
         with mock.patch.object(setup_ci, "run_cmd", self.run_cmd), \
                 mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(self.state)}):
             try:
-                force = "--force" in argv
-                apps = [argv[i + 1] for i, a in enumerate(argv) if a == "--trust-app"]
-                mode = argv[argv.index("--model-step") + 1] if "--model-step" in argv else "none"
-                code = setup_ci.run(r, mode, apps, force, out.append)
+                args = sequencer.parser().parse_args(["setup-ci", *argv])
+                code = setup_ci.run(r, args.model_step, args.trust_app, args.force, out.append)
                 err = ""
             except sequencer.Refused as e:
                 code, err = 1, str(e)
@@ -131,6 +129,15 @@ class TrustedApps(Base):
         self.assertEqual(env_value(m.workflow().read_text(), "SEQUENCER_TRUSTED_APPS"), "octo-agent octo-igor")
 
 
+    def test_trust_app_that_is_no_slug_refused(self) -> None:
+        m = self.machine()
+        r = self.repo()
+        code, _, err = m.setup(r, "--trust-app", "octo-igor zed-app")
+        self.assertEqual(code, 1)
+        self.assertIn("is not an App's slug", err)
+        self.assertEqual(r.created, [])
+        self.assertFalse(m.workflow().exists())
+
     def test_installed_on_a_later_page(self) -> None:
         m = self.machine()
         m.installed["agent"] = [[f"octo/r{i}" for i in range(100)], [REPO.upper()]]
@@ -189,6 +196,16 @@ class Writer(Base):
         code, _, err = m.setup(r)
         self.assertEqual(code, 1)
         self.assertIn("zed has no write access to the repository", err)
+        self.assertEqual(r.created, [])
+        self.assertFalse(m.workflow().exists())
+
+    def test_unknown_account_refused(self) -> None:
+        m = self.machine()
+        r = self.repo()
+        r.me = None
+        code, _, err = m.setup(r)
+        self.assertEqual(code, 1)
+        self.assertIn("cannot tell which account runs setup-ci", err)
         self.assertEqual(r.created, [])
         self.assertFalse(m.workflow().exists())
 
@@ -259,6 +276,17 @@ class Pin(Base):
         self.assertEqual(r.created, [200])
         self.assertEqual(env_value(m.workflow().read_text(), "SEQUENCER_ORDER_ISSUE"), "200")
 
+    def test_apps_labelled_issue_pinned_only_if_trusted(self) -> None:
+        for app, created in (("octo-agent", []), ("zed-app", [200])):
+            m = self.machine()
+            r = self.repo()
+            r.add_issue(150, author=bot(app), labels=("sequencer",))
+            r.add_issue(199)
+            r.default_files[sequencer.WORKFLOW] = WORKFLOW_TEXT.format(issue="", apps="octo-agent")
+            self.assertEqual(m.setup(r)[0], 0)
+            self.assertEqual(r.created, created, app)
+            self.assertEqual(env_value(m.workflow().read_text(), "SEQUENCER_ORDER_ISSUE"), str((created or [150])[0]))
+
 
 class Overwrite(Base):
     def test_existing_workflow_kept(self) -> None:
@@ -282,6 +310,53 @@ class Overwrite(Base):
         m.workflow().write_text("an older template")
         m.setup(r, "--force")
         self.assertEqual(m.workflow().read_text(), setup_ci.template(150, ["octo-agent"], COMMIT, "main", "none"))
+
+
+class KeptModelStep(Base):
+    """setup-ci in a repository whose default branch holds a workflow."""
+
+    def rerun(self, model_line: str, *argv: str) -> tuple[Machine, FakeRepo, int, list[str], str]:
+        """Run `setup-ci --force` with argv. model_line is the
+        SEQUENCER_MODEL line of the default branch's workflow; an empty
+        model_line gives a workflow with no such line."""
+        m = self.machine()
+        r = self.repo()
+        r.default_files[sequencer.WORKFLOW] = WORKFLOW_TEXT.format(issue=200, apps="").replace(
+            "  SEQUENCER_MODEL: none\n", model_line)
+        m.workflow().parent.mkdir(parents=True)
+        m.workflow().write_text("old")
+        return m, r, *m.setup(r, "--force", *argv)
+
+    def test_kept_without_the_option(self) -> None:
+        # @scenario sequencer: setup-ci --force keeps the model step
+        for mode, step in (("api", "api-key"), ("igor", "igor"), ("none", "none")):
+            m, _, code, out, err = self.rerun(f"  SEQUENCER_MODEL: {mode}\n")
+            self.assertEqual((code, err), (0, ""))
+            text = m.workflow().read_text()
+            self.assertEqual(env_value(text, "SEQUENCER_MODEL"), mode)
+            self.assertEqual("secrets.ANTHROPIC_API_KEY" in text, mode == "api")
+            self.assertIn(f"model step: {step},", out[-1])
+
+    def test_option_replaces_the_setting(self) -> None:
+        # @scenario sequencer: --model-step none turns the model step off
+        m, _, code, _, _ = self.rerun("  SEQUENCER_MODEL: api\n", "--model-step", "none")
+        self.assertEqual(code, 0)
+        self.assertEqual(env_value(m.workflow().read_text(), "SEQUENCER_MODEL"), "none")
+
+    def test_unreadable_setting_refused(self) -> None:
+        # @scenario sequencer: setup-ci refuses a workflow with no model setting
+        # @scenario sequencer: setup-ci refuses a model setting it does not know
+        for setting in ("", "  SEQUENCER_MODEL:\n", "  SEQUENCER_MODEL: claude\n", "  SEQUENCER_MODEL: api-key\n"):
+            m, r, code, _, err = self.rerun(setting)
+            self.assertEqual(code, 1, setting)
+            self.assertIn("pass --model-step none, api-key or igor", err)
+            self.assertEqual(m.workflow().read_text(), "old")
+            self.assertEqual(r.created, [])
+
+    def test_option_replaces_an_unreadable_setting(self) -> None:
+        m, _, code, _, _ = self.rerun("", "--model-step", "igor")
+        self.assertEqual(code, 0)
+        self.assertEqual(env_value(m.workflow().read_text(), "SEQUENCER_MODEL"), "igor")
 
 
 class Template(Base):

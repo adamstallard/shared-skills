@@ -162,7 +162,10 @@ it.
       writer opened it; else a new one. It fills the template's
       `SEQUENCER_TRUSTED_APPS` setting from three sources: the github-app identities on the machine whose Apps are
       installed on the repository it runs in, each `--trust-app`, and the list in the default
-      branch's workflow
+      branch's workflow. Without `--model-step`, it keeps the
+      `SEQUENCER_MODEL` in the default branch's workflow, as *The repository chooses how the
+      model step runs* and *setup-ci refuses to keep a model step it does
+      not know* say
 - [x] 5.4 Install the workflow in shared-skills with `setup-ci`, as
       `.github/workflows/sequencer.yml` on main, and see it succeed on
       its triggers there
@@ -253,7 +256,7 @@ it.
       override` after the number; and, in `order --json`, `fewest broken rules` and `rules
       except citations, then age` as values of `ordered_by` beside
       `override`, in place of `age`
-- [x] 10.3 Tests in `test_order.py` for each scenario of the six
+- [x] 10.3 Tests in `test_order.py` for each scenario of the
       consecutive requirements in the spec that start at *A cycle's members
       share one place* and end at *A cycle override is read from the
       order's issue*

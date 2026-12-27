@@ -132,9 +132,12 @@ and a person with write access should run `setup-ci`.
 
 ## Setting up the workflow
 
-Ask the person how the model step should run: not at all (the default),
-through the repository's `ANTHROPIC_API_KEY` secret (`api-key`), or by a
-Sequencer Igor (`igor`). Run `setup-ci` with that choice. It writes the
+Where the default branch holds no `.github/workflows/sequencer.yml`, ask the
+person how the model step should run: not at all (`none`, the default), through the repository's
+`ANTHROPIC_API_KEY` secret (`api-key`), or by a Sequencer Igor (`igor`). Pass
+that choice to `setup-ci` as `--model-step`. Where that branch holds the file,
+`setup-ci --force` keeps the choice in it, so pass `--model-step` only to
+change it. `setup-ci` writes the
 order's issue's number into the workflow: the issue the default branch's
 workflow names, else the only open issue labelled `sequencer` that a
 writer opened, else a new one. It lists in `SEQUENCER_TRUSTED_APPS` the

@@ -103,17 +103,19 @@ class Settings:
     pinned: int | None
     trusted: set[str]
     reviews: ReviewConfig
+    model: str | None
 
 
 def read_settings(repo: Repo) -> Settings:
-    """The workflow's pinned issue and trusted Apps, and the reviewers, all
-    from the default branch (spec: *The trusted Apps are read from the
+    """The workflow's pinned issue, trusted Apps and SEQUENCER_MODEL, and the
+    reviewers, all from the default branch (spec: *The trusted Apps are read from the
     default branch's workflow*)."""
     wf = repo.default_file(WORKFLOW)
     env = top_env(wf) if wf is not None else {}
     pinned = int(env["SEQUENCER_ORDER_ISSUE"]) if env.get("SEQUENCER_ORDER_ISSUE", "").isdigit() else None
     trusted: set[str] = set(env.get("SEQUENCER_TRUSTED_APPS", "").split()) if wf is not None else set()
-    return Settings(wf is not None, pinned, trusted, review_config(repo.default_file(CONFIG)))
+    return Settings(wf is not None, pinned, trusted, review_config(repo.default_file(CONFIG)),
+                    env.get("SEQUENCER_MODEL"))
 
 
 def review_config(text: str | None) -> ReviewConfig:
@@ -635,7 +637,7 @@ def parser() -> argparse.ArgumentParser:
     pb.add_argument("--model", choices=("none", "api", "igor"), default="none")
     pb.add_argument("--reviewers", help=argparse.SUPPRESS)
     s = sub.add_parser("setup-ci", help="write the workflow and pin the order's issue", allow_abbrev=False)
-    s.add_argument("--model-step", choices=("none", "api-key", "igor"), default="none")
+    s.add_argument("--model-step", choices=("none", "api-key", "igor"))
     s.add_argument("--trust-app", action="append", default=[], metavar="SLUG")
     s.add_argument("--force", action="store_true")
     return p

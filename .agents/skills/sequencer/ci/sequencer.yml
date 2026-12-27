@@ -4,11 +4,9 @@
 # request in the order, it writes what that item comes after and why.
 #
 # `sequencer.py setup-ci` writes `.github/workflows/sequencer.yml`. To
-# replace that file with the current version, run `setup-ci --force`. Pass it
-# the `--model-step` that SEQUENCER_MODEL shows (`api` there means
-# `--model-step api-key`): without that option, SEQUENCER_MODEL becomes
-# `none`, which turns off the workflow's model step: finding which OpenSpec
-# changes will call code that another change adds.
+# replace that file with the current version, run `setup-ci --force`.
+# Unless you pass `--model-step`, the new file keeps the SEQUENCER_MODEL that
+# the default branch's copy has.
 #
 # SEQUENCER_TRUSTED_APPS lists the GitHub Apps whose issues, pull requests
 # and reviews count like those of a person with write access. For example, a
