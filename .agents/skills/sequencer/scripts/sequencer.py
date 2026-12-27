@@ -46,6 +46,9 @@ WORKFLOW_FILE = "sequencer.yml"
 CONFIG = ".github/sequencer.json"
 LABEL = "sequencer"
 CHECK_LABEL = "sequencer: check code"
+# The most characters an edges file may take in a dispatch, as
+# record.dispatch_length counts them. GitHub accepts 65,535 for all the
+# inputs together; the rest is room for the request id and the inputs' names.
 DISPATCH_LIMIT = 65000
 EXIT_REFUSED = 1
 # The reason an item whose body ends inside a code fence gets no block: the
@@ -596,12 +599,15 @@ def dispatch(repo: Repo, edges: str | None, out: Callable[[str], None],
     except record.Refused as e:
         raise Refused(f"the edges file was refused: {e}") from None
     for i, part in enumerate(parts, 1):
-        for _ in range(attempts):
+        for attempt in range(attempts):
             request = uuid.uuid4().hex
             inputs = {"request": request, **({"edges": part} if part else {})}
             try:
                 repo.dispatch(WORKFLOW_FILE, inputs)
             except (EditRefused, ReadRefused) as e:
+                if i > 1 or attempt > 0:
+                    raise Refused(f"GitHub refused the workflow dispatch of part {i} of {len(parts)} ({e}); "
+                                  "the runs dispatched before it may have edited the order") from None
                 raise Refused(f"GitHub refused the workflow dispatch ({e}), so nothing was edited") from None
             run = None
             for _ in range(polls):

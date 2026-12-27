@@ -2495,6 +2495,15 @@ and say so. Without the workflow, `publish` SHALL edit bodies itself.
   comment on an issue started a newer run
 - **THEN** `publish` dispatches the same edges file again
 
+#### Scenario: A session's edges file is measured as JSON
+
+- **WHEN** an agent runs `publish --code-edges` in a session with an edges
+  file of 62,000 characters, which JSON writes in 70,000 because it puts a
+  backslash before each quote
+- **THEN** `publish` sends it as two or more dispatches, each with `inputs`
+  of at most 65,535 characters as JSON in ASCII, which together carry every
+  pair in the file
+
 #### Scenario: A refused dispatch edits nothing
 
 - **WHEN** the default branch holds the workflow, and GitHub refuses the
@@ -2541,19 +2550,20 @@ stay unchecked, as *The order says plainly what it did not check* says.
 
 ### Requirement: A Sequencer Igor splits an edges file too long for one dispatch
 
-A Sequencer Igor SHALL send an edges file longer than the 65,535
-characters GitHub accepts in a `workflow_dispatch` run's inputs as several
-dispatches, each a self-contained edges file within that limit holding the
-hashes of the changes its pairs name. It SHALL send each only after the
-run that the previous dispatch started has finished.
+A Sequencer Igor SHALL send an edges file as several dispatches when one
+dispatch's `inputs`, written as JSON in ASCII, would pass the 65,535
+characters GitHub accepts. Each SHALL stay within that limit and carry a
+self-contained edges file, holding the hashes of the changes its pairs
+name. The Igor SHALL send each only after the run that the previous
+dispatch started has finished.
 
 #### Scenario: A long edges file goes in several dispatches
 
 - **WHEN** a Sequencer Igor's edges file holds 90,000 characters
-- **THEN** it sends it as two or more dispatches, each under 65,535
-  characters and holding the hashes of the changes its pairs name, and
-  sends each after the run that the previous dispatch started has
-  finished
+- **THEN** it sends it as two or more dispatches, each with `inputs` of at
+  most 65,535 characters as JSON in ASCII and holding the hashes of the
+  changes its pairs name, and sends each after the run that the previous
+  dispatch started has finished
 
 ### Requirement: The workflow runs no code from a pull request
 
