@@ -135,3 +135,7 @@
 - **Rationale: The error for a missing result says what to do.**
   A change folded into another, or deleted without being archived, leaves the same tree as a branch that is behind, so the error gives the way out of both. Merging alone would never clear it for a folded or deleted change.
   Evidence: in the measurement of 2026-12-22 described under *A dependency that the checked tree has archived is held*, 2 of the 57 changes were neither open nor archived on that day's default branch, https://github.com/adamstallard/shared-skills/commit/9f99b96737cfc032aa94b4ab0e7bc4346c43a424
+
+- **Rationale: sign and records answer a program in JSON.**
+  A program that takes `sign`'s answer out of its text is right only while each message keeps its wording and no name holds a comma. When a message is reworded, or a name does hold one, nothing tells the program that it now reads the answer wrong.
+  Evidence: to learn what `sign` decided, igor matches the words `needs no Spec-check trailer`, takes the due reads from stderr lines indented by two spaces, splits names at each comma and space, and keeps its own patterns for the report's lines, as `Script`, `readBy` and `reportIn` show at commit 282ca541, [src/spec-steps.ts](https://github.com/adamstallard/igor/blob/282ca541/src/spec-steps.ts)
