@@ -15,8 +15,8 @@
   Paths: openspec/specs/gh-shell/spec.md, openspec/specs/spec-check/spec.md
 
 - **Constraint: A requirement that outgrows OpenSpec's 500-character limit is split into requirements that each state one behaviour, never compressed to fit.**
-  Because: a requirement kept under the limit by cutting words stays at the limit, so each later fix to it has to cut again, while a split leaves each requirement room.
-  Evidence: in igor pull request #140, at the commit that settled round fourteen's consistency read, 14 of the change's 30 requirements had between 480 and 500 characters of text, measured on 2026-12-20 with `openspec show --json`, [0b2ce6d1](https://github.com/adamstallard/igor/commit/0b2ce6d1d62b7e5d1ada6406fe52e7b80f1a11cf); four of those requirements were rewritten by a later commit of that pull request, and each still had between 485 and 498 characters there, measured the same way, [4e8b5828](https://github.com/adamstallard/igor/commit/4e8b5828805683e09793607cd6c510854f507b1a); igor pull request #245 split off 27 new requirements from originals for which no shorter wording fit under the limit, moving each scenario to the requirement stating its rule, https://github.com/adamstallard/igor/pull/245; OpenSpec's message for a requirement past the limit says to move examples and edge cases into scenarios, or split it into separate requirements that each state one behavior, https://unpkg.com/@fission-ai/openspec@2.4.1/dist/core/validation/constants.js
+  Because: a requirement kept under the limit by cutting words tends to stay near the limit, where a later fix to it has to cut again, while a split leaves each requirement room.
+  Evidence: in igor pull request #140, at the commit that settled round fourteen's consistency read, 17 of the 38 requirements that the change adds or modifies had between 480 and 500 characters of text, measured on 2027-01-01 with `openspec show directed-interaction --json` in OpenSpec 2.0.0, [0b2ce6d1](https://github.com/adamstallard/igor/commit/0b2ce6d1d62b7e5d1ada6406fe52e7b80f1a11cf); at a later commit of that pull request, 11 of those 17 still had between 480 and 500, five of them after being reworded, and the other six had been reworded to between 323 and 478, measured the same way, [4e8b5828](https://github.com/adamstallard/igor/commit/4e8b5828805683e09793607cd6c510854f507b1a); igor pull request #245 split off 27 new requirements from ones for which no shorter wording fit under the limit, moving each scenario to the requirement stating its rule, https://github.com/adamstallard/igor/pull/245; OpenSpec's message for a requirement past the limit says to move examples and edge cases into scenarios, or split it into separate requirements that each state one behavior, https://unpkg.com/@fission-ai/openspec@2.4.1/dist/core/validation/constants.js
   Holds while: `openspec validate --strict` fails a requirement whose text passes 500 characters.
   Paths: .agents/skills/spec-check/SKILL.md, .agents/skills/spec-check/consistency-read.md, .agents/skills/spec-check/openspec-rules.yaml, openspec/config.yaml
 
@@ -42,7 +42,7 @@
   Evidence: `401` means the request lacks valid credentials, `403` that the server refuses it, and `404` that the server has no current page for the address, https://www.rfc-editor.org/rfc/rfc9110#name-client-error-4xx
 
 - **Rationale: The evidence command reruns no measurement.**
-  Rerunning a measurement needs the whole command it ran, and no piece of evidence records a whole command an automated run could repeat. Some measurements also ran in interactive Claude Code sessions, which no automated run reproduces. So the report lists each dated measurement for a recheck.
+  Rerunning a measurement needs the whole command it ran, which a piece of evidence may not record. Some measurements also ran in interactive Claude Code sessions, which no automated run reproduces. So the evidence command's report lists each dated measurement for a recheck.
   Evidence: on 2026-12-04, none of the 178 pieces of evidence in this repository's decision records recorded a whole command with its inputs; 38 stated the date of a run, 13 of them in Claude Code sessions, recorded in task 0.2 of the spec-check-evidence change, [tasks.md](../../changes/archive/2026-12-11-spec-check-evidence/tasks.md)
 
 - **Rationale: The consistency read checks the evidence of the records it reads.**
@@ -89,7 +89,7 @@
 
 - **Rationale: A requirement past 400 characters gets a length check.**
   A requirement close to OpenSpec's 500-character limit has no room for the next clarifying fix, so the check asks for a split while the requirement is being written, when a split costs least. It counts as OpenSpec does, so a text the check lets through without a finding is never one that OpenSpec fails.
-  Evidence: in igor pull request #140, at a commit of that pull request that settled a consistency read, 25 of the change's 39 requirements had more than 400 characters of text and 12 had 480 or more, measured on 2026-12-20 with `openspec show --json`, [4e8b5828](https://github.com/adamstallard/igor/commit/4e8b5828805683e09793607cd6c510854f507b1a)
+  Evidence: in igor pull request #140, at a commit of that pull request that settled a consistency read, 34 of the 51 requirements that the change adds or modifies had more than 400 characters of text and 18 had 480 or more, measured on 2027-01-01 with `openspec show directed-interaction --json` in OpenSpec 2.0.0, [4e8b5828](https://github.com/adamstallard/igor/commit/4e8b5828805683e09793607cd6c510854f507b1a)
   Evidence: OpenSpec takes a requirement's text without its scenarios, fenced blocks or blank lines, https://unpkg.com/@fission-ai/openspec@2.4.1/dist/core/parsers/requirement-text.js
   Evidence: OpenSpec compares that text's JavaScript `length` with the limit, https://unpkg.com/@fission-ai/openspec@2.4.1/dist/core/validation/validator.js, and a JavaScript string's length is its number of UTF-16 code units, https://tc39.es/ecma262/#sec-properties-of-string-instances-length
 
@@ -130,8 +130,8 @@
 
 - **Rationale: A merged change still open with other deltas gets a check.**
   A change can be edited by a pull request that merges after the one a `Builds on:` line names. `check` then builds on the older text, and without this finding nothing would tell the author that the line names the wrong pull request.
-  Evidence: in the measurement of 2026-12-22 described under *A dependency that the checked tree has archived is held*, 8 of the 57 changes were open on that day's default branch with other deltas than their pull request's, https://github.com/adamstallard/shared-skills/commit/9f99b96737cfc032aa94b4ab0e7bc4346c43a424
+  Evidence: shared-skills pull request #64 merged the change `sequencer` on 2026-12-14, https://github.com/adamstallard/shared-skills/pull/64, and #161, merged on 2026-12-22, edited the deltas of `sequencer`, which had not been archived, https://github.com/adamstallard/shared-skills/pull/161
 
 - **Rationale: The error for a missing result says what to do.**
   A change folded into another, or deleted without being archived, leaves the same tree as a branch that is behind, so the error gives the way out of both. Merging alone would never clear it for a folded or deleted change.
-  Evidence: in the measurement of 2026-12-22 described under *A dependency that the checked tree has archived is held*, 2 of the 57 changes were neither open nor archived on that day's default branch, https://github.com/adamstallard/shared-skills/commit/9f99b96737cfc032aa94b4ab0e7bc4346c43a424
+  Evidence: shared-skills pull request #123 merged the change `linear-app-relay` on 2026-11-28, https://github.com/adamstallard/shared-skills/pull/123, and a commit of 2026-11-29 folded it into the change `inquisitor` and deleted its directory without archiving it, https://github.com/adamstallard/shared-skills/commit/a10471319528416b0abc81053948d6eb4cdb4448
