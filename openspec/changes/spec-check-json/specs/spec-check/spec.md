@@ -202,6 +202,8 @@ the report can correct; or `file`, for a file that is empty or cannot be read.
 - **WHEN** `--report cache=<file>` names a file that does not exist
 - **THEN** the report is `refused`, with one `file` problem and null
   `findings` and `unanswered`
+- **AND** an empty file also gives one `file` problem, but an empty
+  `findings`, and every checklist item in `unanswered`
 
 ### Requirement: sign --json gives each report's findings
 
@@ -255,9 +257,24 @@ prints for some names.
 
 #### Scenario: Git would escape a name
 
-- **WHEN** a change due a read is named `a"b`
+- **WHEN** `sign --read subagent --json` runs while a change due a read is
+  named `a"b`
 - **THEN** its entry in `reads` has exactly that name, and `errors` holds the
   `name` error for it
+
+### Requirement: Text shows control characters in names escaped
+
+Except in JSON, `sign`, `records` and `ci` SHALL print each control character
+in the name of a change or file as an escape, such as `\n` for a line break,
+because a line break would add a line to their output, and GitHub Actions
+runs a line that starts with `::` as a command.
+
+#### Scenario: A name holds a workflow command
+
+- **WHEN** `ci` runs on a pull request whose unread change has a name with a
+  line break, followed by `::warning::hello`
+- **THEN** its output names the change, and no line starts with
+  `::warning::hello`
 
 ### Requirement: sign refuses special characters in a name due a read
 
@@ -285,6 +302,23 @@ root.
   and holds no error
 - **THEN** `sign` signs, naming it
 
+### Requirement: A deleted record with a refused name is not due
+
+As an exception to *A record the branch edits is due on its own when no open
+change touches its capability*, a decision record that the branch has deleted
+SHALL NOT be due a read when its name holds a character that *sign refuses
+special characters in a name due a read* does not allow. Renaming a record
+deletes its old path, and if that path stayed due, `sign` would give its
+`name` error again.
+
+#### Scenario: Renaming a record clears its name error
+
+- **WHEN** no open change touches `my cache` or `cache`, and a branch renames
+  `openspec/specs/my cache/decisions.md` to
+  `openspec/specs/cache/decisions.md`
+- **THEN** only the new path is due a read, and `sign --read subagent` signs
+  with no `--report`, naming it
+
 ### Requirement: records --json gives each file with its reason
 
 `records --json` SHALL give, in `records`, each file that `records` lists,
@@ -311,8 +345,8 @@ null for a file of this repository.
 files out of `records`, and be empty when none did:
 
 - a referenced store that cannot be read;
-- an OpenSpec that is missing or too old, when a store is referenced, since
-  then no store is read;
+- when a store is referenced, an OpenSpec that is missing or too old, or
+  whose `openspec doctor` fails, because without it no store is read;
 - a missing merge base with the base branch, since then `records` cannot
   tell which files the branch changed, and lists no record because its
   *Paths* line names one of them.
@@ -321,8 +355,8 @@ files out of `records`, and be empty when none did:
 
 - **WHEN** the store `platform` is referenced and not registered
 - **THEN** `incomplete` holds one message, which names `platform`
-- **AND** with no OpenSpec on PATH, or when `openspec doctor` fails, the only
-  message is instead one that says so
+- **AND** with no OpenSpec on PATH, with one that is too old, or when
+  `openspec doctor` fails, the only message is instead one that says so
 
 #### Scenario: No merge base
 
