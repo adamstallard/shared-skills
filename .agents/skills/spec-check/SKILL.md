@@ -730,8 +730,9 @@ flags](#keeping-a-line-the-evolution-check-flags) describes.
 `openspec validate --strict` fails a requirement whose text, scenarios
 aside, passes 500 characters. **Split a requirement that grows near the
 limit; never cut words to fit.** A requirement kept under the limit by
-cutting words stays at the limit, so each later fix to it must cut again
-and leaves more for its reader to guess.
+cutting words tends to stay near the limit, with no room for a later fix
+unless more words are cut, and each cut leaves the requirement's reader
+more to guess.
 
 - **Split early:** once a requirement passes about 400 characters, while
   you write it. `check` and `sign` report a `long-requirement` check
