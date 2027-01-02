@@ -61,8 +61,6 @@ class Dispatch(unittest.TestCase):
         a = self.called(tagging, "run", ["tag", "--hash", "abc", "--identity", "bot"])
         self.assertEqual(a, tagging.TagArgs(hash="abc", identity="bot"))
         self.assertIsNone(self.called(tagging, "run", ["tag", "--hash", "abc"]).identity)
-        a = self.called(tagging, "run", ["tag", "--hash", "abc", "--person", "alice", "--person", "zed"])
-        self.assertEqual(a.persons, ("alice", "zed"))
 
     # No scenario: as above.
     def test_log_and_misses(self) -> None:
@@ -109,6 +107,8 @@ class Dispatch(unittest.TestCase):
     def test_the_function_s_exit_code_is_returned(self) -> None:
         with mock.patch.object(branch_search, "run_branch_search", return_value=4):
             self.assertEqual(run(["branch-search", "--repository", "o/api"]), (4, ""))
+        with mock.patch.object(tagging, "run", return_value=4):
+            self.assertEqual(run(["tag", "--hash", "abc"]), (4, ""))
 
 
 class Exits(unittest.TestCase):

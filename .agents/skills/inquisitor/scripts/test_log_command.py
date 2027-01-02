@@ -354,12 +354,13 @@ class Answers(Fakes):
         self.assertEqual((labelled[0].hit["label"], labelled[0].hit.get("reason")),
                          ("input", "input"))
 
-    def test_tagged_answer_without_write_access_is_input(self) -> None:
-        # @scenario inquisitor: A tagged person's answer without write access stays input
-        # The question tags zed, whom self.write gives no write access to o/api. Logged
-        # as a decision, zed's answer is written as input, and filter 1 counts it as the
-        # answer to no question, this one included, although the question tags zed.
-        asked = render(LogFile(name=Q1, asked="2026-10-20", question="Should retries back off?\n@zed",
+    def test_answer_without_write_access_answers_no_question(self) -> None:
+        # @scenario inquisitor: An answer without authority leaves the question open
+        # zed has no write access to o/api in self.write. The agent passes zed's answer
+        # to `log` with authority decision, and `log` writes it as input, since zed
+        # lacks write access. label_branch, filter 1's labelling, then shows Q1 as
+        # unanswered and zed's file as input.
+        asked = render(LogFile(name=Q1, asked="2026-10-20", question="Should retries back off?",
                                repository="o/api", asked_from="o/api"))
         self.add("o/api", "questions/" + Q1, asked)
         self.comments[REPLY] = github.Comment(url=REPLY, text="Back off.", login="zed",

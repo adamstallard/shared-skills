@@ -153,18 +153,14 @@ instead.
   the person-required line; `Concerns: owner/repo`, or `Concerns: lore
   owner/repo` for a team's question, left out where it would name a
   repository more private than the thread; and the tag line, last.
-- **Tag**: on GitHub, run `$I tag --hash <hash>`, with the hash `vet`
-  printed for the question. A skill that requires the question may name
-  the people to tag: pass each, in order, as `--person <login>`. `tag`
-  prints JSON. Add each of its `lines` as a tag line, in order. When
-  `picker` is true, also ask the question through the picker; this is
-  how the login the post goes out as is asked instead of tagged. With no
-  `lines`, leave the question out of the post. On Linear or Discord, tag
-  each person a requiring skill names whose account there you know, and
-  no one else. For any other Linear or Discord question, run `tag` as
-  on GitHub, and tag the person its `@login` line names when you know
-  their account there. Else tag someone the thread shows as likely to
-  decide, such as whoever answered similar questions or owns what it
+- **Tag**: run `$I tag --hash <hash>`, with the hash `vet` printed for
+  the question. It prints JSON. When its `picker` is true, the person in
+  your session is the one to decide: ask them through the picker instead
+  of posting the question. Otherwise its `lines` holds one line, an
+  `@login` or the untagged line. On GitHub, add that line as the tag
+  line. On Linear or Discord, tag the person the `@login` names when you
+  know their account there, or else someone the thread shows as likely
+  to decide, such as whoever answered similar questions or owns what it
   concerns; with no one, add no tag line.
 - **Batch**: ask a round's questions together at its end, in one picker
   call or one post section. Ask at once only a question that blocks your

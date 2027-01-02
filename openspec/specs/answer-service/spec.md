@@ -1271,8 +1271,8 @@ message, or a relayed question, SHALL reach each person it mentions.
 ### Requirement: Each item of a bot's message reaches the person its tag line mentions
 
 In a bot account's message, an item of an open-questions section whose
-tag lines mention someone SHALL reach only the people those lines
-mention. The inquisitor's *A tag line names the person a posted question
+tag line, or each of whose tag lines, mentions someone SHALL reach only
+the people they mention. The inquisitor's *A tag line names whom a posted question
 tags* defines tag lines.
 
 #### Scenario: Each item of a bot's post reaches the person its tag line names
