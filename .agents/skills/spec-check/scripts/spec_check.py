@@ -5,11 +5,13 @@
                         [--no-validate] [--json]
     spec_check.py sign --read subagent|self|deferred [--amended N] [--open N]
                        [--report <change>=<file>]... [--base REF] [--no-validate]
+                       [--json]
     spec_check.py verify-staged "Spec-check: <value>"   (ignores its stdin, where .agents/lib/commit-trailer pipes the commit message; the value binds to the staged tree, not the message)
     spec_check.py verify-commit <sha> <value>
     spec_check.py ci [--event FILE] [--repo DIR]
     spec_check.py setup-ci [--repo DIR] [--sha SHA] [--force]
-    spec_check.py records <change> [--repo DIR] [--ref REF] [--base REF]
+    spec_check.py records <change> [--repo DIR] [--ref REF] [--base REF] [--json]
+    spec_check.py --json-version
     spec_check.py base-specs <change> [--repo DIR]
     spec_check.py evidence [--repo DIR] [--ref REF] [--capability NAME]
                            [--entry TITLE] [--publish]
@@ -70,16 +72,21 @@ A read of a change ends with its mechanism findings. A mechanism is a set of
 requirements that serve one purpose, and a mechanism finding names one that
 explains 3 or more of the read's findings. With `--read subagent` or `self`,
 sign takes each due change's report as `--report <change>=<file>`. When a due
-change has no report, it exits 3 and names the change. It refuses (exit 1) a report
-line that strays from consistency-read.md's layout. It also refuses a
+change has no report, it exits 3 and names the change. It refuses (exit 1) a
+report line that strays from consistency-read.md's layout. It also refuses a
 mechanism finding that lacks a part, names fewer than 3 findings, or names a
-finding the report does not hold. A read's value counts the mechanism
-findings in its reports as open, as in `3 amended, 1 open (1
-mechanism)`. A value that says `read deferred to the round's end` or `no
-read due` records no read of its own. It carries the open counts of the last
-read of each change the branch adds or edits, added together, as in `no read
-due; 1 open (1 mechanism)`. A read that named several of those changes is
+finding the report does not hold. With `--read subagent` or `self`, sign also
+gives an error, the `name` kind, for a change or record due a read whose name
+holds anything but unaccented letters, digits, `-`, `_`, `.` and `/`. A read's
+value counts the mechanism findings in its reports as open, as in `3 amended, 1
+open (1 mechanism)`. A value that says `read deferred to the round's end` or
+`no read due` records no read of its own. It carries the open counts of the
+last read of each change the branch adds or edits, added together, as in `no
+read due; 1 open (1 mechanism)`. A read that named several of those changes is
 counted once. When the total is 0, the value gives no open count.
+
+A program reads what sign and records answer with `--json`. README.md's "JSON
+for programs" describes what they print then, and when `--json-version` goes up.
 
 ci is the GitHub workflow's check of a pull request event
 ($GITHUB_EVENT_PATH). It fails when a change that the pull request adds or
@@ -200,6 +207,7 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import contextlib
 import datetime
 import difflib
 import http.client
@@ -210,14 +218,16 @@ import pathlib
 import posixpath
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
 import tempfile
+import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any, Protocol, cast
 
 KEY = "Spec-check"
@@ -245,7 +255,8 @@ class Fatal(Exception):
     """Cannot run at all: exit 2."""
 
 
-def git(repo, *args, check=True, binary=False, stdin=None, env=None):
+def git(repo: str, *args: str, check: bool = True, binary: bool = False, stdin: Any = None,
+        env: dict[str, str] | None = None) -> subprocess.CompletedProcess[Any]:
     result = subprocess.run(
         # core.quotePath=false: paths are printed as they are, not escaped,
         # so a path with non-ASCII letters matches its own name.
@@ -258,6 +269,40 @@ def git(repo, *args, check=True, binary=False, stdin=None, env=None):
         err = result.stderr if not binary else result.stderr.decode("utf-8", "replace")
         raise Fatal(f"git {' '.join(args)} failed: {err.strip()}")
     return result
+
+
+def git_records(repo: str, *args: str, check: bool = True) -> list[str]:
+    """What a git command that is given -z prints, split at its NULs. Each
+    path is exactly the file's name on disk, whatever characters it holds.
+    Without check, a command that fails gives none."""
+    out = git(repo, *args, check=check, binary=True)
+    return [os.fsdecode(r) for r in out.stdout.split(b"\0") if r] if out.returncode == 0 else []
+
+
+CONTROL = re.compile("[\x00-\x1f\x7f-\x9f]")
+
+
+def shown(name: str) -> str:
+    """The name of a change or file, for text a person reads: each control
+    character in it is an escape, such as \\n. A line break would otherwise
+    start a line of its own, which GitHub Actions runs as a command when it
+    starts with `::`."""
+    return CONTROL.sub(lambda m: m.group().encode("unicode_escape").decode(), name)
+
+
+def name_escaper(paths: Iterable[str]) -> Callable[[str], str]:
+    """A function that replaces, in a text, each file and folder name in
+    paths with what `shown` gives for it, and changes nothing else, such as
+    a tab in a line the text quotes."""
+    names = {part for p in paths for part in p.split("/") if CONTROL.search(part)}
+    # Longest first, since one name may hold another.
+    ordered = sorted(names, key=len, reverse=True)
+
+    def escape(text: str) -> str:
+        for name in ordered:
+            text = text.replace(name, shown(name))
+        return text
+    return escape
 
 
 # -- reading openspec/ -----------------------------------------------------
@@ -498,16 +543,16 @@ CLI_TIMEOUT = 120
 STUB_PROPOSAL = ("## Why\n\nRead by spec-check for its deltas.\n\n"
                  "## What Changes\n\n- Its deltas.\n")
 SHOWN_CHANGE = "spec-check-read"
-_versions = {}   # CLI path -> its version match, or None
+_versions: dict[str, re.Match[str] | None] = {}   # CLI path -> its version match, or None
 _shown = {}      # show's key -> (data, None) or (None, what OpenSpec said)
 
 
-def openspec_exe():
+def openspec_exe() -> str | None:
     """The OpenSpec CLI, or None when it is not on PATH."""
     return shutil.which("openspec")
 
 
-def openspec_missing():
+def openspec_missing() -> str | None:
     """None when the CLI on PATH is OPENSPEC_SINCE or later; otherwise why
     spec-check cannot use it, starting with NEEDS_OPENSPEC. A CLI whose
     version cannot be read is not used."""
@@ -926,17 +971,17 @@ class Finding:
         self.retirable = None
         # Set on an evolution finding: the flagged line, stripped, which a
         # kept entry quotes.
-        self.quote = None
+        self.quote: str | None = None
         # Set on a kept entry that matches an evolution error but lacks
         # `(asked)`: the text sign prints in its refusal, for the agent to
         # pass to whoever started it, who asks a person.
-        self.handback = None
+        self.handback: str | None = None
 
-    def text(self):
+    def text(self) -> str:
         where = f"{self.path}:{self.line}" if self.line else self.path
         return f"{where}: {self.severity} [{self.kind}] {self.message}"
 
-    def as_dict(self):
+    def as_dict(self) -> dict[str, str | int]:
         return {"path": self.path, "line": self.line, "severity": self.severity,
                 "kind": self.kind, "message": self.message}
 
@@ -1176,8 +1221,7 @@ class Base:
 
     def names(self):
         if self._names is None:
-            out = git(self.repo, "ls-tree", "-r", "--name-only", self.ref)
-            self._names = out.stdout.splitlines()
+            self._names = git_records(self.repo, "ls-tree", "-r", "-z", "--name-only", self.ref)
         return self._names
 
     def change_line_count(self, path):
@@ -1194,10 +1238,9 @@ class Base:
 
     def change_names(self):
         if self.change is None:
-            out = git(self.repo, "ls-files", "--cached", "--others", "--exclude-standard")
-        else:
-            out = git(self.repo, "ls-tree", "-r", "--name-only", self.change)
-        return out.stdout.splitlines()
+            return git_records(self.repo, "ls-files", "-z", "--cached", "--others",
+                               "--exclude-standard")
+        return git_records(self.repo, "ls-tree", "-r", "-z", "--name-only", self.change)
 
     def line_count(self, path):
         if path not in self._lines:
@@ -1229,7 +1272,7 @@ class Base:
 NO_MERGE_BASE = object()
 
 
-def merge_head(repo, ref=None):
+def merge_head(repo: str, ref: str | None = None) -> str | None:
     """The head commit, the one the change is read from: ref when it names a
     commit, else HEAD. HEAD covers the working tree (ref None), and the tree
     id sign passes as ref, which names no commit. None when HEAD has no
@@ -1241,7 +1284,7 @@ def merge_head(repo, ref=None):
     return None
 
 
-def merge_base(repo, base_ref, ref=None):
+def merge_base(repo: str, base_ref: str, ref: str | None = None) -> str | None:
     """The merge base of base_ref and merge_head. None when there is none,
     or when there is no head commit."""
     head = merge_head(repo, ref)
@@ -2033,7 +2076,8 @@ def path_matches(pattern, path):
         else:
             rx, i = rx + re.escape(pattern[i]), i + 1
     rx += "(?:/.*)?"  # a glob naming directories names what is under them
-    return re.fullmatch(rx, path) is not None
+    # DOTALL: a file's name may hold a line break.
+    return re.fullmatch(rx, path, re.DOTALL) is not None
 
 
 def sentence_count(text):
@@ -2488,7 +2532,7 @@ def check_lengths(change, corpus, out):
                                    f'requirement citing it spends its own 500 characters on the title'))
 
 
-def changed_files(repo, base_ref, ref=None):
+def changed_files(repo: str, base_ref: str, ref: str | None = None) -> list[str] | None:
     """The files the branch changes against its merge base with base_ref
     (merge_base). When ref is given, a commit or the staged tree, they are
     ref's; when ref is None, the working tree's, staged, unstaged and
@@ -2496,18 +2540,18 @@ def changed_files(repo, base_ref, ref=None):
     tree is listed, matching Base.merge_base_text, which then counts every
     line as new. None when there is no merge base."""
     if merge_head(repo, ref) is None:
-        names = git(repo, *(("ls-tree", "-r", "--name-only", ref) if ref else
-                            ("ls-files", "--cached", "--others", "--exclude-standard"))).stdout
-        return sorted(set(n for n in names.splitlines() if n))
+        return sorted(set(git_records(
+            repo, *(("ls-tree", "-r", "-z", "--name-only", ref) if ref else
+                    ("ls-files", "-z", "--cached", "--others", "--exclude-standard")))))
     mb = merge_base(repo, base_ref, ref)
     if mb is None:
         return None
     if ref:
-        names = git(repo, "diff", "--name-only", "--no-renames", mb, ref).stdout.splitlines()
+        names = git_records(repo, "diff", "-z", "--name-only", "--no-renames", mb, ref)
     else:
-        names = git(repo, "diff", "--name-only", "--no-renames", mb).stdout.splitlines()
-        names += git(repo, "ls-files", "--others", "--exclude-standard").stdout.splitlines()
-    return sorted(set(n for n in names if n))
+        names = git_records(repo, "diff", "-z", "--name-only", "--no-renames", mb)
+        names += git_records(repo, "ls-files", "-z", "--others", "--exclude-standard")
+    return sorted(set(names))
 
 
 REQUIREMENT_TITLE = re.compile(r"^###\s*Requirement:\s*(.+?)\s*$", re.I)
@@ -2521,19 +2565,21 @@ def delta_titles(corpus, change, cap):
     return delta_requirements(corpus.texts[rel])[0] if rel else set()
 
 
-def records_for(change, corpus, changed, no_head=False):
+def records_for(change: str, corpus: Corpus, changed: list[str] | None,
+                no_head: bool = False) -> list[tuple[str, str]]:
     """[(record, why)]: the main record of each capability the change
     touches, then each main record one of whose Paths matches a changed
     file. A listed record the branch edits is marked, so the consistency
     reader reads its diff with the change. no_head: the branch has no commit
     yet, so every file is the branch's own, there is no merge base to diff
     against, and the mark says to read the record whole."""
-    out, seen = [], set()
+    out: list[tuple[str, str]] = []
+    seen: set[str] = set()
     edited = set(changed or [])
     note = ("; the branch adds it: read it whole" if no_head
             else "; the branch edits it: read its diff against the merge base")
 
-    def why(rel, text):
+    def why(rel: str, text: str) -> str:
         return text + (note if rel in edited else "")
 
     for cap in sorted(change_deltas(corpus, change)):
@@ -2580,10 +2626,24 @@ def records_checked_with(change, corpus, changed):
 # a store's files where `openspec doctor --json` says its root is, as they
 # stand. It checks no store record: only a change in the store can fix one.
 REFERENCES = re.compile(r"^references[ \t]*:", re.M)
+# A `references:` that lists no store: nothing but `[]`, blank lines and
+# comments before the next key or the end of the file.
+NO_REFERENCES = re.compile(r"^references[ \t]*:[ \t]*(?:\[[ \t]*\][ \t]*)?(?:#.*)?"
+                           r"(?:\n[ \t]*(?:#.*)?)*(?:\n(?=[^\s#-])|\Z)", re.M)
 STORE_SKIPS = ("so `spec_check.py records` and the check of deltas for a store's capability "
                "skipped it")
 DELTA_SECTIONS = ("added requirements", "modified requirements", "renamed requirements",
                   "removed requirements")
+
+
+def config_text(root: str) -> str:
+    """The text of openspec/config.yaml, or "" when it cannot be read."""
+    try:
+        with open(os.path.join(root, "openspec", "config.yaml"), encoding="utf-8",
+                  errors="replace") as fh:
+            return fh.read()
+    except OSError:
+        return ""
 
 
 def read_stores(root: str) -> tuple[list[tuple[str, str]], list[Finding]]:
@@ -2594,13 +2654,7 @@ def read_stores(root: str) -> tuple[list[tuple[str, str]], list[Finding]]:
     Both are empty when config.yaml lists no references, or when the
     OpenSpec CLI is missing or too old, which every check that needs the
     CLI already reports."""
-    config = os.path.join(root, "openspec", "config.yaml")
-    try:
-        with open(config, encoding="utf-8", errors="replace") as fh:
-            text = fh.read()
-    except OSError:
-        return [], []
-    if not REFERENCES.search(text) or openspec_missing():
+    if not REFERENCES.search(config_text(root)) or openspec_missing():
         return [], []
     code, doctor, tail = cast(tuple[int | None, dict[str, object] | None, str],
                               openspec_json(root, "doctor", "--json"))
@@ -2638,18 +2692,28 @@ def read_stores(root: str) -> tuple[list[tuple[str, str]], list[Finding]]:
     return stores, findings
 
 
-def store_files(where: str) -> list[str]:
+def store_files(where: str, failed: Callable[[OSError], None]) -> list[str]:
     """The absolute path of each spec in a store, and of each decision record
     at spec-check's default path, openspec/specs/<capability>/decisions.md,
-    whatever the store's own openspec/spec-check.yaml says."""
+    whatever the store's own openspec/spec-check.yaml says. failed is called
+    with the error of each folder or file that cannot be read."""
     specs = os.path.join(where, "openspec", "specs")
     found: list[str] = []
-    for dirpath, dirnames, filenames in os.walk(specs):
+    if not os.path.lexists(specs):
+        return found  # a store with no spec yet
+    for dirpath, dirnames, filenames in os.walk(specs, onerror=failed):
         dirnames.sort()
         if dirpath == specs:
             continue
-        found += [os.path.join(dirpath, f) for f in sorted(filenames)
-                  if f in ("spec.md", CHANGE_RECORD) and os.path.isfile(os.path.join(dirpath, f))]
+        for path in (os.path.join(dirpath, f) for f in sorted(filenames)
+                     if f in ("spec.md", CHANGE_RECORD)):
+            try:
+                if stat.S_ISREG(os.stat(path).st_mode):
+                    found.append(path)
+            except FileNotFoundError:
+                pass  # a link to a file that is gone
+            except OSError as e:
+                failed(e)
     return found
 
 
@@ -3017,7 +3081,7 @@ def load_dep(repo: str, dep: Dep, info: dict[str, Any]) -> None:
     if dep.archive:
         dep.dir = f"openspec/changes/archive/{dep.archive}"
     prefix = dep.dir + "/"
-    paths = git(repo, "ls-tree", "-r", "--name-only", oid, "--", prefix).stdout.splitlines()
+    paths = git_records(repo, "ls-tree", "-r", "-z", "--name-only", oid, "--", prefix)
     read_change(dep, lambda p: show_text(repo, oid, p), prefix, paths,
                 f"in #{dep.number}'s head commit")
 
@@ -4235,8 +4299,9 @@ def default_base(repo: str) -> str:
     return "HEAD"
 
 
-def resolve_targets(corpus, targets):
-    changes, specs = [], False
+def resolve_targets(corpus: Corpus, targets: list[str]) -> tuple[list[str], bool]:
+    changes: list[str] = []
+    specs = False
     for t in targets or sorted(corpus.changes):
         t = t.rstrip("/")
         if t in ("specs", "openspec/specs"):
@@ -4345,6 +4410,12 @@ def run_checks(root, repo, base_ref, targets, validate, base_required=False, cha
         check_citations(corpus.files_of(change), corpus, base, findings)
         if validate:
             v, status = run_validate(root, change, known)
+            # OpenSpec writes a backslash in a folder's name as a `/`.
+            files = corpus.files_of(change)
+            named = {p.replace("\\", "/"): p for p in files}
+            for f in v:
+                if f.path not in files:
+                    f.path = named.get(f.path, f.path)
             findings += v
             statuses.append((change, status))
     if changes and not specs:
@@ -4374,7 +4445,10 @@ def run_checks(root, repo, base_ref, targets, validate, base_required=False, cha
 
 
 def print_report(changes, specs, findings, statuses, archives, stacks, shown, kept, base_ref,
-                 source, as_json):
+                 source, as_json, escape: Callable[[str], str] = str):
+    """Prints what run_checks found, as JSON or as text, and returns the
+    number of errors. The text form, and not the JSON, passes each text
+    that may hold the name of a change or file through escape."""
     errors = sum(1 for f in findings if f.severity == "error")
     checks = len(findings) - errors
     if as_json:
@@ -4391,24 +4465,24 @@ def print_report(changes, specs, findings, statuses, archives, stacks, shown, ke
         }, indent=2))
         return errors
     for f in findings:
-        print(f.text())
+        print(escape(f.text()))
     for line in kept:
-        print(line)
+        print(escape(line))
     if findings or kept:
         print()
     for change, deps in stacks:
-        print(f"{change} builds on " + ", then ".join(
+        print(f"{escape(change)} builds on " + ", then ".join(
             f"{d.change} ({d.slug}#{d.number} at {d.tree[:12]})" for d in deps) +
             "; checked against main plus " + ("it" if len(deps) == 1 else "them"))
     if shown != "read":
         print(f"requirement checks (openspec show): {shown}")
     for what, status in archives:
-        print(f"openspec archive ({what}): {status}")
+        print(f"openspec archive ({escape(what)}): {status}")
     for what, status in statuses:
-        print(f"openspec validate --strict ({what}): {status}")
+        print(f"openspec validate --strict ({escape(what)}): {status}")
     if not statuses:
         print("openspec validate --strict: not run (--no-validate)")
-    scope = ", ".join(changes + (["openspec/specs"] if specs else [])) or "nothing"
+    scope = ", ".join([*map(escape, changes), *(["openspec/specs"] if specs else [])]) or "nothing"
     count = f", {len(kept)} evolution kept" if kept else ""
     print(f"spec-check: {errors} error(s), {checks} check(s){count} in {scope}; "
           f"read from {source}; citations checked against {base_ref}")
@@ -4431,7 +4505,7 @@ def cmd_check(args):
     return 1 if errors else 0
 
 
-def repo_root(path):
+def repo_root(path: str | None) -> str:
     out = git(path or ".", "rev-parse", "--show-toplevel", check=False)
     if out.returncode != 0:
         raise Fatal(f"not in a git repository: {os.path.abspath(path or '.')}")
@@ -4447,10 +4521,11 @@ def is_skip(value):
     return value.strip()[:7].lower() == "skipped"
 
 
-def staged_targets(repo):
-    out = git(repo, "diff", "--cached", "--name-only", "--no-renames", "--", ":(top)openspec")
-    paths = out.stdout.splitlines()
-    changes, specs = set(), False
+def staged_targets(repo: str) -> tuple[list[str], list[str], bool]:
+    paths = git_records(repo, "diff", "-z", "--cached", "--name-only", "--no-renames", "--",
+                        ":(top)openspec")
+    changes: set[str] = set()
+    specs = False
     for p in paths:
         parts = p.split("/")
         if parts[1:2] == ["specs"]:
@@ -4477,23 +4552,29 @@ def staged_targets(repo):
 READ_FIELD = re.compile(r"; read by (?:a fresh subagent|its author, no subagent)(?:: ([^;]*))?;")
 DEFERRED = "read deferred to the round's end"
 NO_READ_DUE = "no read due"
+# A character that sign refuses in the name of a change or record due a read.
+# A later sign looks for the name in the `Spec-check:` value, and read_record,
+# which splits that value at commas and strips spaces, could change it. The
+# pattern names the allowed characters, because a list of refused ones could
+# miss one.
+REFUSED_CHARACTER = re.compile(r"[^A-Za-z0-9_./-]")
 # How many commits of history are searched for a change's last read. A read
 # older than this is not found, so the change counts as never read and is
 # due again.
 READ_HISTORY = 1000
 
 
-def touched_changes(repo, sha):
+def touched_changes(repo: str, sha: str) -> set[str]:
     """The open changes one commit changes a file of: against its first parent,
     so a merge counts what it brought in; a root commit, against nothing."""
     parent = git(repo, "rev-parse", "-q", "--verify", f"{sha}^1", check=False)
     against = [parent.stdout.strip(), sha] if parent.returncode == 0 else ["--root", sha]
-    out = git(repo, "diff-tree", "--no-commit-id", "--name-only", "-r", *against,
-              "--", ":(top)openspec/changes/", check=False).stdout.splitlines()
+    out = git_records(repo, "diff-tree", "-z", "--no-commit-id", "--name-only", "-r", *against,
+                      "--", ":(top)openspec/changes/", check=False)
     return {p.split("/")[2] for p in out if p.count("/") >= 3 and p.split("/")[2] != "archive"}
 
 
-def read_record(repo, sha, tree, value):
+def read_record(repo: str, sha: str, tree: str, value: str) -> set[str] | None:
     """The changes covered by the consistency read that a trailer value
     records, or None when it records no read. A value not bound to its commit's tree
     records nothing."""
@@ -4508,13 +4589,14 @@ def read_record(repo, sha, tree, value):
     return {c.strip() for c in r.group(1).split(",") if c.strip()}
 
 
-def last_reads(repo, head, names):
+def last_reads(repo: str, head: str, names: Iterable[str]) -> dict[str, tuple[str, str, str]]:
     """{name: (commit, tree, value)}: for each read unit in names (a change,
     or a record read on its own), the newest
     commit in head's history, within READ_HISTORY commits, whose Spec-check:
     trailer records a read of it, with that trailer's value. A change with no
     such commit is left out."""
-    want, found = set(names), {}
+    want = set(names)
+    found: dict[str, tuple[str, str, str]] = {}
     if not want:
         return found
     out = git(repo, "log", "--topo-order", f"--max-count={READ_HISTORY}",
@@ -4536,17 +4618,16 @@ def last_reads(repo, head, names):
     return found
 
 
-def blob_ids(repo, treeish, prefix):
+def blob_ids(repo: str, treeish: str, prefix: str) -> dict[str, str]:
     """{path: blob id} of every file under prefix in a git tree."""
-    out = git(repo, "ls-tree", "-r", treeish, "--", prefix, check=False)
-    ids = {}
-    for line in out.stdout.splitlines() if out.returncode == 0 else []:
-        meta, _, path = line.partition("\t")
+    ids: dict[str, str] = {}
+    for entry in git_records(repo, "ls-tree", "-r", "-z", treeish, "--", prefix, check=False):
+        meta, _, path = entry.partition("\t")
         ids[path] = meta.split()[2]
     return ids
 
 
-def merge_base_tree(repo, head, base_ref):
+def merge_base_tree(repo: str, head: str, base_ref: str) -> str | None:
     """The tree of head's merge base with base_ref, or None."""
     out = git(repo, "merge-base", head, base_ref, check=False)
     if out.returncode != 0 or not out.stdout.strip():
@@ -4554,18 +4635,18 @@ def merge_base_tree(repo, head, base_ref):
     return git(repo, "rev-parse", f"{out.stdout.split()[0]}^{{tree}}").stdout.strip()
 
 
-def openspec_links(where, treeish=None):
+def openspec_links(where: str, treeish: str | None = None) -> list[str]:
     """Every symlink in the tree being judged that is openspec or under it,
     sorted. With treeish, from
     git's modes in that tree of the repository at where; without, from the
     files at where, as a checkout or a tree written out from git."""
     if treeish is not None:
-        out = git(where, "ls-tree", "-r", "-z", treeish, "--", "openspec", check=False).stdout
-        return sorted(e.split("\t", 1)[1] for e in out.split("\0") if e.startswith("120000 "))
+        entries = git_records(where, "ls-tree", "-r", "-z", treeish, "--", "openspec", check=False)
+        return sorted(e.split("\t", 1)[1] for e in entries if e.startswith("120000 "))
     base = os.path.join(where, "openspec")
     if os.path.islink(base):
         return ["openspec"]
-    found = []
+    found: list[str] = []
     for dirpath, dirnames, filenames in os.walk(base):  # never follows a link
         for name in dirnames + filenames:
             if os.path.islink(os.path.join(dirpath, name)):
@@ -4573,33 +4654,37 @@ def openspec_links(where, treeish=None):
     return sorted(found)
 
 
-def links_problem(links):
-    return (f"spec-check doesn't support symlinks under openspec/: {', '.join(links)}; "
+def links_problem(links: list[str]) -> str:
+    return (f"spec-check doesn't support symlinks under openspec/: {', '.join(map(shown, links))}; "
             "replace each with a real folder or file")
 
 
-def refuse_links(links):
+def refuse_links(links: list[str]) -> None:
     """Raises Fatal naming each symlink under openspec/ in links."""
     if links:
         raise Fatal(links_problem(links))
 
 
-def read_units(repo, tree, start):
+def read_units(repo: str, tree: str, start: str | None) -> dict[str, list[str]]:
     """{name: [path or folder prefix]} of what a consistency read covers at a
     git tree: each open change, with the main decision record of each
     capability it touches, so an edit to that record makes the change due;
     and, keyed by its path, each main record the branch edits (it differs
     from start, the merge base's tree) whose capability no open change
-    touches. With no start, on the base branch, no record stands alone."""
+    touches. With no start, on the base branch, no record stands alone.
+
+    A deleted record whose name sign refuses (REFUSED_CHARACTER) is left
+    out: renaming a record deletes its old path, which no later rename
+    could clear of the error."""
     config = show_text(repo, tree, CONFIG_FILE)
     template = parse_config(config)[0] if config is not None else DEFAULT_RECORD
     files = blob_ids(repo, tree, "openspec/")
-    caps_of = {}
+    caps_of: dict[str, set[str]] = {}
     for p in files:
         cap = delta_rel(p)
         if cap is not None:
             caps_of.setdefault(p.split("/")[2], set()).add(cap)
-    def with_kept(rel):
+    def with_kept(rel: str) -> list[str]:
         return [rel, record_kept(rel)]
     units = {c: [f"openspec/changes/{c}/"] + [p for cap in sorted(caps_of.get(c, ()))
                                              for p in with_kept(record_path(template, cap))]
@@ -4609,6 +4694,8 @@ def read_units(repo, tree, start):
     touched = {cap for c in units for cap in caps_of.get(c, ())}
     before = blob_ids(repo, start, "openspec/")
     for rel in sorted(set(files) | set(before)):
+        if rel not in files and REFUSED_CHARACTER.search(rel):
+            continue
         cap = record_cap(template, rel)
         if cap is not None and cap not in touched and any(
                 files.get(p) != before.get(p) for p in with_kept(rel)):
@@ -4616,7 +4703,9 @@ def read_units(repo, tree, start):
     return units
 
 
-def due_reads(repo, head, base_ref, units, files_now):
+def due_reads(repo: str, head: str, base_ref: str, units: dict[str, list[str]],
+              files_now: Callable[[str], dict[str, str]]
+              ) -> list[tuple[str, tuple[str, str, str] | None]]:
     """[(name, last read or None)] for each read unit (read_units) that the
     branch adds or edits and that differs from its last read. A unit the
     branch leaves as it was at the merge base of head and base_ref is not
@@ -4625,7 +4714,7 @@ def due_reads(repo, head, base_ref, units, files_now):
     judged."""
     reads = last_reads(repo, head, units)
     start = None if base_ref == "HEAD" else merge_base_tree(repo, head, base_ref)
-    due = []
+    due: list[tuple[str, tuple[str, str, str] | None]] = []
     for c in branch_units(repo, start, units, files_now):
         since = reads.get(c)
         if since is None or unit_ids(repo, since[1], units[c], files_now) != \
@@ -4634,17 +4723,19 @@ def due_reads(repo, head, base_ref, units, files_now):
     return due
 
 
-def unit_ids(repo, treeish, paths, files_now):
+def unit_ids(repo: str, treeish: str | None, paths: list[str],
+             files_now: Callable[[str], dict[str, str]]) -> dict[str, str]:
     """{path: blob id} of a read unit's files (a unit is a change, or a
     record read on its own: see read_units): in a git tree, or with treeish
     None, in the state files_now gives."""
-    out = {}
+    out: dict[str, str] = {}
     for p in paths:
         out.update(files_now(p) if treeish is None else blob_ids(repo, treeish, p))
     return out
 
 
-def branch_units(repo, start, units, files_now):
+def branch_units(repo: str, start: str | None, units: dict[str, list[str]],
+                 files_now: Callable[[str], dict[str, str]]) -> list[str]:
     """The read units (read_units), sorted, that the branch adds or edits:
     those that differ from start, the merge base's tree. With no start, every
     unit counts as the branch's."""
@@ -4657,14 +4748,15 @@ def branch_units(repo, start, units, files_now):
 OPEN_FIELD = re.compile(r"; \d+ amended, (\d+) open(?: \((\d+) mechanisms?\))?$")
 
 
-def open_count(total, mechanisms):
+def open_count(total: int, mechanisms: int) -> str:
     """`2 open`, or `2 open (1 mechanism)` when mechanism findings are among them."""
     if not mechanisms:
         return f"{total} open"
     return f"{total} open ({mechanisms} mechanism{'' if mechanisms == 1 else 's'})"
 
 
-def carried_open(repo, head, start, units, files_now):
+def carried_open(repo: str, head: str | None, start: str | None, units: dict[str, list[str]],
+                 files_now: Callable[[str], dict[str, str]]) -> tuple[int, int]:
     """(open, mechanisms) that a value with no read of its own carries: the
     counts of the last read of each unit the branch adds or edits, added
     together. A read that names several units is counted once."""
@@ -4710,10 +4802,14 @@ Mechanism <n>: <the mechanism's name>
   Simpler structure: <a structure without that cause>
   Gives up: <what that structure gives up>"""
 # Every pattern below is matched against a line with its indent stripped.
-REPORT_FINDING = re.compile(r"Finding (\d+) \[(?:\d+|evidence)\]")
+REPORT_FINDING = re.compile(r"Finding (\d+) \[(\d+|evidence)\]")
 REPORT_MECHANISM = re.compile(r"Mechanism (\d+): \S")
 REPORT_PART = re.compile(rf"({'|'.join(MECHANISM_PARTS + (MECHANISM_EXTRA,))}):(?: (.*))?")
-REPORT_NOTHING_FOUND = re.compile(r"\[[^\]]+\] nothing found")
+REPORT_NOTHING_FOUND = re.compile(r"\[([^\]]+)\] nothing found")
+# The numbered items of consistency-read.md's checklist that the read of a
+# change, and of a record on its own, answers.
+CHANGE_ITEMS = range(1, 19)
+RECORD_ITEMS = range(14, 18)
 # Tried after the layout's own patterns, NEAR_HEADING and NEAR_PART match a
 # line meant as a heading or a part but not in the layout: one that starts,
 # after any markup or punctuation, with the word
@@ -4746,7 +4842,7 @@ def part_label(line):
                 if x.lower() == m.group(1).lower()) if m else None
 
 
-def indent_of(line):
+def indent_of(line: str) -> int:
     return len(line) - len(line.lstrip())
 
 
@@ -4887,7 +4983,46 @@ def read_report(text):
     return findings, mechanisms, problems
 
 
-def report_problems(name, path, text):
+def report_content(text: str, items: range) -> tuple[list[dict[str, Any]], list[int]]:
+    """(findings, unanswered) of a consistency read's report: each finding and
+    mechanism finding with its whole text, in the report's order, and the
+    numbers in the items argument that no finding and no `nothing found`
+    line names. In a report that read_report finds no problem in, every
+    other line is blank or a `nothing found` line."""
+    findings: list[dict[str, Any]] = []
+    answered: list[tuple[int, int]] = []  # the first and last item of each range named
+    head = None
+
+    def answer(named: str) -> None:
+        """Notes the items in a line's brackets: `4`, `04`, `1, 2` or `5-7`."""
+        for m in re.finditer(r"(\d+)(?:\s*[-\u2013]\s*(\d+))?", named):
+            answered.append((int(m.group(1)), int(m.group(2) or m.group(1))))
+    # keepends: splitlines also splits at characters such as U+2028, which
+    # a finding's text keeps.
+    for line in text.splitlines(keepends=True):
+        stripped = line.strip()
+        if head is not None and stripped and indent_of(line) > head:
+            findings[-1]["text"] += line
+            continue
+        head = None
+        if m := REPORT_FINDING.match(stripped):
+            findings.append({"kind": "finding", "number": int(m.group(1)), "item": m.group(2),
+                             "text": line})
+            answer(m.group(2))
+            head = indent_of(line)
+        elif m := REPORT_MECHANISM.match(stripped):
+            findings.append({"kind": "mechanism", "number": int(m.group(1)), "item": None,
+                             "text": line})
+            head = indent_of(line)
+        elif m := REPORT_NOTHING_FOUND.fullmatch(stripped):
+            answer(m.group(1))
+    for f in findings:
+        f["text"] = f["text"].removesuffix("\n")
+    return findings, [n for n in items
+                      if not any(first <= n <= last for first, last in answered)]
+
+
+def report_problems(name: str, path: str, text: str) -> tuple[list[tuple[str, str]], int]:
     """([(kind, problem)], number of mechanism findings) of one read's report.
     A problem of kind "layout" is a line that strays from MECHANISM_LAYOUT,
     which the author's agent, running sign, fixes as the problem says: a line
@@ -4895,6 +5030,7 @@ def report_problems(name, path, text):
     numbers. One of kind "form" is a mechanism finding that lacks a part,
     names fewer than MECHANISM_MIN findings, or names a finding the report
     does not hold, which only the subagent that did the read can fix."""
+    name, path = shown(name), shown(path)
     if not text.strip():
         # A read always writes a line, at least `[<n>] nothing found`, so an
         # empty file is a reply that was never saved.
@@ -4938,27 +5074,27 @@ def report_problems(name, path, text):
     return problems, len(mechanisms)
 
 
-def parse_reports(values):
+def parse_reports(values: list[str] | None) -> dict[str, str]:
     """{name: file} from --report <change>=<file> values; raises Fatal on a
     value without both parts or a name given twice."""
-    reports = {}
+    reports: dict[str, str] = {}
     for v in values or []:
         name, eq, path = v.partition("=")
         if not eq or not name or not path:
             raise Fatal(f"--report takes <change>=<file>, got {v!r}")
         if name in reports:
-            raise Fatal(f"--report names {name} twice")
+            raise Fatal(f"--report names {shown(name)} twice")
         reports[name] = path
     return reports
 
 
-def open_changes(repo, treeish):
+def open_changes(repo: str, treeish: str) -> set[str]:
     """The open changes in a git tree: openspec/changes/<name>/, not archive."""
     return {p.split("/")[2] for p in blob_ids(repo, treeish, "openspec/changes/")
             if p.count("/") >= 3 and p.split("/")[2] != "archive"}
 
 
-def unread_at(repo, commit, base_ref):
+def unread_at(repo: str, commit: str, base_ref: str) -> list[str]:
     """The due read units at a commit (read_units): what handing it back
     would leave unread. Each is an open change there, or a main record read
     on its own, that the branch adds or edits, against its merge base with
@@ -4971,14 +5107,14 @@ def unread_at(repo, commit, base_ref):
                                     lambda prefix: blob_ids(repo, tree, prefix))]
 
 
-def current_branch(repo):
+def current_branch(repo: str) -> str | None:
     """HEAD's branch name, or None when HEAD is detached."""
     # Not --short, which says heads/<name> when a tag has the same name.
     ref = git(repo, "symbolic-ref", "-q", "HEAD", check=False).stdout.strip()
     return ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else None
 
 
-def branch_of(repo, ref):
+def branch_of(repo: str, ref: str) -> str | None:
     """The branch a ref names: <b> for refs/heads/<b>, or for a remote's copy
     of it, refs/remotes/<remote>/<b>; None for anything else."""
     full = ref if ref.startswith("refs/") else git(
@@ -4991,18 +5127,80 @@ def branch_of(repo, ref):
     return None
 
 
-def on_base_branch(repo, base_ref):
+def on_base_branch(repo: str, base_ref: str) -> bool:
     """Whether HEAD's branch is base_ref's branch: base_ref names it, or names
     a remote's copy of it."""
     branch = current_branch(repo)
     return branch is not None and base_ref != "HEAD" and branch_of(repo, base_ref) == branch
 
 
-def cmd_sign(args):
+# The version of what `sign --json` and `records --json` print, which
+# README.md's "JSON for programs" describes. It goes up when a field is
+# removed or changes meaning, or when a field with a fixed set of values,
+# such as `outcome`, gains one.
+JSON_VERSION = 1
+
+# sign's exit code for each outcome.
+OUTCOMES = {"signed": 0, "no-trailer-needed": 1, "reads-due": 3, "report-refused": 1,
+            "errors": 1, "could-not-run": 2}
+
+
+class Signing:
+    """What one run of sign found out. Without go_on, sign returns at the
+    first thing that stops it from signing; with it, as for --json, sign
+    looks for the rest too."""
+
+    def __init__(self, go_on: bool):
+        self.go_on = go_on
+        self.outcome: str | None = None
+        self.value: str | None = None
+        self.reads: list[dict[str, Any]] = []
+        self.reports: list[dict[str, Any]] = []
+        self.errors: list[Finding] = []
+
+    def stop(self, outcome: str) -> bool:
+        """Records why sign does not sign, unless an earlier reason is
+        recorded, and returns whether sign returns now."""
+        self.outcome = self.outcome or outcome
+        return not self.go_on
+
+    def signed(self, value: str) -> None:
+        if self.outcome is None:
+            self.outcome, self.value = "signed", value
+
+    def as_dict(self, outcome: str, message: str | None) -> dict[str, Any]:
+        return {"version": JSON_VERSION, "outcome": outcome, "message": message,
+                "trailer": self.value and f"{KEY}: {self.value}", "value": self.value,
+                "reads": self.reads, "reports": self.reports,
+                "errors": [f.as_dict() for f in self.errors]}
+
+
+def cmd_sign(args: argparse.Namespace) -> int:
+    if not args.json:
+        return sign(args, Signing(False))
+    got, message, outcome = Signing(True), None, "could-not-run"
+    try:
+        # The text for people goes to stderr: stdout holds one JSON object.
+        with contextlib.redirect_stdout(sys.stderr):
+            if args.amended < 0 or args.open < 0:
+                raise Fatal("--amended and --open take a count, 0 or more")
+            sign(args, got)
+        outcome = got.outcome or outcome
+    except Exception as e:  # whatever it is, sign did not finish
+        if not isinstance(e, (Fatal, OSError)):
+            traceback.print_exc()
+        got, message = Signing(True), str(e) if isinstance(e, Fatal) else f"{type(e).__name__}: {e}"
+    print(json.dumps(got.as_dict(outcome, message), indent=2))
+    return OUTCOMES[outcome]
+
+
+def sign(args: argparse.Namespace, got: Signing) -> int:
     repo = repo_root(args.repo)
     if args.read == "deferred" and (args.amended or args.open or args.report):
-        print("spec-check sign: --amended, --open and --report give what a read led to; a "
-              "deferred read has none", file=sys.stderr)
+        why = "--amended, --open and --report give what a read led to; a deferred read has none"
+        if args.json:
+            raise Fatal(why)
+        print(f"spec-check sign: {why}", file=sys.stderr)
         return 1
     reports = parse_reports(args.report)
     paths, changes, specs = staged_targets(repo)
@@ -5019,10 +5217,35 @@ def cmd_sign(args):
     units = read_units(repo, tree, start)
     due = due_reads(repo, head, due_base, units, lambda prefix: blob_ids(repo, tree, prefix)) \
         if head else [(c, None) for c in sorted(units)]
+    files = blob_ids(repo, tree, "openspec/")
+    got.reads = [{"kind": "decision-record", "name": c, "path": c, "deleted": c not in files}
+                 if "/" in c else
+                 {"kind": "change", "name": c, "path": f"openspec/changes/{c}", "deleted": False}
+                 for c, _ in due]
+    got.reports = [{"name": n, "file": reports[n], "status": "not-due", "problems": [],
+                    "findings": None, "unanswered": None} for n in sorted(reports)]
     reading = args.read in ("subagent", "self")
+    # A finding may name any file of the staged tree or the base.
+    escape = name_escaper([*paths, *(p for t in (tree, base_ref) for p in git_records(
+        repo, "ls-tree", "-r", "-z", "--name-only", t, check=False))])
+    refused = [Finding(r["path"], 0, "error", "name",
+                       f"{shown(r['name'])}: a name due a read holds only the letters a to z and A "
+                       "to Z, digits, `-`, `_`, `.` and `/`, so that a later sign finds it in the "
+                       "Spec-check: value; rename it")
+               for r in got.reads if reading and REFUSED_CHARACTER.search(r["name"])]
+
+    def stop(outcome: str) -> bool:
+        """got.stop. When sign returns now, run_checks and print_report never
+        run, so this prints the name errors first."""
+        now = got.stop(outcome)
+        for f in refused if now else []:
+            print(escape(f.text()), flush=True)
+        return now
+
     if not paths and not (reading and due):
         print("spec-check sign: nothing staged under openspec/, and nothing waits for its "
               "consistency read, so this commit needs no Spec-check trailer", file=sys.stderr)
+        got.stop("no-trailer-needed")
         return 1
     mechanisms = 0
     if reading and due:
@@ -5031,31 +5254,39 @@ def cmd_sign(args):
         # findings, so it needs no report.
         unreported = [c for c in due_names if "/" not in c and c not in reports]
         if unreported:
+            now = stop("reads-due")
             others = [c for c in due_names if c not in unreported]
             print("spec-check sign: not signed. No --report gives the consistency read of:\n"
-                  + "".join(f"  {c}\n" for c in unreported)
-                  + ("Also due, needing no report:\n" + "".join(f"  {c}\n" for c in others)
+                  + "".join(f"  {shown(c)}\n" for c in unreported)
+                  + ("Also due, needing no report:\n" + "".join(f"  {shown(c)}\n" for c in others)
                      if others else "")
                   + "Do each read (spec-check's SKILL.md, section 2), save its report outside "
                   "the repository, and pass it with --report <change>=<file>.", file=sys.stderr)
-            return 3
+            if now:
+                return 3
         problems = []
-        for name in sorted(reports):
+        for about in got.reports:
+            name = about["name"]
             if name not in due_names:
-                print(f"spec-check sign: --report {name}: {name} is not due a read; its report "
-                      "is not read", file=sys.stderr)
+                print(f"spec-check sign: --report {shown(name)}: {shown(name)} is not due a read; "
+                      "its report is not read", file=sys.stderr)
                 continue
             try:
                 with open(reports[name], encoding="utf-8", errors="replace") as fh:
                     text = fh.read()
+                found, count = report_problems(name, reports[name], text)
+                about["findings"], about["unanswered"] = report_content(
+                    text, RECORD_ITEMS if "/" in name else CHANGE_ITEMS)
             except OSError as e:
-                problems.append(("file", f"{name}: cannot read the report {reports[name]}: "
-                                 f"{e.strerror}"))
-                continue
-            found, count = report_problems(name, reports[name], text)
+                count = 0
+                found = [("file", f"{shown(name)}: cannot read the report {shown(reports[name])}: "
+                          f"{e.strerror}")]
+            about["status"] = "refused" if found else "accepted"
+            about["problems"] = [{"kind": kind, "message": what} for kind, what in found]
             problems += found
             mechanisms += count
         if problems:
+            now = stop("report-refused")
             layout = [p for kind, p in problems if kind == "layout"]
             other = [p for kind, p in problems if kind != "layout"]
             print("spec-check sign: not signed.", file=sys.stderr)
@@ -5075,7 +5306,8 @@ def cmd_sign(args):
                       + "Give these lines to the subagent that did the read, to correct its "
                       "report:\n" + "".join(f"  {line}\n" for line in other),
                       end="", file=sys.stderr)
-            return 1
+            if now:
+                return 1
     elif reports:
         print("spec-check sign: no read is due, so no --report is read", file=sys.stderr)
     with tempfile.TemporaryDirectory(prefix="spec-check-") as tmp:
@@ -5103,21 +5335,29 @@ def cmd_sign(args):
             bad = [f for f in staged.config_findings if f.severity == "error"]
             if bad and CONFIG_FILE in paths:
                 for f in bad:
-                    print(f.text())
+                    print(escape(f.text()))
                 print("\nspec-check sign: not signed. Fix the errors and sign again.",
                       file=sys.stderr)
+                got.errors = bad
+                got.stop("errors")
+                return 1
+            if got.outcome:
                 return 1
             # Only deletions or archive moves: nothing open is left to check.
-            print(f"{KEY}: \u2713 {tree[:12]} no open change or spec staged")
+            value = f"\u2713 {tree[:12]} no open change or spec staged"
+            got.signed(value)
+            print(f"{KEY}: {value}")
             return 0
         res = run_checks(tmp, repo, base_ref, targets, not args.no_validate,
                          bool(args.base), tree)
-    errors = print_report(*res, base_ref, "the staged tree", False)
+    res[2].extend(refused)
+    errors = print_report(*res, base_ref, "the staged tree", False, escape)
+    got.errors = [f for f in res[2] if f.severity == "error"]
     unasked = [f.handback for f in res[2] if f.handback]
     if unasked:
         print("\nThese kept entries keep an evolution error that no person approved:")
         for text in unasked:
-            print(f"  {text}")
+            print(f"  {escape(text)}")
         print("Do not commit. Leave the change staged and put this message, whole, in your "
               "result. Whoever receives it asks a person about each entry, adds `(asked)` to "
               "each one the person keeps, fixes the text of the others and deletes their "
@@ -5125,6 +5365,9 @@ def cmd_sign(args):
     if errors:
         print("\nspec-check sign: not signed. Fix the errors and sign again, or commit "
               "work in progress with `Spec-check: skipped (<reason>)`.", file=sys.stderr)
+        got.stop("errors")
+        return 1
+    if got.outcome:
         return 1
     statuses = [st for _, st in res[3]]
     if not statuses:
@@ -5151,7 +5394,8 @@ def cmd_sign(args):
                 f"{args.amended} amended, {open_count(args.open + mechanisms, mechanisms)}")
     kept = res[7]
     counts = f"0 errors, {len(res[2])} checks" + (f", {len(kept)} evolution kept" if kept else "")
-    print(f"\n{KEY}: \u2713 {tree[:12]} {counts}; {validate}; {read}")
+    got.signed(f"\u2713 {tree[:12]} {counts}; {validate}; {read}")
+    print(f"\n{KEY}: {got.value}")
     return 0
 
 
@@ -5221,18 +5465,17 @@ HANDBACK_PASS = (f"{PASS_DUE} each doc the pull request changes, and its title. 
                  "work as unfinished or to come.")
 
 
-def added_paths(repo, sha):
+def added_paths(repo: str, sha: str) -> list[str]:
     """The paths a commit adds, against its first parent, renames read as an
     addition and a deletion."""
     return changed_paths(repo, sha, "A")
 
 
-def changed_paths(repo, sha, status):
+def changed_paths(repo: str, sha: str, status: str) -> list[str]:
     """The paths a commit changes with a git status letter (A, D, ...) against
     its first parent, renames read as an addition and a deletion."""
-    out = git(repo, "diff-tree", "--no-commit-id", "--name-only", "--no-renames",
-              f"--diff-filter={status}", "-r", "-z", "--root", sha, check=False)
-    return [p for p in out.stdout.split("\0") if p] if out.returncode == 0 else []
+    return git_records(repo, "diff-tree", "--no-commit-id", "--name-only", "--no-renames",
+                       f"--diff-filter={status}", "-r", "-z", "--root", sha, check=False)
 
 
 def amended_from(repo, sha):
@@ -5421,7 +5664,7 @@ def cmd_ci(args):
             if action in CI_HANDBACKS:
                 print(f"::notice::{HANDBACK_PASS}")
             return 0
-        print(f"::error::spec-check: {', '.join(unread)} changed after its last consistency read "
+        print(f"::error::spec-check: {', '.join(map(shown, unread))} changed after its last consistency read "
               f"(head {head[:12]}). Do the read (spec-check's SKILL.md, section 2), commit with "
               "`spec_check.py sign --read subagent --report <change>=<file>`, push, and hand "
               "back again.")
@@ -5652,31 +5895,64 @@ def cmd_setup_ci(args):
 
 # -- decision records: the reader's list ------------------------------------------
 
-def cmd_records(args):
-    """Print the main decision records the consistency read of a change is
-    given: one path per line with why, or `none`."""
+def cmd_records(args: argparse.Namespace) -> int:
+    """list_records. With --json, any failure exits 2, the code README.md
+    gives for no answer, where a crash would exit 1."""
+    try:
+        return list_records(args)
+    except Fatal:
+        raise
+    except Exception as e:
+        if not args.json:
+            raise
+        raise Fatal(f"{type(e).__name__}: {e}") from e
+
+
+def list_records(args: argparse.Namespace) -> int:
+    """Print the files the consistency read of a change is given, which are
+    main decision records and the specs and records of referenced stores:
+    one path per line with why, or `none`; or, with --json, as one JSON
+    object."""
     repo = repo_root(args.repo)
     base_ref = args.base or default_base(repo)
 
-    def run(root):
+    def run(root: str) -> int:
         corpus = Corpus(root, requirements=False)
         changes, _ = resolve_targets(corpus, [args.change])
         if not changes:
             raise Fatal("records takes a change's name")
         (change,) = changes
         changed = changed_files(repo, base_ref, args.ref)
-        found = records_for(change, corpus, changed, merge_head(repo, args.ref) is None)
-        for rel, why in found:
-            print(f"{rel}  ({why})")
-        for sid, where in read_stores(root)[0]:
-            for path in store_files(where):
-                print(f"{path}  (in the referenced store {sid}: read it whole)")
-                found.append((path, sid))
-        if not found:
-            print("none")
+        no_base = f"no merge base with {base_ref}, so no record was matched by its Paths"
+        found = [(rel, why, None) for rel, why in
+                 records_for(change, corpus, changed, merge_head(repo, args.ref) is None)]
+        stores, unread = read_stores(root)
+        config = config_text(root)
+        referenced = REFERENCES.search(config) and not NO_REFERENCES.search(config)
+        incomplete = [f.message for f in unread] if referenced else []
+        if referenced and (missing := openspec_missing()):
+            incomplete.append(f"no referenced store was read: {missing}")
+        for sid, where in stores:
+            failed: list[OSError] = []
+            found += [(path, f"in the referenced store {sid}: read it whole", sid)
+                      for path in store_files(where, failed.append)]
+            if failed:
+                incomplete.append(f"the referenced store {sid} cannot be read whole: "
+                                  + "; ".join(map(str, failed)))
         if changed is None:
-            print(f"spec-check records: no merge base with {base_ref}, so no record was matched "
-                  "by its Paths", file=sys.stderr)
+            incomplete.append(no_base)
+        if args.json:
+            print(json.dumps({"version": JSON_VERSION, "records": [
+                {"path": path, "why": why, "store": sid} for path, why, sid in found],
+                "incomplete": incomplete}, indent=2))
+        else:
+            escape = name_escaper([*(path for path, _, _ in found), *(changed or [])])
+            for path, why, _ in found:
+                print(escape(f"{path}  ({why})"))
+            if not found:
+                print("none")
+        if changed is None:
+            print(f"spec-check records: {no_base}", file=sys.stderr)
         return 0
 
     if args.ref:
@@ -6222,7 +6498,11 @@ def main(argv=None):
     for stream in (sys.stdout, sys.stderr):
         if getattr(stream, "errors", None) == "strict" and hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="backslashreplace")
-    p = argparse.ArgumentParser(prog="spec_check.py", description=__doc__.split("\n\n")[0])
+    # allow_abbrev: `--json sign` must be refused, not read as --json-version.
+    p = argparse.ArgumentParser(prog="spec_check.py", description=__doc__.split("\n\n")[0],
+                                allow_abbrev=False)
+    p.add_argument("--json-version", action="version", version=str(JSON_VERSION),
+                   help="print the version of what sign --json and records --json print")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     c = sub.add_parser("check", help="mechanical checks over changes or specs")
@@ -6244,6 +6524,8 @@ def main(argv=None):
     g.add_argument("--repo")
     g.add_argument("--base")
     g.add_argument("--no-validate", action="store_true")
+    g.add_argument("--json", action="store_true",
+                   help="print the result as JSON (README.md, \"JSON for programs\")")
     g.set_defaults(fn=cmd_sign)
 
     v = sub.add_parser("verify-staged")
@@ -6282,6 +6564,8 @@ def main(argv=None):
     r.add_argument("--repo")
     r.add_argument("--ref", help="read openspec/ from this git ref, not the working tree")
     r.add_argument("--base", help="the branch the change targets (default: origin/HEAD, origin/main, main)")
+    r.add_argument("--json", action="store_true",
+                   help="print the files as JSON (README.md, \"JSON for programs\")")
     r.set_defaults(fn=cmd_records)
 
     bs = sub.add_parser("base-specs", help="the specs sign applies a change's deltas to, as JSON")

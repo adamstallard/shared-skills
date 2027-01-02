@@ -9,6 +9,7 @@
     "skills/reach/scripts",
     "lib/gh-shell/handbacks.py",
     "skills/spec-check/scripts/handback.py",
+    "skills/spec-check/scripts/test_sign_json.py",
     "lib/gh-shell/test_gh_shell.py",
     "skills/prose/scripts/carried.py"
   ],

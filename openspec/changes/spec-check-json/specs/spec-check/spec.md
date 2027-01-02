@@ -119,7 +119,7 @@ Each of the three SHALL be null with any other outcome.
 - **THEN** `value` is what `sign` prints after `Spec-check: ` without
   `--json`, `trailer` is that whole line, and `message` is null
 
-### Requirement: sign --json lists due reads and errors for any outcome
+### Requirement: sign --json lists due reads and errors unless it cannot run
 
 `reads` SHALL list every change and decision record due a read, and `errors`
 every error found, each with the fields an error has in `check --json`:
@@ -275,6 +275,7 @@ runs a line that starts with `::` as a command.
   line break, followed by `::warning::hello`
 - **THEN** its output names the change, and no line starts with
   `::warning::hello`
+- **AND** the same holds for `sign` and `records` when they print that name
 
 ### Requirement: sign refuses special characters in a name due a read
 
