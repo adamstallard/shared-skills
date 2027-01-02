@@ -465,8 +465,9 @@ it, or null for a file of this repository. A store's file has an absolute
 ### Names
 
 Each `name` and `path` is exactly the name git holds, never the escaped form
-git prints for some names. In their text, `sign`, `records` and `ci` print a
-control character in a name as an escape, such as `\n` for a line break.
+git prints for some names. Without `--json`, `check`, `sign`, `records` and
+`ci` print a control character in a name as an escape, such as `\n` for a
+line break.
 
 With `--read subagent` or `self`, `sign` gives a `name` error for a change or
 record due a read whose name holds anything but the letters `a` to `z` and

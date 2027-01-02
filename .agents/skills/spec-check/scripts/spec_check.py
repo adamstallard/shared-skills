@@ -582,7 +582,9 @@ def not_run():
 
 def openspec_json(root, *args):
     """(exit code or None, the JSON object the CLI printed or None, its last
-    line of output) for one run of the CLI in root."""
+    line of output) for one run of the CLI in root. That line may quote part
+    of a change's name, so its control characters are escaped here:
+    name_escaper finds only whole names."""
     env = dict(os.environ, OPENSPEC_TELEMETRY="0", DO_NOT_TRACK="1")
     try:
         r = subprocess.run([openspec_exe() or "openspec", *args], cwd=root, stdin=subprocess.DEVNULL,
@@ -594,7 +596,7 @@ def openspec_json(root, *args):
     except ValueError:
         data = None
     tail = (r.stderr or r.stdout).strip().splitlines()[-1:] or [f"exit {r.returncode}"]
-    return r.returncode, data if isinstance(data, dict) else None, tail[0]
+    return r.returncode, data if isinstance(data, dict) else None, shown(tail[0])
 
 
 def cli_said(data, tail):
@@ -920,6 +922,10 @@ class Corpus:
             self.items[name] = items
             self.changes[name] = {rel: [i.req for i in items[cap] if i.req is not None]
                                   for cap, rel in rels.items()}
+        # Every path whose names a finding may hold: the files read and the
+        # changes' folders. load_dep and add_hints add the files they read
+        # from other pull requests. The report escapes these names.
+        self.paths = [*self.texts, *self.records, *self.changes]
 
     def _markdown(self, rel_dir):
         found = []
@@ -3071,10 +3077,11 @@ def fetch_head(repo: str, dep: Dep, info: dict[str, Any]) -> str:
     return oid
 
 
-def load_dep(repo: str, dep: Dep, info: dict[str, Any]) -> None:
+def load_dep(repo: str, dep: Dep, info: dict[str, Any], seen: list[str]) -> None:
     """Reads the dependency's change from its pull request's head commit
     (fetch_head): from its open directory, or from the archive directory
-    the pull request adds (dep.archive). Raises StackError."""
+    the pull request adds (dep.archive), and adds the path of each of the
+    change's files to seen. Raises StackError."""
     oid = dep.tree = fetch_head(repo, dep, info)
     dep.state = info.get("state")
     dep.into = info.get("baseRefName") or ""
@@ -3082,6 +3089,7 @@ def load_dep(repo: str, dep: Dep, info: dict[str, Any]) -> None:
         dep.dir = f"openspec/changes/archive/{dep.archive}"
     prefix = dep.dir + "/"
     paths = git_records(repo, "ls-tree", "-r", "-z", "--name-only", oid, "--", prefix)
+    seen += paths
     read_change(dep, lambda p: show_text(repo, oid, p), prefix, paths,
                 f"in #{dep.number}'s head commit")
 
@@ -3958,7 +3966,7 @@ def read_dep(repo: str, dep: Dep, corpus: Corpus, infos: Infos) -> None:
     if pr not in infos:
         infos[pr] = pr_info(repo, dep)
     dep.archive = own_change(repo, dep, infos[pr])
-    load_dep(repo, dep, infos[pr])
+    load_dep(repo, dep, infos[pr], corpus.paths)
     items, err = read_deltas({cap: (dep.spec_path(cap), text) for cap, text in dep.deltas.items()}, dep)
     if err:
         raise StackError(f"`openspec show` cannot read its deltas: {err}")
@@ -4181,13 +4189,16 @@ def check_drift(change, corpus, stack, repo, out):
                                    f"restate it from {dep.change}'s current text"))
 
 
-def add_hints(repo, findings, declared):
+def add_hints(repo: str, findings: list[Finding], declared: dict[str, set[str]], seen: list[str]) -> None:
     """Appends a suggested `Builds on:` line to each duplicate of a
     requirement under openspec/specs, when an open pull request in this
     repository has a change that removes or renames that requirement. With
     the line added, the requirement is gone from the base, so the duplicate
     is no longer reported. One `gh pr list` and at
-    most HINT_READS file reads per run. Any failure leaves the plain error."""
+    most HINT_READS file reads per run. Any failure leaves the plain error.
+    Adds the path of each delta read to seen, the paths whose names the
+    report escapes, since a suggested line names the other pull request's
+    change."""
     wanted = {}
     for f in findings:
         if f.retirable:
@@ -4209,6 +4220,7 @@ def add_hints(repo, findings, declared):
                 reads.append((pr["number"], pr.get("headRefOid", ""), m.group(1), m.group(2), m.group(0)))
     retiring = {}  # (cap, name) -> [(change, number)]
     for number, oid, change, cap, path in reads[:HINT_READS]:
+        seen.append(path)
         try:
             text = gh(repo, "api", "-H", "Accept: application/vnd.github.raw",
                       f"repos/{slug}/contents/{urllib.parse.quote(path)}?ref={oid}")
@@ -4439,16 +4451,20 @@ def run_checks(root, repo, base_ref, targets, validate, base_required=False, cha
             findings.append(Finding(rel, 0, "error" if specs else "check", "openspec-show",
                                     f"`openspec show` cannot read this spec, so no requirement "
                                     f"check read it: {why}"))
-    add_hints(repo, findings, declared)
+    add_hints(repo, findings, declared, corpus.paths)
     shown = f"not run: {corpus.missing}" if corpus.missing else "read"
-    return changes, specs, findings, statuses, archives, stacks, shown, kept
+    # The names the report escapes. corpus.paths has only files under
+    # openspec/, and a finding about a citation may name any file, on the base
+    # or in the branch.
+    paths = [*corpus.paths, *(base.names() if base.ok else []), *base.change_names()]
+    return changes, specs, findings, statuses, archives, stacks, shown, kept, paths
 
 
-def print_report(changes, specs, findings, statuses, archives, stacks, shown, kept, base_ref,
-                 source, as_json, escape: Callable[[str], str] = str):
+def print_report(changes, specs, findings, statuses, archives, stacks, shown, kept, paths, base_ref,
+                 source, as_json):
     """Prints what run_checks found, as JSON or as text, and returns the
-    number of errors. The text form, and not the JSON, passes each text
-    that may hold the name of a change or file through escape."""
+    number of errors. The text form, and not the JSON, escapes each name
+    in paths (name_escaper)."""
     errors = sum(1 for f in findings if f.severity == "error")
     checks = len(findings) - errors
     if as_json:
@@ -4464,6 +4480,7 @@ def print_report(changes, specs, findings, statuses, archives, stacks, shown, ke
                                "commit": d.tree} for d in deps] for c, deps in stacks},
         }, indent=2))
         return errors
+    escape = name_escaper(paths)
     for f in findings:
         print(escape(f.text()))
     for line in kept:
@@ -5351,7 +5368,7 @@ def sign(args: argparse.Namespace, got: Signing) -> int:
         res = run_checks(tmp, repo, base_ref, targets, not args.no_validate,
                          bool(args.base), tree)
     res[2].extend(refused)
-    errors = print_report(*res, base_ref, "the staged tree", False, escape)
+    errors = print_report(*res, base_ref, "the staged tree", False)
     got.errors = [f for f in res[2] if f.severity == "error"]
     unasked = [f.handback for f in res[2] if f.handback]
     if unasked:

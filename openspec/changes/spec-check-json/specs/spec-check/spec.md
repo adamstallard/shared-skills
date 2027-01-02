@@ -264,10 +264,11 @@ prints for some names.
 
 ### Requirement: Text shows control characters in names escaped
 
-Except in JSON, `sign`, `records` and `ci` SHALL print each control character
-in the name of a change or file as an escape, such as `\n` for a line break,
-because a line break would add a line to their output, and GitHub Actions
-runs a line that starts with `::` as a command.
+Except in JSON, `check`, `sign`, `records` and `ci` SHALL print each control
+character in the name of a change or file as an escape, such as `\n` for a
+line break, because a raw one can alter the output around it. A line break
+adds a line, and GitHub Actions runs a line that starts with `::` as a
+command.
 
 #### Scenario: A name holds a workflow command
 
@@ -275,7 +276,8 @@ runs a line that starts with `::` as a command.
   line break, followed by `::warning::hello`
 - **THEN** its output names the change, and no line starts with
   `::warning::hello`
-- **AND** the same holds for `sign` and `records` when they print that name
+- **AND** the same holds for `check`, `sign` and `records` when they print
+  that name
 
 ### Requirement: sign refuses special characters in a name due a read
 
@@ -332,8 +334,8 @@ null for a file of this repository.
 - **WHEN** `cache` touches one capability with a decision record, and no
   store is referenced
 - **THEN** `records` has one entry, with that record's path, the reason and
-  a null `store`
-- **AND** a change with no record gets an empty list
+  a null `store`, and `incomplete` is empty
+- **AND** for a change with no record, `records` is empty
 
 #### Scenario: A store's file names its store
 

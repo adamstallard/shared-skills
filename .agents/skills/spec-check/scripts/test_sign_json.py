@@ -12,12 +12,15 @@ import shutil
 import subprocess
 import sys
 import unittest
-from typing import Any
+from typing import Any, Callable
+from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import spec_check  # noqa: E402
-from test_spec_check import ENV, GOOD_DELTA, GOOD_PROPOSAL, Repo  # noqa: E402
+from test_spec_check import (  # noqa: E402
+    ENV, GOOD_DELTA, GOOD_PROPOSAL, HAS_OPENSPEC, KEPT, SEARCH, SEAT, SEAT_FILES, Repo, Stack,
+    modified, stacked_proposal)
 from test_stores import FAKE_OPENSPEC, HAS_STORES, NEEDS, StoreRepo  # noqa: E402
 
 RECORD = "# cap: constraints, rejected alternatives and rationale\n"
@@ -53,6 +56,28 @@ TWO_PROBLEMS = FULL.replace("1, 2, 3", "1, 2") + "All done.\n"
 # sign --json's exit code for each outcome of version 1.
 CODES = {"could-not-run": 2, "no-trailer-needed": 1, "reads-due": 3, "report-refused": 1,
          "errors": 1, "signed": 0}
+
+
+class Backwards:
+    """os.scandir with its entries in reverse order of name."""
+
+    def __init__(self, path: str, scandir: Callable[[str], Any] = os.scandir) -> None:
+        with scandir(path) as entries:
+            self.entries: list[os.DirEntry[str]] = sorted(entries, key=lambda e: e.name)
+
+    def __enter__(self) -> Backwards:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        pass
+
+    def __iter__(self) -> Backwards:
+        return self
+
+    def __next__(self) -> os.DirEntry[str]:
+        if not self.entries:
+            raise StopIteration
+        return self.entries.pop()
 
 
 class JsonTests(unittest.TestCase):
@@ -428,7 +453,7 @@ class JsonTests(unittest.TestCase):
         self.assertNotIn("\n::warning::hello", r.stdout)
 
     # @scenario spec-check: A name holds a workflow command
-    def test_sign_and_records_escape_each_name(self):
+    def test_each_command_escapes_each_name(self):
         # The capability's name is in findings about other files too: both
         # changes state the same rule, so each gets a `duplicate` error that
         # names the other's file.
@@ -439,7 +464,8 @@ class JsonTests(unittest.TestCase):
         self.repo.write(f"src/{cap}/odd.py", "x\n")
         self.repo.write(f"openspec/specs/{cap}/decisions.md", RECORD)
         self.repo.git("add", "-A")
-        for args in (("sign", "--read", "deferred", "--base", "main"),
+        for args in (("check", "--base", "main", "one", "two", "specs"),
+                     ("sign", "--read", "deferred", "--base", "main"),
                      ("sign", "--read", "deferred", "--base", "main", "--json"),
                      ("records", "--base", "main", "one")):
             with self.subTest(args=args):
@@ -447,13 +473,112 @@ class JsonTests(unittest.TestCase):
                 text = r.stderr if "--json" in args else r.stdout
                 self.assertIn(r"c\n::warning::hello\tx", text)
                 self.assertNotIn("\n::warning::hello", text)
-                if "sign" in args:
+                if "records" not in args:
                     self.assertIn(r"src/c\n::warning::hello\tx/odd.py, the one file", text)
                     self.assertRegex(text, r"\n\n(.*\n)*spec-check: \d+ error\(s\), .* in one, two, openspec/specs; ")
                     # A tab that is in no name stays.
                     self.assertIn("This rule\tamends decision 4.", text)
         (one,) = json.loads(self.script("records", "--json", "--base", "main", "one").stdout)["records"]
         self.assertEqual(one["path"], f"openspec/specs/{cap}/decisions.md")
+
+    # @scenario spec-check: A name holds a workflow command
+    def test_check_escapes_a_changes_name(self):
+        name = "a\n::warning::hello"
+        self.stage(name, proposal=BAD_PROPOSAL)
+        self.repo.git("commit", "-q", "-m", "x")
+        for args in ((), ("--ref", "HEAD")):
+            with self.subTest(args=args):
+                r = self.script("check", "--base", "main", *args)
+                self.assertEqual(r.returncode, 1, r.stderr)
+                self.assertNotIn("\n::warning::hello", r.stdout + r.stderr)
+                for text in (r"openspec/changes/a\n::warning::hello/proposal.md:",
+                             r"openspec archive (a\n::warning::hello): ",
+                             r"openspec validate --strict (a\n::warning::hello): ",
+                             r" check(s) in a\n::warning::hello; "):
+                    self.assertIn(text, r.stdout)
+                got = json.loads(self.script("check", "--json", "--base", "main", *args).stdout)
+                self.assertEqual(got["changes"], [name])
+                self.assertIn(f"openspec/changes/{name}/proposal.md", [f["path"] for f in got["findings"]])
+
+    # @scenario spec-check: A name holds a workflow command
+    def test_check_escapes_a_name_from_anywhere(self):
+        odd = "\n::warning::hello"
+        self.on_main({f"src/old{odd}/old.py": "x\n"})
+        self.repo.git("rm", "-rq", "src")
+        self.repo.write(f"src/new{odd}/new.py", "x\n")
+        line = "This rule amends decision 4."
+        name = f"kept{odd}"
+        self.stage(name, proposal=f"{GOOD_PROPOSAL}\nSee `old.py:9` and `new.py:9`.\n{line}\n")
+        self.repo.write(f"openspec/changes/{name}/.spec-check-kept",
+                        f"proposal.md: «{line}» kept (asked): a test\n")
+        # Git lists no empty folder, so check finds this name only on disk.
+        (self.repo.path / "openspec" / "changes" / f"empty{odd}").mkdir()
+        r = self.script("check", "--base", "main", "--no-validate")
+        self.assertNotIn(odd, r.stdout)
+        for text in (r"src/old\n::warning::hello/old.py", r"src/new\n::warning::hello/new.py",
+                     r"kept\n::warning::hello/proposal.md:19: kept (asked) [evolution] a test",
+                     r" in empty\n::warning::hello, kept\n::warning::hello; ",
+                     "\nopenspec validate --strict: not run (--no-validate)\n"):
+            self.assertIn(text, r.stdout)
+
+    # @scenario spec-check: A name holds a workflow command
+    def test_check_escapes_a_stacked_changes_name(self):
+        stack = Stack(self)
+        stack.dependency(171, "seat-files", SEAT_FILES)
+        stack.stacked(modified("Records are retained", KEPT, SEAT, SEARCH),
+                      "seat-files (acme/widgets#171)", name="a\n::warning::hello")
+        r = stack.check()
+        self.assertTrue(r.stdout.startswith(r"a\n::warning::hello builds on seat-files (acme/widgets#171 at "),
+                        r.stdout)
+        self.assertNotIn("\n::warning::hello", r.stdout)
+
+    def test_check_with_no_commit(self):
+        self.repo.git("checkout", "-q", "--orphan", "first")
+        self.repo.git("branch", "-D", "main", "spec")
+        self.stage("cache")
+        r = self.script("check", "--no-validate")
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertIn("src/app.py:5: not checked; HEAD does not resolve\n", r.stdout)
+
+    # @scenario spec-check: A name holds a workflow command
+    @unittest.skipUnless(HAS_OPENSPEC, "needs OpenSpec 1.16.1 or later")
+    def test_a_name_only_a_dependency_holds(self):
+        stack = Stack(self)
+        stack.dependency(171, "first", "Nothing here is a requirement.\n", cap="c\n::warning::hello")
+        stack.repo.change("second", proposal=stacked_proposal("first (acme/widgets#171)"))
+        r = stack.check("second")
+        self.assertIn(r"its delta for c\n::warning::hello holds nothing", r.stdout)
+        self.assertNotIn("\n::warning::hello", r.stdout)
+
+    # @scenario spec-check: A name holds a workflow command
+    @unittest.skipUnless(HAS_OPENSPEC, "needs OpenSpec 1.16.1 or later")
+    def test_the_hint_escapes_another_pull_requests_change(self):
+        name = "x\n::warning::hello"
+        stack = Stack(self)
+        stack.dependency(171, name, SEAT_FILES, branch="other")
+        # GitHub gives the exact name. Stack gets it from git diff, which
+        # escapes it.
+        stack.data["list"][0]["files"] = [{"path": f"openspec/changes/{name}/specs/cap/spec.md"}]
+        stack.repo.change("lore-search", delta=modified("Records are retained", KEPT, SEAT, SEARCH))
+        r = stack.check("lore-search")
+        self.assertIn(r"add `Builds on: x\n::warning::hello (acme/widgets#171)`", r.stdout)
+        self.assertNotIn("\n::warning::hello", r.stdout)
+
+    # @scenario spec-check: A name holds a workflow command
+    @unittest.skipUnless(HAS_OPENSPEC, "needs OpenSpec 1.16.1 or later")
+    def test_a_name_in_what_openspec_says(self):
+        # Each name starts with a dash, so OpenSpec takes it for options, and
+        # its error quotes the part it doesn't know. check prints only the
+        # last line of that error.
+        for name, end in (("-a\x1bb", r"-a\x1bb"), ("--a\tb\nc\td", r"c\td"), ("--a\n\tb", r"\tb"),
+                          ("-y\x1bfoo", r"-\x1bfoo")):
+            with self.subTest(name=name):
+                self.stage(name)
+                r = self.script("check", "--base", "main")
+                self.assertRegex(r.stdout, rf"error \[archive\] .*{re.escape(end)}'")
+                self.assertRegex(r.stdout, r"\nopenspec validate --strict \(.*\): not read: .*'\n")
+                self.assertNotRegex(r.stdout, "[\x1b\t]")
+                self.repo.git("rm", "-rqf", "openspec/changes")
 
     def test_a_link_with_a_line_break_in_its_name(self):
         (self.repo.path / "openspec" / "a\nb").symlink_to("config.yaml")
@@ -469,8 +594,10 @@ class JsonTests(unittest.TestCase):
         self.assertEqual(json.loads(self.script(*args).stdout),
                          {"version": 1, "records": [], "incomplete": []})
         self.repo.write("openspec/specs/cap/decisions.md", RECORD)
-        (one,) = json.loads(self.script(*args).stdout)["records"]
+        got = json.loads(self.script(*args).stdout)
+        (one,) = got["records"]
         self.assertEqual((one["path"], one["store"]), ("openspec/specs/cap/decisions.md", None))
+        self.assertEqual(got["incomplete"], [])
         self.assertEqual(one["why"], "the change touches cap; the branch edits it: read its diff "
                          "against the merge base")
         text = self.script("records", "--base", "main", "cache").stdout
@@ -617,6 +744,21 @@ class JsonTests(unittest.TestCase):
                 self.assertEqual([x for x in got["records"] if x["store"]], [])
                 (why,) = got["incomplete"]
                 self.assertIn("platform", why)
+
+    def test_store_files(self):
+        store = self.repo.path / "store"
+        failed: list[OSError] = []
+        self.assertEqual(spec_check.store_files(str(store), failed.append), [])
+        specs = store / "openspec" / "specs"
+        names = [f"{cap}/{file}" for cap in "abc" for file in ("decisions.md", "spec.md")]
+        for name in ("spec.md", "a/notes.md", *names):
+            self.repo.write(f"store/openspec/specs/{name}", "x\n")
+        (specs / "gone").mkdir()
+        (specs / "gone" / "spec.md").symlink_to("nowhere.md")
+        with mock.patch("os.scandir", Backwards):
+            found = spec_check.store_files(str(store), failed.append)
+        self.assertEqual(found, [str(specs / name) for name in names])
+        self.assertEqual(failed, [])
 
     def test_a_line_names_several_items(self):
         text = "Finding 1 [04] x.md:1\n\n[1, 2] nothing found\n[5-7] nothing found\n"
