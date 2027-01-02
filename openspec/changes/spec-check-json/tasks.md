@@ -2,7 +2,7 @@
 
 - [ ] 1.1 `scripts/spec_check.py`: `sign --json`, `records --json` and `--json-version`, built from the data the commands already hold. Without `--json`, both commands keep their text and exit codes, except for the new `name` error and for the names in 1.2.
 - [ ] 1.2 Read every list of paths from git with `-z`, since git escapes some names without it. The commands that print such a name then print its real one, and `sign` no longer skips a change that has one.
-- [ ] 1.3 Tests in `scripts/test_sign_json.py`, each tagged with the scenario it checks. One test holds the fields and the fixed sets of values of version 1. It fails when a field is removed, or when a set gains or loses a value. Another compares the checklist numbers the script expects with those in consistency-read.md.
+- [ ] 1.3 Tests in `scripts/test_sign_json.py`, each tagged with the scenario it checks. One test compares the script's JSON with a list of version 1's fields and fixed sets of values. It fails when a field is removed, or when a set gains a value. Another compares the checklist numbers the script expects with those in consistency-read.md.
 
 ## 2. The docs
 

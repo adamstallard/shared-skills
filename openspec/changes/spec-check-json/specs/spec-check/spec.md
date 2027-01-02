@@ -34,6 +34,7 @@ fields it does not know.
 
 - **WHEN** a program runs `spec_check.py --json-version`
 - **THEN** the script prints 1 and nothing else, and exits 0
+- **AND** the objects of `sign --json` and `records --json` have the `version` 1
 
 #### Scenario: Version 1 keeps its fields and values
 
@@ -123,8 +124,7 @@ Each of the three SHALL be null with any other outcome.
 `reads` SHALL list every change and decision record due a read, and `errors`
 every error found, each with the fields an error has in `check --json`:
 `path`, `line`, `severity`, `kind` and `message`. With `could-not-run`,
-`reads`, `reports` and `errors` SHALL all be empty, and say nothing of what
-is due.
+`reads` and `errors` SHALL both be empty, even when a read is due.
 
 #### Scenario: Errors show beside a due read
 
@@ -158,10 +158,10 @@ Each entry of `reads` SHALL give:
 
 ### Requirement: sign --json judges each report it is given
 
-Unless the outcome is `could-not-run`, `reports` SHALL hold an entry for
-each `--report`, with its `name`, its `file` and its `status`: `accepted`,
-`refused`, or `not-due` when nothing of that name is due. `sign` does not
-read the file of a report that is not due.
+With `could-not-run`, `reports` SHALL be empty. With any other outcome, it
+SHALL hold an entry for each `--report`, with its `name`, its `file` and its
+`status`: `accepted`, `refused`, or `not-due` when nothing of that name is
+due. `sign` does not read the file of a `not-due` report.
 
 #### Scenario: A report is judged while another read is due
 
@@ -279,10 +279,14 @@ would not find such a name again.
   `Bug-hunter: 0 bugs found`, and an accepted report
 - **THEN** `sign` signs nothing and gives a `name` error at its path
 
-#### Scenario: A change's name holds an equals sign
+#### Scenario: A change's name holds a separator or starts or ends with a space
 
-- **WHEN** a change due a read is named `a=b`
-- **THEN** `errors` holds a `name` error for it
+- **WHEN** `sign --read subagent` runs with no `--report` while a change due
+  a read is named `a=b`, `a,b` or `a;b`, or `a` with a space before or after
+  it
+- **THEN** `sign` prints a `name` error for it, then says that its report is
+  missing, and exits 3
+- **AND** with `--json`, `errors` holds that error
 
 ### Requirement: records --json gives each file with its reason
 
