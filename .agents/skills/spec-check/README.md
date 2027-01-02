@@ -341,6 +341,139 @@ someone re-enables it on the repository's Actions tab.
 template, run `setup-ci --force` and commit the result. `--force` replaces
 the whole file, discarding any local edit.
 
+## JSON for programs
+
+A program that runs spec-check reads `sign --json` and `records --json`,
+never the text, which is written for people and may change its wording at any
+time. Both print one JSON object on stdout; text for people goes to stderr.
+
+```sh
+python3 spec_check.py --json-version                      # prints 1
+python3 spec_check.py sign --json --read subagent [--report <name>=<file>]...
+python3 spec_check.py records --json <change>
+```
+
+**Check the version first.** A spec_check.py without this JSON exits 2 for
+`--json-version`. The number, also in each object's `version`, goes up when a
+field is removed or changes meaning, or when a field with a fixed set of
+values, such as `outcome`, gains one. Ignore fields you don't know: a new
+field doesn't raise it.
+
+**An empty stdout means there is no answer:** the exit code is 2, and stderr
+says why. The command line could not be parsed, or `records` could not run.
+
+### sign --json
+
+```json
+{
+  "version": 1,
+  "outcome": "reads-due",
+  "message": null,
+  "trailer": null,
+  "value": null,
+  "reads": [
+    {"kind": "change", "name": "cache", "path": "openspec/changes/cache", "deleted": false},
+    {"kind": "change", "name": "other", "path": "openspec/changes/other", "deleted": false}
+  ],
+  "reports": [
+    {
+      "name": "cache",
+      "file": "/tmp/read-cache.txt",
+      "status": "accepted",
+      "problems": [],
+      "findings": [
+        {"kind": "finding", "number": 1, "item": "4", "text": "Finding 1 [4] openspec/changes/cache/specs/cache/spec.md:9\n  Change: «…»"}
+      ],
+      "unanswered": [17, 18]
+    }
+  ],
+  "errors": [
+    {"path": "openspec/changes/other/specs/other/spec.md", "line": 3, "severity": "error", "kind": "no-scenario", "message": "…"}
+  ]
+}
+```
+
+| `outcome` | Exit | Meaning |
+| --- | --- | --- |
+| `could-not-run` | 2 | `message` says why |
+| `no-trailer-needed` | 1 | Nothing is staged under `openspec/`, and either no read is due or the call has `--read deferred` |
+| `reads-due` | 3 | With `--read subagent` or `self`, a change due a read has no report |
+| `report-refused` | 1 | `sign` refuses a report; its `problems` say why |
+| `errors` | 1 | A check found an error |
+| `signed` | 0 | `trailer` is the line for the commit message, and `value` the part after `Spec-check: ` |
+
+When several things stop `sign`, `outcome` is the first of them in the
+table's order. The lists show them all:
+
+- **`reads`**: every change and decision record due a read, with the `kind`
+  `change` or `decision-record`. A record is listed only when no open change
+  touches its capability. It needs no report, so `sign` can answer `signed`
+  while `reads` still lists that record. `name` is what `--report` takes: a
+  change's name, or a record's path. `path` is the change's folder or the
+  record's file, from the repository's root. `deleted` is true for a record
+  the branch deletes.
+- **`errors`**: every error, as `check --json` gives it. `severity` is always
+  `error`.
+- **`reports`**: each `--report`, with its `status`: `accepted`, `refused`, or
+  `not-due` when nothing of its name is due a read, and then `sign` does not
+  read its file. Each of `problems` has a `message` and a `kind`: `layout`, for
+  a line that whoever runs `sign` corrects in the report; `form`, for a
+  mechanism finding, an entry headed `Mechanism <n>`, that only the subagent
+  that wrote the report can correct; `file`, for a file that is empty or
+  cannot be read.
+- **`findings`** of a report: its findings, with the `kind` `finding`, and its
+  mechanism findings, with the `kind` `mechanism`, in the report's order.
+  `number` is the one in the heading. `item` is the checklist number in the
+  heading, or `evidence`, as a string; it is null for a mechanism finding.
+  `text` is all the finding's lines, unchanged.
+- **`unanswered`** of a report: the numbered checklist items it says nothing
+  about. `sign` accepts such a report, though its read may have stopped half
+  way, so check that this list is empty. It leaves out the evidence step, the
+  part of a consistency read that checks the links in decision records, since
+  that step has no checklist number.
+
+`findings` and `unanswered` are null for a report whose file was not read.
+
+With `could-not-run`, `reads`, `reports` and `errors` are empty, even when a
+read is due.
+
+`sign --json` goes on after a missing or refused report to find every error.
+When it then finds that it cannot run, as with a `--base` that does not exist,
+it exits 2, where the same call without `--json` has already stopped at the
+report and exited 3 or 1.
+
+### records --json
+
+```json
+{"version": 1, "records": [{"path": "openspec/specs/cache/decisions.md", "why": "the change touches cache", "store": null}], "incomplete": []}
+```
+
+`records` lists the files the change's consistency read is given. `why` is the
+reason each is listed, and `store` the id of the referenced store that holds
+it, or null for a file of this repository. A store's file has an absolute
+`path`.
+
+`incomplete` has a message for people about each thing that left files out of
+`records`:
+
+- a referenced store that cannot be read;
+- with a store referenced, an OpenSpec that is missing or too old, or whose
+  `openspec doctor` fails, so that no store was read;
+- no merge base with the base branch, so that no record was matched by its
+  *Paths* line.
+
+### Names
+
+Each `name` and `path` is exactly the name git holds, never the escaped form
+git prints for some names. Without `--json`, `check`, `sign`, `records` and
+`ci` print a control character in a name as an escape, such as `\n` for a
+line break.
+
+With `--read subagent` or `self`, `sign` gives a `name` error for a change or
+record due a read whose name holds anything but the letters `a` to `z` and
+`A` to `Z`, the digits `0` to `9`, `-`, `_`, `.` and `/`. Renaming it
+clears the error.
+
 ## Troubleshooting
 
 - **`not run: install OpenSpec 1.16.1 or later`.** The `openspec` CLI is

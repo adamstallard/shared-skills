@@ -135,3 +135,11 @@
 - **Rationale: The error for a missing result says what to do.**
   A change folded into another, or deleted without being archived, leaves the same tree as a branch that is behind, so the error gives the way out of both. Merging alone would never clear it for a folded or deleted change.
   Evidence: shared-skills pull request #123 merged the change `linear-app-relay` on 2026-11-28, https://github.com/adamstallard/shared-skills/pull/123, and a commit of 2026-11-29 folded it into the change `inquisitor` and deleted its directory without archiving it, https://github.com/adamstallard/shared-skills/commit/a10471319528416b0abc81053948d6eb4cdb4448
+
+- **Rationale: sign and records answer a program in JSON.**
+  Without `--json`, a program has to take either command's answer out of text written for people. That works only while the text keeps its wording and layout. When the wording or the layout changes, nothing tells the program that it now reads the answer wrong.
+  Evidence: igor matches the words `needs no Spec-check trailer` in what `sign` prints, splits the names of the changes and records read at each comma and space, and cuts each line of `records` at two spaces and a parenthesis to get a path, at commit 282ca541, [src/spec-steps.ts](https://github.com/adamstallard/igor/blob/282ca541/src/spec-steps.ts)
+
+- **Rationale: sign refuses special characters in a name due a read.**
+  `sign` writes the names of what was read into the commit's `Spec-check:` value, and a later `sign` looks for them there. A list of refused characters would let through a name that holds a character missing from the list, and the later `sign` might not find it.
+  Evidence: a list that refused only commas, semicolons, `=`, control characters and a space at either end would let through `a` followed by a no-break space (U+00A0). `read_record`, which reads the names back from a `Spec-check:` value, was given a value with that name on 2027-01-01 and returned `a`, since Python's `strip()` drops that space too, [scripts/spec_check.py](https://github.com/adamstallard/shared-skills/blob/58b14e9189ab3ad385980ae41d257630a3363fea/.agents/skills/spec-check/scripts/spec_check.py#L4508)

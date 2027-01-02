@@ -131,6 +131,7 @@ so; `git fetch --unshallow` fixes it.
 | `rationale` | check | A requirement in a change holds more than its SHALL statement and one *because* sentence. Move reasoning with evidence to a Rationale entry in the capability's decision record, and cut the rest |
 | `record` | error, or check | Error: a decision record departs from the form in [Decision records](#decision-records) (a Rationale title that names no requirement the rules there allow is reported at the change's delta line too), or a change holds its own `decisions.md`. A *Paths* entry the tree lacks is an error, or a check while an open change touches the capability, since its implementation may add it. Check: *Because* or *Lost because* runs past one sentence, or *Evidence* or *Lost because* links nothing |
 | `config` | error | A malformed `openspec/spec-check.yaml`: a line not `key: value`, a key other than `decision-records`, a second `decision-records` line (the first stays in force), or a record path that breaks the rules in *Where*, under [Decision records](#decision-records). The rest of the file is still read; with no usable line, records are at the default path |
+| `name` | error | Only from `sign --read subagent` or `self`: a change or record due a read whose name, for a record its path, holds anything but the letters `a` to `z` and `A` to `Z`, digits, `-`, `_`, `.` and `/`. A name with another character might not be found by a later `sign`, which looks for it in the `Spec-check:` value. Rename the change, or the record's folder or file |
 | `store` | error, or check | A delta for a capability whose spec is in a referenced store, or a store spec-check cannot read. See [Referenced stores](#referenced-stores) |
 
 A **check** is a heuristic: judge it, and fix it or leave it. An `openspec
@@ -342,7 +343,8 @@ To see what is due, run `sign --read subagent` on the staged tree with no
 `--report`. Exit 3 is no error: it lists each due change and each record
 due on its own. When no change is due it signs instead and prints a value,
 naming only records due on their own or saying `no read due`; throw that
-value away, since no read has run yet.
+value away, since no read has run yet. A program reads the answer with
+`--json` instead (README.md, *JSON for programs*).
 After the read, sign again with the reports and counts (see
 [Commit](#commit)).
 
@@ -387,7 +389,7 @@ Save each change's report, as its reader wrote it, to a file outside the
 repository, such as `$TMPDIR/read-<change>.txt`, for `sign` to read: a
 report may quote a private store's text, so it must never be committed.
 `sign` reads reports for their mechanism findings, and a record read on its
-own has none, so its report is not passed to `sign`; act on its findings
+own has none, so `sign` needs no report for it; act on its findings
 as on any other.
 
 ## 3. Fixing
@@ -793,7 +795,7 @@ After the last fix and the final `git add`:
 python3 "$SC/spec_check.py" sign --read deferred         # inside a round
 python3 "$SC/spec_check.py" sign --read subagent --report <change>=<file> \
     --amended <n> --open <n>                                 # the round's last commit
-# one --report for each due change; none for a record due on its own
+# one --report for each due change; a record due on its own needs none
 ```
 
 It runs the mechanical checks on the staged tree and refuses when any error
