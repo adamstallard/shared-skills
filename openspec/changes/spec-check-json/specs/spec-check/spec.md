@@ -250,43 +250,40 @@ item, so `unanswered` is how a caller learns that a read stopped half way.
 ### Requirement: Names reach the JSON unchanged
 
 Each `name` and `path` field that names a change or file of this repository
-SHALL hold exactly what git holds, never escaped as git escapes names in its
-text. A byte that is not valid UTF-8 SHALL appear as the escape `\udc80` to
-`\udcff` whose last two digits are the byte in hexadecimal.
+SHALL hold exactly the name in git's tree, never the escaped form that git
+prints for some names.
 
-#### Scenario: A name holds separators
+#### Scenario: Git would escape a name
 
-- **WHEN** a change due a read is named `a, "b"`
-- **THEN** its entry in `reads` has exactly that name
+- **WHEN** a change due a read is named `a"b`
+- **THEN** its entry in `reads` has exactly that name, and `errors` holds the
+  `name` error for it
 
-#### Scenario: A name is not UTF-8
-
-- **WHEN** the name of a change due a read holds the byte `ff`
-- **THEN** its `name` holds `\udcff` in that place
-
-### Requirement: sign refuses a name it could not read back
+### Requirement: sign refuses special characters in a name due a read
 
 With `--read subagent` or `--read self`, `sign` SHALL report a `name` error,
-at line 0, for each change or record due a read whose name holds a comma, a
-semicolon, a `=` or a control character such as a line break, or starts or
-ends with a space. A later call splits the value's one line at commas and
-semicolons and trims each name, and splits `--report` at the first `=`, so it
-would not find such a name again.
+at line 0 of its path, for each change or record due a read whose name holds
+anything but the letters `a` to `z` and `A` to `Z`, the digits `0` to `9`,
+`-`, `_`, `.` and `/`. A record's name is its path from the repository's
+root.
 
-#### Scenario: A change's name holds a line break
-
-- **WHEN** a change due a read has a name with a line break, followed by
-  `Bug-hunter: 0 bugs found`, and an accepted report
-- **THEN** `sign` signs nothing and gives a `name` error at its path
-
-#### Scenario: A change's name holds a separator or starts or ends with a space
+#### Scenario: A name holds another character
 
 - **WHEN** `sign --read subagent` runs with no `--report` while a change due
-  a read is named `a=b`, `a,b` or `a;b`, or `a` with a space before or after
-  it
+  a read is named `a=b`, `a,b`, `a b` or `café`, or has a line break in its
+  name
 - **THEN** `sign` prints a `name` error for it, then says that its report is
   missing, and exits 3
-- **AND** with `--json`, `errors` holds that error
+- **AND** once `a,b` has an accepted report, its `name` error still stops
+  `sign` from signing
+- **AND** a record due a read at `openspec/my records/cache/why.md` gets a
+  `name` error too, for the space in its path
+
+#### Scenario: A name holds only allowed characters
+
+- **WHEN** the change `Add_cache-2.0` is due a read, has an accepted report
+  and holds no error
+- **THEN** `sign` signs, naming it
 
 ### Requirement: records --json gives each file with its reason
 
@@ -324,7 +321,8 @@ files out of `records`, and be empty when none did:
 
 - **WHEN** the store `platform` is referenced and not registered
 - **THEN** `incomplete` holds one message, which names `platform`
-- **AND** with no OpenSpec on PATH, it holds one message, which says so
+- **AND** with no OpenSpec on PATH, or when `openspec doctor` fails, the only
+  message is instead one that says so
 
 #### Scenario: No merge base
 
